@@ -5,7 +5,7 @@ description: 作業場所、Repository、所有権と履歴の寿命。
 tags: [workspace, repository, worktree]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-10T17:39:59.454Z
+    at: 2026-12-11T03:46:23.378Z
 sources:
   - id: openwiki-source-ae01a42a343574c064bd9ecf
     resource: repo://crates/db/migrations/20261206000001_workspace_diff_stats.sql
@@ -39,7 +39,7 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.test.tsx
   - id: openwiki-source-3f4f76b473cff31732d54424
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.tsx
-generated: { by: "codex", at: "2026-12-10T17:39:59.454Z" }
+generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
 ---
 
 # Workspace と Repository
@@ -60,6 +60,8 @@ Worktree は LVK 管理の場所、DirectFolder は利用者が選んだ既存�
 ## 操作用途と実行所有者
 
 `interactive` は通常開発、`execution_only` は [正式 Integration](formal-integration.md) や [OpenWiki 保守](../operations/openwiki-maintenance.md) の所有者が確保した実行環境である。用途は kind、ownership、archive と別の軸である。予約中は通常の chat、Git、terminal や変更操作を制限し、所有者専用の入口で制御する。終了後も履歴と owner を残し、process と cleanup の収束を確認してから用途を戻す。blocked や recovery_required を通常編集に解放しない。[用途](../../crates/db/src/models/workspace_usage.rs)・[境界](../../crates/services/src/services/workspace_usage.rs)
+
+Workspace lifecycle は予約・稼働中の Agent Run と process、および自動マージの予約と実行状態を、作業ツリーの削除や archive の前に照合する。OpenWiki では host 側の未完了保守も archive を止める。[writer 判定](../../crates/services/src/services/workspace_lifecycle.rs)・[archive の受付](../../crates/server/src/routes/workspaces/archive.rs)
 
 ## 一覧と差分の更新
 

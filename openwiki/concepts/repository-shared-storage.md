@@ -5,7 +5,7 @@ description: Project共有persistent/cacheとWorkspace localの配置、所有�
 tags: [project, storage, workspace, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-04T10:48:44.167Z
+    at: 2026-12-11T03:46:23.378Z
 sources:
   - id: openwiki-source-ee3402376158b058c61f2bca
     resource: repo://assets/project-shared-readme.md

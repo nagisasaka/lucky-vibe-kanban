@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a7d84a8d256168ad81b3567563eeefd4944e420eca9c47c4c5f7d78ab8fd71ad",
+  "pageVersion": "sha256:42655b5fedf2d37316e578c53503896b8752549822d93b6d6eb157ee520770b1",
   "claims": [
     {
       "id": "claim_ca95919679ac4cc897fed6ae0d11c36e",
@@ -8,7 +8,7 @@
       "evidence": [
         {
           "resource": "repo://README.md#L1-L11",
-          "version": "repo-lines-v1:sha256:effab0b9395fe1f7bdc443f04da599c50b80c1802656bbc9a32d9f4e6966475b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0ZWZiNzM0NjY4ZjNlYzc5MDkyMWM1MGExY2JkMDA1MmEyNjk0M2IzMjE3NzYzMmRkYTU3YTVlM2I5NDU0OGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxZWYxYTJiZDkwZjZkY2UwYTM2ODJiNWQyNDJlNDRhM2Y5Nzc3NzlmYzE2MmE0ODAzNWMwNTM0MmU0ZTg5NzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFlNjE0MmZkZjA4ZTUwMWQxNzJhMzMwOWExOTk0YTM1MDdjMzNkZmFkNWVmZjE0M2FhZGE4MGZkZjk2NGQxZTEifQ"
+          "version": "repo-lines-v1:sha256:8564392b38b30739665afedd960f27b74a93b38084edba8c610d2ab1b3d3b9f8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0ZWZiNzM0NjY4ZjNlYzc5MDkyMWM1MGExY2JkMDA1MmEyNjk0M2IzMjE3NzYzMmRkYTU3YTVlM2I5NDU0OGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxZWYxYTJiZDkwZjZkY2UwYTM2ODJiNWQyNDJlNDRhM2Y5Nzc3NzlmYzE2MmE0ODAzNWMwNTM0MmU0ZTg5NzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFlNjE0MmZkZjA4ZTUwMWQxNzJhMzMwOWExOTk0YTM1MDdjMzNkZmFkNWVmZjE0M2FhZGE4MGZkZjk2NGQxZTEifQ"
         }
       ]
     },
@@ -41,11 +41,11 @@
       "statement": "起票フォームは画面から指定された列を初期値に使い、指定がない場合は固定 TODO を使う。各列の追加ボタンからはその列の ID を渡す。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1197-L1208",
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1144-L1155",
           "version": "repo-lines-v1:sha256:0f62cf4d3574eee2395ad0537cb137e89f2bd63ab6e6f2f1043c36c8039193f1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjMmEyMWY5YWNkYWY3OWJhOGIxNjQzYzM0ZGQ0YWFlMGJjNzU1YmFlNmM2NWNhOWNiYTZhMDFjY2IzZDQzOWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1ZWYwMWJjMDhkYmMzYjYzZTRlNzVlYTNkMjZhNWI5NDE4OTE4NzdlMjdhZDg5MTMyOWM4NDExZDdkOGRjNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYwMzI4ZTRiNTEwZjUzYWVkMTQ0ZDk0OWIwMTA1ZjZhODk5YjJmMDkxNTNlMDQ1MzlhNGE0Y2UwNWM4NmFhYTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE0M2Y1Y2QwNDJmOWU1OTE2MzI2OGM0ZDU2ZGU3ZTA3NjM2N2U2ZTk4NjIyZjEwOGY5NTdlZWI2Yzg2ODJmM2MifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1643-L1651",
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1585-L1593",
           "version": "repo-lines-v1:sha256:2db3cb4857a1935104e54f6f6cbc98112751d5c228e5054f06bdbfe3ba0cc204:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGIzMGQ0ZjUxNWFhY2MzZGNmM2RlYmNhYTZlNmYxZDI5YjQ3MThkNWMyODNlZDM2MmM1NzQ2ZDFjMDg3OWFlZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTE5OTdmZTUzOTc1YzA3MDIyM2ZjZWU2OGI1MzJiYWJhODI4N2NkY2M1Yzg5OTBkYWFiOTgxMzA3MGJiYTE4MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzE3ZWU1ZjY2NTgyYTAyNjU2MzRlYzc2MDI2MWUwOWNhY2M0YjIxZDA4NTc5NjZmZDc3ZjU3ZDU5NTBhYjIzZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGEyNzE0NjIxOTRkMTgzYmJlOTVmZWViY2JmY2RjMDZhYzk1YTQ2NDg3OGJiMzc1MDdjMzE0ODBlOGI5NjkyZiJ9"
         },
         {
@@ -53,10 +53,24 @@
           "version": "repo-lines-v1:sha256:8b1ddb14044b5a6f78060631ab86719e68664b6aa73a6c173ae017730bff1a31:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMyZmQyNWY3ZTZhZDFlMjQ4YzRjMzFiODgxMTczN2FlMWFiMGY3NGVhZDIxMDViYzc0MTUxMjg0NDhhNTdiZDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhYjRhMWMxYzgxYmE1NTA1MmFmMzZkNjRhZDM0ODQwNWY4ZjdlNTk3NTNjZDFiZDBmMTViMTQ0ZDAyNTMwMTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA0YjQ1MDU2YzQyNjM0NmQ1NzQ5MGY1ZmFlNmJlMjUwM2E1NzAxZDAwZDBlZjE5MzVjNTJkYmVhODc3NDY5MjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY0OGM0YTQwMjIyM2IxOTYzYzczMWI2NTI0N2YwOTIwMGM1N2FkZmQxOTljOGU1ZWQ1ZjMwZTQxMjY4ZDVjNGYifQ"
         }
       ]
+    },
+    {
+      "id": "claim_1df4c7213467442eb0ca610e9817f2ac",
+      "statement": "Codex Goal は通常の Agent Run として起動し、初回 Goal は Issue の成果条件を参照できる。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/goals.rs",
+          "version": "repo-file-v1:sha256:45435b5f7d077c889432210b2fcc4a48022ef4f48ee2f702a3da449060a25136"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/sessions/agent_run.rs",
+          "version": "repo-file-v1:sha256:1076ecc7bb5918a56be1392311f21e5fc3e32984f37fadb0b37476d3e1c4dee4"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-06T12:22:54.417Z"
+    "at": "2026-12-11T03:46:23.378Z"
   }
 }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:2777932d39917da522aa390eb5405916f491eb58734c9fd309eb5b4290f6c839",
+  "pageVersion": "sha256:752c4225853a169d811d68ca3e3081826544418146dceb11bd7f38925d222d75",
   "claims": [
     {
       "id": "claim_f8ce84c922ae44f099065a9e050b4472",
@@ -96,7 +96,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/routes/integrations/admission.rs",
-          "version": "repo-file-v1:sha256:fa487bd200d33efc8996dbc53e8736cb6118e607d1d0c0da8d45449a2ce80b2b"
+          "version": "repo-file-v1:sha256:693a335631c307ac8fec62e2096931019378c10afb7be223391016696508cf5a"
         },
         {
           "resource": "repo://crates/server/src/routes/integrations/issue_archive_body.rs#L9-L63",
@@ -188,7 +188,7 @@
         },
         {
           "resource": "repo://crates/server/src/routes/shared_storage_http_tests.rs#L35-L170",
-          "version": "repo-lines-v1:sha256:a47fd38ad44131699e36b8bc3fecbdbc27d85ec934edea67f5a132e6dc883071:eyJzZWxlY3RlZExpbmVDb3VudCI6MTM2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwMTA4NzRhYjljMmNjMjBlMzk4NDcyNzRlMjg5MTdkOTVlODZhZmIwMDk1M2Y3NWQ4NGE4MDhhZDg0NGEwNjJmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1NTAzMmU5NjRkMDkzMjM1MWU1ZDE4NTI2OTI4MWIxNzFhM2EwOWIwOGIyODZlNjYxZWE0NzAzMjNjODJlYjRkIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJhYmZiOGE2ZDgzM2UyZGVmNzg2MDU1MjhlNDhjZjU2YmJkZWIwOGNjYTQ2OWVjMGY1ZDE0ZWEyNWM0NmExNGFkIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyYjMyMDE3NzY5ZGM1MjI3YWNhNmUyZTEwMzQ1N2IxNWU0NDkwZTg4ZTM5NTVjYjI1ZGY3MzAyNWVmZmU3OGNkIn0"
+          "version": "repo-lines-v1:sha256:3eea4dfbd4622c4775d2958953dd6c45fba9c8f83d2511387736fc4a97eaef88:eyJzZWxlY3RlZExpbmVDb3VudCI6MTM2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwMTA4NzRhYjljMmNjMjBlMzk4NDcyNzRlMjg5MTdkOTVlODZhZmIwMDk1M2Y3NWQ4NGE4MDhhZDg0NGEwNjJmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1NTAzMmU5NjRkMDkzMjM1MWU1ZDE4NTI2OTI4MWIxNzFhM2EwOWIwOGIyODZlNjYxZWE0NzAzMjNjODJlYjRkIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJhYmZiOGE2ZDgzM2UyZGVmNzg2MDU1MjhlNDhjZjU2YmJkZWIwOGNjYTQ2OWVjMGY1ZDE0ZWEyNWM0NmExNGFkIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyYjMyMDE3NzY5ZGM1MjI3YWNhNmUyZTEwMzQ1N2IxNWU0NDkwZTg4ZTM5NTVjYjI1ZGY3MzAyNWVmZmU3OGNkIn0"
         }
       ]
     },
@@ -242,7 +242,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/routes/integrations/admission.rs",
-          "version": "repo-file-v1:sha256:fa487bd200d33efc8996dbc53e8736cb6118e607d1d0c0da8d45449a2ce80b2b"
+          "version": "repo-file-v1:sha256:693a335631c307ac8fec62e2096931019378c10afb7be223391016696508cf5a"
         },
         {
           "resource": "repo://crates/server/src/routes/integrations/issue_archive.rs#L25-L65",
@@ -277,7 +277,7 @@
       "statement": "自動マージのWikiは同じ候補のコードSHAを起点に別commitとし、公開証拠は既存の自動マージ記録に残る。検証証拠はコードSHAに属する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/integration_read.rs#L143-L201",
+          "resource": "repo://crates/server/src/remote_mcp/integration_read.rs#L147-L205",
           "version": "repo-lines-v1:sha256:9a5073504b67b8db94d45f932112abb747ad61d4ed4916a285ac2e3ba171b7a0:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI1ZjBjZmUyZmEyNTJjOGE1YWJjOTU4MGZlYWJlZjQ5Yzc1NGQ0NzM2NTM1MDZhNDVjMzBjMTljN2RmNGRlNzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY1NzJmMmU0NWI3ZTIwZTFmZTg3YmRkYmQ5ODM2NzcyM2Y0ZWRjZjVmZDNhNWVhMTFmY2VjZGIyZmQ3NDI1ZWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI1MDhhYWEzZjdmYmVhODMwMjRlYjA5NmI1NDJiMTI0YjdiZmEwNDk3ZmRkNmVkM2M5ZTgyNTc0YWExMTkwNzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU5NjNmZjhmMjU2N2IyYzExODg0MWUwNDRhZDc3YTZlNDJjZmUyZDk1ZWMyZmRiNzc3OTg4YTIyMGQ5MmUzYjMifQ"
         },
         {
@@ -289,6 +289,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-07T10:53:52.693Z"
+    "at": "2026-12-11T03:46:23.378Z"
   }
 }

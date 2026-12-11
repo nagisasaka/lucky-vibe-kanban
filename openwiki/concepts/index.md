@@ -29,5 +29,4 @@
 - [Session と Agent Run](session-and-agent-run.md) - 会話、実行依頼、試行と継続の境界。
 - [Session](session.md) - Workspace 内で coding agent と行う独立した会話。
 - [Wiki](wiki.md) - 統合済み source に関する OpenWiki の知識と保守境界。
-- [Workflow](workflow-attempt.md) - Issue の複数工程、固定 preset、実行と待機。
 - [Workspace](workspace.md) - 作業場所、Repository、所有権と履歴の寿命。

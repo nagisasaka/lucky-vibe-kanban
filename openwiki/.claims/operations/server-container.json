@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:f1e4d74a6d51452a08a2e7fb08b8b569283476f728b0e7269a8e786a4bc4af4b",
+  "pageVersion": "sha256:5ba06518d2db91383e4d821332d92266370d5293e1a3a1ea75279fe3bf04d63f",
   "claims": [
     {
       "id": "claim_e330f3e6b77843228bc2b3a6cdb327c5",
@@ -28,15 +28,11 @@
     },
     {
       "id": "claim_ce9c2907bcb942db9e1919b4291430e6",
-      "statement": "標準server imageはserver-toolsとserver-browserを経由してnanoを含み、appuserで稼働する。",
+      "statement": "標準 server image は server-tools と server-browser を経由して nano を含み、appuser で稼働する。",
       "evidence": [
         {
-          "resource": "repo://Dockerfile#L175-L183",
-          "version": "repo-lines-v1:sha256:2e573e8da803548d6fb47635768e3dd3ff237e2d8d7138775183bce793fa947c:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiN2FjNzdiOTEwOGUzOWQ0YjZlOWIwMDI0ZGM4YzcyMmM0OWZmM2RlYjhkNWM1OTE1OTRmMDRiZmZhZDE0OTY4YyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTU1OGUxY2UyODAwOGJkNjEwYTQ4MjUyMzBmNTAwY2YxYzQyMjRiNDcyYzk1MjNkZDBmZTQxZWQzYmRjY2JiNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjY2OTEzNjA3NmQ0Mzk5N2ZmMjFiNmE3ZjdlOTY3ZGRhYTg0NjhhZGZlZDc3MzdmYWRjYjlhYmNhNWZmMTY5MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTc5M2FkZDcxZmQ0NTAyMzFmYTk1MmM0ZDY3YzM4YThkM2JlMWY5MGEwMjkzNGZkYjgxYmQzNWJhZTRmZTEyNSJ9"
-        },
-        {
-          "resource": "repo://Dockerfile#L228-L245",
-          "version": "repo-lines-v1:sha256:76e4cf39ec54f14813fa33370b43fd2bbfdfc3933a350f887fe1d52b1be1939a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlZTI3YTEzMjFlMmViMmFjMDk3NGYyYWE4MWI5OGVhMTUzNzhkNDNhNTg4NzFlOTljMDUxZDFkODQyMjEwOWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxYjMzN2VlNWJlMjI0ZGM0ZmI4N2ZiZmE0YTNlY2Q1NTBlOTU5MDMzMmNkY2YyMDE2OTIzMzRlZDRmOWJiZjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMwNTM2MjQyMzkwMDcyZDlkMDJhYzQ1YjFiNGZmZjYzYWEzMmFlZjk5Y2IwNmZkZjk0Y2NjN2QzY2JiOTg3MDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZhYjhmY2ZkNGJhZWNlZjJjYTRlMTkyMjYxZTg4YzgwYTljZGMzZDlhYjJiMmZhNjM1ZWY5MTAwYThmYmJhZWYifQ"
+          "resource": "repo://Dockerfile",
+          "version": "repo-file-v1:sha256:18ce55245e7b26c43e9ab649ceec3334f2b517bba09069bbaa107eafc3b6ab98"
         }
       ]
     },
@@ -45,7 +41,7 @@
       "statement": "サーバー起動は実際のDB poolからSQLite版とFTS5/preupdate hook/unlock notifyのcompile optionsを取得してログへ記録する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/main.rs#L178-L191",
+          "resource": "repo://crates/server/src/main.rs#L171-L184",
           "version": "repo-lines-v1:sha256:8b46eb81f6867d38b251f2f46a8cb219f186501c1fd31c2a8db4705d3e4c767a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU4MDU0MGViODllZWJhZWUzOGYyYzA0ZDk3OTRjNDU5ZjcyZWFmOTk5MTYxZTA5YjYxY2NjMzhlZGMzMDQ0OTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjMTNmNmVhZjliNDY1YzVkNDA3YjM1MzgyZjRjZmQ2YTQ1ZDI4ZGZkNDE0OWYxZDMwZTlmNjI2ZTY0MDEwZWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVlYjMyMjhmMWY2ZjJjNDgyMmYzODA5YmEyN2RjMDRhMjQyMDA0MjczNTEwMWIxZjhkMmQ4ZTdiMjg3Y2U0ZDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJhYzhmMWEyNjI1NjFkYWIzNjQyZjVjYTRkODcxMGNiNGUyOGFiZDM2NmNlMDg0MTliYjg1ODYxNDE5MjQ0ZTEifQ"
         }
       ]
@@ -131,8 +127,8 @@
       "statement": "server image の Codex CLI は Dockerfile の CODEX_VERSION で指定され、共有 dev launcher の PATH による CLI 選択とは別である。",
       "evidence": [
         {
-          "resource": "repo://Dockerfile#L177-L188",
-          "version": "repo-lines-v1:sha256:4f0c932d4e648b9a5e99b8e2907044a34796d68ed3d37c7c05b51678be4f8e38:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRiNWQ0MDA4NjFhYjVjOTM5Nzg5Y2MyOTU2MDE4ODBlNmRiMGE2ZmNiNWE4OWFlZGJmN2QzMThlMTc2NDVjYjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxYjQ0YmVlYzMxYWY3ZDgyNjBhMzM4N2FhZTQ3YmQwNmY2MjRjMGIxZjM1NGU3MGVhMjgwNDQyMWFkYTA2OTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFiNDY0MmI2Y2U2MzAyYmI2ZjEyOWU3MzMzMmViMzY3MjI0MDQyZGVjMDNhMzMxMDE3MjMzMzJhZDIwYWYwN2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkyNGFhNjIxNzIyNzhmYThiNzU2YmFjZWU0NjFiM2EyNjM3NjViZWQ4OTczMzE1MTVlMTg5NTFiMDRhZDM0MzUifQ"
+          "resource": "repo://Dockerfile#L177-L186",
+          "version": "repo-lines-v1:sha256:6e5785d1ac99f5034d5f1529e983559f40112046280ca0a84149dea209ad3bbc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRiNWQ0MDA4NjFhYjVjOTM5Nzg5Y2MyOTU2MDE4ODBlNmRiMGE2ZmNiNWE4OWFlZGJmN2QzMThlMTc2NDVjYjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY2OTkzNDU0NjEwNjRlM2JiMWRhNjEwYmU1MTVlMzA1NTEwOTc4NDFkMmZmYmVhZjgwMzczNWVkOTk3MjNmZDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFiNDY0MmI2Y2U2MzAyYmI2ZjEyOWU3MzMzMmViMzY3MjI0MDQyZGVjMDNhMzMxMDE3MjMzMzJhZDIwYWYwN2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkyNGFhNjIxNzIyNzhmYThiNzU2YmFjZWU0NjFiM2EyNjM3NjViZWQ4OTczMzE1MTVlMTg5NTFiMDRhZDM0MzUifQ"
         },
         {
           "resource": "repo://deploy/developer/switch/start.sh#L68-L83",
@@ -218,11 +214,15 @@
     },
     {
       "id": "claim_cc20384f741f43debb4f2e5a9c44655f",
-      "statement": "標準server imageはserver-toolsでDebianのffmpegを導入する。",
+      "statement": "標準 server image は server-tools で Debian の ffmpeg を導入する。",
       "evidence": [
         {
-          "resource": "repo://Dockerfile#L175-L186",
-          "version": "repo-lines-v1:sha256:9e3d48710e9864243cdc5d5a123257d5a7a7fe534329a0fd3afe810c3650dcdf:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdhYzc3YjkxMDhlMzlkNGI2ZTliMDAyNGRjOGM3MjJjNDlmZjNkZWI4ZDVjNTkxNTk0ZjA0YmZmYWQxNDk2OGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFjODM4NjUxNDJmMWM1MWE1YjcxMGJmNjk1NTA2ZTI5Y2QzMThkYTkxNDI5NmFhZDQ5ZjlmNDU3OGY5YzFhNjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY2NjkxMzYwNzZkNDM5OTdmZjIxYjZhN2Y3ZTk2N2RkYWE4NDY4YWRmZWQ3NzM3ZmFkY2I5YWJjYTVmZjE2OTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJlZWI0MmEyOTNjMTdjOGJlMTQwOTMyMjI4MDFhMDcwZmQxMjZlMDRmMjYwNDg4ZmYxMTI1OGYyNDk5ZTVjNjYifQ"
+          "resource": "repo://Dockerfile",
+          "version": "repo-file-v1:sha256:18ce55245e7b26c43e9ab649ceec3334f2b517bba09069bbaa107eafc3b6ab98"
+        },
+        {
+          "resource": "repo://deploy/server/FFMPEG.md#L1-L13",
+          "version": "repo-lines-v1:sha256:54dccb6b6a9a011d0f2055ffbfe598206e3a85fa8678dd967e1f10de88c5f17d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwM2YzOTMyMzNhM2FjYTY1YWQ1MzI0NWIzYzE3ZTQyZGNlZjNkZDQxYjQ5NTI2ZmRlN2E2MGE3YWE2NDVhNGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImViNGUwOTUwNmRkMTczZmJiM2RmZDJlZmZkYzgxMDRkMTEyNWE5ZTBhZjY4ODY4MDJmYjY4YmRlMGNkYmU4MjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUwMmVkNjkzZDdmM2EzM2MzZjA1MDljM2Q4MGQ4MzI3MTFlZWQxZWYzNjllZDIzOGU4ZDY3ZTc5N2I2ZDU5M2QifQ"
         }
       ]
     },
@@ -268,7 +268,7 @@
       "evidence": [
         {
           "resource": "repo://Dockerfile",
-          "version": "repo-file-v1:sha256:5646135a6a13676ed84ea603717a9017aba17c24143ae64838a842d19e332877"
+          "version": "repo-file-v1:sha256:18ce55245e7b26c43e9ab649ceec3334f2b517bba09069bbaa107eafc3b6ab98"
         },
         {
           "resource": "repo://README.md#L25-L27",
@@ -300,7 +300,7 @@
       "evidence": [
         {
           "resource": "repo://deploy/INSTANCE.md#L50-L77",
-          "version": "repo-lines-v1:sha256:9a9c90464731a42d480fe1612325c1d30c14e39bfc24ffb2c4a96dba70dcb898:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEzZTU4ZTk5ODEzMjMxNGY5ZjQ1ZTNhY2I0NjdlNDJjNTU4NjMwNGI5MjFkMzA2NjY2MDQyMDAyMmUzNDZlMzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcwYmI3ODYxZmFhOTVjMzZkZmI1NmY1YWE1N2ZmMTAzNGVhNjU5MmE3NWM1ZmRjMmZjZWUwODliZGFiYjRkODYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkOWI5NjkwNjQ4ZTk2NjY1NDY1YmI4ZGI3Mzg1ZmZhYWY0MDU0OGRiOTQ4YTM5OGQxZjhjMDY1ZjM5M2Y3ODgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdkNjJlMjMyYmE4YWM3MWNkMTQzZWQ1Y2E3ZjVhMjdlYWFkZTc0MDg3YmZjZGYzMjA1Y2VlMDI2OTkxNTRlYjAifQ"
+          "version": "repo-lines-v1:sha256:ca6d2fd338f6b0972e4e4309d6fc9e5217e4237364cf77f9259803004b3f012e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEzZTU4ZTk5ODEzMjMxNGY5ZjQ1ZTNhY2I0NjdlNDJjNTU4NjMwNGI5MjFkMzA2NjY2MDQyMDAyMmUzNDZlMzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcwYmI3ODYxZmFhOTVjMzZkZmI1NmY1YWE1N2ZmMTAzNGVhNjU5MmE3NWM1ZmRjMmZjZWUwODliZGFiYjRkODYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkOWI5NjkwNjQ4ZTk2NjY1NDY1YmI4ZGI3Mzg1ZmZhYWY0MDU0OGRiOTQ4YTM5OGQxZjhjMDY1ZjM5M2Y3ODgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdkNjJlMjMyYmE4YWM3MWNkMTQzZWQ1Y2E3ZjVhMjdlYWFkZTc0MDg3YmZjZGYzMjA1Y2VlMDI2OTkxNTRlYjAifQ"
         },
         {
           "resource": "repo://deploy/INSTANCE.md#L97-L123",
@@ -335,7 +335,7 @@
       "statement": "サーバーの配布イメージは通常stdioのlvk-mcpと、自動マージ専用lvk-auto-merge-mcpを持つ。",
       "evidence": [
         {
-          "resource": "repo://Dockerfile#L237-L245",
+          "resource": "repo://Dockerfile#L235-L243",
           "version": "repo-lines-v1:sha256:96e553e02c63b9c0cc96a4edde868a67b2ea23930ef01f6ecb9cb321a64a0462:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDI2MzJiZmVjNGYzOGU1NTMwNTgzMTc4NWM3MjY0OGVlNGQ4Y2IyOWUwMTM3ODQ0NzQ5OTljNjFhNzBiODZmNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzFiMzM3ZWU1YmUyMjRkYzRmYjg3ZmJmYTRhM2VjZDU1MGU5NTkwMzMyY2RjZjIwMTY5MjMzNGVkNGY5YmJmOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMGY3NTdjNDg3NGUzYmFlM2MyOGRiN2E3M2QxMzY0ODUwODA2MTg2YTgzN2VlOGE5ZDZlNzJmYjI1MjAzODA5ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmFiOGZjZmQ0YmFlY2VmMmNhNGUxOTIyNjFlODhjODBhOWNkYzNkOWFiMmIyZmE2MzVlZjkxMDBhOGZiYmFlZiJ9"
         }
       ]
@@ -353,7 +353,7 @@
           "version": "repo-lines-v1:sha256:b4e75718f3d075c3892855eecf83e1916f67700a56133e75069392a325f5e272:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzZmM4OWI3MmU2MDNkYWU4NmJmMzRmYzAwYWY1ZjgwMmU0MzZiODY3OTE1YzFmZTZjMmIzYjkxN2E1NTJmOTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyYzAxZjg4YmM4NDQ1MmVmMmFhYTJmMWY0NjVmY2VjMTE4ZTVkOGRiMTEwNmYxN2ZkN2U4YmFiYzkwZGYxYWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY3Y2MwYTU0NWUwYzFlY2MxNjc0NDA0ZGZjOWEzYTYyMzExNmU3NjIwN2U3YjExZWU1YWFjNjVkOTgzMjI5MGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI4ZGJiM2JkMzU0Y2Y0N2Y4ZDgxNDVhMWFiODA1NjUxNDMwNDBiYmRiMzE1YmM3YmU5ODg4ZWViZDhmNjk4YzYifQ"
         },
         {
-          "resource": "repo://Dockerfile#L226-L237",
+          "resource": "repo://Dockerfile#L224-L235",
           "version": "repo-lines-v1:sha256:0b171878705d158984d1b2792305daec832541cc06df09dcba620aad48f6c4b6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhYTdjOTI5OGE2ODlhZmMwMzFjNzE3OGJmZjYxOGUwNWMzMmFhYjJhZDBjYzQ3Y2NlMTRkNDk5NGVkN2UyY2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyNjMyYmZlYzRmMzhlNTUzMDU4MzE3ODVjNzI2NDhlZTRkOGNiMjllMDEzNzg0NDc0OTk5YzYxYTcwYjg2ZjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRjOTI0YzgyMzRjZmIzYjIwMzJhY2MxOTE2OTA0YzllZmY2ZmZiY2NiM2JlYjk4Mzk2ZDU0YTFlYTA3NDgzOWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE0YjMyYWI4MzA4NjFiOGViYTcxZWRlZmNlYWRhOWQyNTEyZjc1ZTQ2ZDQ2N2FhMWNmZmZkNmI3N2JmOGQ2ZDYifQ"
         },
         {
@@ -379,6 +379,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-09T11:17:14.644Z"
+    "at": "2026-12-11T03:46:23.378Z"
   }
 }

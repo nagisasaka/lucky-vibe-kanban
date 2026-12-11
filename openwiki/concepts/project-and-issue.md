@@ -5,7 +5,7 @@ description: 仕事の識別、本文版、Board 状態と archive。
 tags: [project, issue, kanban, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-10T10:09:18.143Z
+    at: 2026-12-11T03:46:23.378Z
 sources:
   - id: openwiki-source-11356f66af906ebb06f3ef2e
     resource: repo://crates/api-types/src/issue.rs
@@ -41,7 +41,7 @@ sources:
     resource: repo://packages/web-core/src/shared/hooks/useBoardProjects.ts
   - id: openwiki-source-d7fe437fc18ac571f2423f37
     resource: repo://shared/remote-types.ts
-generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
+generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
 ---
 
 # Issue の識別・本文・状態
@@ -56,7 +56,7 @@ Project の Repo 群は新規 Workspace の作成プリセットであり、既�
 
 Issue の永続 identity は UUID である。表示用 `simple_id` は Project key と Project UUID ごとの高水位番号から作る。allocator は caller の `BEGIN IMMEDIATE` 内で番号を取得し、Issue 作成と一緒に commit する。rollback された未公開予約は再利用できるが、commit 済み番号は Issue 削除で戻らない。移行前に削除済みだった番号の全履歴は復元できない。[allocator](../../crates/db/src/models/issue_number.rs)・[migration](../../crates/db/migrations/20261027090100_issue_number_high_water.sql)
 
-Priority、Tag、担当者、Follower と親子・関連・blocking は別の情報である。親は同じ Project に属し、自己参照と親子循環を拒否する。`related` は逆向き重複を同一関係として扱い、`blocking` は方向を持ち循環を許す。これらは [Workflow の制御 edge](workflow-attempt.md) と同じものではない。[関係](../../crates/server/src/routes/local_remote/issue_relations.rs)・[共同作業](issue-collaboration.md)
+Priority、Tag、担当者、Follower と親子・関連・blocking は別の情報である。親は同じ Project に属し、自己参照と親子循環を拒否する。`related` は逆向き重複を同一関係として扱い、`blocking` は方向を持ち循環を許す。これらの関係は Issue に保存され、作業の優先順や関係の把握に使う。[関係](../../crates/server/src/routes/local_remote/issue_relations.rs)・[共同作業](issue-collaboration.md)
 
 ## Issue を分類するタグ
 
@@ -108,7 +108,7 @@ Team / Personal は同じ Issue 集合に対する表示 preset であり、権�
 
 ## Archive、削除、実施
 
-Issue の `archived` は通常表示から外す属性で、status や Workspace archive と独立する。既存の関連実行は続けられるが、新規 Workspace・候補・Workflow 主 Workspace と新しい link は拒否される。解除後は再び可能になる。[archive schema](../../crates/db/migrations/20261025150000_issue_archive.sql)
+Issue の `archived` は通常表示から外す属性で、status や Workspace archive と独立する。既存の関連実行は続けられるが、新規 Workspace・候補と新しい link は拒否される。解除後は再び可能になる。[archive schema](../../crates/db/migrations/20261025150000_issue_archive.sql)
 
 Archive の確認は Issue とリンク集合、各 Workspace と任意の Workspace archive 指定を固定する。対象 Workspace を含める場合は実 process と idle を再確認し、履歴と Git branch を保ちながら worktree を削除対象にする。確認 token は caller と対象に束縛され10分で失効する。物理変更後の DB 失敗は rollback だけでファイル復元を証明できず、結果不明として receipt と実状態を調べる。[archive](../../crates/server/src/routes/local_remote/issue_archive.rs)・[Workspace archive](workspace.md)
 

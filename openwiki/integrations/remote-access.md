@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-10T17:39:59.454Z
+    at: 2026-12-11T03:46:23.378Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -77,6 +77,8 @@ sources:
     resource: repo://crates/server/src/routes/local_remote/issue_delete.rs
   - id: openwiki-source-db663c02905b9785eff4f4af
     resource: repo://crates/server/src/routes/local_remote/issue_versions.rs
+  - id: openwiki-source-65c0f36670a161dc05040e69
+    resource: repo://crates/server/src/routes/mod.rs
   - id: openwiki-source-a74a882889154c2549e88f41
     resource: repo://crates/server/src/routes/sessions/executor_config.rs
   - id: openwiki-source-15fe6957ffd50a6292794c19
@@ -87,9 +89,13 @@ sources:
     resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-4294e32943918c50b31813b6
     resource: repo://crates/services/src/services/file.rs
+  - id: openwiki-source-8f307fefcb1cd141edaaa349
+    resource: repo://docs/changes/2026-12-11-LOCAL-648-26613678.md
+  - id: openwiki-source-23775c3de52f3ab95a13cb8b
+    resource: repo://README.md
   - id: openwiki-source-f17e2acfff254661c2f44b19
     resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-10T17:39:59.454Z" }
+generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
 ---
 
 # 外部アクセス・MCP
@@ -106,11 +112,11 @@ generated: { by: "codex", at: "2026-12-10T17:39:59.454Z" }
 
 remote と stdio の公開カタログでは、ツールの説明に操作の目的を示し、ページングや再送などの操作ごとの条件を対応する引数の説明で案内する。`tools/list` でツールを選んだら、呼び出す前に `inputSchema.properties` の説明も確認する。[共通カタログ](../../crates/server/src/remote_mcp/mod.rs)・[request ID の引数定義](../../crates/server/src/remote_mcp/board_input.rs)
 
-## 対話ヘルプと固定 Workflow の入口
+## 対話ヘルプと通常 Run の入口
 
 LOCAL-692 で、remote と stdio の公開 MCP から Help の `ask_help`、`get_help_conversation`、`cancel_help_conversation`、`delete_help_conversation` と固定 preset 用の `workflow` を撤去した。旧名は `tools/list` に現れず、`tools/call` で指定すると `Unknown tool` を返す。[共通カタログと dispatch](../../crates/server/src/remote_mcp/mod.rs)・[公開契約の回帰テスト](../../crates/server/src/remote_mcp/tests.rs)
 
-製品に関する質問や会話の操作には Help UI を使う。稼働版のソース調査には MCP の `query_repository` に `source: "lvk"` を指定する。固定 preset は Issue の開始ダイアログから選ぶ。MCP で作業を進める場合、上位AIは通常の Issue、Workspace、Session、Run、Goal の操作を組み合わせて手順を決める。[対話ヘルプ](../concepts/interactive-help.md)・[固定 preset](../concepts/workflow-attempt.md)・[上位AI](../concepts/coordinating-ai.md)
+製品に関する質問や会話の操作には Help UI を使う。稼働版のソース調査には MCP の `query_repository` に `source: "lvk"` を指定する。上位AIは通常の Issue、Workspace、Session、Run、Goal の操作を組み合わせて手順を決める。旧固定 preset の UI と専用実行基盤は退役した。[対話ヘルプ](../concepts/interactive-help.md)・[上位AI](../concepts/coordinating-ai.md)・[固定 Workflow の退役](../architecture/workflow-runtime.md)
 
 公開契約の回帰テストはテスト環境の remote と stdio の一覧・旧名の直接呼び出しを扱う。配布済み環境の実 OAuth 接続は対象外である。
 

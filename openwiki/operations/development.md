@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-10T17:39:59.454Z
+    at: 2026-12-11T03:54:58.640Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
@@ -29,6 +29,8 @@ sources:
     resource: repo://crates/db/migrations/20261206000001_workspace_diff_stats.sql
   - id: openwiki-source-88f6885d7fcaf0caea401b4b
     resource: repo://crates/db/migrations/20261207000000_unassigned_workspace_receipts.sql
+  - id: openwiki-source-8598078d2f30df491491b230
+    resource: repo://crates/db/migrations/20261210000000_retire_fixed_workflows.sql
   - id: openwiki-source-5c2565a649f8be059d306209
     resource: repo://crates/db/src/lib.rs
   - id: openwiki-source-7b783ec1a704bf9dadb9c003
@@ -37,6 +39,8 @@ sources:
     resource: repo://crates/db/src/ui_changes.rs
   - id: openwiki-source-fae3a091236252ff51c38cd5
     resource: repo://crates/db/tests/duplicate_indexes.rs
+  - id: openwiki-source-deed913a29de3b85e0f77fb6
+    resource: repo://crates/db/tests/project_transfer.rs
   - id: openwiki-source-aedbfc456ce90f354cc07d19
     resource: repo://crates/db/tests/retire_upstream_schema.rs
   - id: openwiki-source-b32329ab5b5881417948073f
@@ -105,7 +109,7 @@ sources:
     resource: repo://tests/schema-retirement/verify_snapshot.py
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-12-10T17:39:59.454Z" }
+generated: { by: "codex", at: "2026-12-11T03:54:58.640Z" }
 ---
 
 # 開発と検証
@@ -127,11 +131,11 @@ generated: { by: "codex", at: "2026-12-10T17:39:59.454Z" }
 
 ## 検証の選択
 
-`pnpm run check` は frontend 型検査と backend check、`pnpm run lint` は lint と Clippy、`pnpm run backend:test` は Rust workspace tests を実行する。`pnpm run workflow:e2e` は専用 fixture の browser tests、`pnpm run server:check` は配布 kit の Node tests である。特定変更には対象の focused tests を加え、fixture の成功を実 provider、実認証、配備済み環境の受入と混同しない。[scripts](../../package.json)・[システム境界](../architecture/system.md)
+`pnpm run check` は frontend 型検査と backend check、`pnpm run lint` は lint と Clippy、`pnpm run backend:test` は Rust workspace tests を実行する。`pnpm run web-ui:e2e` は Web UI の browser tests、`pnpm run server:check` は配布 kit の Node tests である。特定変更には対象の focused tests を加え、fixture の成功を実 provider、実認証、配備済み環境の受入と混同しない。[scripts](../../package.json)・[システム境界](../architecture/system.md)
 
 POSIX の LVK source 開発は `node scripts/dev-cargo.mjs check --workspace` などの入口を使う。checkout の target と利用可能な共有 build cache を分け、競合する profile／wrapper 設定は拒否する。共有 cache の削除は他の checkout に影響し得るため、利用状況を確認する。[入口](../../scripts/dev-cargo.mjs)・[試験](../../scripts/dev-cargo.test.mjs)
 
-Agent の状態や監査の変更は [runtime](../architecture/agent-runtime.md)、graph は [Workflow](../concepts/workflow-attempt.md)、実環境の更新と復元は [server 運用](server-container.md) を参照する。既存の試験記録は対象 SHA と実施範囲を確認し、今回の実行結果として再利用しない。
+Agent の状態や監査の変更は [runtime](../architecture/agent-runtime.md)、ボード上での相談は [Kanban Graph](../concepts/kanban-graph.md)、実環境の更新と復元は [server 運用](server-container.md) を参照する。既存の試験記録は対象 SHA と実施範囲を確認し、今回の実行結果として再利用しない。
 
 
 ### Cargo testのDB隔離
@@ -157,7 +161,7 @@ Cargoの `[env] force=true` も上書きできるよう、同じ値をコマン�
 
 動的 prefix、複数形、shortcut などの参照を許容する保守的な検査であり、到達可能性の完全な証明ではない。削除前に参照を確認し、対応する locale 間の整合を保つ。
 
-OpenWiki 関連の fixture 期待値は現在の provider 設定と起動ガイド・公開契約に照合する。テスト成功は実 provider やライブ Wiki の受入を証明しない。[provider の検証境界](../integrations/agent-providers.md#openwiki-の独立-reviewer)・[Wiki 保守](openwiki-maintenance.md)
+OpenWiki 関連の fixture 期待値は現在の provider 設定と起動ガイド・公開契約に照合する。テスト成功は実 provider やライブ Wiki の受入を証明しない。[OpenWiki 保守の起動](../integrations/agent-providers.md#openwiki-保守の起動)・[Wiki 保守](openwiki-maintenance.md)
 
 ## 保存先と runtime の境界
 
@@ -254,11 +258,13 @@ built preview は実行中の backend に接続する frontend のビルド結�
 
 ## 廃止スキーマを含むDBの更新検証
 
-通常起動と明示移行は同じ正規の migration 入口を使う。旧 DB では `20261126010000` が退役した Preview、上流 Task、旧 DB ログ、[Arena](../architecture/workflow-runtime.md#旧-arena-の移行) と scheduler を除去する。続く `20261126020000` が存続テーブルの完全重複索引5本を削除し、同じキー・照合・順序の UNIQUE 索引を残す。`20261126030000` は [Run 観測](../concepts/kanban-board.md#canonical-イベントからの取得)用の部分索引を追加する。[退役](../../crates/db/migrations/20261126010000_retire_upstream_schema.sql)・[重複索引](../../crates/db/migrations/20261126020000_remove_duplicate_indexes.sql)・[観測索引](../../crates/db/migrations/20261126030000_board_run_observation_indexes.sql)
+通常起動と明示移行は同じ正規の migration 入口を使う。旧 DB では `20261126010000` が退役した Preview、上流 Task、旧 DB ログ、[Arena](../architecture/workflow-runtime.md#旧-arena-の移行) と scheduler を除去する。当時の `20261126020000` は完全重複索引5本を削除して同じキー・照合・順序の UNIQUE 索引を残した。現行スキーマの索引回帰は存続テーブルの4組を比較する。`20261126030000` は [Run 観測](../concepts/kanban-board.md#canonical-イベントからの取得)用の部分索引を追加する。[退役](../../crates/db/migrations/20261126010000_retire_upstream_schema.sql)・[重複索引](../../crates/db/migrations/20261126020000_remove_duplicate_indexes.sql)・[観測索引](../../crates/db/migrations/20261126030000_board_run_observation_indexes.sql)
 
 退役移行は外部キーで参照される表の必要な列だけを置き換え、参照元のない `node_executions` を再構築する。SQLite では表の削除で CASCADE と SET NULL が働くため、参照される表を残すことが有効データを守る。SQLx は外部キーの整合を確認した変更と適用台帳を同じトランザクションで確定する。[退役 SQL](../../crates/db/migrations/20261126010000_retire_upstream_schema.sql)・[台帳失敗の回帰](../../crates/db/tests/retire_upstream_schema.rs)
 
-1. 対象候補の `migrate_compat` をビルドし、認可済みの整合バックアップを隔離先に用意する。入力は退役移行 `20261126010000` の直前（`20261125110000`）までの移行が適用済みのスナップショットとし、そのコピーのパスを渡す。検証器は入力の適用台帳全体を移行後の `20261126010000` 未満の台帳と照合する。[台帳の照合](../../tests/schema-retirement/verify_snapshot.py)
+旧 upstream スキーマだけを検証する `verify_snapshot.py` は、固定 Workflow の表が残る当時の移行範囲を前提とする。旧手順を再現するには `20261210000000` より前の対応する migrator を使う。[比較対象リストと行指紋](../../tests/schema-retirement/verify_snapshot.py)
+
+1. 対応する `migrate_compat` をビルドし、認可済みの整合バックアップを隔離先に用意する。入力は退役移行 `20261126010000` の直前（`20261125110000`）までの移行が適用済みのスナップショットとし、そのコピーのパスを渡す。検証器は入力の適用台帳全体を移行後の `20261126010000` 未満の台帳と照合する。[台帳の照合](../../tests/schema-retirement/verify_snapshot.py)
 2. `python3 tests/schema-retirement/verify_snapshot.py --snapshot <隔離snapshot> --directory <空の隔離先> --migrator target/debug/migrate_compat` を実行する。スクリプトは snapshot のコピーと新規 DB の両方を移行し、schema・現行行の指紋・台帳・FK・整合性を照合する。
 3. `node scripts/dev-cargo.mjs test -p db --test retire_upstream_schema --test duplicate_indexes` で、台帳書込失敗後のロールバックと再適用、UNIQUE、FK と索引の利用を確認する。失敗時は旧版と一致するバックアップを保全し、適用済み台帳を手編集する前提で進めない。
 
@@ -266,7 +272,15 @@ built preview は実行中の backend に接続する frontend のビルド結�
 
 - 行指紋の比較には `status` が含まれる。入力に `awaiting_arena` があると、[規定どおりの `failed` への変換](../architecture/workflow-runtime.md#旧-arena-の移行)でも `current data changed: <テーブル名>` で検証器が失敗する。このメッセージだけではデータ破損を判定できない。隔離コピーの移行前後で、期待した状態変換とそれ以外の差分を確認する。[行指紋の照合](../../tests/schema-retirement/verify_snapshot.py)
 
-[スナップショット検証器](../../tests/schema-retirement/verify_snapshot.py)と[索引・移行テスト](../../crates/db/tests/duplicate_indexes.rs)は隔離データを検査する。稼働 DB の切替や長期負荷は別の確認を要する。
+### 固定 Workflow を含む DB の切替検証
+
+`20261210000000` の対象と切替条件は [固定 Workflow の退役](../architecture/workflow-runtime.md#切替条件と保全) を参照する。
+
+1. 保存済み公開と旧 writer の収束を旧版で照合し、現用 DB と対応する旧成果物の整合バックアップを作る。作業時は [バックアップと独立復元](server-container.md#整合backupと独立復元) の境界を守る。
+2. 直前の移行まで適用された代表データの隔離コピーと空 DB で、同じ候補の migrator を使う。FK と integrity、専用15表の消滅、通常履歴と公開記録、空 DB とアップグレード後の schema を比較する。切替条件の拒否時は旧版の所有者と公開状態を調べる。
+3. `node scripts/dev-cargo.mjs test -p db --test project_transfer workflow_retirement_preserves_project_package_and_publication` で、未収束の旧 writer と公開状態の拒否、終端結果・移送内容・公開記録の保持を確認する。[移送回帰](../../crates/db/tests/project_transfer.rs)
+
+これらの fixture は隔離データを検査する。実インスタンスの切替や長期負荷は別の確認を要する。
 
 ### 保存フィルター廃止を含む版への更新
 

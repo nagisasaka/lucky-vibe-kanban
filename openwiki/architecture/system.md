@@ -5,7 +5,7 @@ description: Web、ローカル実行基盤、永続化と起動回復の責任�
 tags: [architecture, startup, persistence, deployment]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-10T09:06:43.610Z
+    at: 2026-12-11T03:46:23.378Z
 sources:
   - id: openwiki-source-b50ba7975e31fb9a56845b2c
     resource: repo://crates/db/migrations/20261016000000_remove_project_chat.sql
@@ -49,7 +49,7 @@ sources:
     resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-08T09:20:55.371Z" }
+generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
 ---
 
 # システム境界と起動順序
@@ -71,7 +71,7 @@ flowchart LR
 
 `server` は HTTP・WebSocket と製品操作を受け、`server-access` は認証とメンバーを扱う。`Deployment` の実装である `LocalDeployment` は DB、Git、Workspace、実行 port などを組み立てる。`executors` は provider の通信を扱い、独立 host は実プロセスと監査を所有する。[server](../../crates/server/src/lib.rs)・[組立](../../crates/local-deployment/src/lib.rs)・[Agent Runtime](agent-runtime.md)
 
-`workflow` はグラフの契約を持ち、server と service の runtime は永続化と副作用を伴う進行を担当する。外部 MCP は製品操作を公開する。[Workflow](workflow-runtime.md)・[外部アクセス](../integrations/remote-access.md)
+[上位AI](../concepts/coordinating-ai.md) は公開 MCP の Issue、Workspace、Session、Run と Goal の操作を使って実行手順を組み立てる。OpenWiki の初期生成と全面再構成も通常の Codex Goal で動く。[外部アクセス](../integrations/remote-access.md)・[OpenWiki 保守](../operations/openwiki-maintenance.md)・[固定 Workflow の退役](workflow-runtime.md)
 
 SQLite は Board、実行の canonical 状態、確定 Change Manifest などを保持する。Git worktree、Native Audit、Repository Memory の作業用 journal やユーザーの共有成果物は別の寿命を持つ。DB のコピーだけでそれらを復元できると仮定しない。[記憶の境界](../concepts/repository-memory.md)・[サーバーのバックアップ](../operations/server-container.md)
 
@@ -106,8 +106,8 @@ Standalone の通常起動は主 Tokio ランタイムを一つ構築する。�
 1. Deployment 構築時に provider host を再照合する。
 2. 永続化された Agent Run command を再照合する。
 3. Setup watcher を起動し、永続化された setup launch gate を再照合する。
-4. orchestration の outbox・inbox・lease と Workflow Run を再照合する。
-5. OpenWiki の既存所有者と Run を照合し、継続中の Sync を再購読する。Integration の監視と Workflow 完了 watcher を起動する。
+4. OpenWiki の既存所有者と Run を照合し、継続中の保守 Run を再購読する。
+5. Standalone は自動マージの監視を起動する。
 
 旧 ExecutionProcess の孤児処理は、新しい Agent Run の生存中 host を誤判定し得るため、この回復には流用しない。Standalone とライブラリーの両入口を変更時に確認し、片方の monitor 配線を他方にもあると仮定しない。[embedded 起動](../../crates/server/src/startup.rs)・[standalone 起動](../../crates/server/src/main.rs)
 

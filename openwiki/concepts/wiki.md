@@ -5,7 +5,7 @@ description: 統合済み source に関する OpenWiki の知識と保守境界�
 tags: [wiki, repository-memory, openwiki]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T10:53:52.693Z
+    at: 2026-12-11T03:46:23.378Z
 sources:
   - id: openwiki-source-0545bff1ae2507a92137efaf
     resource: repo://crates/server/src/remote_mcp/repository_wiki.rs

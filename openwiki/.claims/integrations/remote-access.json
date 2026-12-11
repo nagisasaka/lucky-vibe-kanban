@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:5d376e8eae26c4b68adde480e1d8ccb223930e6c8a45c25dc389f35e13c494ed",
+  "pageVersion": "sha256:3d92fd2e33ca7ed68eac0f40406da5c9d7583a6d68a98a90acb42699309c2581",
   "claims": [
     {
       "id": "claim_53edfaf3816d4369a949c7b37c7abe6f",
@@ -67,7 +67,7 @@
           "version": "repo-lines-v1:sha256:901e4ea40018a81b3b240fecb2327f3f9f87afa60a581c365677dac57b7a9a26:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJmZDc5YjRiOWVjZDFjYjg5MTcxOGQ5ZmViNGQ1YzhiNmUxZDQ4YmE2ZmE4NWJkNTNkNjk4MGNhMWE1N2U5YjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM3NmQwYWVmZWQ2OTQ3ZTY5YmU4ZTYyNjRkNzI5YWQ1ZWQ5NWEyODI1MDdlNGIyMzAzNWQ4ZjRiZTM0YTE0YmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc3MDgwZGJhYTAwMmI3MmIxMzUwNmMyMDlmOGM3MTUwMWMyM2EzN2YzYWE1NDNlNjgwNjAzMGY1MjFmNTYwNjUifQ"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/runtime_write.rs#L488-L494",
+          "resource": "repo://crates/server/src/remote_mcp/runtime_write.rs#L518-L524",
           "version": "repo-lines-v1:sha256:c19f6f4f37b410a88fbaebb307132b3e93b445b5c993dab87f16ac6bc699c330:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTQzM2QwZWE5ZWNmMmYzOWM5YTUwNDA3Mzk1ZWU0MTE3MmZlNjgyYzljODg1YTM1MDhmNzViZGVlMTUxZWZmZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWY3NmM4YWJlYzdlYTRiODNlOWUxYWVlNzY0YzJlMzFlNzk3MDEzNDg1NjhkMGJlMmNhZmNlYjljOTMyMzViNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzEwYTczYTdkNTMxZWQzOTFmZThkNjI2ZjY0NWY2MWZlZDJjMDJiMTI5ZDEyOTg4YjVjOWE0N2I4YzJiZjM3NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzQzMDFkOWI3NmRjODNmNGNiMTM3MjVhZjAyODE4M2UxZDNlOGQwNDI4NjkxYjE4YmNmNjVjNDE1OGNlYWM1MyJ9"
         }
       ]
@@ -302,7 +302,7 @@
         },
         {
           "resource": "repo://crates/server/src/routes/local_remote.rs",
-          "version": "repo-file-v1:sha256:4a403d1849951d096992d7271d9d7660e673bef96c7c289348bfb614709dd5f2"
+          "version": "repo-file-v1:sha256:dcdc6c63470288f3771fd1aff20e2c2c0d1830353b97744f8c50e1ad3d1af885"
         }
       ]
     },
@@ -442,7 +442,7 @@
       "evidence": [
         {
           "resource": "repo://crates/executors/src/env.rs",
-          "version": "repo-file-v1:sha256:18baeb83a3db1d26a45638e7f59e56c6ae76e96979611a1bc16e7d075b7ddcfd"
+          "version": "repo-file-v1:sha256:48b313023d21e1b1636b60ba9c68df0b25cb0d1884e7e1e0bb5284196f381a19"
         },
         {
           "resource": "repo://crates/mcp/src/bin/lvk_mcp.rs#L55-L89",
@@ -474,25 +474,25 @@
         },
         {
           "resource": "repo://crates/server/src/routes/workspaces/archive.rs",
-          "version": "repo-file-v1:sha256:81692e68a3dd0dbcaf51ccdd0fbac62e52aeb5ab13d7985331e50642d6e5e32b"
+          "version": "repo-file-v1:sha256:87e19480d9fca70f3d423a3641d2dae64f07d5577e8b985b779e1d264e679a8b"
         }
       ]
     },
     {
       "id": "claim_219e0e9dfa994d91ad28640670ea1db1",
-      "statement": "Wiki設定編集のedit tokenは保存設定から得る。現在sourceの観測とRun固有の公開証拠はそれぞれget_wiki_statusとget_runで扱う。",
+      "statement": "Wiki 設定編集の edit token は保存設定から得る。現在 source の観測と Run 固有の公開証拠は、それぞれ get_wiki_status と get_run で扱う。",
       "evidence": [
         {
           "resource": "repo://crates/server/src/remote_mcp/repository_settings.rs#L98-L128",
           "version": "repo-lines-v1:sha256:f5caf60377ae915bf1c227e74681f3bd22d1738ff11456bf164eba874c00dd01:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwMzUzODM0MWFlYjRjNzQ4MDZiZDZiY2UyYTI1YjNjNjUxMGFlZjg4YzI0YjRhNWFiNWU1MDI0YjlkNTljZDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MDMyZTk2NGQwOTMyMzUxZTVkMTg1MjY5MjgxYjE3MWEzYTA5YjA4YjI4NmU2NjFlYTQ3MDMyM2M4MmViNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNkYTBjMmIyYzBjZTExODgxOTA0MzU1YzRiOWFiMDZiZWU3YTIxMjhhZWU1Mjc1MTVjYzQ1N2U0ZWJhMzgzMjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI1NTg3NzUyNGU2ZWU4M2NjODMzYmM5ZmE4M2I0ZDc4MGM1NDQ0OWYzZjkyMTNkM2I5MDZjZjgxYWZjNGQwZmMifQ"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/repository_wiki.rs#L187-L218",
-          "version": "repo-lines-v1:sha256:d0d8622fb7ac081080ab3556ad4fce2996c2ffffa6bcea982fed07f78145bb24:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1NDI1NzY2MGEyMDUyNTY4MDdkM2VhMTc2YWExMTgwMjgzZWEwZTJjMzM2ZTRhYmViYTNmOGIxMjljZTdiYjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0NTk4NGIxN2ZhOTVkNjdiNGZjYjljMzRhMGIxMDdiZmM4ODVkNjZjMWQ1Zjg3NDY5MTBiNDYwNDk1MDIzYjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQzY2U5YmNjYjA0N2NkOWViZTU3YzM3ZTQwOGQ1MTdhN2I1ZGY1MGVhZGIyZTZlYzBhYzJiMGMxMzI1ODhjZTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU5NmY4Y2IwODNmYTgwMGE0ZGNkMjk2OTcyMmQ3YjkyNjg2YWRkOWViZTM2NTU0OTJmYTY3MmIxYTdjZWQyNDIifQ"
+          "resource": "repo://crates/server/src/remote_mcp/repository_wiki.rs#L187-L198",
+          "version": "repo-lines-v1:sha256:e1febc0badf1a6c40b08461bd43d926a357104b7a0a86134f2701dc1ffdda9c0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1NDI1NzY2MGEyMDUyNTY4MDdkM2VhMTc2YWExMTgwMjgzZWEwZTJjMzM2ZTRhYmViYTNmOGIxMjljZTdiYjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQzY2U5YmNjYjA0N2NkOWViZTU3YzM3ZTQwOGQ1MTdhN2I1ZGY1MGVhZGIyZTZlYzBhYzJiMGMxMzI1ODhjZTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY2Y2VlNTgxOThhYTEzMWE5MWFiZmVjYjNiZjdmYjM3NTk5NjYzMmZkMWY4M2JlZTRhYzc4NjRlZWU4OWFjMDEifQ"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/repository_wiki.rs#L284-L309",
-          "version": "repo-lines-v1:sha256:f93295e53dd4bbf63c1df136c1b2fb1b7b5f489952b1b57ae1b163604e06d930:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhMGEzYjE4MTc3YWZhMDU5ZjU0MzQzZWEyYzQ1NTBiMTBmODE0NDBlNTk0MmUyN2UyNDdiMmFlYzBmYmFiNTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjliNjA1M2UzMWU0Yzk0MTBlYTk3ZmVlMTdmZmQ0YTcyMjI4MTVkNTNlNjA0NmU0ZDYzYTI1NjkyZTJjOGI0MzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM2NGJjMzg4MTI4MmVjYWQ4ZGI2ODkyMDhlNzg4MDVjMTZhNDU0ZTdmZDJlYTg4OTFhODdkNDU0MDE5NjdmMTIifQ"
+          "resource": "repo://crates/server/src/remote_mcp/repository_wiki.rs#L287-L306",
+          "version": "repo-lines-v1:sha256:686ade303d4c41ee28cb7df60338ce8873eef1e4c598c29132bd4381171c2a88:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc5NDU5NjM1MzlmNGU5ZWU1MWI2MDVlZGM2MjMyNDhiNTRmOWM1MGUwNDI2MWM5OTliYTJhZTU2OTc4MDVhMGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM2NGNkZTNmZmEyNWRhNGQ2MjdlYjZjMzUwNjI0ZTFiZTI3ZTcyNmY4MDQyODAwNjQ1NTFkYjlhYzQ2OWZmOGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyMWYwMjJkZjAwNDAxMWUwYjQ5MGEyYTZjOTRkNzg1ZWI1OTZkOTU0MzIxYzBmNWEwNGJkZGIzYzMzZDQ4NGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjliMWM2MWI4ZTIyN2U1ZGJkNDZhZmQ3M2NjYTg1ZmNjZmFiNGI4NWIxZTkyNTQzNjg1N2U0MjRhODdlOWE3NTcifQ"
         }
       ]
     },
@@ -509,7 +509,7 @@
           "version": "repo-lines-v1:sha256:2cd445ddf49a49542cd0201123d41db7ab18ccece7fc4512fd91839250be49e7:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3ODA4N2QyMTk1MzMxYWFhZDgzNTFmNWRmNzIzYTk4ZmFhMjM0OTA2YmZlZWZiZmIxMWZiYzUzNWE1ZDdiMWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjljNmZmZWY4YjFkNGI2NDYwMzU1OWRlYmRiNDA2MTNmNzUzOThiZGRmOGEwYjRlMmUwMDRkMTU3MjI0MmY2ZTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE0MDA4MDIxZjQ3YWYxZTIwNWYxYmZkNzNmYjJjYmQ4NTE2NTdkYTczODc0ZTcyZjUxMWZkNGI4ZDVjM2I0OWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVhOGY5YmQ1NTgwNzdkZTMwMWU0ZGJhZDJiNGY4NjdkN2QzODM5MTU1NTA4ZWY4OWU1MWZjODhjZDQzNDdjMjkifQ"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/tests.rs#L2081-L2097",
+          "resource": "repo://crates/server/src/remote_mcp/tests.rs#L2091-L2107",
           "version": "repo-lines-v1:sha256:b3b13a9362e9bf5bf66b6388b2d1362a0ba8019394048435e1e7b0a0effde13c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRlNWQwYWJiNTVmNzgwNjJmN2E2MTQwYzMxNzE1ZTBlNzhjNzRhZTRjMzQyOTNjN2E3NGYzMTEyNmZjOWVlMTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlmNTViY2IyMmI0NDVlYTE3YWM4MzYwZmQwNWNlZWE5MDE1NDIxMDU5ODJjYjU3NjE2YzE1ZjViMTlmZWEwZTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY4MTk1MjU5YjFiZGNjOTI2MjJiMzRjMTJkZmI3MzI3NDAyYzk1MzY3MmYzNTEwMGNkM2Y2ZmU3ZDIyZWNiZTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJmZjZmZWZhMWUwYmI5YjRhN2NhYjE4MzE4OTFlMmMzMmM4ZTM4ZWQyNWU5MTgzYTcyNTUxMjkwNjU3MzdmN2IifQ"
         }
       ]
@@ -659,10 +659,28 @@
           "version": "repo-lines-v1:sha256:5d4c03c59e9535b17ca75cd35b579f5e485ad157de952aa725c6ea881136d309:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZmYWFjNGVlYjQ2NTIwOTRlZTg1NDNkNjg4NmNhNjZkZDUyMDYyYzQxOTU3N2YxNjc0NTlkOTcxZDQ2YTJlZDkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZmNTAyODMwNjJkZDAwYWQ3MmU2YmFhYjJhMDgxNmMzYWY5NGRiNTA1YTRiYmU3MGQ1OWIxMTQ4MzIzMWIwM2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJmODMxMTQ0YjQxZWYxOTUxOWU3ZWJjYzUzYzZkZWE0MTQ4NTBjODA3OTE2MGE3OGY2NmZmMmJjNTNhOWMzNTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEyMDlmNGQwNDVhZDllM2VlNTMyZWYwMWUxMDI1YjRhNDNhNjQ1YmU1YmNkNWY3MTJlMTI3ZGQ1ZjZlZWY1NDkifQ"
         }
       ]
+    },
+    {
+      "id": "claim_c87045636e4c4d3fac3800acd8790318",
+      "statement": "固定 preset の起動 UI と専用実行基盤は退役し、複数工程の作業には通常の Issue、Workspace、Session、Run、Goal の操作を使う。",
+      "evidence": [
+        {
+          "resource": "repo://README.md#L1-L8",
+          "version": "repo-lines-v1:sha256:56f910604b2974418078951bc8c2cdbc4b403196051a026b643d4963782ef8ca:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDRlZmI3MzQ2NjhmM2VjNzkwOTIxYzUwYTFjYmQwMDUyYTI2OTQzYjMyMTc3NjMyZGRhNTdhNWUzYjk0NTQ4ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDhkY2M0MWExNDE0MGYwNmVhZTFhNGJhYWE3OWJmOGY1ZTJiZDAzMzc2MTNiNWZkMzU3NjgwZDRkMjczMDg1ZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMmVhYTU1MTUwMTQwYWIzYjExYTc3NTIwMmM4NDk3MWI2ZDljNDZkOTg1MjE4MmYxNTY2ZDJkNjUyOTBiZTRmNyJ9"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/mod.rs#L72-L117",
+          "version": "repo-lines-v1:sha256:085eb3605e80b3260d2dd07177411ae64f7158a80f128a4df1e41d91e775511e:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxZmRiOWZmNmE4MTJkYjIzNDU3NzQ3NTI5YjZkYTViMDYyYjBmNzc2ZmQ2YzdhNGU0N2FiYTM2Yjk5OGZhMGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUyZmNkNjQ3ZjcyNzE2Mjg2ZDU5ZDRmNWUzNzczZTdiNTdmMjZhMjczYjdhNzFlNmE5YzA3MGMwYzZiMzRjOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjczOWY3NzlhODYzZDFjNGIxZjNjMjJiMTliNTRhMzRhNjlhZjJkMDUzY2UxOTVjZjE5ZTEwN2I5ZDFmOTYxNjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJlNTQ0NWIzOTdkZDYzYmRlYzgyZjdlM2ZhNDkyNDE2OGI4ZjVhMzUzNzkzYmRjYTA5Njk3Y2I1MjgxMDQ0YjkifQ"
+        },
+        {
+          "resource": "repo://docs/changes/2026-12-11-LOCAL-648-26613678.md#L7-L28",
+          "version": "repo-lines-v1:sha256:5e3d5d72a227de80ace1013eecc79c0dfb1e40a0b180c2bed31ee246f654b037:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwMzA2ZjRjYTVkMzUwMjZjOGVlNzlhMDE4NmRmZTZmNWQ2ZWQwNjkxOWY3NmNjY2E2YjYwNjNmMGQ1ZTY4MGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4NjhkM2M1N2NlNjg2ODAyYTYwNTgyMDcwY2U0YTE0YmE4N2ViOWUyM2M5ZmM3NWFiOTAwMDg2M2VmOWJhOGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiOWQ0MDk3ODllNmNkZGRmNzllMDlkOTU5ZjU2MGMyODg0Y2U4YWY5YTY0MTc1NTY2MTljZjlhMmM4MTg1MDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjczYzRkYjk5ZDM1ZjQxZmRkYmQwZWYwNzA1ZTdmYWE2ZTExNzg4ZGMyMTI4MmJhOWRmYjBhZDc5YzQ5OTdjOTIifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-10T17:39:59.454Z"
+    "at": "2026-12-11T03:46:23.378Z"
   }
 }

@@ -5,7 +5,7 @@ description: 仕事の流れを可視化して管理する方法。
 tags: [kanban, workflow]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-12-11T03:46:23.378Z
 sources:
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md

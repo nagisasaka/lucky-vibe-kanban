@@ -1,35 +1,7 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b59d565740568b17fb2820e2c8e2f1a7910ed98ce9ad1e76e3fe53d78164bd1c",
+  "pageVersion": "sha256:baa9e03745aefb1a82e06835b3fa89d960965f417869d72a8373601531ccc9d1",
   "claims": [
-    {
-      "id": "claim_8f3baa2d5c424f07955e407c8bc147b2",
-      "statement": "Workflow planner は pending node の依存関係を評価し、wait_for_all の合流では全入力の成功を待つ。",
-      "evidence": [
-        {
-          "resource": "repo://crates/workflow/src/planner.rs#L160-L199",
-          "version": "repo-lines-v1:sha256:607d2d79d9b1804c1869f620f49d6c88be317ec1a5cc5e2286122d257a349ef6:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE0ZjgyYmEyMDg4ODc4YWI3MWE5YzUwNGRhOTVlNzFmMWZmZTFjNzY5YjY1MGZjMTM2M2I4Mjk3MDY0YjY0YWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJkNmE5YWE3MDc3NThhNDM2NmMxMmZjMzIzZjcyODM3ZGU3OTA4NDk5YjhjMDc4MzM2ODNkYjMzZDcwMTAzOGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBjMGMzNmQ2OGU0Mzk4NGFkODZlOTBkNGIwMjlkNTgwMjI2YTZiYmIwYTUxNTVmYTZlZWI1MzkwNTYwZDhiOTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM5YTM1MDJlMWQyZTczZTBlYzYxZWM1ZWQ3MWFiM2E1NDZlNzgwYTRlZDliNDczNzQ0ODc0ODQ1NDY5OTM3MjUifQ"
-        },
-        {
-          "resource": "repo://crates/workflow/src/planner.rs#L56-L85",
-          "version": "repo-lines-v1:sha256:3a3c25e37df2c9ab910a0e7b41c1d68c219468b4e908ff37381dcafe4b972151:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0NzY3Zjk5MWMxMzNiMDE4NjcxYWFlYzNhMzk4MWZkMjVhNDVkYjg3NGJiZjYzMjUwMDI2ZTYxMDEwNjA1ODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNhZDUzOTM1MmVmOTkyYWUxMDNkODViOWJlN2YzN2MxNTUzNTc3MjVmMWIyZGI0ODcwNWRlODA1ODZkZWM2M2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhmMDcxOTZlMDdlOTIwYjcyNTBlODczYWRjOTEwMjJjN2E0YWM0ZGFjNDE5MTEyZmYxM2I0N2NlNzQ2YmQ3OGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdkNzZmNzQxMTBkODc4NWJjNTQ1ZGVmNTNhNTNkMzQ0YWZiMTMzNjBmMDE4NTA3MjdlZDA2YjQ0NGQ1YTViMGUifQ"
-        }
-      ]
-    },
-    {
-      "id": "claim_8639f2445a6a4ffb893e5592ca52a31a",
-      "statement": "Workflow の回復は接続不能を子 Agent Run の終端とみなさず、子の状態を照合する。",
-      "evidence": [
-        {
-          "resource": "repo://crates/server/src/workflow_runtime/runner.rs#L275-L280",
-          "version": "repo-lines-v1:sha256:1aa514920f384f5f9d0b28d55238f251d10ffc54b19229a5691c4da8ab4fd016:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTk5MTk1MWE0ZDRjNzRjNDhmYzBjOThiYzUyMzY0ZTVjMTgxNGUwOWQ3OGUxNjllYWFjM2UxMmQ1ZDFhMGUxMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTlkMTQyNGEwNjA3MDVhMThjZGNiNDZlMzUxNTgxYWE2NzVjZWIxYTc5NjNiYzFjZDIzNThiYzViZjRiZWQyNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTllNzYzNTVjZjExOTk0ODBjM2Y5OTgzNmIxNDg2Yzg0MWQ4OTFmYWFkOTA0YzYwOGUwOTMwMjJkMzc1N2FlZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWJjNjBjMDdjYjAzMjVhYzI4ODk2OGI2NmI4YTA4YzYwNmY5YTUyMTU2NDg1NGU5MjY3ZDgzNTg3ODBkMDRiYiJ9"
-        },
-        {
-          "resource": "repo://crates/server/src/workflow_runtime/runner.rs#L419-L443",
-          "version": "repo-lines-v1:sha256:cc0a7ac1452b92e9bc1d4828415210f9b847dd5299a56e0e28606bf77cb77cff:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0ZDg3YTA2MDBkMDZmZWZkZWI0OWYxODBkOTkyYjk4YTk0ZGZlOWQxNzJmMzJmMTViMzViMTU0MDQ2ZjNhN2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc5YmE0ZGZmZTY0MmFlNjIyMGIwNjU2ZDBmYjY4YWI1NTZhNDdlMzQ2NTc5YTk3MjgzZGY4MjFmNzkwY2ZjNmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ0NTMyOTdjNTljNmQxZjJmN2NiYzAzZDVkNGVlNDdhM2Y0ZGY0ZDdjNzMyYzk2NmFkYTgxNzcwMjQ5ZDgxNWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ2OWE3ZWQ2YTVmZTFmYTlhN2FhMTM4YzUxZTcwNDE2NGE5NmM5ZWUyN2U0NGE1ZmU3MmFmOTA5NmQ1YzJmZTUifQ"
-        }
-      ]
-    },
     {
       "id": "claim_629bd2ed4da04a1bb9215d89486affb1",
       "statement": "Arena の退役により専用 orchestration を削除し、Workflow Run、Workflow Attempt、NodeExecution の各テーブルの awaiting_arena を failed に変換する。Agent Run と canonical event は保持する。",
@@ -40,27 +12,37 @@
         },
         {
           "resource": "repo://crates/db/tests/retire_upstream_schema.rs",
-          "version": "repo-file-v1:sha256:6ef33c75eb666cbae9fed85c57692a517f884ece17981af850d1b1893dc4828d"
+          "version": "repo-file-v1:sha256:1d984c96a6f3b59c67f9bb1f385f80d20c6536bc4ac8c9f918e77c8cb00e4923"
         }
       ]
     },
     {
-      "id": "claim_c0b4228000b14959bf541c35a7b8da90",
-      "statement": "Workflow の outbox は Create 配送時に親状態を再確認し、取消済みの実行で子の作成を進めない。",
+      "id": "claim_577a5c4327684831b97fecf4d704bba7",
+      "statement": "追加 migration 20261210000000 は旧 writer と未収束の公開を検査し、専用6表と orchestration 専用9表を退役させる。",
       "evidence": [
         {
-          "resource": "repo://crates/services/src/services/orchestration.rs",
-          "version": "repo-file-v1:sha256:7a53a2d19140a4de2b3012260dc9b7781bb5772d7600c0a76a6c638a68d531a9"
+          "resource": "repo://crates/db/migrations/20261210000000_retire_fixed_workflows.sql#L1-L33",
+          "version": "repo-lines-v1:sha256:4ec5923997eef0852823b5117e6ad8b0d30dc59e980622a949a72ecbf1355153:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1NjBmMGY0MGY5YTVhZjA5MmE1NzQwNjJiMDE1MTAxNmVlN2ZiZDFjMjcyNmRiZTA5Zjk1NzVmMTkwMjhhN2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwMGI5Zjg4NWFlN2EyM2M5MTdkZmU3OGNmYjQ0NmVhMzhjYjAyZTJjM2I2NmZiZWExNTk2N2I4NGFlYzRkYWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkY2RiZDg4YzI5MDNmY2YxMjU5MDc1NjM5NzI1OTA1MTdjY2YyNmIyNmViMTE4MjIzNTVjZDY3ZDdlOTJiMjQifQ"
         },
         {
-          "resource": "repo://crates/services/src/services/orchestration_dispatch_tests.rs",
-          "version": "repo-file-v1:sha256:2383d892f9cddd999a18c4c8ea85175921e78e962766ba88b0d6cf9fd0dcdbd6"
+          "resource": "repo://crates/db/migrations/20261210000000_retire_fixed_workflows.sql#L98-L114",
+          "version": "repo-lines-v1:sha256:6d1ea3e709d4c28d55c39fb47086bce9c19fab07b116949bdd6e9a502c9dd3b8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZiNmVjMTA0MGFiNTY5NTA4M2RiMWQwNWE4NDFiNWM1MGMzYjZkMTJiODkwMTUxOWRjMWEzYTQ0NTBkNWVkOWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1NzM1MjQ2OWRmODgzZWRjYzI0NjUxMTViMTRlZDAwZTlkMzUwNjVjNzY5NzE4MjE0YTYxNDVlOTJjZjg4M2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlkNjcxMTk2YTZkNmMzZmY0MDhkYTNhMjMzYzJmYzAwMmRiYjBiYWIwODRiOGQwMWNhYzNlYWJjNWRlZGFhZmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_f979b44885934837bafa671894159bd2",
+      "statement": "旧 OpenWiki 所有者の保存済み結果や確認できる終端失敗を保持し、旧親 Workflow Run ID は解消する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261210000000_retire_fixed_workflows.sql#L72-L96",
+          "version": "repo-lines-v1:sha256:f88213a3cf8de4226b6816c9239dc1b391f939c0e2a7c6dd041406a90105c1b5:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI5NDlmNzE2YTM1NWZmNmViNzJkMWUzNzk2NjZjNjM2MjI5Y2NlYWM0NmI4YWM4NTc4ZTM4OTg0NzhkYzFlZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxNjE0ZjYyNTYyYTY3MzAyM2Q1YmY1N2Q5M2M0NDMyZjkyYzM3OGQwM2ZhYmUwYjZkMzhlYjM0Y2Y1ZDcxZDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg0NDRiYTg4N2NkMmMwZTMzNTI4ODQ5NGYxMTEzMWE2YjIzMWIyZmFlZjA1MGJmMmUwOTBlYmEwODQ0YmZiM2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA2NmFiZDA0NDg0OGFlOTQ5MjU1YzFhYTI5NTcwNzMzMjNhOWM1ZDdlMzJmYWY0ZmViNGRkMWNkYWVhNmM4ZWUifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-07T10:53:52.693Z"
+    "at": "2026-12-11T03:46:23.378Z"
   }
 }

@@ -5,7 +5,7 @@ description: Agent Run の監査、投影、プロセス回収と回復の責任
 tags: [agent-runtime, audit, persistence, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T10:53:52.693Z
+    at: 2026-12-11T03:46:23.378Z
 sources:
   - id: openwiki-source-cf8b58730bbd6b4986a47c09
     resource: repo://crates/db/migrations/20261027010000_unstarted_reservation_terminal.sql
@@ -41,7 +41,7 @@ sources:
     resource: repo://crates/utils/src/process/owned_group.rs
   - id: openwiki-source-630402d061002575990cdcf9
     resource: repo://tests/review-mode/review.spec.ts
-generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
+generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
 ---
 
 # Agent Runtime の起動・観測・回復
@@ -50,7 +50,7 @@ Agent Runtime は [Session 内の Agent Run](../concepts/session-and-agent-run.m
 
 ## 再起動時の入口
 
-サーバーは永続化されたプロセスの所有者を再接続で調べてから、直接実行コマンドを照合する。次に Setup 待機、オーケストレーションの配送と lease、Workflow の順に回復し、製品固有の監視を起動する。起動時に画面やメモリ上の監視がない場合は、所有者の登録と再接続結果から調べる。[起動時の順序](../../crates/server/src/main.rs)
+サーバーは永続化されたプロセスの所有者を再接続で調べてから、直接実行コマンドを照合する。次に Setup 待機を照合し、既存の OpenWiki 保守 Run を確認してから自動マージの監視を起動する。起動時に画面やメモリ上の監視がない場合は、所有者の登録と再接続結果から調べる。[起動時の順序](../../crates/server/src/main.rs)
 
 ## 起動と所有者
 
