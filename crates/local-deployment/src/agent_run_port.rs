@@ -971,7 +971,7 @@ impl LocalAgentRunPort {
                 openwiki_maintenance = true;
                 let skill = services::services::openwiki::OpenWikiAdapter::packaged_skill_path()
                     .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
-                memory_instructions.push(format!("コード検証後、最初のopenwiki_beginより前にauto_merge_action prepare_wiki(expected_commit=コード検証SHA)を実行する。{} の手順と凍結した openwiki/INSTRUCTIONS.md に従い、同じ候補branchでWiki成果物をcommitする。公開要求にはコード検証SHAとWiki作業結果SHAを渡す。hostがwriter終了後に検証済みコードへ許可Wiki成果物を反映して公開する。", skill.display()));
+                memory_instructions.push(format!("コード検証後、最初のopenwiki_beginより前にauto_merge_action prepare_wiki(expected_commit=コード検証SHA)を実行する。準備後のコード基点は固定される。コード修正は新しいAuto-mergeで行う。{} の手順と凍結した openwiki/INSTRUCTIONS.md に従い、同じ候補branchでWiki成果物をcommitする。公開要求にはコード検証SHAとWiki作業結果SHAを渡す。hostがwriter終了後に検証済みコードへ許可Wiki成果物を反映して公開する。", skill.display()));
             }
         }
         let source_completion_allowed = !workspace.is_execution_only()

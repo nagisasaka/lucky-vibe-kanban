@@ -535,7 +535,15 @@ mod tests {
         assert!(proof.validate().is_err());
         feed(&mut proof, tmp.path(), finish(id)).unwrap();
         proof.validate().unwrap();
-        let prompt = super::super::OpenWikiAdapter::sync_prompt(tmp.path(), "ja", "frozen scope");
+        let skill = tmp
+            .path()
+            .join("installed package/integrations/openwiki/SKILL.md");
+        let prompt =
+            super::super::OpenWikiAdapter::sync_prompt(tmp.path(), &skill, "ja", "frozen scope");
+        assert!(prompt.contains(&format!(
+            "Read the packaged OpenWiki Skill at {}",
+            skill.display()
+        )));
         assert!(prompt.contains("force=true"));
         assert!(prompt.contains("empty plan"));
         assert!(!prompt.contains("A begin status=noop is successful"));

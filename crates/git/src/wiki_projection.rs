@@ -56,16 +56,18 @@ impl GitService {
     ) -> Result<String, GitServiceError> {
         let repo = self.open_repo(root)?;
         let parent = repo.find_commit(Oid::from_str(base)?)?;
-        let head = repo.head()?.peel_to_commit()?;
         if repo.state() != RepositoryState::Clean || repo.index()?.has_conflicts() {
             return Err(GitServiceError::InvalidRepository(
                 "Unfinished Git operation during Wiki projection".into(),
             ));
         }
-        if let Some(writer) = result {
-            self.require_wiki_output_commit(root, writer)?;
-        }
-        if parent.id() != head.id() && !repo.graph_descendant_of(head.id(), parent.id())? {
+        let writer = if let Some(sha) = result {
+            self.require_wiki_output_commit(root, sha)?;
+            repo.find_commit(Oid::from_str(sha)?)?
+        } else {
+            repo.head()?.peel_to_commit()?
+        };
+        if parent.id() != writer.id() && !repo.graph_descendant_of(writer.id(), parent.id())? {
             return Err(GitServiceError::InvalidRepository(
                 "Wiki writer lost its fixed base".into(),
             ));
@@ -79,7 +81,7 @@ impl GitService {
         let git = GitCli::new();
         let index = |args: &[&str]| git.git_with_env(root, args, &env);
         let output_tree = if result.is_some() {
-            head.tree_id()
+            writer.tree_id()
         } else {
             // Seed tracking from the real index so an already staged addition or
             // deletion is handled just as it is by Git. Only read working files in scope.
@@ -151,20 +153,36 @@ impl GitService {
             WIKI,
             EXCLUDE_INSTRUCTIONS,
         ])?;
-        let projected = repo.find_tree(Oid::from_str(index(&["write-tree"])?.trim())?)?;
-        if projected.id() == parent.tree_id() {
+        let projected = index(&["write-tree"])?;
+        if projected.trim() == parent.tree_id().to_string() {
             return Ok(base.into());
         }
-        let (author, committer) = self.commit_signatures(root, false)?;
-        let commit = repo.commit(
-            None,
-            &author.expect("new commits require an author"),
-            &committer,
-            message,
-            &projected,
-            &[&parent],
+        self.require_commit_identity(root, false)?;
+        // commit-tree requires an explicit signing flag even with commit.gpgSign enabled.
+        let signing = git.git(
+            root,
+            [
+                "config",
+                "--type=bool",
+                "--default=false",
+                "--get",
+                "commit.gpgSign",
+            ],
         )?;
-        Ok(commit.to_string())
+        let mut args = vec![
+            "-c",
+            "user.useConfigOnly=true",
+            "commit-tree",
+            projected.trim(),
+            "-p",
+            base,
+            "-m",
+            message,
+        ];
+        if signing.trim() == "true" {
+            args.push("-S");
+        }
+        Ok(git.git(root, args)?.trim().to_owned())
     }
 }
 
@@ -176,6 +194,72 @@ mod tests {
 
     fn git(root: &Path, args: &[&str]) -> String {
         GitCli::new().git(root, args).unwrap().trim().to_string()
+    }
+
+    #[test]
+    fn projection_honors_git_signing_for_both_writer_modes() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("repo");
+        let key = temp.path().join("fixture-key");
+        assert!(
+            std::process::Command::new("ssh-keygen")
+                .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+                .arg(&key)
+                .status()
+                .unwrap()
+                .success()
+        );
+        fs::create_dir_all(root.join("openwiki")).unwrap();
+        let root = root.as_path();
+        git(root, &["init"]);
+        git(root, &["config", "user.name", "Fixture"]);
+        git(root, &["config", "user.email", "fixture@example.invalid"]);
+        git(root, &["config", "commit.gpgSign", "false"]);
+        git(root, &["commit", "--allow-empty", "-m", "base"]);
+        let base = git(root, &["rev-parse", "HEAD"]);
+        fs::write(root.join("openwiki/index.md"), "new").unwrap();
+        git(root, &["add", "openwiki"]);
+        git(root, &["commit", "-m", "writer"]);
+        let writer = git(root, &["rev-parse", "HEAD"]);
+        let service = GitService::new();
+        let unsigned = service
+            .project_wiki_commit(root, &base, Some(&writer), "wiki")
+            .unwrap();
+        assert!(!git(root, &["cat-file", "-p", &unsigned]).contains("\ngpgsig "));
+        let signers = temp.path().join("allowed-signers");
+        fs::write(
+            &signers,
+            format!(
+                "fixture@example.invalid {}",
+                fs::read_to_string(key.with_extension("pub")).unwrap()
+            ),
+        )
+        .unwrap();
+        git(root, &["config", "gpg.format", "ssh"]);
+        git(root, &["config", "user.signingKey", key.to_str().unwrap()]);
+        git(
+            root,
+            &[
+                "config",
+                "gpg.ssh.allowedSignersFile",
+                signers.to_str().unwrap(),
+            ],
+        );
+        git(root, &["config", "commit.gpgSign", "true"]);
+        for result in [Some(writer.as_str()), None] {
+            let signed = service
+                .project_wiki_commit(root, &base, result, "wiki")
+                .unwrap();
+            git(root, &["verify-commit", &signed]);
+            assert_eq!(git(root, &["rev-parse", &format!("{signed}^")]), base);
+        }
+        git(root, &["config", "user.signingKey", "missing-key"]);
+        assert!(
+            service
+                .project_wiki_commit(root, &base, Some(&writer), "wiki")
+                .is_err()
+        );
+        assert_eq!(git(root, &["rev-parse", "HEAD"]), writer);
     }
 
     #[test]

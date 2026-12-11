@@ -224,9 +224,11 @@ impl GitService {
             verified_result,
             managed_worktrees,
             run_id,
+            || Ok(()),
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn promote_exact_guarded(
         &self,
         guard: &GitPublicationGuard,
@@ -235,6 +237,7 @@ impl GitService {
         verified_result: &str,
         managed_worktrees: &[PathBuf],
         run_id: &str,
+        before_write: impl FnOnce() -> Result<(), GitServiceError>,
     ) -> Result<(), GitServiceError> {
         self.promote_exact_inner(
             &guard.root,
@@ -243,6 +246,7 @@ impl GitService {
             verified_result,
             managed_worktrees,
             run_id,
+            before_write,
             || Ok(()),
         )
     }
@@ -256,6 +260,7 @@ impl GitService {
         verified_result: &str,
         managed_worktrees: &[PathBuf],
         run_id: &str,
+        before_write: impl FnOnce() -> Result<(), GitServiceError>,
         after_checkout: impl FnOnce() -> Result<(), GitServiceError>,
     ) -> Result<(), GitServiceError> {
         if !target_ref.starts_with("refs/heads/")
@@ -321,6 +326,10 @@ impl GitService {
                     "Target checkout switched branches".into(),
                 ));
             }
+        }
+        // Persist caller intent only once admission succeeds, immediately before the first write.
+        before_write()?;
+        for path in &checked_out {
             // The existing CLI boundary updates files AND index. A crash before ref commit
             // can leave B with R's files: durable caller intent must detect that
             // and require recovery, never reset user edits or claim success.
@@ -498,6 +507,7 @@ mod tests {
             &result,
             std::slice::from_ref(&root),
             "crash",
+            || Ok(()),
             || {
                 Err(GitServiceError::IoError(std::io::Error::other(
                     "injected after checkout",
@@ -622,6 +632,7 @@ mod tests {
                 &result,
                 paths,
                 "interrupted-checkout",
+                || Ok(()),
                 || Err(GitServiceError::IoError(std::io::Error::other("crash"))),
             )
             .unwrap_err();

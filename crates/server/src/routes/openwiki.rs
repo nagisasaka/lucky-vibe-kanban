@@ -584,7 +584,7 @@ async fn prepare_run(
             let (digest, hints) = services::services::openwiki::sync_input::prepare(
                 store, repo.id, workspace.id, &source, &branch, &events, &state.active_sync_scope,
             )?;
-            (OpenWikiAdapter::sync_prompt(&root, &state.output_language, &hints), Some(digest))
+            (OpenWikiAdapter::sync_prompt(&root, &skill_path, &state.output_language, &hints), Some(digest))
         }
         operation => (OpenWikiAdapter::generation_objective(
             &root, &source, &state.output_language, operation == RepositoryWikiOperation::Rebuild,

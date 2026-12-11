@@ -50,6 +50,16 @@ impl SnapshotReader {
         })
     }
 
+    pub fn optional_entry(&self, path: &str) -> Result<Option<SnapshotEntry>, GitServiceError> {
+        match self.entry(path) {
+            Ok(entry) => Ok(Some(entry)),
+            Err(GitServiceError::Git(error)) if error.code() == git2::ErrorCode::NotFound => {
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     /// Only tree objects are read. Symlinks and gitlinks are returned, never followed.
     pub fn entries(&self) -> Result<Vec<SnapshotEntry>, GitServiceError> {
         let tree = self.repo.find_tree(self.tree)?;
