@@ -1957,6 +1957,8 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         assert!(publishes("decide_approval") && !publishes("auto_merge_action"));
         assert!(publishes("query_repository"));
         let definitions: Vec<_> = [
+            "create_issue",
+            "diff_issue_versions",
             "update_issue",
             "update_issue_version",
             "set_issue_status",

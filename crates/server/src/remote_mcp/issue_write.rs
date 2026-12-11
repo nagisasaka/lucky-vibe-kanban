@@ -1,7 +1,12 @@
 //! Ordinary Issue mutations, separate from execution. Domain writes reuse the
 //! local Board services; the remote boundary owns scope and request receipts.
+use std::collections::HashSet;
+
 use anyhow::ensure;
-use api_types::issue::{CreateIssueRequest, UpdateIssueRequest};
+use api_types::{
+    issue::{CreateIssueRequest, UpdateIssueRequest},
+    issue_relationship::{CreateIssueRelationshipRequest, IssueRelationshipType},
+};
 use rmcp::model::Tool;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -39,6 +44,9 @@ struct CreateArgs {
     tag_ids: Vec<Uuid>,
     /// Optional parent in the same Project; does not start implementation.
     parent_issue_id: Option<Uuid>,
+    /// IDs of Issues to link as Related when creating the Issue. Candidates can be found using search_issues.
+    #[serde(default)]
+    related_issue_ids: Vec<Uuid>,
 }
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -86,7 +94,7 @@ pub(super) fn tools() -> Vec<Tool> {
     let mut tools = vec![
         definition::<CreateArgs>(
             "create_issue",
-            "Create an Issue with an explicit status_id from the Project. Choose TODO for candidates or investigation and Ready for agreed implementation. Creating an Issue alone does not start a Run. Optional parent_issue_id creates a subissue in the same Project. Read get_issue to verify its parent. Success includes the Issue UUID and simple_id. Use one stable request_id and inspect get_operation after a lost response.",
+            "Create an Issue with an explicit status_id from the Project and optionally link Related Issues with related_issue_ids. Choose TODO for candidates or investigation and Ready for agreed implementation. Creating an Issue alone does not start a Run. Optional parent_issue_id creates a subissue in the same Project. Read get_issue to verify its parent. Success includes the Issue UUID and simple_id. Use one stable request_id and inspect get_operation after a lost response.",
         ),
         definition::<UpdateArgs>(
             "update_issue",
@@ -296,15 +304,40 @@ pub(super) async fn call(
                 if let Err(error) = owned.require_status(args.project_id, args.status_id).await { return validation_failure(error); }
                 // The receipt ID is also the domain's client-generated Issue ID.
                 let request: CreateIssueRequest = serde_json::from_value(json!({"id":id,"project_id":args.project_id,"status_id":args.status_id,"title":args.title,"description":args.description,"acceptance_criteria":args.acceptance_criteria,"priority":args.priority,"extension_metadata":null,"parent_issue_id":args.parent_issue_id})).expect("Issue request fields");
+                let mut failed_related_issue_id = None;
                 let result:Result<_,local_remote::IssueMutationError>=async {
                     let mut tx=owned.pool.begin_with("BEGIN IMMEDIATE").await?;
                     let issue=local_remote::create_issue_on(&mut tx,request,&args.tag_ids).await?;
+                    let mut seen = HashSet::new();
+                    for related_issue_id in args.related_issue_ids.into_iter().filter(|&id| seen.insert(id)) {
+                        local_remote::issue_relations::create_on(
+                            &mut tx,
+                            &CreateIssueRelationshipRequest {
+                                id: None,
+                                issue_id: issue.id,
+                                related_issue_id,
+                                relationship_type: IssueRelationshipType::Related,
+                            },
+                            None, // The source was created in this Project under the same writer lock.
+                        )
+                        .await
+                        .inspect_err(|_| failed_related_issue_id = Some(related_issue_id))?;
+                    }
                     let value=json!({"issue_id":issue.id,"simple_id":issue.simple_id,"url":owned.config.issue_url(args.project_id,id),"implementation_started":false});
                     owned.operations().succeed_in(&mut tx,id,&value).await?;
                     db::issue_search::commit(tx,&owned.pool).await.map_err(local_remote::issue_commit_failure)?;
                     Ok(value)
                 }.await;
-                match result {Ok(value)=>("succeeded",value),Err(error)=>domain_failure(error)}
+                match result {
+                    Ok(value) => ("succeeded", value),
+                    Err(error) => {
+                        let (status, mut value) = domain_failure(error);
+                        if let Some(related_issue_id) = failed_related_issue_id {
+                            value["error"]["related_issue_id"] = json!(related_issue_id);
+                        }
+                        (status, value)
+                    }
+                }
             }).await?
         }
         "update_issue" | "set_issue_status" => {
@@ -418,6 +451,242 @@ pub(super) async fn call(
 mod tests {
     use super::*;
     use crate::error::ApiError;
+
+    #[tokio::test]
+    async fn create_issue_links_more_than_fifty_related_issues_and_preserves_receipt_input() {
+        let (remote, _, principal, target, parent) =
+            super::super::runtime_write_tests::fixture().await;
+        let project = target.project_id;
+        let status: Uuid = sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
+            .bind(parent)
+            .fetch_one(&remote.pool)
+            .await
+            .unwrap();
+        let done = Uuid::new_v4();
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Done','green',1)")
+            .bind(done).bind(project).execute(&remote.pool).await.unwrap();
+        let tag = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO local_tags(id,project_id,name,color) VALUES(?,?,'fixture','blue')",
+        )
+        .bind(tag)
+        .bind(project)
+        .execute(&remote.pool)
+        .await
+        .unwrap();
+        let mut related = Vec::new();
+        for number in 100..151 {
+            let id = Uuid::new_v4();
+            sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,archived,completed_at,sort_order) VALUES(?,?,?,?,?,'Related fixture',1,datetime('now'),0)")
+                .bind(id).bind(project).bind(number).bind(format!("TEST-{number}")).bind(done)
+                .execute(&remote.pool).await.unwrap();
+            related.push(id);
+        }
+        let first = related[0];
+        related.push(first);
+        let create = async |input| call(&remote, &principal, "create_issue", input).await;
+        let input = json!({
+            "project_id":project, "status_id":status, "request_id":Uuid::new_v4(),
+            "title":"Related batch", "related_issue_ids":related, "parent_issue_id":parent,
+            "tag_ids":[tag], "acceptance_criteria":"check all relations"
+        });
+        let receipt = create(input.clone()).await.unwrap();
+        assert_eq!(receipt["status"], "succeeded", "{receipt}");
+        assert_eq!(create(input.clone()).await.unwrap(), receipt);
+        let issue: Uuid = serde_json::from_value(receipt["result"]["issue_id"].clone()).unwrap();
+        assert!(!receipt["result"]["simple_id"].as_str().unwrap().is_empty());
+        assert!(
+            receipt["result"]["url"]
+                .as_str()
+                .unwrap()
+                .contains(&issue.to_string())
+        );
+        assert_eq!(receipt["result"]["implementation_started"], false);
+        let saved: (Uuid, Uuid, Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT i.parent_issue_id,i.status_id,v.description,v.acceptance_criteria FROM local_issues i JOIN issue_versions v ON v.id=i.current_version_id WHERE i.id=?"
+        ).bind(issue).fetch_one(&remote.pool).await.unwrap();
+        assert_eq!(
+            saved,
+            (parent, status, None, Some("check all relations".into()))
+        );
+        let saved_tag: Uuid =
+            sqlx::query_scalar("SELECT tag_id FROM local_issue_tags WHERE issue_id=?")
+                .bind(issue)
+                .fetch_one(&remote.pool)
+                .await
+                .unwrap();
+        assert_eq!(saved_tag, tag);
+
+        let list = async |issue, cursor| {
+            super::super::issue_relationships::call(
+                &remote,
+                &principal,
+                "list_issue_relationships",
+                json!({"project_id":project, "issue_id":issue, "limit":50, "cursor":cursor}),
+            )
+            .await
+            .unwrap()
+        };
+        let page = list(issue, Value::Null).await;
+        let next = list(issue, page["next_cursor"].clone()).await;
+        let items: Vec<_> = page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(next["items"].as_array().unwrap())
+            .collect();
+        assert_eq!(items.len(), 51);
+        assert!(
+            items
+                .iter()
+                .all(|item| item["relationship_type"] == "related")
+        );
+        let outgoing = items
+            .iter()
+            .find(|item| item["related_issue_id"] == json!(first))
+            .unwrap();
+        let back = list(first, Value::Null).await;
+        assert_eq!(back["items"].as_array().unwrap().len(), 1);
+        assert_eq!(back["items"][0]["id"], outgoing["id"]);
+        assert_eq!(back["items"][0]["related_issue_id"], json!(issue));
+
+        for ids in [&related[1..], &related[..51]] {
+            let mut changed = input.clone();
+            changed["related_issue_ids"] = json!(ids);
+            assert!(create(changed).await.is_err());
+        }
+        let mut reordered = input.clone();
+        reordered["related_issue_ids"]
+            .as_array_mut()
+            .unwrap()
+            .swap(0, 1);
+        assert!(create(reordered).await.is_err());
+
+        let without = json!({
+            "project_id":project, "status_id":status, "request_id":Uuid::new_v4(), "title":"Plain Issue"
+        });
+        let plain = create(without.clone()).await.unwrap();
+        assert_eq!(plain["status"], "succeeded");
+        let mut empty = without;
+        empty["related_issue_ids"] = json!([]);
+        assert!(create(empty.clone()).await.is_err());
+        empty["request_id"] = json!(Uuid::new_v4());
+        let empty = create(empty).await.unwrap();
+        assert_eq!(empty["status"], "succeeded");
+        for receipt in [plain, empty] {
+            let issue = serde_json::from_value(receipt["result"]["issue_id"].clone()).unwrap();
+            assert_eq!(list(issue, Value::Null).await["items"], json!([]));
+        }
+    }
+
+    #[tokio::test]
+    async fn create_issue_rolls_back_relations_and_identifies_the_failing_input() {
+        let (remote, _, principal, target, good) =
+            super::super::runtime_write_tests::fixture().await;
+        let project = target.project_id;
+        let status: Uuid = sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
+            .bind(good)
+            .fetch_one(&remote.pool)
+            .await
+            .unwrap();
+        let tag = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO local_tags(id,project_id,name,color) VALUES(?,?,'fixture','blue')",
+        )
+        .bind(tag)
+        .bind(project)
+        .execute(&remote.pool)
+        .await
+        .unwrap();
+        let rejected = Uuid::new_v4();
+        let foreign_project = Uuid::new_v4();
+        let foreign = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO projects(id,name,key) VALUES(?,'private foreign project','FOREIGN')",
+        )
+        .bind(foreign_project)
+        .execute(&remote.pool)
+        .await
+        .unwrap();
+        for (id, project, number, title) in [
+            (rejected, project, 100, "reject relation"),
+            (foreign, foreign_project, 1, "private foreign Issue"),
+        ] {
+            sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,?,?,?,?,0)")
+                .bind(id).bind(project).bind(number).bind(format!("FIXTURE-{number}")).bind(status)
+                .bind(title).execute(&remote.pool).await.unwrap();
+        }
+        sqlx::query("CREATE TRIGGER reject_fixture_relation BEFORE INSERT ON local_issue_relationships WHEN (SELECT title FROM local_issues WHERE id=NEW.related_issue_id)='reject relation' BEGIN SELECT RAISE(ABORT,'private failure detail'); END")
+            .execute(&remote.pool).await.unwrap();
+        let counts = async || -> (i64, i64, i64, i64) {
+            sqlx::query_as("SELECT (SELECT count(*) FROM local_issues),(SELECT count(*) FROM issue_versions),(SELECT count(*) FROM local_issue_tags),(SELECT count(*) FROM local_issue_relationships)")
+                .fetch_one(&remote.pool).await.unwrap()
+        };
+        let baseline = counts().await;
+        let input = |related| {
+            json!({
+                "project_id":project, "status_id":status, "request_id":Uuid::new_v4(),
+                "title":"Must be atomic", "related_issue_ids":related, "tag_ids":[tag]
+            })
+        };
+        let create = async |input| call(&remote, &principal, "create_issue", input).await;
+        let malformed = input(json!([good, "not-a-uuid"]));
+        let malformed_id: Uuid = serde_json::from_value(malformed["request_id"].clone()).unwrap();
+        assert!(create(malformed).await.is_err());
+        let readonly = Principal {
+            scopes: ["lvk:read".into()].into_iter().collect(),
+            ..principal.clone()
+        };
+        let denied = input(json!([good]));
+        let denied_id: Uuid = serde_json::from_value(denied["request_id"].clone()).unwrap();
+        assert!(
+            call(&remote, &readonly, "create_issue", denied)
+                .await
+                .is_err()
+        );
+        for id in [malformed_id, denied_id] {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM remote_mcp_operations WHERE request_id=?)",
+            )
+            .bind(id)
+            .fetch_one(&remote.pool)
+            .await
+            .unwrap();
+            assert!(!exists);
+        }
+        for (bad, category) in [
+            (Uuid::new_v4(), "not_found"),
+            (foreign, "validation"),
+            (rejected, "internal"),
+        ] {
+            let input = input(json!([good, bad]));
+            let receipt = create(input.clone()).await.unwrap();
+            assert_eq!(receipt["status"], "failed", "{receipt}");
+            assert_eq!(receipt["error"]["category"], category, "{receipt}");
+            assert_eq!(receipt["error"]["related_issue_id"], json!(bad));
+            assert_eq!(create(input.clone()).await.unwrap(), receipt);
+            let observed = call(
+                &remote,
+                &principal,
+                "get_operation",
+                json!({
+                    "project_id":project,"request_id":input["request_id"],
+                }),
+            )
+            .await
+            .unwrap();
+            assert_eq!(observed["error"], receipt["error"]);
+            assert!(!receipt.to_string().contains("private"));
+            assert_eq!(counts().await, baseline);
+        }
+
+        sqlx::query("CREATE TRIGGER reject_fixture_success BEFORE UPDATE ON remote_mcp_operations WHEN NEW.operation='create_issue' AND NEW.status='succeeded' BEGIN SELECT RAISE(ABORT,'reject success receipt'); END")
+            .execute(&remote.pool).await.unwrap();
+        let receipt = create(input(json!([good]))).await.unwrap();
+        assert_eq!(receipt["status"], "failed", "{receipt}");
+        assert!(receipt["error"].get("related_issue_id").is_none());
+        assert_eq!(counts().await, baseline);
+    }
 
     #[tokio::test]
     async fn status_and_specification_share_the_guarded_issue_update() {

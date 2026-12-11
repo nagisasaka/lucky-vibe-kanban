@@ -12,6 +12,7 @@ pub mod command_ext;
 pub mod diff;
 pub mod execution_logs;
 pub mod http_headers;
+pub mod issue_diff;
 pub mod log_msg;
 pub mod lvk_directory;
 pub mod mcp_connection;

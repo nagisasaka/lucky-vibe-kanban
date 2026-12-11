@@ -209,20 +209,35 @@ try {
     JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) +
       "\n",
   );
-  async function call(name, args) {
+  async function call(name, args, expectError = false) {
     const result = await rpc("tools/call", {
       name,
       arguments: ["list_members", "list_projects"].includes(name)
         ? args
         : { project_id: project.key, ...args },
     });
-    assert.ok(!result.isError, JSON.stringify(result));
+    assert.equal(result.isError === true, expectError, JSON.stringify(result));
     return (
       result.structuredContent ??
       JSON.parse(result.content.find((c) => c.type === "text").text)
     );
   }
-  const names = (await rpc("tools/list", {})).tools.map((tool) => tool.name);
+  const tools = (await rpc("tools/list", {})).tools;
+  const names = tools.map((tool) => tool.name);
+  const createSchema = tools.find(
+    ({ name }) => name === "create_issue",
+  ).inputSchema;
+  assert.equal(
+    createSchema.properties.related_issue_ids.description,
+    "IDs of Issues to link as Related when creating the Issue. Candidates can be found using search_issues.",
+  );
+  assert.equal(createSchema.properties.related_issue_ids.maxItems, undefined);
+  assert.ok(!createSchema.required.includes("related_issue_ids"));
+  const diffSchema = tools.find(
+    ({ name }) => name === "diff_issue_versions",
+  ).inputSchema;
+  assert.ok(diffSchema.properties.expected_diff_format);
+  assert.ok(!diffSchema.required.includes("expected_diff_format"));
   for (const retired of [
     "get_context",
     "get_connection",
@@ -282,6 +297,34 @@ try {
   console.log(
     "PASS: real stdio MCP lists direct children and deletes a relationship by its create receipt ID.",
   );
+  const batch = {
+    status_id: statuses[0].id,
+    request_id: randomUUID(),
+    title: "Stdio batch",
+    related_issue_ids: [issue.issue_id, child, issue.issue_id],
+  };
+  const linked = await call("create_issue", batch);
+  assert.equal(linked.status, "succeeded");
+  assert.deepEqual(await call("create_issue", batch), linked);
+  const batchIssue = linked.result.issue_id;
+  const links = await call("list_issue_relationships", { issue_id: batchIssue });
+  assert.deepEqual(
+    links.items.map((relation) => relation.related_issue_id).sort(),
+    [issue.issue_id, child].sort(),
+  );
+  const failedId = randomUUID();
+  const failed = await call(
+    "create_issue",
+    {
+      ...batch,
+      request_id: randomUUID(),
+      related_issue_ids: [issue.issue_id, failedId],
+    },
+    true,
+  );
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.error.category, "not_found");
+  assert.equal(failed.error.related_issue_id, failedId);
 
   const initial = await call("list_issue_versions", issue);
   const created = await call("create_issue_version", {
@@ -314,11 +357,12 @@ try {
     versionsNext.versions.map((v) => v.id),
     [to_version_id],
   );
-  const diff = await call("diff_issue_versions", {
+  const comparison = {
     ...issue,
     from_version_id: initial.current_version_id,
     to_version_id,
-  });
+  };
+  const diff = await call("diff_issue_versions", comparison);
   assert.equal(diff.status, "compared");
   assert.deepEqual(diff.from.id, initial.current_version_id);
   assert.deepEqual(diff.to, {
@@ -326,8 +370,29 @@ try {
     version_number: 2,
     revision: 1,
   });
-  assert.ok(diff.diff_page.split("\n").includes("+stdio経由の仕様"));
+  assert.equal(diff.diff_format, "issue-diff-jsonl-v1");
+  assert.deepEqual(JSON.parse(diff.diff_page), {
+    field: "description",
+    from: [0, 0],
+    to: [0, [..."stdio経由の仕様\n"].length],
+    parts: [{ before: "", after: "stdio経由の仕様\n" }],
+  });
   assert.equal(diff.has_more, false);
+  let joined = "";
+  let offset = 0;
+  do {
+    const page = await call("diff_issue_versions", {
+      ...comparison,
+      offset,
+      limit: 5,
+      expected_from_revision: diff.from.revision,
+      expected_to_revision: diff.to.revision,
+      expected_diff_format: diff.diff_format,
+    });
+    joined += page.diff_page;
+    offset = page.next_offset;
+  } while (offset !== null);
+  assert.equal(joined, diff.diff_page);
   const criteria = "受入条件。".repeat(2000);
   const evidence = "保存した事後記録";
   const savedCriteria = await call("update_issue_version", {

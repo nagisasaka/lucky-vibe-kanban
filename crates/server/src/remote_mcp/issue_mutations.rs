@@ -63,7 +63,17 @@ pub(super) fn receipt_value(receipt: Receipt, project_url: impl Fn(Uuid) -> Stri
             super::errors::receipt_diagnostic(status, result.as_ref())
         };
         diagnostic.correlation_id = receipt.id;
-        let diagnostic = diagnostic.value();
+        let mut diagnostic = diagnostic.value();
+        if receipt.operation == "create_issue"
+            && status == "failed"
+            && let Some(id) = result
+                .as_ref()
+                .and_then(|result| result.pointer("/error/related_issue_id"))
+                .and_then(Value::as_str)
+                .and_then(|id| id.parse::<Uuid>().ok())
+        {
+            diagnostic["related_issue_id"] = json!(id);
+        }
         if let Some(result) = result.as_mut().and_then(Value::as_object_mut)
             && result.contains_key("error")
         {

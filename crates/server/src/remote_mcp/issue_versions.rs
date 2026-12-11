@@ -155,7 +155,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         definition::<McpDiffIssueVersionsArgs>(
             "diff_issue_versions",
-            "Compare two saved specifications (body and acceptance criteria). Omit both IDs to compare the previous numbered version to the latest version. Continue with the returned IDs and revisions. Review targets do not identify historical snapshots.",
+            "Compare two saved specifications (body and acceptance criteria). Omit both IDs to compare the previous numbered version to the latest version. Continue with the returned IDs, revisions, and diff_format as expected_diff_format. Concatenate diff_page strings before parsing JSON Lines. Review targets do not identify historical snapshots.",
         ),
         definition::<CreateArgs>(
             "create_issue_version",
@@ -624,10 +624,20 @@ async fn detail(pool: &sqlx::SqlitePool, args: McpGetIssueVersionArgs) -> anyhow
 }
 
 async fn diff(pool: &sqlx::SqlitePool, args: McpDiffIssueVersionsArgs) -> anyhow::Result<Value> {
+    const DIFF_FORMAT: &str = "issue-diff-jsonl-v1";
     let invalid = |message| super::errors::rejection_with_message(Category::Validation, message);
     ensure!(
         args.from_version_id.is_some() == args.to_version_id.is_some(),
         invalid("Specify both version IDs or omit both")
+    );
+    ensure!(
+        args.expected_diff_format
+            .as_deref()
+            .map_or(args.offset == 0, |format| format == DIFF_FORMAT),
+        super::errors::rejection_with_message(
+            Category::Conflict,
+            "Diff format changed or is missing; restart the diff at offset zero"
+        )
     );
     ensure!(
         args.offset == 0
@@ -678,13 +688,13 @@ async fn diff(pool: &sqlx::SqlitePool, args: McpDiffIssueVersionsArgs) -> anyhow
     };
     let from_metadata = identity(&from.version);
     let patch = tokio::task::spawn_blocking(move || {
-        let mut patch = utils::diff::unified_text_diff(
-            "description.md",
+        let mut patch = utils::issue_diff::json_lines(
+            "description",
             from.version.description.as_deref().unwrap_or_default(),
             to.version.description.as_deref().unwrap_or_default(),
         );
-        patch.push_str(&utils::diff::unified_text_diff(
-            "acceptance_criteria.md",
+        patch.push_str(&utils::issue_diff::json_lines(
+            "acceptance_criteria",
             from.acceptance_criteria.as_deref().unwrap_or_default(),
             to.acceptance_criteria.as_deref().unwrap_or_default(),
         ));
@@ -700,6 +710,7 @@ async fn diff(pool: &sqlx::SqlitePool, args: McpDiffIssueVersionsArgs) -> anyhow
             .collect::<String>()
     );
     output["status"] = json!("compared");
+    output["diff_format"] = json!(DIFF_FORMAT);
     output["from"] = from_metadata;
     output["to"] = to_metadata;
     Ok(output)
@@ -1571,19 +1582,26 @@ mod tests {
         assert_eq!(equal["status"], "compared");
         assert_eq!(equal["from"]["id"], json!(filled));
         assert_eq!(equal["to"]["id"], json!(same));
+        assert_eq!(equal["diff_format"], "issue-diff-jsonl-v1");
         assert_eq!(equal["diff_page"], "");
         assert_eq!(equal["total_characters"], 0);
         assert_eq!(equal["has_more"], false);
-        for (from, to, line) in [(empty, filled, "+同じ本文"), (filled, empty, "-同じ本文")]
-        {
+        for (from, to, before, after) in [
+            (empty, filled, "", "同じ本文\n"),
+            (filled, empty, "同じ本文\n", ""),
+        ] {
             let response = compare(project, issue, Some(from), Some(to)).await.unwrap();
             assert_eq!(response["status"], "compared");
-            assert!(
-                response["diff_page"]
-                    .as_str()
-                    .unwrap()
-                    .lines()
-                    .any(|actual| actual == line)
+            let record: Value =
+                serde_json::from_str(response["diff_page"].as_str().unwrap()).unwrap();
+            assert_eq!(
+                record,
+                json!({
+                    "field":"description",
+                    "from":[0,before.chars().count()],
+                    "to":[0,after.chars().count()],
+                    "parts":[{"before":before,"after":after}]
+                })
             );
         }
 
@@ -1660,17 +1678,73 @@ mod tests {
         .await
         .unwrap();
         let mut paged = base.clone();
-        paged["limit"] = json!(5);
+        paged["limit"] = json!(1);
         let page = compare(paged.clone()).await.unwrap();
         assert_eq!(page["from"]["version_number"], 1);
         assert_eq!(page["to"]["version_number"], 2);
-        assert_eq!(page["next_offset"], 5);
+        assert_eq!(page["next_offset"], 1);
         paged["offset"] = page["next_offset"].clone();
         assert!(compare(paged.clone()).await.is_err());
         paged["from_version_id"] = page["from"]["id"].clone();
         paged["to_version_id"] = page["to"]["id"].clone();
         paged["expected_from_revision"] = page["from"]["revision"].clone();
         paged["expected_to_revision"] = page["to"]["revision"].clone();
+        for format in [
+            Value::Null,
+            json!("unified-diff"),
+            json!("issue-diff-jsonl-v0"),
+        ] {
+            paged["expected_diff_format"] = format;
+            let error = compare(paged.clone()).await.unwrap_err();
+            let diagnostic = super::super::errors::diagnostic(&error, false);
+            assert_eq!(diagnostic.category, Category::Conflict);
+            assert!(diagnostic.message.contains("offset zero"));
+        }
+        paged["expected_diff_format"] = page["diff_format"].clone();
+        let unpaged = compare(base.clone()).await.unwrap();
+        assert_eq!(unpaged["offset"], 0);
+        let records: Vec<Value> = unpaged["diff_page"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0]["field"], "description");
+        assert_eq!(records[1]["field"], "acceptance_criteria");
+        assert!(!unpaged["diff_page"].as_str().unwrap().contains("evidence"));
+
+        let result_time =
+            versions::detail_on(&mut *remote.pool.acquire().await.unwrap(), issue, second)
+                .await
+                .unwrap()
+                .version
+                .acceptance_result_updated_at;
+        versions::edit(
+            &remote.pool,
+            issue,
+            second,
+            versions::EditVersion {
+                expected_revision: 1,
+                acceptance_result: Some("evidence updated".into()),
+                expected_acceptance_result_updated_at: Some(result_time),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let mut joined = page["diff_page"].as_str().unwrap().to_owned();
+        let mut cursor = paged.clone();
+        cursor["limit"] = json!(13);
+        loop {
+            let page = compare(cursor.clone()).await.unwrap();
+            joined.push_str(page["diff_page"].as_str().unwrap());
+            if !page["has_more"].as_bool().unwrap() {
+                break;
+            }
+            cursor["offset"] = page["next_offset"].clone();
+        }
+        assert_eq!(joined, unpaged["diff_page"].as_str().unwrap());
         let third = Uuid::new_v4();
         versions::clone_version(&remote.pool, project, issue, second, third)
             .await
@@ -1697,7 +1771,11 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(compare(paged).await.is_err());
+        let error = compare(paged).await.unwrap_err();
+        assert_eq!(
+            super::super::errors::diagnostic(&error, false).category,
+            Category::Conflict
+        );
     }
 
     #[test]
