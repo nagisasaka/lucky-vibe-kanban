@@ -46,6 +46,7 @@ fn mcp_stdio_fixture() {
                 let config = &request["params"]["config"];
                 if case == "ordinary" {
                     assert!(config.get("mcp_servers.openwiki.required").is_none());
+                    assert!(config.get("mcp_servers.openwiki.enabled").is_none());
                 } else {
                     assert_eq!(config["mcp_servers.openwiki.enabled"], true);
                     assert_eq!(config["mcp_servers.openwiki.required"], true);

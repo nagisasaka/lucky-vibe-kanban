@@ -19,6 +19,7 @@ pub mod repository_push;
 pub mod repository_read;
 pub mod snapshot;
 mod validation;
+mod wiki_projection;
 
 use cli::{ChangeType, StatusDiffEntry, StatusDiffOptions};
 pub use cli::{GitCli, GitCliError, StatusEntry, WorktreeStatus};
@@ -783,7 +784,7 @@ impl GitService {
     }
 
     /// Find where a branch is currently checked out
-    fn find_checkout_path_for_branch(
+    pub fn find_checkout_path_for_branch(
         &self,
         repo_path: &Path,
         branch_name: &str,

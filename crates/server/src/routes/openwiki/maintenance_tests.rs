@@ -378,13 +378,7 @@ async fn check_generation_publication(
             ..Default::default()
         })
         .await?;
-    openwiki::setup::prepare_with_instructions(
-        &f.store,
-        f.workspace_id,
-        &f.maintenance,
-        &f.source,
-        Some(&instructions),
-    )?;
+    openwiki::setup::prepare(&f.maintenance, &instructions)?;
     std::fs::write(
         f.maintenance.join("openwiki/index.md"),
         "# Generated Wiki\n",
@@ -559,12 +553,9 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
     )?;
     state.active_sync_input_digest = Some(input_digest);
     f.store.save_state(&state).await?;
-    openwiki::setup::prepare_with_instructions(
-        &f.store,
-        f.workspace_id,
+    openwiki::setup::prepare(
         &f.maintenance,
-        &f.source,
-        state.active_wiki_instructions.as_deref(),
+        state.active_wiki_instructions.as_deref().unwrap(),
     )?;
     assert_eq!(
         std::fs::read_to_string(f.maintenance.join("openwiki/INSTRUCTIONS.md"))?,
@@ -584,12 +575,9 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
     .await?;
     state = f.store.state().await?;
     assert_eq!(state.active_wiki_instructions.as_deref(), Some("A\n"));
-    openwiki::setup::prepare_with_instructions(
-        &f.store,
-        f.workspace_id,
+    openwiki::setup::prepare(
         &f.maintenance,
-        &f.source,
-        state.active_wiki_instructions.as_deref(),
+        state.active_wiki_instructions.as_deref().unwrap(),
     )?;
     assert_eq!(
         std::fs::read_to_string(f.maintenance.join("openwiki/INSTRUCTIONS.md"))?,
@@ -627,10 +615,19 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
         .unwrap();
     // Missing retry audit must never count as a successful resumed Sync.
     let attempts = super::completion::ensure_processes_exited(&f.pool, &incomplete).await?;
-    assert!(super::completion::resumable_writer_completion_proof(
-        &f.pool, &incomplete, &attempts, f.workspace_id, Path::new(&incomplete.workspace_path),
-        &f.maintenance, openwiki::completion::CompletionPolicy::ForcedUpdate
-    ).await.is_err());
+    assert!(
+        super::completion::resumable_writer_completion_proof(
+            &f.pool,
+            &incomplete,
+            &attempts,
+            f.workspace_id,
+            Path::new(&incomplete.workspace_path),
+            &f.maintenance,
+            openwiki::completion::CompletionPolicy::ForcedUpdate
+        )
+        .await
+        .is_err()
+    );
     let mut frames = stub_wiki_call(
         "openwiki_begin",
         args,
@@ -665,12 +662,6 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
     assert_eq!(state.active_run_id, Some(run_id));
     assert!(f.maintenance.join("openwiki/INSTRUCTIONS.md").exists());
     drop(wiki_guard);
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while f.maintenance.join("openwiki/INSTRUCTIONS.md").exists() {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    })
-    .await?;
     assert_eq!(git(&f.maintenance, &["rev-parse", "HEAD"]), f.source);
     assert_eq!(git(&f.root, &["rev-parse", "main"]), f.source);
     assert!(f.store.publication(run_id).await?.is_none());
@@ -684,7 +675,7 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
         outcome.wiki_commit.as_deref(),
         Some(git(&f.root, &["rev-parse", "main"]).as_str())
     );
-    assert!(!f.maintenance.join("openwiki/INSTRUCTIONS.md").exists());
+    assert!(!f.root.join("openwiki/INSTRUCTIONS.md").exists());
     assert!(
         !git(&f.root, &["diff", "--name-only", &f.source, "main"])
             .lines()
@@ -801,13 +792,7 @@ async fn check_sync_startup(
             ..RepositoryMemoryState::enabled_defaults(None)
         })
         .await?;
-    openwiki::setup::prepare_with_instructions(
-        &f.store,
-        f.workspace_id,
-        &f.maintenance,
-        &f.source,
-        Some("temporary instructions"),
-    )?;
+    openwiki::setup::prepare(&f.maintenance, "temporary instructions")?;
     if already_running {
         record_lifecycle(&f, &request, &attempt, AgentRunStatus::Running).await?;
     }
@@ -849,7 +834,7 @@ async fn check_sync_startup(
     );
     assert!(result.error.is_some());
     assert!(f.store.state().await?.active_run_id.is_none());
-    assert!(!f.maintenance.join("openwiki/INSTRUCTIONS.md").exists());
+    assert!(!f.root.join("openwiki/INSTRUCTIONS.md").exists());
     assert_eq!(git(&f.root, &["rev-parse", "HEAD"]), f.source);
     Ok(())
 }

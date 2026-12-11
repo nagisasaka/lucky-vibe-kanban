@@ -1,6 +1,7 @@
 // Public CLI/MCP compatibility smoke. No models, API keys or upstream imports.
 // Run: OPENWIKI_BIN=/path/to/openwiki node scripts/test-openwiki-host.mjs
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
   mkdtemp,
@@ -12,7 +13,6 @@ import {
   readlink,
   lstat,
 } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -29,7 +29,7 @@ const claudeKind = process.argv.includes("--claude-absent")
     ? "file"
     : "symlink";
 const originalClaude = "# Original Claude instructions\nPreserve this file.\n";
-async function assertClaudeRestored() {
+async function assertPublishedClaude() {
   if (claudeKind === "symlink")
     assert.equal(await readlink(path.join(root, "CLAUDE.md")), "AGENTS.md");
   else if (claudeKind === "file")
@@ -70,9 +70,6 @@ for (const forceColor of ["0", "1"]) {
   assert.equal(probe.stdout.trim(), pin);
 }
 const root = await mkdtemp(path.join(tmpdir(), "lvk-openwiki-host-"));
-const persistent = lvkSetup
-  ? await mkdtemp(path.join(tmpdir(), "lvk-openwiki-memory-"))
-  : undefined;
 const originalAgents =
   "# Fixture repository rules\n\nPreserve these original instructions.\n";
 const instructions =
@@ -80,7 +77,6 @@ const instructions =
 const frozenInstructions = lvkSetup && process.env.OPENWIKI_FIXTURE_INSTRUCTIONS
   ? await readFile(process.env.OPENWIKI_FIXTURE_INSTRUCTIONS, "utf8")
   : instructions;
-let workspaceId = randomUUID();
 function lvk(operation, source) {
   if (!lvkSetup) return;
   const result = spawnSync(
@@ -96,8 +92,6 @@ function lvk(operation, source) {
       "--",
       operation,
       root,
-      persistent,
-      workspaceId,
       source,
     ],
     {
@@ -108,11 +102,25 @@ function lvk(operation, source) {
     },
   );
   assert.equal(result.status, 0, `LVK ${operation}: ${result.stderr}`);
+  return result.stdout.trim();
 }
 function git(...args) {
   const output = spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
   assert.equal(output.status, 0, output.stderr);
   return output.stdout.trim();
+}
+// Check the host-projected immutable result, then reuse this disposable checkout
+// for the next standalone operation at its published base.
+async function adoptProjection(base) {
+  const result = lvk("project", base);
+  if (result !== base) assert.equal(git("show", "-s", "--format=%P", result), base);
+  const paths = git("diff", "--name-only", base, result).split("\n").filter(Boolean);
+  assert.ok(paths.every((p) => p.startsWith("openwiki/") && p !== "openwiki/INSTRUCTIONS.md"));
+  git("reset", "--hard", result);
+  git("clean", "-fd");
+  await assertPublishedClaude();
+  assert.equal(await readFile(path.join(root, "AGENTS.md"), "utf8"), originalAgents);
+  assert.equal(await readFile(path.join(root, "openwiki/INSTRUCTIONS.md"), "utf8"), instructions);
 }
 git("init", "-b", "main");
 git("config", "user.email", "openwiki-fixture@example.invalid");
@@ -154,13 +162,6 @@ if (lvkSetup && claudeKind !== "absent") {
     originalAgents,
   );
 }
-const install = () =>
-  spawnSync(binary, ["integrations", "install", "codex", "--project", root], {
-    encoding: "utf8",
-    env,
-  });
-assert.equal(install().status, 0, "Project-scoped public integration install");
-assert.equal(install().status, 0, "Repeated integration install is idempotent");
 await mkdir(path.join(root, "openwiki"), { recursive: true });
 if (!lvkSetup)
   await writeFile(path.join(root, "openwiki/INSTRUCTIONS.md"), instructions);
@@ -290,71 +291,15 @@ try {
       await tool("openwiki_read", { root, page, sections: [section] })
     ).sections[0].content.includes("add function"),
   );
-  lvk("restore", head);
-  lvk("restore", head);
+  assert.equal(git("rev-parse", "HEAD"), head);
+  assert.equal(await readFile(path.join(root, "openwiki/INSTRUCTIONS.md"), "utf8"), frozenInstructions);
   if (lvkSetup) {
-    await assertClaudeRestored();
-    assert.equal(
-      await readFile(path.join(root, "AGENTS.md"), "utf8"),
-      originalAgents,
-    );
-    assert.equal(git("diff", "--", "AGENTS.md", "CLAUDE.md"), "");
+    await adoptProjection(head);
+  } else {
+    git("add", ".");
+    git("commit", "-m", "fixture wiki publication");
   }
-  assert.equal(
-    await readFile(path.join(root, "openwiki/INSTRUCTIONS.md"), "utf8"),
-    instructions,
-  );
-  assert.equal(
-    git("rev-parse", "HEAD"),
-    head,
-    "OpenWiki must not commit source",
-  );
-  assert.equal(
-    await readFile(path.join(root, "index.js"), "utf8"),
-    "export function add(a, b) { return a + b; }\n",
-  );
-  const changedPaths = [
-    git("diff", "--name-only", "HEAD"),
-    git("ls-files", "--others", "--exclude-standard"),
-  ]
-    .join("\n")
-    .split("\n")
-    .filter(Boolean);
-  for (const file of changedPaths) {
-    assert.ok(
-      file.startsWith("openwiki/") ||
-        file.startsWith(".agents/skills/openwiki/") ||
-        [
-          "AGENTS.md",
-          "CLAUDE.md",
-          ".codex/config.toml",
-          ".github/workflows/openwiki-update.yml",
-        ].includes(file),
-      `Unexpected upstream setup/source mutation: ${file}`,
-    );
-  }
-  git(
-    "add",
-    ...(lvkSetup
-      ? ["openwiki"]
-      : [
-          "openwiki",
-          "AGENTS.md",
-          ...((await lstat(path.join(root, "CLAUDE.md")).catch(() => null))
-            ? ["CLAUDE.md"]
-            : []),
-        ]),
-  );
-  git("commit", "-m", "fixture wiki publication");
-  if (lvkSetup) {
-    assert.ok(
-      git("diff", "--name-only", head, "HEAD")
-        .split("\n")
-        .every((file) => file.startsWith("openwiki/")),
-    );
-  }
-  const updateHead = git("rev-parse", "HEAD");
-  workspaceId = randomUUID();
+  let updateHead = git("rev-parse", "HEAD");
   lvk("prepare", updateHead);
   if (lvkSetup)
     assert.equal(
@@ -379,28 +324,19 @@ try {
       "complete",
     );
   }
-  lvk("restore", updateHead);
   if (lvkSetup) {
-    await assertClaudeRestored();
-    assert.equal(
-      await readFile(path.join(root, "AGENTS.md"), "utf8"),
-      originalAgents,
-    );
+    await adoptProjection(updateHead);
+    updateHead = git("rev-parse", "HEAD");
   }
-  assert.equal(
-    await readFile(path.join(root, "openwiki/INSTRUCTIONS.md"), "utf8"),
-    instructions,
-  );
   if (lvkSetup && process.argv.includes("--rebuild")) {
     // Rebuild starts from the immutable published fixture and clears only its
-    // generated pages, while preserving the original instructions for restore.
+    // generated pages, while retaining human configuration in the fixed tree.
     lvk("remove-generated", updateHead);
     assert.match(
       git("show", `${updateHead}:openwiki/quickstart.md`),
       /add function/,
     );
-    workspaceId = randomUUID();
-    lvk("prepare", updateHead);
+      lvk("prepare", updateHead);
     assert.equal(
       await readFile(path.join(root, "openwiki/INSTRUCTIONS.md"), "utf8"),
       frozenInstructions,
@@ -439,28 +375,22 @@ try {
     const finishedRebuild = await tool("openwiki_finish", { runId: rebuild.runId });
     assert.equal(finishedRebuild.status, "complete");
     assert.notEqual(finishedRebuild.sourceChanged, true);
-    lvk("restore", updateHead);
-    await assertClaudeRestored();
-    assert.equal(await readFile(path.join(root, "AGENTS.md"), "utf8"), originalAgents);
-    assert.equal(
-      await readFile(path.join(root, "openwiki/INSTRUCTIONS.md"), "utf8"),
-      instructions,
-    );
+    await adoptProjection(updateHead);
     assert.match(await readFile(path.join(root, "openwiki/quickstart.md"), "utf8"), /# Quickstart/);
     assert.match(
       await readFile(path.join(root, "README.md"), "utf8"),
       /\[Guide\]\(openwiki\/quickstart\.md#quickstart\)/,
     );
     console.log(
-      "PASS: forced rebuild, frozen instruction input, old reference, entry path, finish and restoration; no model call.",
+      "PASS: forced rebuild, frozen instruction input, old reference, entry path, finish and projected publication; no model call.",
     );
   }
   console.log(
-    `PASS: OpenWiki ${pin}; public MCP version, install/reinstall, host MCP, init, rejected premature finish, plan/page/claims/finalisation, user instructions and source preservation.${lvkSetup ? " LVK production alias isolation, duplicate restoration and Wiki-only publication guards passed." : ""} Update begin status=${update.status}; supported no-change finalisation verified, not a guarantee of begin-noop. No model call.`,
+    `PASS: OpenWiki ${pin}; public MCP version, host MCP, init, rejected premature finish, plan/page/claims/finalisation, user instructions and source preservation.${lvkSetup ? " LVK production alias isolation and Wiki-only projection passed." : ""} Update begin status=${update.status}; supported no-change finalisation verified, not a guarantee of begin-noop. No model call.`,
   );
   if (!lvkSetup) {
     // Include setup by-products only in this disposable upstream fixture, so
-    // dirty installer files cannot turn the true-noop assertion into active.
+    // dirty setup files cannot turn the true-noop assertion into active.
     git("add", ".");
     git("commit", "--allow-empty", "-m", "fixture clean baseline");
     const reconcile = await tool("openwiki_begin", {
@@ -506,7 +436,4 @@ try {
   await client.close();
   if (succeeded) await rm(root, { recursive: true });
   else console.error(`Failed fixture preserved at ${root}`);
-  if (succeeded && persistent) await rm(persistent, { recursive: true });
-  else if (persistent)
-    console.error(`Fixture journal preserved at ${persistent}`);
 }

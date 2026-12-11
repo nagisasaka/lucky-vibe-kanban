@@ -1008,7 +1008,7 @@ impl GitCli {
         Ok(String::from_utf8_lossy(&out).to_string())
     }
 
-    fn git_with_env<I, S>(
+    pub(crate) fn git_with_env<I, S>(
         &self,
         repo_path: &Path,
         args: I,

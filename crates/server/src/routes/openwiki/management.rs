@@ -1,7 +1,7 @@
 //! Explicit settings writes/deletion; no model execution or implicit generation.
 use serde::Serialize;
 use services::services::openwiki::{WikiPublicationRequest, management as files};
-use utils::repository_memory::RepositoryWikiFileOperation;
+use utils::repository_memory::{RepositoryWikiFileOperation, reject_symlinks};
 
 use super::*;
 
@@ -359,20 +359,8 @@ async fn mutate(
             std::fs::write(destination, content)?;
             vec![path.into()]
         } else {
-            let mut paths = files::remove_generated(&root, source)?;
+            let paths = files::remove_generated(&root, source)?;
             anyhow::ensure!(!paths.is_empty(), "No generated Wiki to delete");
-            for name in ["AGENTS.md", "CLAUDE.md"] {
-                let path = root.join(name);
-                reject_symlinks(&path)?;
-                if path.exists() {
-                    let original = std::fs::read_to_string(&path)?;
-                    let updated = files::remove_managed_block(&original)?;
-                    if original != updated {
-                        std::fs::write(path, updated)?;
-                        paths.push(name.into());
-                    }
-                }
-            }
             paths
         };
         // Persist ownership before any Git publication. Recovery replays only this
@@ -457,6 +445,7 @@ pub(super) async fn finish_file_operation(
         target_branch: &operation.branch,
         source_commit: &operation.source,
         run_id: operation.id,
+        require_quickstart: false,
     };
     let mut result = Err(anyhow::anyhow!(
         "OpenWiki file operation interrupted before publication"
@@ -864,7 +853,7 @@ mod tests {
         assert!(!root.join("openwiki/unmarked.md").exists());
         assert_eq!(
             std::fs::read_to_string(root.join("AGENTS.md"))?,
-            "prefix\n\nsuffix  \n"
+            "prefix\n<!-- OPENWIKI:START -->generated<!-- OPENWIKI:END -->\nsuffix  \n"
         );
         assert!(!root.join("openwiki/old.md").exists());
         assert!(

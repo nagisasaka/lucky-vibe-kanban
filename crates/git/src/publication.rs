@@ -216,9 +216,28 @@ impl GitService {
         managed_worktrees: &[PathBuf],
         run_id: &str,
     ) -> Result<(), GitServiceError> {
-        let _guard = self.try_publication_guard(root)?;
+        let guard = self.try_publication_guard(root)?;
+        self.promote_exact_guarded(
+            &guard,
+            target_ref,
+            expected_base,
+            verified_result,
+            managed_worktrees,
+            run_id,
+        )
+    }
+
+    pub fn promote_exact_guarded(
+        &self,
+        guard: &GitPublicationGuard,
+        target_ref: &str,
+        expected_base: &str,
+        verified_result: &str,
+        managed_worktrees: &[PathBuf],
+        run_id: &str,
+    ) -> Result<(), GitServiceError> {
         self.promote_exact_inner(
-            root,
+            &guard.root,
             target_ref,
             expected_base,
             verified_result,

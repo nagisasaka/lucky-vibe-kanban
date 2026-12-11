@@ -273,11 +273,8 @@ pub async fn create_pr(
 
     services::services::repository_memory::prepare_workspace_source(
         pool,
-        git,
         &repo,
         &workspace,
-        &worktree_path,
-        &workspace_repo.target_branch,
         deployment.config().read().await.manifest_in_commit_body,
     )
     .await

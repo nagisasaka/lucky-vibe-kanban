@@ -339,25 +339,38 @@ pub(super) async fn publish(
     admission::verify_sources(deployment, &run).await?;
     admission::idle(deployment, run.workspace_id.unwrap()).await?;
     super::conversation::verify_evidence(pool, &run).await?;
-    super::issue_archive::verify(
-        &run,
-        &root,
-        run.payload
-            .result_commit
+    let request = run
+        .payload
+        .publication_request
+        .as_ref()
+        .context("Missing publication request")?;
+    let result = if run.payload.wiki_enabled {
+        let writer = request
+            .wiki_commit
             .as_deref()
-            .context("Missing candidate")?,
-    )?;
+            .context("Missing Wiki writer commit")?;
+        super::conversation::validate_prepared_wiki_proof(pool, &run, &root, &request.code_commit)
+            .await?;
+        deployment.git().project_wiki_commit(
+            &root,
+            &request.code_commit,
+            Some(writer),
+            "docs(openwiki): update integrated repository knowledge",
+        )?
+    } else {
+        deployment
+            .git()
+            .require_clean_source(&root, &request.code_commit)?;
+        request.code_commit.clone()
+    };
+    super::issue_archive::verify(&run, &root, &result)?;
     let current = deployment
         .git()
         .get_branch_oid(&repo.path, short_target(&run))?;
-    if !deployment.git().is_ancestor(
-        &repo.path,
-        &current,
-        run.payload
-            .result_commit
-            .as_deref()
-            .context("Missing candidate")?,
-    )? {
+    if !deployment
+        .git()
+        .is_ancestor(&repo.path, &current, &result)?
+    {
         run.payload.stop=Some(db::models::integration::IntegrationStop {stage:"publication".into(),category:"target_changed".into(),next_action:"main更新により未反映です。候補と検証記録を保持しました。新たな指示でまとめ直すか、同じ会話を再開できます。".into()});
         run.save(pool).await?;
         bail!("main更新により未反映。候補を保存しました。");
@@ -365,32 +378,23 @@ pub(super) async fn publish(
     // Publish the unchanged candidate using CAS against the observed current target.
     run.payload.base_commit = Some(current);
     let base = run.payload.base_commit.clone().context("Missing B")?;
-    let result = run.payload.result_commit.clone().context("Missing R")?;
+
     let (targets, target_writers) = managed_targets(&deployment.db().pool, &repo, &run).await?;
     for ws in &target_writers {
         admission::idle(deployment, *ws).await?;
     }
-    if run.payload.wiki_enabled {
-        let request = run
-            .payload
-            .publication_request
-            .as_ref()
-            .context("Missing publication request")?;
-        let store = RepositoryMemoryStore::existing_for_repository(
-            &deployment.db().pool,
-            &repo.name,
-            repo.id,
-        )
-        .await?
-        .context("Missing setup journal store")?;
-        super::conversation::validate_prepared_wiki_proof(pool, &run, &store).await?;
-        services::services::openwiki::setup::integration::restore(
-            &store,
-            &super::conversation::wiki_setup_identity(&run, &root, &request.code_commit)?,
-            &result,
-        )?;
+    // The worker request retains its input in history. Bind the durable publication
+    // intent and its result fields to the exact projected commit before CAS.
+    let request = run
+        .payload
+        .publication_request
+        .as_mut()
+        .context("Missing publication request")?;
+    request.candidate_commit = result.clone();
+    if request.wiki_commit.is_some() {
+        request.wiki_commit = Some(result.clone());
     }
-    deployment.git().require_clean_source(&root, &result)?;
+    run.payload.result_commit = Some(result);
     ensure!(
         deployment
             .git()
@@ -400,7 +404,7 @@ pub(super) async fn publish(
     );
     run.payload.publication_intent = true;
     run.status = "publishing".into();
-    // Atomic cancellation boundary. This durable intent precedes any Git write.
+    // Atomic cancellation boundary. This durable intent precedes the target ref update.
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query("INSERT INTO integration_reservations VALUES('target',?,?) ON CONFLICT(resource_kind,resource_key) DO NOTHING")
             .bind(&run.storage_identity).bind(run.id).execute(&mut *tx).await?;
@@ -477,8 +481,10 @@ pub(super) async fn recover_publication(
     super::conversation::verify_evidence(&deployment.db().pool, &run).await?;
     let (targets, writers) = managed_targets(&deployment.db().pool, &repo, &run).await?;
     if !run.payload.published {
-        let (_, _, _, root) = context(deployment, &run).await?;
-        deployment.git().require_clean_source(&root, result)?;
+        if !run.payload.wiki_enabled {
+            let (_, _, _, root) = context(deployment, &run).await?;
+            deployment.git().require_clean_source(&root, result)?;
+        }
         admission::idle(
             deployment,
             run.workspace_id.context("Missing Auto-merge Workspace")?,
@@ -526,13 +532,6 @@ async fn finish(deployment: &DeploymentImpl, mut run: IntegrationRun) -> anyhow:
         "Post-processing requires confirmed Git publication"
     );
     run = complete_cards(deployment, run).await?;
-    if run.payload.wiki_enabled {
-        let cleanup = RepositoryMemoryStore::for_repository(pool, "", run.repository_id)
-            .and_then(|store| store.cleanup_integration(run.id));
-        if let Err(error) = cleanup {
-            tracing::warn!(run_id = %run.id, %error, "Published Auto-merge setup artifacts retained");
-        }
-    }
     run.status = "succeeded".into();
     run.save(pool).await?;
     if let Some(id) = run.workspace_id

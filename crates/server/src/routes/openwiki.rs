@@ -40,7 +40,7 @@ use ts_rs::TS;
 use utils::{
     repository_memory::{
         RepositoryMemoryState, RepositoryWikiOperation, RepositoryWikiStatus,
-        RepositoryWikiSyncScope, reject_symlinks,
+        RepositoryWikiSyncScope,
     },
     response::ApiResponse,
 };
@@ -566,14 +566,9 @@ async fn prepare_run(
             "Maintenance setup changed repository files before OpenWiki started. Inspect startup/copy settings; no model run was started."
         );
     }
-    let project_scope = OpenWikiAdapter::requires_project_scope();
-    services::services::openwiki::setup::preflight(&root)?;
-    OpenWikiAdapter::default()
-        .prepare_codex(&root, project_scope)
-        .await?;
-    reject_symlinks(&root.join("openwiki/INSTRUCTIONS.md"))?;
-    std::fs::create_dir_all(root.join("openwiki"))?;
+    let skill_path = OpenWikiAdapter::packaged_skill_path()?;
     let instructions = select_wiki_instructions(&root, state.wiki_instructions.as_deref())?;
+    services::services::openwiki::setup::prepare(&root, &instructions)?;
     state.active_wiki_instructions_digest = Some(instructions_digest(&instructions));
     state.active_wiki_instructions_override = state.wiki_instructions.is_some();
     state.active_wiki_instructions = Some(instructions);
@@ -595,7 +590,6 @@ async fn prepare_run(
             &root, &source, &state.output_language, operation == RepositoryWikiOperation::Rebuild,
         ), None),
     };
-    let skill_path = OpenWikiAdapter::installed_skill_path(&root, project_scope)?;
     let session = Session::create(
         &deployment.db().pool,
         &CreateSession {
@@ -612,15 +606,6 @@ async fn prepare_run(
     state.active_source_commit = Some(source.clone());
     state.error = None;
     store.save_state(state).await?;
-    if let Err(error) =
-        services::services::openwiki::setup::prepare_with_instructions(store, workspace.id, &root, &source, state.active_wiki_instructions.as_deref())
-    {
-        // No AgentRun has been reserved yet. A partially materialised snapshot
-        // can be restored safely; never do this once a provider may be running.
-        services::services::openwiki::setup::restore(store, workspace.id, &root, &source)
-            .context("OpenWiki pre-launch instruction restoration failed")?;
-        return Err(error);
-    }
     let snapshot = super::sessions::reserve_coding_agent_execution_for_session(
         deployment,
         session,
@@ -633,15 +618,7 @@ async fn prepare_run(
         None,
         None,
     )
-    .await;
-    let snapshot = match snapshot {
-        Ok(snapshot) => snapshot,
-        Err(error) => {
-            services::services::openwiki::setup::restore(store, workspace.id, &root, &source)
-                .context("OpenWiki reservation failed and instructions could not be restored")?;
-            return Err(error.into());
-        }
-    };
+    .await?;
     state.active_run_id = Some(snapshot.agent_run_id);
     store.save_state(state).await?;
     Workspace::bind_execution_owner(&deployment.db().pool, workspace.id, owner_kind, snapshot.agent_run_id).await?;
@@ -881,14 +858,6 @@ pub(crate) async fn confirm_interrupted(
         .target_branch
         .as_deref()
         .context("Missing Wiki target")?;
-    let placed = WorkspaceRepo::find_repo_for_workspace(pool, workspace_id, repo.id)
-        .await?
-        .context("Missing maintenance repository")?;
-    let path = ws
-        .container_ref
-        .as_deref()
-        .context("Missing maintenance worktree")?;
-    let root = placed.worktree_dir(path);
     let published = match reserved_id {
         Some(id) => {
             services::services::openwiki::inspect_wiki_publication(
@@ -906,11 +875,6 @@ pub(crate) async fn confirm_interrupted(
     let result = if let Some(published) = published {
         Ok(published)
     } else {
-        if store.wiki_setup(workspace_id)?.is_some_and(|journal| {
-            journal.phase != utils::repository_memory::WikiSetupPhase::Restored
-        }) {
-            services::services::openwiki::setup::restore(store, workspace_id, &root, source)?;
-        }
         Err(anyhow::anyhow!(state.error.clone().unwrap_or_else(|| {
             "OpenWiki was interrupted before publication; retry with an explicit Sync".into()
         })))
@@ -1064,9 +1028,7 @@ pub(crate) async fn finish_run(
         .active_source_commit
         .as_deref()
         .ok_or_else(|| completion::MaintenanceFenced("Missing source checkpoint".into()))?;
-    // Wait for the host to exit before changing its fingerprinted source view.
-    // Failed/cancelled hosts get their original instructions back too, but can
-    // never publish their partial Wiki. A durable publication is already clean.
+    // Only the settled writer may supply output for the fixed source.
     let publication = store.publication(run.id).await.map_err(|error| {
         completion::MaintenanceFenced(format!(
             "Cannot read the Wiki publication checkpoint: {error:#}"
@@ -1112,41 +1074,10 @@ pub(crate) async fn finish_run(
                 run.status
             ))
         };
-        if completion.as_ref().err().is_some_and(|error| {
-            error
-                .downcast_ref::<completion::CompletionPending>()
-                .is_some()
-        }) {
-            return completion.map(|_| (None, false));
-        }
-        let provenance = if completion.is_ok() {
-            services::services::openwiki::setup::validate_provenance(
-                store,
-                run.workspace_id,
-                &root,
-                source,
-            )
-        } else {
-            Ok(())
-        };
-        services::services::openwiki::setup::restore(store, run.workspace_id, &root, source)
-            .map_err(|error| {
-                completion::MaintenanceFenced(format!("Instruction restoration failed: {error:#}"))
-            })?;
         completion?;
-        provenance?;
-        if state.active_operation != RepositoryWikiOperation::Sync {
-            anyhow::ensure!(
-                root.join("openwiki/quickstart.md").is_file(),
-                "Completed Wiki generation must include openwiki/quickstart.md"
-            );
+        if let Some(text) = state.active_wiki_instructions.as_deref() {
+            services::services::openwiki::setup::verify_instructions(&root, text)?;
         }
-        services::services::openwiki::setup::validate_provenance(
-            store,
-            run.workspace_id,
-            &root,
-            source,
-        )?;
     } else if run.status != AgentRunStatus::Succeeded {
         bail!("A failed AgentRun cannot publish an OpenWiki checkpoint");
     }
@@ -1164,6 +1095,7 @@ pub(crate) async fn finish_run(
         target_branch: branch,
         source_commit: source,
         run_id: run.id,
+        require_quickstart: state.active_operation != RepositoryWikiOperation::Sync,
     };
     let error = match services::services::openwiki::publish_validated_wiki(
         deployment.git(),

@@ -16,13 +16,8 @@ use uuid::Uuid;
 use crate::git_record_paths::GitRecordPaths;
 
 const MAX_RECORD_BYTES: u64 = 128 * 1024;
-// A setup journal may contain the original, prepared, and restoring copies of
-// a full Wiki instruction. JSON escaping can expand control bytes sixfold.
-const MAX_WIKI_SETUP_BYTES: u64 = 32 * 1024 * 1024;
 // A frozen Manifest plus its readable commit projection; other records keep their limit.
 const MAX_SOURCE_PUBLICATION_BYTES: u64 = MAX_RECORD_BYTES * 4;
-// Two bounded instruction files, with original/prepared/restoring JSON copies.
-const MAX_INTEGRATION_SETUP_BYTES: u64 = 32 * 1024 * 1024;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct SemanticChanges {
@@ -456,62 +451,6 @@ pub struct WikiPublication {
     pub quality_warnings: Vec<WikiQualityWarning>,
 }
 
-/// Private filesystem journal, not part of the browser API. Original user text
-/// stays recoverable even if setup or restoration is interrupted by a restart.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WikiSetupCheckpoint {
-    pub version: u32,
-    pub workspace_id: Uuid,
-    pub repository_path: PathBuf,
-    pub source_commit: String,
-    pub phase: WikiSetupPhase,
-    pub files: Vec<WikiSetupEntry>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WikiSetupPhase {
-    Preparing,
-    Prepared,
-    Restoring,
-    Restored,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WikiSetupEntry {
-    pub path: String,
-    pub original: WikiSetupFile,
-    pub prepared: WikiSetupFile,
-    pub restoring_from: Option<WikiSetupFile>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum WikiSetupFile {
-    Missing,
-    Regular { content: String, mode: u32 },
-    Symlink { target: PathBuf },
-}
-
-/// Auto-merge setup is bound to the owning integration and validated code tree.
-/// Separate from standalone journals: a missing journal is never reconstructed.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct IntegrationWikiSetup {
-    pub version: u32,
-    pub integration_id: Uuid,
-    pub repository_id: Uuid,
-    pub session_id: Uuid,
-    pub storage_identity: String,
-    pub prepared_at: DateTime<Utc>,
-    pub final_commit: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub previous_final_commits: Vec<String>,
-    pub checkpoint: WikiSetupCheckpoint,
-}
-
 /// Frozen before committing source. The manifest's source_commit is the
 /// pre-publication HEAD until the verified Git result replaces it. Keeping the
 /// semantic draft and expected tree here prevents a retry from attributing a
@@ -664,37 +603,7 @@ impl RepositoryMemoryStore {
     }
 
     pub fn cleanup_wiki(&self, workspace: Uuid) -> io::Result<()> {
-        if let Some(setup) = self.wiki_setup(workspace)?
-            && setup.phase != WikiSetupPhase::Restored
-        {
-            return Err(invalid(
-                "Wiki original restoration is unfinished; recovery artifacts retained",
-            ));
-        }
-        self.remove_artifact(
-            &self
-                .root
-                .join("wiki-setups")
-                .join(format!("{workspace}.json")),
-        )?;
         self.remove_artifact(&self.root.join("sync-inputs").join(workspace.to_string()))?;
-        Ok(())
-    }
-
-    pub fn cleanup_integration(&self, id: Uuid) -> io::Result<()> {
-        if let Some(setup) = self.integration_wiki_setup(id)? {
-            if setup.checkpoint.phase != WikiSetupPhase::Restored || setup.final_commit.is_none() {
-                return Err(invalid(
-                    "Integration original restoration is unfinished; journal retained",
-                ));
-            }
-            self.remove_artifact(
-                &self
-                    .root
-                    .join("integration-wiki-setups")
-                    .join(format!("{id}.json")),
-            )?;
-        }
         Ok(())
     }
 
@@ -712,13 +621,7 @@ impl RepositoryMemoryStore {
 
     fn provision(&self) -> io::Result<()> {
         managed_directory(&self.root)?;
-        for directory in [
-            "drafts",
-            "source-publications",
-            "wiki-setups",
-            "integration-wiki-setups",
-            "sync-inputs",
-        ] {
+        for directory in ["drafts", "source-publications", "sync-inputs"] {
             real_directory(&self.root.join(directory))?;
         }
         Ok(())
@@ -747,60 +650,6 @@ impl RepositoryMemoryStore {
     pub fn read_sync_input(&self, workspace_id: Uuid, chunk: Option<u32>) -> io::Result<Vec<u8>> {
         self.read_optional(&self.sync_input_path(workspace_id, chunk))?
             .ok_or_else(|| invalid("Sync input record is missing"))
-    }
-
-    pub fn wiki_setup(&self, workspace_id: Uuid) -> io::Result<Option<WikiSetupCheckpoint>> {
-        self.read_optional_limited(
-            &self
-                .root
-                .join("wiki-setups")
-                .join(format!("{workspace_id}.json")),
-            MAX_WIKI_SETUP_BYTES,
-        )
-        .and_then(|bytes| {
-            bytes
-                .map(|bytes| serde_json::from_slice(&bytes).map_err(invalid))
-                .transpose()
-        })
-    }
-
-    /// Caller holds the repository maintenance lock. Unlike semantic events,
-    /// this journal advances through preparation and restoration checkpoints.
-    pub fn save_wiki_setup(&self, checkpoint: &WikiSetupCheckpoint) -> io::Result<()> {
-        self.publish_limited(
-            &self
-                .root
-                .join("wiki-setups")
-                .join(format!("{}.json", checkpoint.workspace_id)),
-            checkpoint,
-            true,
-            MAX_WIKI_SETUP_BYTES,
-        )
-    }
-
-    pub fn integration_wiki_setup(&self, id: Uuid) -> io::Result<Option<IntegrationWikiSetup>> {
-        self.read_optional_limited(
-            &self
-                .root
-                .join("integration-wiki-setups")
-                .join(format!("{id}.json")),
-            MAX_INTEGRATION_SETUP_BYTES,
-        )?
-        .map(|bytes| serde_json::from_slice(&bytes).map_err(invalid))
-        .transpose()
-    }
-
-    /// Caller holds the workspace completion lock; atomic, synced journal replacement.
-    pub fn save_integration_wiki_setup(&self, setup: &IntegrationWikiSetup) -> io::Result<()> {
-        self.publish_limited(
-            &self
-                .root
-                .join("integration-wiki-setups")
-                .join(format!("{}.json", setup.integration_id)),
-            setup,
-            true,
-            MAX_INTEGRATION_SETUP_BYTES,
-        )
     }
 
     pub fn draft_path(&self, run_id: Uuid) -> PathBuf {
@@ -1112,25 +961,11 @@ mod tests {
     }
 
     #[test]
-    fn originals_are_retained_until_restored_and_cleanup_refuses_symlink_roots() {
+    fn wiki_input_cleanup_is_idempotent_and_refuses_symlink_roots() {
         let temp = tempfile::tempdir().unwrap();
         let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
         let id = Uuid::new_v4();
-        let mut setup = WikiSetupCheckpoint {
-            version: 1,
-            workspace_id: id,
-            repository_path: temp.path().join("worktree"),
-            source_commit: "a".repeat(40),
-            phase: WikiSetupPhase::Prepared,
-            files: vec![],
-        };
-        store.save_wiki_setup(&setup).unwrap();
-        assert!(store.cleanup_wiki(id).is_err());
-        assert!(store.wiki_setup(id).unwrap().is_some());
-        setup.phase = WikiSetupPhase::Restored;
-        store.save_wiki_setup(&setup).unwrap();
         store.cleanup_wiki(id).unwrap();
-        assert!(store.wiki_setup(id).unwrap().is_none());
         store.cleanup_wiki(id).unwrap();
         #[cfg(unix)]
         {

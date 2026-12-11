@@ -14,10 +14,9 @@ use executors::{
 use serde_json::{Value, json};
 use services::services::openwiki::{
     OpenWikiAdapter,
-    completion::{WikiCompletionProof, CompletionPolicy},
-    publication_paths, setup,
+    completion::{CompletionPolicy, WikiCompletionProof},
+    setup,
 };
-use utils::repository_memory::RepositoryMemoryStore;
 use uuid::Uuid;
 
 #[tokio::main]
@@ -49,14 +48,10 @@ async fn main() -> anyhow::Result<()> {
         .output()?;
     ensure!(source.status.success(), "Fixture source missing");
     let source = String::from_utf8(source.stdout)?.trim().to_owned();
-    std::fs::create_dir_all(evidence.join("memory"))?;
-    let store = RepositoryMemoryStore::at_artifacts(&evidence.join("memory"))?;
-    let workspace = Uuid::new_v4();
     if !replay {
-        setup::prepare(&store, workspace, &root, &source)?;
-        OpenWikiAdapter::default()
-            .prepare_codex(&root, true)
-            .await?;
+        setup::prepare(&root, &std::fs::read_to_string(instructions)?)?;
+        OpenWikiAdapter::default().verify_version(&root).await?;
+        OpenWikiAdapter::packaged_skill_path()?;
     }
     let codex: Codex = serde_json::from_value(
         json!({"sandbox":"danger-full-access","ask_for_approval":"never","model_reasoning_effort":"low", "base_command_override":format!("python3 {}",args[2])}),
@@ -293,20 +288,14 @@ async fn main() -> anyhow::Result<()> {
         );
         return Ok(());
     }
-    {
-        setup::validate_provenance(&store, workspace, &root, &source)
-            .context("Live fixture provenance")?;
-        setup::restore(&store, workspace, &root, &source)
-            .context("Live fixture instruction restoration")?;
-        let paths = publication_paths(&git::GitService::new(), &root, &source)
-            .context("Live fixture publication paths")?;
-        ensure!(
-            paths.iter().all(|p| p.starts_with("openwiki/")),
-            "Non-Wiki publication"
-        );
-    }
+    let candidate = git::GitService::new().project_wiki_commit(
+        &root,
+        &source,
+        None,
+        "Fixture Wiki publication",
+    )?;
     println!(
-        "PASS: real Codex maintenance, four retrieval tools, two AgentRuns with owned resume, Native Audit completion, restored setup and Wiki-only publication paths; no publication performed. Source={source}"
+        "PASS: real Codex maintenance, four retrieval tools, two AgentRuns with owned resume, Native Audit completion, Wiki-only candidate {candidate}; no publication performed. Source={source}"
     );
     Ok(())
 }
