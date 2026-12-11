@@ -557,7 +557,7 @@ async fn goal_real_dispatch_releases_lock_and_rejects_missing_provider_binding()
             target.clone(),
             Uuid::new_v4(),
             "Do not launch a new Run".into(),
-            Change::PreparedContinue(executor_config.clone(), Some(prepared)),
+            Change::PreparedContinue(executor_config.clone(), Some(Box::new(prepared))),
         );
         tokio::pin!(change);
         tokio::select! {

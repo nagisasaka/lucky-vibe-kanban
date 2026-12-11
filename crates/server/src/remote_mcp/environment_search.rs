@@ -852,7 +852,7 @@ mod tests {
         assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
         symlink("/proc/version", root.join("link")).unwrap();
         fs::write(root.join("unreadable"), "hit").unwrap();
-        fs::set_permissions(root.join("unreadable"), fs::Permissions::from_mode(0)).unwrap();
+        fs::set_permissions(root.join("unreadable"), fs::Permissions::from_mode(0o0)).unwrap();
         let (items, exclusions, _) =
             all_pages(root, false, json!({"limit":1,"filter":{"glob":"**"}}));
         let paths: Vec<_> = items

@@ -1698,7 +1698,7 @@ mod tests {
         assert!(!unpaged["diff_page"].as_str().unwrap().contains("evidence"));
 
         let result_time =
-            versions::detail_on(&mut *remote.pool.acquire().await.unwrap(), issue, second)
+            versions::detail_on(&mut remote.pool.acquire().await.unwrap(), issue, second)
                 .await
                 .unwrap()
                 .version

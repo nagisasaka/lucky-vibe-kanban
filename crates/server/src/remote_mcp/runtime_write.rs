@@ -93,7 +93,7 @@ pub(super) enum Change {
     Continue(NextRunOverrides),
     PreparedContinue(
         executors::profile::ExecutorConfig,
-        Option<sessions::ModelContinuation>,
+        Option<Box<sessions::ModelContinuation>>,
     ),
 }
 
@@ -280,7 +280,7 @@ impl RuntimeActions for ExistingRuntime {
                 .as_deref()
                 .ok_or_else(|| ApiError::Conflict("Workspace path unavailable".into()))?;
             let model_continuation = if overrides.model_id.is_some() {
-                Some(
+                Some(Box::new(
                     sessions::ModelContinuation::check(
                         pool,
                         target.session_id,
@@ -288,7 +288,7 @@ impl RuntimeActions for ExistingRuntime {
                         std::path::Path::new(path),
                     )
                     .await?,
-                )
+                ))
             } else {
                 None
             };
@@ -359,7 +359,7 @@ impl RuntimeActions for ExistingRuntime {
                         target.agent_run_id,
                         (!target.project_id.is_nil()).then_some(target.project_id),
                     )),
-                    model_continuation,
+                    model_continuation.map(|prepared| *prepared),
                 )
                 .await?
                 .0
