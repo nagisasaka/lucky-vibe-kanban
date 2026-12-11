@@ -54,8 +54,6 @@ generated: { by: "codex", at: "2026-12-10T17:39:59.454Z" }
 | 現在の作業木と未公開 Wiki | 対象 Repo を選んだファイル・Wiki パネル |
 | 起動済みの Preview と readiness | DevServer の状態・ログ |
 
-通常応答の `workspace_root` は、有効な managed/worktree Workspace の共通ディレクトリの実体絶対パスで、複数の Repository に共通する。アーカイブ済み、worktree 削除済み、配置未確定、実体ディレクトリを確認できない場合、および external・direct_folder・execution_only では `null` を返す。共通ルート配下の `.lvk/local/` は `query_filesystem` と `change_filesystem` で扱える。利用には既存の scope、許可ルート、OS 権限が必要で、Git worktree の直接変更は禁止される。[ファイル操作](../concepts/runtime-access.md)
-
 ## 実行専用 Workspace の確認
 
 `execution_only` では owner、状態、Session と公開結果を閲覧し、Stop は所有者の処理に委ねる。AgentRun の成功と Integration／Wiki の公開は別の結果である。archived や実行専用環境の閲覧は削除済み worktree を再生成しない。[inspection](../../packages/web-core/src/features/workspace-chat/ui/ExecutionInspectionPanel.tsx)・[状態](../../crates/server/src/routes/workspaces/usage.rs)・[読取](../../crates/services/src/services/container.rs)
