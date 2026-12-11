@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e60e57935c8f433b3301388c1bb2d798beb0a566b2bab0bf6b1dcf3fd6ed85f3",
+  "pageVersion": "sha256:7c1595645c524af016be6b9535e9ac4faaf0ae034521135f6918efce1474007f",
   "claims": [
     {
       "id": "claim_5368a2043403431c8481d6dd6a6126bb",
@@ -8,7 +8,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/remote_mcp/mod.rs",
-          "version": "repo-file-v1:sha256:a6417281d5bf73f5ac8622c2109d28b2d18a629eaa56147b5af8874cce9853f1"
+          "version": "repo-file-v1:sha256:43629105566fafb1ca88d54fe87dfc4dedc3984f09237075f9ac11b80eb59d02"
         }
       ]
     },
@@ -45,8 +45,8 @@
       "statement": "初回Runは合意済みの現行Issueを使う。Codex Goalは起動後に仕様を読み、既存Sessionはcontinue_sessionで今回の指示とモードを選ぶ。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/runtime_write.rs#L488-L494",
-          "version": "repo-lines-v1:sha256:c19f6f4f37b410a88fbaebb307132b3e93b445b5c993dab87f16ac6bc699c330:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTQzM2QwZWE5ZWNmMmYzOWM5YTUwNDA3Mzk1ZWU0MTE3MmZlNjgyYzljODg1YTM1MDhmNzViZGVlMTUxZWZmZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWY3NmM4YWJlYzdlYTRiODNlOWUxYWVlNzY0YzJlMzFlNzk3MDEzNDg1NjhkMGJlMmNhZmNlYjljOTMyMzViNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzEwYTczYTdkNTMxZWQzOTFmZThkNjI2ZjY0NWY2MWZlZDJjMDJiMTI5ZDEyOTg4YjVjOWE0N2I4YzJiZjM3NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzQzMDFkOWI3NmRjODNmNGNiMTM3MjVhZjAyODE4M2UxZDNlOGQwNDI4NjkxYjE4YmNmNjVjNDE1OGNlYWM1MyJ9"
+          "resource": "repo://crates/server/src/remote_mcp/runtime_write.rs#L537-L543",
+          "version": "repo-lines-v1:sha256:95f559b81923e12e53325dbf2c70fe52c03fadb2b3e395c1dd8b761d9dab7feb:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTQzM2QwZWE5ZWNmMmYzOWM5YTUwNDA3Mzk1ZWU0MTE3MmZlNjgyYzljODg1YTM1MDhmNzViZGVlMTUxZWZmZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWY3NmM4YWJlYzdlYTRiODNlOWUxYWVlNzY0YzJlMzFlNzk3MDEzNDg1NjhkMGJlMmNhZmNlYjljOTMyMzViNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzEwYTczYTdkNTMxZWQzOTFmZThkNjI2ZjY0NWY2MWZlZDJjMDJiMTI5ZDEyOTg4YjVjOWE0N2I4YzJiZjM3NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzQzMDFkOWI3NmRjODNmNGNiMTM3MjVhZjAyODE4M2UxZDNlOGQwNDI4NjkxYjE4YmNmNjVjNDE1OGNlYWM1MyJ9"
         },
         {
           "resource": "repo://crates/server/src/routes/issue_goal.rs#L119-L152",
@@ -117,6 +117,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-10T17:39:59.454Z"
+    "at": "2026-12-11T17:08:26.153Z"
   }
 }

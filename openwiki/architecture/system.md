@@ -5,7 +5,7 @@ description: Web、ローカル実行基盤、永続化と起動回復の責任�
 tags: [architecture, startup, persistence, deployment]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-11T17:08:26.153Z
 sources:
   - id: openwiki-source-b50ba7975e31fb9a56845b2c
     resource: repo://crates/db/migrations/20261016000000_remove_project_chat.sql

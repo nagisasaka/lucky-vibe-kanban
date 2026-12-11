@@ -5,7 +5,7 @@ description: LVK の目的、主要概念、操作段階と調査先。
 tags: [overview, quickstart]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-11T17:08:26.153Z
 sources:
   - id: openwiki-source-c2b406887bcde85e48eb07b0
     resource: repo://crates/server/src/remote_mcp/goals.rs

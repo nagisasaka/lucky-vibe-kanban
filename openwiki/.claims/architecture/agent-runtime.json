@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e1c579ecdb0f1160ba401d7229fb21003a41be19388dee048d73d80083e3474e",
+  "pageVersion": "sha256:9d9ba114419e615dc2cbf11a50a9ad6ec97221470bec39151d9108832fd07c86",
   "claims": [
     {
       "id": "claim_c5c1e50c0c2b48e8b89f3bd7d2afeabd",
@@ -72,7 +72,7 @@
       "evidence": [
         {
           "resource": "repo://crates/executors/src/executors/codex/client.rs",
-          "version": "repo-file-v1:sha256:b8f5faf0b286257cb3e30d17bd21463619c132f4ddc7701338a6e414fc5f9c83"
+          "version": "repo-file-v1:sha256:73cc46474e118c8d6b0563143b7af56a5c3d59e0a7358ade2f1575dca253004e"
         },
         {
           "resource": "repo://crates/executors/src/instruction_delivery.rs",
@@ -86,7 +86,7 @@
       "evidence": [
         {
           "resource": "repo://crates/executors/src/executors/codex/client.rs",
-          "version": "repo-file-v1:sha256:b8f5faf0b286257cb3e30d17bd21463619c132f4ddc7701338a6e414fc5f9c83"
+          "version": "repo-file-v1:sha256:73cc46474e118c8d6b0563143b7af56a5c3d59e0a7358ade2f1575dca253004e"
         },
         {
           "resource": "repo://crates/executors/src/executors/codex/normalize_logs.rs",
@@ -169,11 +169,11 @@
       "statement": "Codex と Claude Code は実効モードを宣言し、以前の別モードの一時指示だけを失効させる。Codex の固定指示はモードと方針も含めて縮約可否を判定する。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/env.rs#L169-L183",
+          "resource": "repo://crates/executors/src/env.rs#L167-L181",
           "version": "repo-lines-v1:sha256:e5f1fe52774bdccb6ec3579d846945f019744c8d8a374ee3dd639e86f44e025e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxYmQ3Yzk0NWNmMmFjNWU5MWVjMTI5ZmVkY2EyNDMwYmMwYmE0ZTY4MDIyMzI1NjVmOTE3NzBiZWQ2ZDUzMDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE3ZTlkZjNkZWEyMjc1ZjFhMzAxMDBmZDczNjQ4N2U0NDk0NDhjNjVhMTU3YzRiZjVjYmE4NzcwOTVmNDE0YzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRhN2MxZWQ1YTVhYWIzOThjYjRiZjQ0YjMzNDVmZjkxN2NkZjU3OGZjZGFkMmNhZjI0OTYwOTc2MzYzMDhkMDMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI1NWZlZDY2ZTMxZjRiYjZkMjc4NzQ0YTVhMmJiYmNhZmIzODE4M2M5OTY2MmI2NTI1ZTMzYzhkYjYwOTUyYTEifQ"
         },
         {
-          "resource": "repo://crates/executors/src/executors/claude.rs#L867-L909",
+          "resource": "repo://crates/executors/src/executors/claude.rs#L868-L910",
           "version": "repo-lines-v1:sha256:229c1f73babb6e3390d7ed9f23cc5f47b44c1c18cd452f6fd67fc8be1d22fb43:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImViZGM3YzI5NTM0MWZiMzMwYzFmZGJhZWFhMTA0NjczYTVlY2ZhNTExMDRkOGVmMmM3NmJlYTYyN2YyODVlNGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxMDM0ODFjNTdkMGYwZGMwZjc2Y2QyY2M4YjM2MDRjNGU4Mjk2ZGE0MTIyYWRkMTllODE3NDVkYzdlMzMxYTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI2NmZiMGM3ODVjNTA4OWZkMzVlYjlmZGM2MzJhYmNkMzAyMjU3MWQyMzg0NzYzZWZiYTU1NzVlYzg1Y2RjY2QiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc2N2MwM2Y2NTUxNjY5OTI1YjkxOTk1YzkzZDY5YWU0ZmNlMzdkZTNmYjIxMzQyYWVkMjdjNDc5YTU3OGI1MTcifQ"
         },
         {
@@ -187,11 +187,11 @@
       "statement": "Codex の GOAL 方針は実効モードに従って Objective と独立した developer 指示として配送される。同じ thread で CODE に移ると以前の GOAL 方針は失効し、GOAL に戻ると再配信され、同一契約の継続では短い宣言で現行方針を維持できる。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/env.rs#L159-L171",
+          "resource": "repo://crates/executors/src/env.rs#L157-L169",
           "version": "repo-lines-v1:sha256:a9117f3b295cc2ce8ed55cc303c3baee6641c67bf05efba4781ef93a3453905e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY1MGQ1ZWQ1NjBlOTZjYWM5NzIxZWFkZDBiNWZlNjM0ZmE5MjgzN2ExNDg5MmU5OWJmYzQyYmJmYjdlMDUzMzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVhMjcwMWFjYTYxNmQ3Yjk0MjE4MTBjODRlNTg0NWRkOGQ1NTJhMzc5YWI1NjdlY2M3MzIwMGMzNjQ3NjE2ZDIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQxNDBiZDFjODI0ZjllZDM2Nzk1M2I4OWIzNjYzMWU1Yjc1NDAzZTI3YTI4MmUzODg2NGQwMTdkYmRjYWFhMmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBhYzM2YWVkMDVhMmU4NmMzMmJkY2VjNDAxMTM2OWVhODVhZWNhYThkNjhhYTFiMmI0N2UzZjA1YTNhZDdiNzkifQ"
         },
         {
-          "resource": "repo://crates/executors/src/executors/codex.rs#L1207-L1218",
+          "resource": "repo://crates/executors/src/executors/codex.rs#L1230-L1241",
           "version": "repo-lines-v1:sha256:76f66c719f2fb40c9836a8a70e42687c2cad13dc1eb26d5a6a803b62aaa4096a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0MmNhNGVlYmVkNWRiMjE3ODFkZWRhODQwY2U0YmFmZDJkOTBlMmViMWRiMDJmM2Q1YTViMTRkY2E3ZTBjYTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkMzRhOWRmNzc5Yjk1NjZiMDRhZDJiOWU2Y2RkZTNiMWQ1ZTZjMWE4YzhiOTdhYjdjMjhhN2IxM2EzM2JkNmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUyMzhiN2FjN2FhNTM3Mzg3YTAwNTlmOWY1YTNiMTJlNDMzNDQxNGZlMjgyZTZmMjE5N2E3MzdhNmVlYzZmNmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxY2ZjMzJkODc0ZjM4Mzg3ZWM3NGZiYmQ5ZDAzOTc5NjY2ZjczMDFjNTExZTEwZDczMmQxNzQ0ZTM3M2Q3MTMifQ"
         },
         {
@@ -209,7 +209,7 @@
       "statement": "Run の Web Push 配送候補は正本の変更確定後に渡され、配送側は Run の状態を所有しない。",
       "evidence": [
         {
-          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L2592-L2633",
+          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L2584-L2625",
           "version": "repo-lines-v1:sha256:28238377cdf2d74b73d1e6f23d89651f1f29d4e5036ebc56136dd2470d33e3d8:eyJzZWxlY3RlZExpbmVDb3VudCI6NDIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1YzI1MmE3ODVhOTNmZWNiZWQ1ZDE2OTU3Mjc2NjUwNDU5YjI2YjljOGQ2YzBiMzhlMmQwOWUxNzM2OWZlMjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY3MGY5YTRiNWY2Mjg3YzFkM2ViNjJiNGU3Mjg3ZGVjZjcyYmViYWYzNGFiYTU5Njc4NmFkNmE0ZmJiYjI5MmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNmYTM1Y2ZiZGIzODkyZjgyYzVlNGJiZjBlZjQ1MjYxNTllYzljZWMyYzUxMGE1YjY1OGI2YzgxYTkxOTU4MDgifQ"
         },
         {
@@ -231,6 +231,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T03:46:23.378Z"
+    "at": "2026-12-11T17:08:26.153Z"
   }
 }

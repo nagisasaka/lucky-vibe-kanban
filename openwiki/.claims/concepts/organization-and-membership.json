@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:42f4c4eeac19e6b635cdbd442337493d1526e055c0e446d5550970bdda99ec2f",
+  "pageVersion": "sha256:c254e850660eb76493c70548fc88b9bf0ebb5a12cb9ea5ea1d9e6eb9899450e4",
   "claims": [
     {
       "id": "claim_d88d2a4c445a4f5a8e6a4237d6e46824",
@@ -27,7 +27,7 @@
       "statement": "ボードのメンバー表示APIはLocalなら固定メンバー、それ以外は同じissuerのactiveメンバーを返し、ID・表示名・ロールを含める。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/local_remote.rs#L1555-L1595",
+          "resource": "repo://crates/server/src/routes/local_remote.rs#L1548-L1588",
           "version": "repo-lines-v1:sha256:e455d3e68963c21f386b17360471c9d75cea4561621581515625ac323d84831f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ4MjcxZjE1MmM3ODRmZjEwMTgyOWRjNTdkNTU2MTdkMTAzYTlmY2E0MDFhMzc4ODFlNTQxNzFkOTMxN2IyYTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiM2EyNTRiNmVkZjc3MDk5NDhlYjMzMmJmZTBhZmUwM2ZiMjllYzRlMTVkZGEzZTJmYzAyNWQyMmNlOTJjOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEyM2Q1ODA5ODUxMDRlOWI2ZjI3N2M5Y2Y1YjUyNGIyNDYwYjI5MjE0YTI2OWJhYmI1YTc3ODM3NmM3NjI4YmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEyMWRiZTg0ZTFmZWQxMzg4MTYwYTFiODkzMDA5NzQwMDA0M2Q3MTFkMDEwMjliMTMyNjE1ZTcxOWUwOWE4ZTgifQ"
         }
       ]
@@ -76,13 +76,13 @@
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/mod.rs",
-          "version": "repo-file-v1:sha256:a6417281d5bf73f5ac8622c2109d28b2d18a629eaa56147b5af8874cce9853f1"
+          "version": "repo-file-v1:sha256:43629105566fafb1ca88d54fe87dfc4dedc3984f09237075f9ac11b80eb59d02"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-10T17:39:59.454Z"
+    "at": "2026-12-11T17:08:26.153Z"
   }
 }

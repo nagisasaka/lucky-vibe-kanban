@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-11T17:08:26.153Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -89,13 +89,15 @@ sources:
     resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-4294e32943918c50b31813b6
     resource: repo://crates/services/src/services/file.rs
+  - id: openwiki-source-31516790bb49d935f6bafb42
+    resource: repo://crates/utils/src/issue_diff.rs
   - id: openwiki-source-8f307fefcb1cd141edaaa349
     resource: repo://docs/changes/2026-12-11-LOCAL-648-26613678.md
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
   - id: openwiki-source-f17e2acfff254661c2f44b19
     resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
+generated: { by: "codex", at: "2026-12-11T17:08:26.153Z" }
 ---
 
 # 外部アクセス・MCP
@@ -165,7 +167,7 @@ remote・stdio の `start_workspace` は、Issue に紐づく Codex Goal に任�
 
 前提として、対象 provider の CLI と認証をサーバーの実行アカウントで準備する。[provider の設定](agent-providers.md)を参照する。モデル候補は固定表を MCP に追加せず、既存 provider discovery を使う。
 
-1. remote と stdio は `list_models` で対象 repository または既存 Workspace のモデル候補を読む。この参照では Session や Run を作成しない。
+1. remote と stdio の `list_models` は `lvk:read` で使える。引数は任意の `engine` で、省略時はサーバー既定を選ぶ。一般候補を中立 cwd で取得し、Session や Run の作成は発生しない。
 2. 合意した Issue revision、対象 repository／branch、選択した engine と任意の初回設定を起動要求へ渡す。安定した `request_id` を保持する。
 3. 明示設定があれば、profile と省略側の既定を合わせた組合せを実 Workspace のディレクトリで検証する。provider の設定は作業ディレクトリに依存するため、新規 Workspace の事前候補確認は暫定であり、Workspace 作成後・Session 作成前に確認する。失敗時には Workspace が残る場合があるが、Session と Run は開始しない。失敗 receipt の Workspace ID を確認する。
 4. 受付後は receipt と保存された実行設定を読み戻す。設定は共通 `ExecutorConfig` と起動保存経路を通る。応答喪失時は同じ入力・同じ要求IDで照合し、別IDの起動を増やさない。
@@ -173,6 +175,10 @@ remote・stdio の `start_workspace` は、Issue に紐づく Codex Goal に任�
 [候補参照](../../crates/server/src/remote_mcp/launch.rs)・[Workspace 作成と検証](../../crates/server/src/routes/workspaces/create.rs)・[共通設定](../../crates/server/src/routes/sessions/executor_config.rs)
 
 Codex は作業ディレクトリに対応する設定とモデル一覧から既定を解決する。Claude Code の UI 推奨モデルは実 provider の観測済み既定とは扱わない。明示設定の discovery が失敗した場合や、有効なモデル・推論深さの組合せを確認できない場合は拒否し、黙って別設定に戻さない。両方省略の従来起動には新しい discovery を必須にしない。[初回モデル解決](../../crates/server/src/routes/sessions/executor_config.rs)
+
+### 同じ Session の次 Run を設定する
+
+`get_settings(scope="session")` は保存済み設定を返す。`include_capabilities: true` を指定すると、対象 Workspace の cwd と権限で次 Run の候補を確認できる。`continue_session` は同じ provider・profile・native 会話で次 Run を受け付ける。`overrides.model_id` の省略は明示値を継承し、`null` は上書きを解除し、文字列は指定モデルを検証する。明示モデル・`null` には native 会話との紐付けが必要で、native-adopted Session はモデル上書きを受け付けない。実効モデルが変わると省略した `reasoning_id` を解除し、明示した値は変更後のモデルで検証する。受付後は元の receipt と Run の状態を確認する。[設定読取](../../crates/server/src/remote_mcp/runtime_read.rs)・[継続受付](../../crates/server/src/remote_mcp/runtime_write.rs)・[上書きの検証](../../crates/server/src/routes/sessions/executor_config.rs)
 
 ### Codex PLAN の計画を取得する
 
@@ -218,6 +224,8 @@ remote と stdio の `create_issue` は対象 Project の列 ID を `status_id` 
 
 指定した列での初期位置はサーバーが[列内の手動順](../concepts/project-and-issue.md#列内の手動順)に従って決める。
 
+任意の `related_issue_ids` を渡すと、同一 Project の Issue を Related として起票時に登録できる。候補は `search_issues` で探す。重複は一関係となり、起票・初版・タグ・Related・成功 receipt を一緒に確定する。関係登録で失敗すれば全体が rollback し、失敗した入力 ID がエラーに含まれる。元と同じ `request_id` と入力で結果を照合し、`list_issue_relationships` で関係を確認する。[起票と receipt](../../crates/server/src/remote_mcp/issue_write.rs)
+
 ## MCP で分類タグを定義する
 
 1. 接続先のカタログで `list_tags` と `create_tag` を確認する。対象 Project のタグを全ページ読み、既存語彙と同義のタグを優先する。`system` は LVK が管理する。
@@ -241,7 +249,7 @@ remote と stdio の `create_issue` は対象 Project の列 ID を `status_id` 
 2. `list_issue_versions` は既定でメタデータを返す。本文も含める場合は `include_description=true`、特定版を読む場合は `get_issue_version` を使う。結果欄は `section=acceptance_result` で読み、ページ継続時は `expected_acceptance_result_updated_at` も渡す。未編集の結果時刻は明示的な null を使う。
 3. `update_issue` は `get_issue` の `edit_token` を使って現在版の本文・受入条件と Issue 属性を更新する。仕様とステータスは一回の要求で保存できる。ステータスだけなら同じ読み取りトークンを使って `set_issue_status` を呼ぶ。特定版の本文・受入条件は、その版のトークンと `update_issue_version` で編集する。[Issue 更新](../../crates/server/src/remote_mcp/issue_write.rs)・[版更新](../../crates/server/src/remote_mcp/issue_versions.rs)
 4. 受入結果は `set_issue_acceptance_result` で保存する。観測した現在版には `get_issue` のトークンを渡し、`version_id` を省略する。保存前に現在版が切り替わると競合になる。特定版にはその UUID と `get_issue_version` のトークンを渡す。どちらも仕様 revision と結果更新時刻を照合する。受入結果とステータスは別々の要求で保存する。[結果更新と競合検査](../../crates/server/src/remote_mcp/issue_versions.rs)
-5. `diff_issue_versions` は本文と受入条件を比較する。両方の版 ID を省略すると最大番号の現在版を直前の番号と比べる。続きのページには返却された版 ID と revision を指定する。[読取とページング](../../crates/server/src/remote_mcp/read.rs)・[版の比較](../../crates/server/src/remote_mcp/issue_versions.rs)
+5. `diff_issue_versions` は本文と受入条件を比較する。両方の版 ID を省略すると最大番号の現在版を直前の番号と比べる。結果の `diff_format` は `issue-diff-jsonl-v1` で、JSON Lines の各行が差分範囲、置換部分と前後の文脈を表す。位置は Unicode スカラー値単位で扱う。続きは `next_offset` と返却された両方の版 ID・revision を使う。比較対象の仕様が編集されると競合し、受入結果だけの更新後は継続できる。[読取とページング](../../crates/server/src/remote_mcp/read.rs)・[版の比較](../../crates/server/src/remote_mcp/issue_versions.rs)
 6. `create_issue_version` は元の版 ID と安定した `request_id` を指定して複製する。最大番号の次が現在版になり、元の版とその受入結果を保持する。対象を確認するには同じ要求を再送するか、remote の operation receipt を読む。[複製](../../crates/server/src/remote_mcp/issue_versions.rs)
 
 remote・stdio の Issue、コメント、タグ、関係、Notes などの短い書込みは既存の operation receipt を待ち、確定時には状態と結果を返す。処理中または応答不明の場合は同じ `request_id` と入力で receipt を確認する。子 Issue は `list_issues` の `parent_issue_id` で一覧できる。関係を追加したときは応答の関係 ID を保存し、その関係の削除に使う。[Issue 書込み](../../crates/server/src/remote_mcp/issue_write.rs)・[stdio の関係](../../crates/server/src/remote_mcp/issue_relationships.rs)

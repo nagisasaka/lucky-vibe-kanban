@@ -5,7 +5,7 @@ description: 作業場所、Repository、所有権と履歴の寿命。
 tags: [workspace, repository, worktree]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-11T17:08:26.153Z
 sources:
   - id: openwiki-source-ae01a42a343574c064bd9ecf
     resource: repo://crates/db/migrations/20261206000001_workspace_diff_stats.sql

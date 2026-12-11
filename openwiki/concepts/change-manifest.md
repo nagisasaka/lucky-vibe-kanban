@@ -5,7 +5,7 @@ description: Run の目的と判断を Git の実際の変更に結び付ける�
 tags: [manifest, repository-memory, agent-run]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T15:03:07.075Z
+    at: 2026-12-11T17:08:26.153Z
 sources:
   - id: openwiki-source-5144fccee237bf35dd134ccb
     resource: repo://crates/db/src/models/repository_state.rs

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:8ef504e7acce3cec7ae15acf939a6655d529a7cc0c6d07e3a9e1bbe1eb118b46",
+  "pageVersion": "sha256:e1a0c992808470811d9737a3e656e7dc3fb8b566230141888640fafb06c57df7",
   "claims": [
     {
       "id": "claim_326cc15363984e7ba1b2c4b3ebf658a1",
@@ -76,7 +76,7 @@
         },
         {
           "resource": "repo://crates/utils/src/path.rs#L38-L40",
-          "version": "repo-lines-v1:sha256:e13a64387392f9b2d9f249a26099690bcc120c9057bc150fc171f9bb3a4fbfca:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmVkMjAyZjNmMWNmODg1YWEyODJiNjFmZmM3N2ZjYzQwMzI4NzhkZDVhN2U4N2YxNjI1ZDM0ZDdiMzI2NjliNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODgxMzJjM2U1NjA0NjM0OTU3MTM1ZmQ5ZjcwOGRlMGM2ZGY1M2MzZWFjODkwMzNkYTY2NjUyYjdmMjQ1NGQ2YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGFlZjFhMTM2NDQ4ZTY1MjBhMDczMTg0MGYwMDFhNjFhOTBlZDhlYjhlZGMzNWEzNGEwZDZmMDgyMGE4YTM0MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWMxOTQ2ZTRmN2E2ZWExYTEzNjI1YjJhYWEwMGQwMDQwZjQyYjQzMmNhYjI3YzZiNGU5Zjk4ODM3MGNmN2UyNiJ9"
+          "version": "repo-lines-v1:sha256:839c8a6c4745d75880bfdea8551790ca9d50876732185f0fa8f995f9bf179aa6:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmVkMjAyZjNmMWNmODg1YWEyODJiNjFmZmM3N2ZjYzQwMzI4NzhkZDVhN2U4N2YxNjI1ZDM0ZDdiMzI2NjliNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDI4MjcwYjg5NWY4NjYwYjg3NmFmYjRkZDMxNjRhZTU3MWY3MWNiMWY1Y2ZjMmE2ODU1NzE0Njg1ZDY3MjAyZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGFlZjFhMTM2NDQ4ZTY1MjBhMDczMTg0MGYwMDFhNjFhOTBlZDhlYjhlZGMzNWEzNGEwZDZmMDgyMGE4YTM0MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWMxOTQ2ZTRmN2E2ZWExYTEzNjI1YjJhYWEwMGQwMDQwZjQyYjQzMmNhYjI3YzZiNGU5Zjk4ODM3MGNmN2UyNiJ9"
         }
       ]
     },
@@ -117,8 +117,8 @@
       "statement": "Runtime MCP から Project の共有データを扱う場合は共有実体の絶対パスを指定し、既存のファイル許可 root、scope、OS 権限に従う。共通 root の共有リンクには symlink 制約が適用される。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/environment_files.rs#L100-L179",
-          "version": "repo-lines-v1:sha256:9c635649a3dfdb37b70e93459402c030bf03de1978d1718171f9bbfa8ef49e63:eyJzZWxlY3RlZExpbmVDb3VudCI6ODAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwZmIwNzIyZWRlYmM2YzM5MjUzNTliNjBmNDllYWEzMTI2NDlmOTk2YzA3ZWMxMjdlZTg4YTBiODAyYzE0YWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ0NGEzYmExZmFkNDE0MTdjMmE3OTQzYzhjYmJkMWQwMmIyYzUwZDk4MTc5NTYzMmQ3OGM2NzkzMjgwOGI4NTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM5ODY4NzAzMTc0YWQwNjM4MzUzYzBiOGRjNjgwZDEzM2NlN2E5YjJlOGU5NDU2OWNhNmYxYmVlMTgwOGUxMmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRjNDQ2ZTVjYmI1Zjk5NjVmZDRkNWQyYzc3NWVjNTUzMjE0MjIyZTg2YjI5N2YxOWIxMzM2ZjJiMjhiMzE4MTQifQ"
+          "resource": "repo://crates/server/src/remote_mcp/environment_files.rs#L183-L244",
+          "version": "repo-lines-v1:sha256:362dca7a986bf5d896d07f510ec6674e23f68e21b9798c1f583dc1fbcf6705c1:eyJzZWxlY3RlZExpbmVDb3VudCI6NjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwZmIwNzIyZWRlYmM2YzM5MjUzNTliNjBmNDllYWEzMTI2NDlmOTk2YzA3ZWMxMjdlZTg4YTBiODAyYzE0YWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ0NGEzYmExZmFkNDE0MTdjMmE3OTQzYzhjYmJkMWQwMmIyYzUwZDk4MTc5NTYzMmQ3OGM2NzkzMjgwOGI4NTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM5ODY4NzAzMTc0YWQwNjM4MzUzYzBiOGRjNjgwZDEzM2NlN2E5YjJlOGU5NDU2OWNhNmYxYmVlMTgwOGUxMmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRjNDQ2ZTVjYmI1Zjk5NjVmZDRkNWQyYzc3NWVjNTUzMjE0MjIyZTg2YjI5N2YxOWIxMzM2ZjJiMjhiMzE4MTQifQ"
         },
         {
           "resource": "repo://crates/utils/src/path.rs#L156-L162",
@@ -133,6 +133,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T03:46:23.378Z"
+    "at": "2026-12-11T17:08:26.153Z"
   }
 }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:91a88a3ce66c619ac160ff8041a202c217a6ab1b32cec53f3f32efebec3ee868",
+  "pageVersion": "sha256:9ad32da2636863f77ca33ef3a18174b8ac9777dc5b0403ad6d472e68b1844b01",
   "claims": [
     {
       "id": "claim_21bd749ae25d43dca3ad9482bd3f8fa9",
@@ -29,11 +29,11 @@
       "statement": "MCP の get_workspace はアーカイブ状態、worktree の削除状態、Session と Run の件数を返す。個別の Run の ID と状態は list_runs で確認する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L105-L112",
+          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L108-L115",
           "version": "repo-lines-v1:sha256:b9dd1ad9e33d9254b449f6e32347dfbe5fb9c02965b8f8738ebbbc119227a2b3:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDA5YjE0OWQxNDU1YzYzZWI0MGUzZGYyZmM3YmRjNWViZjE5ZWIyNGRlNWRlYTZmOTllZDUwOTY1OGQ1NjY2MCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTQzM2QwZWE5ZWNmMmYzOWM5YTUwNDA3Mzk1ZWU0MTE3MmZlNjgyYzljODg1YTM1MDhmNzViZGVlMTUxZWZmZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWY3OWQ2ZWRjMTg3YmQ2MDI0NWQxZDMxMjI0YjM1NDQxYzdhY2Q4NGZiNzFjMjc1YWZmZGRlNDhjYjhlYmExYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGI4MWQ4NmQ1Y2I4MTE2ZmI0MmVmZTI1YjFkNzAwZGJlZTQyNzc0NjA5YTc1OTQ4ZmI5MGM3MGQ5MmQ3Y2M2NCJ9"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L187-L209",
+          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L193-L215",
           "version": "repo-lines-v1:sha256:c714c7f562e48b680e9edceb450671e954740149e03c5e5115a1184275e03fc7:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhZjM2MmZmNzM2MzIwM2VjZTJiZTIwZGQ5ZDQ0NGRiZGUxMTQ0YTVkYWM2NWJmY2NkYzAzNWIxMThjYzNkMjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MDlhNTNhNjE4ZDAyOGUxZDMwMDBjMGE3YWJjZWVjYmU1ZmIzN2Y0ZTUxMWVmZTQ2NjQzZmFkNmU2Njg3MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk0YWUzYzgwYzliM2I0ZDNmMDMyZWRhNjFjZTY1Njc4ZGM3NGJlNDU1ZWE5M2YzZWNkMTcxZTliMWY3NjAwZDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ1NGI1OWI1ZWI5ODE5NWE0Yjk5MTJlMjQ0YzViNzc5MmZlMWE2ZWVkZjUxZDRhZjkyMzY3ZGM4ZDcwY2E0ZDcifQ"
         }
       ]
@@ -93,7 +93,7 @@
           "version": "repo-lines-v1:sha256:423638cd6f28c640a483b548fb01d0dea997b5bed4377a492a8af1de0bae1445:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEwMmEwM2ViZjhiMmNiODE1ODJjZjdmMzFhN2E3NjQ2ODljMWNkMDg5NzMzZTRkNTc0OWUzODc5ZGIzMmE4ZmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
         },
         {
-          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L2933-L2968",
+          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L2787-L2822",
           "version": "repo-lines-v1:sha256:4bf4b07e487b094fa7c621f8aa04081dcf4028c74c31447399757bd4ea6c6245:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1Y2RlZjgwODVhZTc0YWI2MzZkNjQ1OWY1YzZkNWZiZmIwZGIyNjRmMWIwZDc1YmFjNTE5YzliM2Y2NzE3YWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzNTUzNzQ4OWJhYmVmYThmMjVhYTMxZmE1ZDI2ZTY4OTBlYzljZGRjN2FlYWZkMGJlZTA0OTU1ZjFlZjc0NDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVjZjFkMzM5OWI4Mzk4ODQ4ZDg1YWQyMGFiYWZmODYyMGUyODExNzkyMGZlMTljODI5YjQ0ZGIxOGQwMzlkOTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3M2FmMmU5NjdiYjIxZWJmOTJhY2RiYjc2MTYxM2NkMTE1YmRiYjk5NTllMmY0MTIxOWM4Yzg5OWQzYTA5NDUifQ"
         },
         {
@@ -125,11 +125,11 @@
       "statement": "query_repository の開始行は1始まりで、終了行が EOF を越えた場合は実際の末尾まで返す。空、開始行範囲外、revision 不一致、出力予算は別の状態で処理する。",
       "evidence": [
         {
-          "resource": "repo://crates/git/src/repository_read.rs#L1317-L1388",
+          "resource": "repo://crates/git/src/repository_read.rs#L1363-L1434",
           "version": "repo-lines-v1:sha256:ee055b3e38343aa94d3603fa37faa41080aa8ee2855a6b04278d3339e5a6ba8e:eyJzZWxlY3RlZExpbmVDb3VudCI6NzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4MGZhZTE0MzEyNjc4MjllMTg4ZTI2ZDJhMmU2ODAwNDgxNDZjMWYzNjI2NDUzNjY5OWE3Y2Q5MjliOGU4MmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4MGZhZTE0MzEyNjc4MjllMTg4ZTI2ZDJhMmU2ODAwNDgxNDZjMWYzNjI2NDUzNjY5OWE3Y2Q5MjliOGU4MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNhNjdhNzEzZTVhNjBhZjgxMGQ4NjkwNGQyOWRjZjUzODkwNTcxYzg4NWQzMGEzNjk1ZmRiYmY1MWI2ZmE0YWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc0ZjE4NWEyY2YwNTQzMmZhOWI4Mjc3NGQwMjQ3ODg2M2YzYjI1Y2JkZDE1ODgzNzhhNzBmOTBkNjM2ZDM5ZTMifQ"
         },
         {
-          "resource": "repo://crates/git/src/repository_read.rs#L889-L956",
+          "resource": "repo://crates/git/src/repository_read.rs#L935-L1002",
           "version": "repo-lines-v1:sha256:258fc59a9c0e3e430493cb18976f2412c95e39d4fe8586b9ffb20a459bc6c20b:eyJzZWxlY3RlZExpbmVDb3VudCI6NjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUyY2QzMzhmOTY2YTM3MjcyZWIzZTg0NjY2MWRjNDZlZTdjZTIzYjFhZmIyYjQ5OWY1ZTJmNjliNmQxNTJlYmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmNWVhMmQzMmFkZTdmN2Y2NTE3Y2NlZmQ5MjM1M2U0NThmMmI5OTNhZDIyZGQxYTU5M2I3NDgwNDMxNmJkYjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImExNjc3NzhiODQ5YTA1MjNmMmQwZDI0N2JiZGYwMjU5ZjljOTY1ZTcwMjRmZWY0ODAyN2YwNzE5ZDI2ODQ4Y2IifQ"
         }
       ]
@@ -139,8 +139,8 @@
       "statement": "grep の入力診断はコンテキスト範囲、query のバイト数・改行、正規表現と glob の問題を分けて返す。",
       "evidence": [
         {
-          "resource": "repo://crates/git/src/repository_read.rs#L303-L340",
-          "version": "repo-lines-v1:sha256:1c087b77ecafce1e9a0fcc24bb565680bfe393b253378cb6f670ad9a7c39fc75:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhYzMzMzRlODQyNmE1YzdmZWI0NzMyZWZiYjI1NmI1OGVlZDRkNDBhZjEwNzA5ZDM0MzBhZWY5MTcwZmUxMzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1NjZhMTUwZTJkMDlhNzBjYTMyYmM4MmZjMzA1NDFhYTlhZjBiNGQ3ZjYzOWI5YjgzZDVjYzYwYzE1YWY0YzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJlMGYwNGRiNjYwZTY4YTM3OGExYWIxY2Q1Y2NlNzUyZDM0ODYyOGM3YWQxZWNlYzY1Y2M4ZTZhOGUyYWEyNjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZlYWNmYzFhMGJjMzI3MGI3MWQ2YmViN2MzMzBiNWZhZTEwNzRjOTMwMzczNzYzNmM0MWRiYzJlZDgwNDgzZjYifQ"
+          "resource": "repo://crates/git/src/repository_read.rs#L313-L350",
+          "version": "repo-lines-v1:sha256:6753bb63bbeb996346b1e75aaca59e37a7ee8c8966f28cbeef603289bd7ab796:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3YzY5NzdkNzU1OWEzZmJjZGM1MGY1MDMxYTY4OWIyMTU3NmIzNWVmYmIxYzFiMWY3ZDAxNjIxNWQyN2NhZmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1NjZhMTUwZTJkMDlhNzBjYTMyYmM4MmZjMzA1NDFhYTlhZjBiNGQ3ZjYzOWI5YjgzZDVjYzYwYzE1YWY0YzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJlMGYwNGRiNjYwZTY4YTM3OGExYWIxY2Q1Y2NlNzUyZDM0ODYyOGM3YWQxZWNlYzY1Y2M4ZTZhOGUyYWEyNjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZlYWNmYzFhMGJjMzI3MGI3MWQ2YmViN2MzMzBiNWZhZTEwNzRjOTMwMzczNzYzNmM0MWRiYzJlZDgwNDgzZjYifQ"
         },
         {
           "resource": "repo://crates/git/src/repository_read.rs#L82-L101",
@@ -153,15 +153,15 @@
       "statement": "パスなし diff の集計は許可パス内の変更数と取得できた行数を示し、行数を取得できないファイルがある場合は不完全と示す。ファイル別の結果は cursor で続行できる。",
       "evidence": [
         {
-          "resource": "repo://crates/git/src/repository_read.rs#L1453-L1494",
+          "resource": "repo://crates/git/src/repository_read.rs#L1499-L1540",
           "version": "repo-lines-v1:sha256:01f406c21f719e77698150e12934415acf736d8518433cb503b04f3840a25234:eyJzZWxlY3RlZExpbmVDb3VudCI6NDIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE1ZjdjZjY2ZmNmNGU2ODRhODUyN2E2NzkwZmVjYzdkNDAzYzE5MmQxODQxOWRkYmE1ZjlmNzI5MGM4OGMxNzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkYjg3NDM3YTlkZWJmYzNjZDBlZTVjNTE3ZDViZTkwODM2ZmJmOTgzNmZjMDRkZWQ1NGZjZWU2ZjhmMDVhMWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUwZTMxMmNjMWI1NDBjNGY4NTVlNWYwNWE3Y2E2OGY2OThlYTg4Mjc1OTVkODVhMzY2ZDJmMDEyMWZmYjk4ZWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcwZGU2MjU1ZWVlNjM2NDA0MzgxMTc5ODA1MGYxNTc3ZWIxMDYxZDc2Yjg0OTY2NTdhZTBhZGM4YTAwN2IyNTQifQ"
         },
         {
-          "resource": "repo://crates/git/src/repository_read.rs#L1725-L1740",
+          "resource": "repo://crates/git/src/repository_read.rs#L1760-L1775",
           "version": "repo-lines-v1:sha256:e30b58aa76e452e3815c8c1ced20dd79234c2a2d66326d9647a728fbeccf64c0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2YjQwOWMxYTE2YWY3ZDU0NWQzMzdmYzJkMmQ3ZmFmZThlZWY0MWIzMzIwNWVlNTVkOGVlODY5NGI4ZjY5ODUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY5NjhkZDExMzdmMWFkMjNjOGExOTQzYzAyYTA5NjlkY2ZkYjMyOTJjODlmNDYxN2VkZjAxMDE1NGQ3ZWQwZjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdkNjNjZmIxOTExZTFjNmE3MzE2MmE1NGFmNTdlMzliZDBkNjZjMmJkZGQ4Y2FlNjk1ODlhOGUxNDg5NGNkMTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYzNzlhMThmMDRlNjA0ZmMyYmI4NjIyNjU3ODBiZGZhMjA4MzZiZjg0N2Q0ZjgxZDM2Njg0MTY0NGVjZDFhNWYifQ"
         },
         {
-          "resource": "repo://crates/git/src/repository_read.rs#L845-L868",
+          "resource": "repo://crates/git/src/repository_read.rs#L891-L914",
           "version": "repo-lines-v1:sha256:3b406cace0daa257b89229a054c84913ee802da0aebaef0716a7341fa1853e8a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU4YjJhM2JmYTk1YTM5ODQwZTBhOGM1NDFiOWYyY2U4NjNmMjE0YTZhOTM2MWY5ODQwMTNkMDdhMTY2MDk3YjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5YjE5ODJlOGRkNzQ4MTE4MTQ2YjM5YTJkMDA2MmY0MDgxZTM0Nzc5Yjg2NzVjMjM0YzRmYjEyNGRjMzkzOTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQwY2U4ODYwYjJmZTk5ZWI1ZTA2Y2ZhMGM1NzcyYjc5NGI5NzhiMmQ5Yzg4MWFiODRiZDljNzRiYzFhZDc2OGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUifQ"
         }
       ]
@@ -171,11 +171,11 @@
       "statement": "旧0500ディレクトリが原因で物理削除に失敗した場合は、個別承認のもとで管理者が必要なディレクトリだけを補正し、新たな単体 archive 確認で再試行する。製品の標準 cleanup による自動権限変更はない。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/workspaces/archive.rs#L1113-L1183",
+          "resource": "repo://crates/server/src/routes/workspaces/archive.rs#L1103-L1173",
           "version": "repo-lines-v1:sha256:31e023c20899b594433af22f8ae2b7666b37e9129a724ce4825f37279dc3f6d6:eyJzZWxlY3RlZExpbmVDb3VudCI6NzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU4MGI0ZWJhNzQ2ZjE0YzczYmI0NGJhZWNmOTJkZjI2NTkzNWJhMWIzMjFjNGQyZWU2MzgzZDNiZThhZjkxYWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhYjM3MjlmZGQwYjZkMGE5ZjA2NWJiM2UyNGE3MWI5NWMzNTdlYzIzYjQyYTJhZmZiNTA5ZTZkYzJkNDAzZGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkxNjE2ZGQzYjBlNTc4ZDIxZTZlZjAzNDM0MjFmYTc0ZDQyNDRmMmNkY2MyODljMmM0YzNhY2E1YjZlNjM5YTQifQ"
         },
         {
-          "resource": "repo://crates/workspace-manager/src/workspace_manager.rs#L694-L727",
+          "resource": "repo://crates/workspace-manager/src/workspace_manager.rs#L576-L609",
           "version": "repo-lines-v1:sha256:59d2489922a80322656f7d33567f9f85977c839b44d0e58d0c7828c913888c3e:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0M2M2MTYzNTBmMmJjYTlhMGEzNjJmOTk3MTViYmI1NTBiYjgyMTcxYjQ0ZDZjY2M4NTdiYmZjYTUxYWIwNTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2MmVlNTdlNDFhOGMyMGFlMDE2NGRmMjYxNDM5ZGNjNDk5ZDM1MjA4MzQxNTE1MTZkMDQ3ZThkZWFlOGE0NjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk3ZGMzNmFiNjk4MDY3NzMyMjMzZGY0YmVkZGRlMWFjZmJiZjgyMzYzNmY5YzM0Zjg1ZjQ2ZDdjNTQ5ZDc2N2MifQ"
         },
         {
@@ -189,11 +189,11 @@
       "statement": "Workspace の workspace_target 比較は保存済みターゲットから merge base を求め、一覧・統計・パス読み取りで共通の比較点を使う。",
       "evidence": [
         {
-          "resource": "repo://crates/git/src/repository_read.rs#L1080-L1142",
+          "resource": "repo://crates/git/src/repository_read.rs#L1126-L1188",
           "version": "repo-lines-v1:sha256:27bf53b159bd97c13d319731666d6b5c4702f18043f41832ba378c73db7da819:eyJzZWxlY3RlZExpbmVDb3VudCI6NjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjM2I4NmJmMjVkYzM5M2M0MTlhOWI2ODZmMjhmYWE2MTU0OGRmNDViNDc1MDBkOGNlN2I1NmI5MjljZTRlMmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZTQyMDhjZDZmZmI4YzRhMzU0N2IyZjU0YWRhMTk5NzhjM2YzNjVlNzhmOTUwMmVmNTE0NWNkZDJhYTg1NDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiNmM2ZGM1ZTNlOGQ5NDZmYmJlMGU4NGFiZDhlZWIzNDk0Y2VlZTE0Yzc4MGMzZGQ5NWNhN2ExMjg4MWE5MjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYwOTExNWZjM2ZkNDE4ZmNiMTA4YTlkNjI2Mzc4NGYwOGM3MWM0MDg2MDljNjM3ODhkZGI3NjRlZjMwM2I5NWQifQ"
         },
         {
-          "resource": "repo://crates/git/src/repository_read.rs#L1159-L1165",
+          "resource": "repo://crates/git/src/repository_read.rs#L1205-L1211",
           "version": "repo-lines-v1:sha256:5d59ef4fd29b6e49a7f61607eba461a0c9a470929cb66b95ce2bb72a0643ffe3:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZWZjZTMyNjFjNjJiMGNjZDhiYjE1YzVmMzEyZGJmMTEyNzk4ZWQ2NjUxNTgzY2RmYmQ2YjM2OWYzMTUzNWQyOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjBkYzE1MWEzMjdmN2FjZWVmOWFiYjIyZTljZDI2NDBmYmViNWVjMWE3MDhhZmMzOTQ4NDhiZWYzODI1YzkyNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWQzZDkzZGRiZjQwYTRmYmY1YjA4NDllYmE3YjY2MWRjMDE2YzI2ZGZmYzJlNDY2N2E1NDQwYWI0NjExYThmMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTYyMWU4ZGNiYzJiNmFiYmQzOWNhMmYzZDM0MjJiNTg1YTRhMjQ0YjUwODdhZTNmMjFmZDU1ZWMyYTFhNzFlZSJ9"
         },
         {
@@ -211,11 +211,11 @@
           "version": "repo-lines-v1:sha256:fb3b1aae698b21e5c94f54d659078fbb0a3192ed5e79f30145abcf544b3248b2:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk3YTg5MTViNDk0ZTU2Y2YxZTFlYmQ5ZDA3MmM1NjdlODJkYWU0ZTRjNmY2YzZjYTc4Mzg5M2Y4NjhjMjY3NTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmMGNkYjk3MmE3YmZiN2VkMjQ2ZjlmZjY3MjM4NWU1NWY0OTY4ZmMxMTA0M2RjNWI2ODRkNTFkZmEzMWRiY2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE5MWIzZjZiYjM1NGIwMDg5MjZiMzllZTg2MzNmNWNiMWI3ZTk2MTVhNTkzN2E1OTNlZTE4OWE0ZjcxMGExZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYzFjN2FjNWZiOTZjNjVjZDU0ZDNlMDJmYmE0Y2NlZmU3YWU4MThkZGI1OTRjZTczYTBhMzY5NTZjMDgyOWUifQ"
         },
         {
-          "resource": "repo://crates/git/src/repository_read.rs#L1317-L1388",
+          "resource": "repo://crates/git/src/repository_read.rs#L1363-L1434",
           "version": "repo-lines-v1:sha256:ee055b3e38343aa94d3603fa37faa41080aa8ee2855a6b04278d3339e5a6ba8e:eyJzZWxlY3RlZExpbmVDb3VudCI6NzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4MGZhZTE0MzEyNjc4MjllMTg4ZTI2ZDJhMmU2ODAwNDgxNDZjMWYzNjI2NDUzNjY5OWE3Y2Q5MjliOGU4MmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4MGZhZTE0MzEyNjc4MjllMTg4ZTI2ZDJhMmU2ODAwNDgxNDZjMWYzNjI2NDUzNjY5OWE3Y2Q5MjliOGU4MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNhNjdhNzEzZTVhNjBhZjgxMGQ4NjkwNGQyOWRjZjUzODkwNTcxYzg4NWQzMGEzNjk1ZmRiYmY1MWI2ZmE0YWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc0ZjE4NWEyY2YwNTQzMmZhOWI4Mjc3NGQwMjQ3ODg2M2YzYjI1Y2JkZDE1ODgzNzhhNzBmOTBkNjM2ZDM5ZTMifQ"
         },
         {
-          "resource": "repo://crates/git/src/repository_read.rs#L930-L956",
+          "resource": "repo://crates/git/src/repository_read.rs#L976-L1002",
           "version": "repo-lines-v1:sha256:0df318fbfc08713e2fa750a8356c718dbbaedd84d6bd82be798605577bad5987:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg5NGM0MTBkZjNlYzFhNDI4MDA4ZWZkODNhYmUyYjJmODRjZDdlNzRkNzc0ODdmZDBhNWU1ZGM2NGQ2NTBiM2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmNWVhMmQzMmFkZTdmN2Y2NTE3Y2NlZmQ5MjM1M2U0NThmMmI5OTNhZDIyZGQxYTU5M2I3NDgwNDMxNmJkYjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFhNTI4ZGJiMzI3N2JjZTAyZDhhNmQ2MjFjMjA0NzgwNjZmZjAwNzFiMjllNDE3NGU3NGEwOTNiMDlhODdjMmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImExNjc3NzhiODQ5YTA1MjNmMmQwZDI0N2JiZGYwMjU5ZjljOTY1ZTcwMjRmZWY0ODAyN2YwNzE5ZDI2ODQ4Y2IifQ"
         }
       ]
@@ -225,12 +225,12 @@
       "statement": "query_repository の grep は固定ファイル件数・合計走査バイト量で止めず、結果と除外情報の返却量によってページを区切る。認可と単一ソースの読み取り制約を維持する。",
       "evidence": [
         {
-          "resource": "repo://crates/git/src/repository_read.rs#L1442-L1533",
-          "version": "repo-lines-v1:sha256:f64d010ea8e636c57f9b6d53a76b8930d2436be56bfb2e6e35aa8e14ea871025:eyJzZWxlY3RlZExpbmVDb3VudCI6OTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0Y2IwMmZkNDUxNTljZDcxYzc5N2NkNjhmOWJmZGVjYmY5YmEzNTFmZDA0Mjk0MDBjOTQxYjQxY2I4YTQ5NTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkYjMzOWMxN2Q0Y2M1NGU3MGM0ZmNmZWNiNjExYmI5ZTdkMzYzZjI1YjE4ZTA5MjNhMWQzMDZjYzk1OTI0ZTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNkNzVlODAwMmZjZGY3YmEzYjIzMjg5MjBiM2I4ZGVkNDljN2Q4ZTA0NzkyNmMzMTg3NWFlYzM4MmRhYjdmOGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQyNDBhZDA3YTE3OGIwNzdlODJlODJkOTk0YTM2OTlmMzg4ZmVkMTFmMjZhNmZjNjZjZjEyNjQ1ZmEyZWYyZDIifQ"
+          "resource": "repo://crates/git/src/repository_read.rs#L1488-L1780",
+          "version": "repo-lines-v1:sha256:4dc506108bf3bff924318aa195667e501ed07c9a8a59fdc28650b0335529fce8:eyJzZWxlY3RlZExpbmVDb3VudCI6MjkzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI5NGNiMDJmZDQ1MTU5Y2Q3MWM3OTdjZDY4ZjliZmRlY2JmOWJhMzUxZmQwNDI5NDAwYzk0MWI0MWNiOGE0OTU4IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI5ZmJiY2JiZjUzMDUzYjg1YWI1Njg5YjEyYzZlMWZhOTdmMjk4MGM4MmExYjVlMGM2MWM0YjU5Y2VmNzVhZTViIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzZDc1ZTgwMDJmY2RmN2JhM2IyMzI4OTIwYjNiOGRlZDQ5YzdkOGUwNDc5MjZjMzE4NzVhZWMzODJkYWI3ZjhjIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI2MDhiYTY2MWM4NWYyNGM0MTU1MzdlZWVkYzdlZTBhMzdlODE3MGZkZmRkZDM0YzM1YzQ1ODE1ZDBiODViMzg1In0"
         },
         {
-          "resource": "repo://crates/git/src/repository_read.rs#L1584-L1740",
-          "version": "repo-lines-v1:sha256:bd647eed842338ea68ee31565fcbf086613689081a6372698ce2a9f1042fd3bf:eyJzZWxlY3RlZExpbmVDb3VudCI6MTU3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIxOGYzMDgxMGY4NzU3YmRlNDE5MmJhYTZkNzhlZGI5MzVmYWEzZTBmMGU5NzQ1NDAxYzc1MjY1MDBiZmJiODJlIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI2OTY4ZGQxMTM3ZjFhZDIzYzhhMTk0M2MwMmEwOTY5ZGNmZGIzMjkyYzg5ZjQ2MTdlZGYwMTAxNTRkN2VkMGY1IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI2YmEyZmVhYWE0ODY5ZWVmNDI4ODMyNDEwZmQ1YTFmNDVjMjE4MjFmMmViN2JlNGQwMmNiZDM1MmJlYTVhNzQ3IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJmMzc5YTE4ZjA0ZTYwNGZjMmJiODYyMjY1NzgwYmRmYTIwODM2YmY4NDdkNGY4MWQzNjY4NDE2NDRlY2QxYTVmIn0"
+          "resource": "repo://crates/git/src/repository_read.rs#L915-L936",
+          "version": "repo-lines-v1:sha256:44b04d819b10bf01f91b100baf9bb2bac034bec6c9f1ffa97aa911b7a6d4ac7a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiNTQwNDllNmVhZGM4NzdjYjNhODhiMTc5MzQ5ZWMzNGQ4NTlhMTE3YTAwYWU5ODUwZjJkNzAzOTAyMmE0YjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQyNGQ0OWQ4ZTUzNTYxYTVjNjgyMGI2MmMzMTI0NjJjZWI0NjMyNzk0MDUwN2FiMWY0ZTliYWM2MTNjMTNkNzUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYWMxNWZkNDhkMjEwZTY1NGVkNGNhOTMzYjUyNDliNDIyYmFkMTM4ZTUwZmUxYTQxZWMzOWJkMGVjZWUxMDcifQ"
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/repository_read.rs#L15-L28",
@@ -241,6 +241,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-10T17:39:59.454Z"
+    "at": "2026-12-11T17:08:26.153Z"
   }
 }

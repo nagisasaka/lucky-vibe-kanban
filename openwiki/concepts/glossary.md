@@ -5,7 +5,7 @@ description: 仕事、作業場所、会話、統合と記憶の用語。
 tags: [glossary, concepts, terminology]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-11T17:08:26.153Z
 sources:
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs

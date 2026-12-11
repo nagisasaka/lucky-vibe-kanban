@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3de51551fea174fc0858f569d7517cb7cacb0d98feee23de3dca4875f42b5866",
+  "pageVersion": "sha256:35eb8c73052de87e42d6c6b62988d52df21f8d1e46800bf86896ffcca2e453f5",
   "claims": [
     {
       "id": "claim_34ec1b1190ca4f54997ee5ac12b8b575",
@@ -142,7 +142,7 @@
       "evidence": [
         {
           "resource": "repo://README.md",
-          "version": "repo-file-v1:sha256:6ff4444c92ac1c26eb8e82301d3a101ccc367127bf4e19d6c808031c9c907288"
+          "version": "repo-file-v1:sha256:e8b72ec53246745767462d27902afa21ade77f9fc60b4bed42e66a9018812cfe"
         },
         {
           "resource": "repo://crates/mcp/src/bin/lvk_mcp.rs#L168-L180",
@@ -251,14 +251,14 @@
       "statement": "OpenWiki の初期生成と全面再構成は通常の Codex Goal で実行される。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/openwiki.rs#L584-L649",
-          "version": "repo-lines-v1:sha256:4c2f822c4741c6599f6be1ddcd40b5941b9e0db1c4a1d7edd530434f905ea052:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjljZDVkMDdlMTE4N2VkYTI3Zjc2MmI2NTBlN2FhYTVmYmM3Y2ZjMzVjZGMxNWJmMTg5ZmU4ODgxNzhkOGZjYTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIzN2E1NDg4ZmM3YWQ3OWQzZTRkZTEyOGM5ZDE3NDcxN2U1YTczM2NiZjRmN2I3MzMxMGJkNzc0ZDAxY2Y1ODQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjNThiYzNiZTIyMzIyNjY5OGI3YjU2MTcxY2RiYWE5YTdiMTJiNzEwZTM1YmVlZTIyNWJhZTBjZThmNWNlNjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVlYzJhOGYzMjAyMmEyYjNkZmZiMTQ4YmM2ZGYxYzc0ZjhlYjEzNmQzODIzYjk2NWM2NzFmM2UzNjU0NWRjNmMifQ"
+          "resource": "repo://crates/server/src/routes/openwiki.rs#L579-L626",
+          "version": "repo-lines-v1:sha256:2a55b273f70d5bc30ff6c52db77934d2c41f240ae042278cab61974e848e45e7:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjljZDVkMDdlMTE4N2VkYTI3Zjc2MmI2NTBlN2FhYTVmYmM3Y2ZjMzVjZGMxNWJmMTg5ZmU4ODgxNzhkOGZjYTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIzN2E1NDg4ZmM3YWQ3OWQzZTRkZTEyOGM5ZDE3NDcxN2U1YTczM2NiZjRmN2I3MzMxMGJkNzc0ZDAxY2Y1ODQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjNThiYzNiZTIyMzIyNjY5OGI3YjU2MTcxY2RiYWE5YTdiMTJiNzEwZTM1YmVlZTIyNWJhZTBjZThmNWNlNjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVlYzJhOGYzMjAyMmEyYjNkZmZiMTQ4YmM2ZGYxYzc0ZjhlYjEzNmQzODIzYjk2NWM2NzFmM2UzNjU0NWRjNmMifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T03:46:23.378Z"
+    "at": "2026-12-11T17:08:26.153Z"
   }
 }

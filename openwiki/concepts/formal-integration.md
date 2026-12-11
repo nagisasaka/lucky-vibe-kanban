@@ -5,14 +5,14 @@ description: 固定 source と target の統合、検証、Wiki と公開。
 tags: [integration, git, validation, lifecycle, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-11T17:08:26.153Z
 sources:
   - id: openwiki-source-124913f65e422092e3ffbd4a
     resource: repo://assets/skills/auto-merge/SKILL.md
   - id: openwiki-source-0b9481a1d0ac80453d40dbec
     resource: repo://crates/db/migrations/20261125110000_repository_validation_settings.sql
-  - id: openwiki-source-3ec71fa8cd8936e31e523736
-    resource: repo://crates/server/src/remote_mcp/integration_read.rs
+  - id: openwiki-source-a63f928e1639ddcd68543253
+    resource: repo://crates/git/src/wiki_projection.rs
   - id: openwiki-source-54244fc34a5fffa34c37581d
     resource: repo://crates/server/src/routes/integration_validation.rs
   - id: openwiki-source-78a6214fe2492356b1050071
@@ -27,6 +27,8 @@ sources:
     resource: repo://crates/server/src/routes/integrations/issue_archive_tests.rs
   - id: openwiki-source-0c7c883005a8c160cd795437
     resource: repo://crates/server/src/routes/integrations/issue_archive.rs
+  - id: openwiki-source-b393e75029374eaf9cba5f7d
+    resource: repo://crates/server/src/routes/integrations/runtime.rs
   - id: openwiki-source-e000993e074f00ebc0d68cec
     resource: repo://crates/server/src/routes/integrations/support.rs
   - id: openwiki-source-640a4edfdcc7be664fc62f5e
@@ -37,7 +39,7 @@ sources:
     resource: repo://deploy/developer/integration-validation-db-cutover.md
   - id: openwiki-source-344aff2e68b53276f6be4e40
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx
-generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
+generated: { by: "codex", at: "2026-12-11T17:08:26.153Z" }
 ---
 
 # Auto-merge の選択・検証・公開
@@ -96,9 +98,9 @@ Auto-merge は一つの Repository の local target に、採用した複数の 
 
 ## Wiki と公開
 
-Wiki が有効ならコード検証後、同じ候補 branch で OpenWiki lifecycle を完了し、Wiki だけを別 commit にする。コード SHA、Wiki SHA と最終候補を区別し、Wiki 後続 commit をコード試験済みと偽らない。初回 `openwiki_begin` の前に `prepare_wiki` でコード証拠と writer を照合し、原本 journal を固定する。生成 setup 差分の復元は host が証拠と identity を検証した上で行う。[準備](../../crates/server/src/routes/integrations/conversation.rs)・[Wiki 保守](../operations/openwiki-maintenance.md)
+Wiki ON では、コード検証後の固定 SHA に対して `prepare_wiki` が検証証拠と保守指示を固定する。担当は同じ候補で OpenWiki を実行し、コード SHA と Wiki writer SHA を公開要求に添える。Wiki OFF では、採用元から取り込んだ Wiki や指示ファイルも検証済み候補に含まれ、そのコード SHA から公開する。[準備と要求](../../crates/server/src/routes/integrations/conversation.rs)・[Wiki 保守](../operations/openwiki-maintenance.md)
 
-公開要求の受付は Git 適用ではない。担当 Run・子 process・script・writer の収束、Wiki 完了証拠、候補と検証を host が確認してから進む。実 target が完成候補の祖先なら完成候補を変更せず CAS で反映する。祖先でなければ候補と証拠を保持して未公開の In Review に止まり、自動 rebase や追従をしない。[公開](../../crates/server/src/routes/integrations/runtime.rs)・[Git publication](../../crates/git/src/publication.rs)
+公開要求の受付後、ホストは担当 Run と writer の収束、Wiki 完了証拠、候補と検証を確認する。Wiki ON の公開 tree はコード SHA の tree を親とし、writer commit から許可された `openwiki/` 成果物だけを取り込む。`openwiki/INSTRUCTIONS.md` とそれ以外のファイルはコード SHA の内容と属性が公開に引き継がれる。実 target が完成候補の祖先であることを検証し、CAS で反映する。分岐時は候補と証拠を保持し、未公開の In Review に止まる。[公開](../../crates/server/src/routes/integrations/runtime.rs)・[Wiki の投影](../../crates/git/src/wiki_projection.rs)
 
 取消と publication intent は DB 上で排他するが、Git の ref・index・files と DB は一つの transaction ではない。中断後は保存済み intent と実 Git を照合する。適用済み候補を推測で再 merge せず、結果不明は回復対象として保持する。公開 intent 後の取消は Git undo ではない。[公開と回復](../../crates/server/src/routes/integrations/runtime.rs)
 

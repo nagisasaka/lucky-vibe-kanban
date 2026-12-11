@@ -5,7 +5,7 @@ description: 保存本文、並列参照と固定 source の境界。
 tags: [issue, context, parallel-work, repository-memory]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-11T17:08:26.153Z
 sources:
   - id: openwiki-source-a3956271cbf62ae0786e7fc7
     resource: repo://crates/executors/src/env.rs
@@ -17,7 +17,7 @@ sources:
     resource: repo://crates/utils/src/agent_guides.rs
   - id: openwiki-source-19419edea1d312cc9f07ef2d
     resource: repo://crates/utils/src/path.rs
-generated: { by: "codex", at: "2026-12-07T11:04:48.274Z" }
+generated: { by: "codex", at: "2026-12-11T17:08:26.153Z" }
 ---
 
 # 保存済み本文と並列作業の参照
@@ -39,6 +39,8 @@ generated: { by: "codex", at: "2026-12-07T11:04:48.274Z" }
 [Project shared storage](repository-shared-storage.md) は Workspace 共通 root から使う persistent/cache であり、共有 tmp はない。書込みが許可された agent の一時生成物は同じ root の `.lvk/local/` に置く。local は同じ Workspace の Session 間で使え、Run 終了では消えない。Git の著者 identity と [Change Manifest](repository-memory.md) の現在 identity は別である。[README](../../README.md)
 
 共通 root の生成 AGENTS v2 があるとき、起動指示はその読込みを案内し、共有/local の説明を重複注入しない。親の指示がない経路では host が渡した local・Project共有の有無に応じて案内を加える。案内は書込権限を付与せず、readonly の制限を維持する。[指示合成](../../crates/executors/src/env.rs)・[起動文脈](../../crates/local-deployment/src/agent_run_port.rs)
+
+通常 Run で OpenWiki を参照する場合は、利用可能な Skill や作業指示を手掛かりに必要な箇所を読む。共通 root の生成指示や通常の起動文脈への Wiki 固有案内・品質警告の自動追加は廃止された。[指示合成](../../crates/executors/src/env.rs)・[起動文脈](../../crates/local-deployment/src/agent_run_port.rs)
 
 ## 並列活動と固定した source
 

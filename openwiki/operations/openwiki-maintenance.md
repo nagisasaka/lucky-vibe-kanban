@@ -5,10 +5,12 @@ description: Repository Wiki の受付、所有、生成、検証と公開。
 tags: [openwiki, maintenance]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-11T17:08:26.153Z
 sources:
   - id: openwiki-source-73a2f1e62857401883667045
     resource: repo://assets/openwiki-instructions.md
+  - id: openwiki-source-a63f928e1639ddcd68543253
+    resource: repo://crates/git/src/wiki_projection.rs
   - id: openwiki-source-0545bff1ae2507a92137efaf
     resource: repo://crates/server/src/remote_mcp/repository_wiki.rs
   - id: openwiki-source-231241ac3c842dcd67525890
@@ -27,7 +29,7 @@ sources:
     resource: repo://packages/web-core/src/shared/components/MarkdownPreview.tsx
   - id: openwiki-source-dc6f4c4cab2e3c0c257312d5
     resource: repo://tests/openwiki/generation_live.py
-generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
+generated: { by: "codex", at: "2026-12-11T17:08:26.153Z" }
 ---
 
 # OpenWiki の生成・同期・回復
@@ -63,7 +65,7 @@ Repository settings で有効化し、local target branch と言語を選ぶ。�
 
 MCP からは `get_wiki_status` で対象 branch、Git 上の source と既存 Wiki を確認し、`sync_wiki` に安定 request ID と期待値を渡す。全体 Sync は現在の source を読み、`from_commit` を指定した Sync はその祖先からの範囲を調べる。応答不明なら同じ入力と request ID の receipt を確認する。受付成功や AgentRun 成功だけでは host の publication 完了にならず、owner、Run、checkpoint と保存結果を照合する。`get_run(section=wiki_result)` で該当 Run の公開根拠を確認する。`Available` は既存 Wiki の存在を表し、過去の成功記録は当時の対象と範囲に属する。[MCP](../../crates/server/src/remote_mcp/repository_wiki.rs)・[receipt](../../crates/server/src/remote_mcp/operations.rs)
 
-自動マージ中の Wiki 更新は同じ候補で code 検証の後に行い、code commit と Wiki commit、最終公開を区別する。変更途中の setup や journal を手で修復して guard を回避せず、所有者の回復経路を使う。[正式 Integration](../concepts/formal-integration.md)
+初期生成・再構成・Sync の公開親は保守開始時に固定した source commit である。ホストはその tree から公開候補を組み立て、許可した `openwiki/` 成果物の追加・変更・削除を反映する。`openwiki/INSTRUCTIONS.md` と `openwiki/` 外のファイルには固定基点の内容・属性を使う。Auto-merge ON の公開基点は検証済みコード SHA である。Wiki OFF は正規保守を省き、採用された通常の Git 変更も候補に含める。[公開 tree](../../crates/git/src/wiki_projection.rs)・[単独保守の公開](../../crates/services/src/services/openwiki.rs)[正式 Integration](../concepts/formal-integration.md)
 
 通常終端は既存 Run の購読から処理し、書込前に限り公開ガードの短い競合待ちを行う。書込開始後は保存 checkpoint と Git を照合する。証拠不足では未確定を保持する。起動時は既存の保守 Run を照合し、所有者が一致する継続中の Run を再購読する。対象操作時にも前回の予約・writer・公開結果を調べる。判明した状態に応じ、Repository settings で明示的に保守操作を選ぶ。正常終了と確認済み中断では所有を解放してから archive を扱う。[終端と再購読](../../crates/server/src/routes/openwiki.rs)・[Git 公開と照合](../../crates/services/src/services/openwiki.rs)
 

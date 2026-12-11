@@ -5,12 +5,14 @@ description: 外部 MCP の直接 file・process 操作と権限境界。
 tags: [runtime, mcp, authorization, processes, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-10T17:39:59.454Z
+    at: 2026-12-11T17:08:26.153Z
 sources:
   - id: openwiki-source-8ab39f439cdb152ec09eb06c
     resource: repo://crates/server/src/remote_mcp/environment_files.rs
   - id: openwiki-source-076036ed7bdac82d628d39d1
     resource: repo://crates/server/src/remote_mcp/environment_process.rs
+  - id: openwiki-source-6df1cb83d8b8afef79c76b39
+    resource: repo://crates/server/src/remote_mcp/environment_search.rs
   - id: openwiki-source-be65ae3f61eba813d7981f61
     resource: repo://crates/server/src/remote_mcp/environment_tests.rs
   - id: openwiki-source-0801a7e5bbcc064c12effc80
@@ -21,7 +23,7 @@ sources:
     resource: repo://crates/server/src/remote_mcp/mod.rs
   - id: openwiki-source-f0d8bda1798aaa4d71919d5a
     resource: repo://crates/server/src/remote_mcp/self_restart.rs
-generated: { by: "codex", at: "2026-12-10T17:39:59.454Z" }
+generated: { by: "codex", at: "2026-12-11T17:08:26.153Z" }
 ---
 
 # 実行環境へのアクセス
@@ -50,17 +52,17 @@ Runtime Access は認証された外部 MCP client が LVK の OS user 権限で
 
 worktree 内の編集は担当エージェントに委ね、Agent Run の変更として記録する。通常の管理 Workspace の共通 root にある `AGENTS.md` や `.lvk/local/` は、既存権限で直接編集できる。worktree 外の登録元 Repository や Git 管理情報へのアクセスも、既存のファイル許可 root、scope、OS 権限に従う。[ツール契約](../../crates/server/src/remote_mcp/environment.rs)・[採用時の意図](../../docs/changes/2026-12-04-LOCAL-622-58417540.md)
 
-直接ファイル API は list/read で読み取り、write/delete で変更する。変更時は入力パスと開いた親ディレクトリから求めた実体パスに同じ保護判定を適用する。パス解決は symlink を辿らず、特殊ファイルや proc/sys を拒否する。hard link・bind mount・別の OS writer の管理はホスト側に委ねる。[ファイル実装](../../crates/server/src/remote_mcp/environment_files.rs)
+`query_filesystem` は `list`・`read`・`glob`・`grep` を提供し、`change_filesystem` は `write`・`delete` を扱う。変更時は入力パスと開いた親ディレクトリから求めた実体パスに同じ保護判定を適用する。通常起点の検索では procfs・sysfs への暗黙の降下を抑える。仮想ファイルシステムを明示すると `list`・`glob`・個別 `read` を利用できる。[ファイル実装](../../crates/server/src/remote_mcp/environment_files.rs)・[検索実装](../../crates/server/src/remote_mcp/environment_search.rs)
 
-読取は既定16 KiB、最大512 KiBで、cursor は inode・metadata・anchor による rotation 等を検査する。immutable snapshot や全 rewrite の検出ではない。write は既存 parent 内の UTF-8 通常 file を最大512 KiBで作成または原子的に置換する。期待 snapshot の比較は best effort で kernel CAS ではない。recursive delete は明示が必要で、失敗しても一部が削除済みの場合がある。[file 実装](../../crates/server/src/remote_mcp/environment_files.rs)
+読取は既定 16 KiB、最大 512 KiB で、cursor は inode・metadata・anchor から検出可能な変更を判定する。`grep` はファイルを逐次検索し、追記がある場合も初回の観測範囲内で再開できる。書込みは既存の親の下で UTF-8 の通常ファイルを原子的に作成・置換する。期待 snapshot の比較は best effort である。再帰削除には明示指定が必要で、マウント境界や境界判定の失敗でその枝を残し、相対パスと理由を報告する。他の枝が削除済みの場合がある。[ファイル実装](../../crates/server/src/remote_mcp/environment_files.rs)・[検索実装](../../crates/server/src/remote_mcp/environment_search.rs)
 
 ## Process と結果
 
-`run_process` は絶対 executable と cwd を要求する。起動時に管理 Workspace 自身または子の cwd を拒否するが、祖先や sibling は許され、起動後の cwd を監視しない。program は cwd と file roots の外も扱える。executable allowlist や command 語の検閲はない。[dispatch](../../crates/server/src/remote_mcp/environment.rs)
+`run_process` は絶対パスまたはサーバーの PATH で解決する裸の実行名を受け取る。cwd の省略と `null` は `/` を選ぶ。起動時に固定したディレクトリの FD を確認し、管理 Workspace や worktree の対象範囲を拒否する。起動後の cwd とファイルアクセスは OS 権限に従う。[dispatch](../../crates/server/src/remote_mcp/environment.rs)・[起動](../../crates/server/src/remote_mcp/environment_process.rs)
 
-子の環境は clear し、`PATH=/usr/local/bin:/usr/bin:/bin` と `LANG=C.UTF-8` を渡す。server の HOME、provider 資格情報や開発環境を継承する前提にしない。必要な実行 account と設定 directory は事前に用意する。`wait: true` は最大30秒の観測待ちで、指定できる `lifetime_seconds` の1〜86400秒と独立する。期限後は TERM、必要なら5秒後に KILL する。[process](../../crates/server/src/remote_mcp/environment_process.rs)
+子にはサーバーの `PATH` と `HOME` が設定されている場合だけ引き継ぎ、`LANG=C.UTF-8` を設定する。標準入力は `/dev/null` に接続する。同期の既定は `wait: true` で、起動確定通知と終了・出力観測に一つの最大 30 秒の期限を使う。`wait: false` は起動確定後に返る。`lifetime_seconds` の省略と `null` は無期限で、正の有限値は起動した一 PID の寿命を指定する。起動未確認時は元の `request_id` で `get_operation` を読む。[起動と出力](../../crates/server/src/remote_mcp/environment_process.rs)・[受付期限](../../crates/server/src/remote_mcp/environment.rs)
 
-観測・停止は同 UID と process identity を確認し、PID 1、LVK 自身と祖先を保護する。pidfd によるシグナル送信は一 PID が対象で、子孫や process group の終了は別途確認する。出力は stream ごと最大1 MiB、最大128記録の揮発 buffer で、server 再起動後に出力と monitor を復元しない。[process registry](../../crates/server/src/remote_mcp/environment_process.rs)
+観測・停止は同 UID と process identity を確認し、PID 1、LVK 自身と祖先を保護する。pidfd によるシグナル送信は一 PID を対象とする。出力は stream ごとに末尾最大 1 MiB を保持する。終了結果は drain 後に確定した順で最新 128 件を保持し、実行中と終了未確認の記録はその上限の対象外である。再起動後の出力は取得不能になる。[process registry](../../crates/server/src/remote_mcp/environment_process.rs)
 
 `stop_process` は対象を確認してシグナルを送り、最大30秒の同期待機中に終了を確認する。期限内に終了を確認できなければ、元の request ID の receipt と `observe_process` で現在の状態を調べる。後続の強制停止で終了しても、終了未確認だった元の receipt は更新しない。[停止の実装](../../crates/server/src/remote_mcp/environment.rs)・[期限と回収](../integrations/remote-access.md#受付と-receipt)
 

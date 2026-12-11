@@ -5,7 +5,7 @@ description: Repository 資格情報、push、PR と観測の境界。
 tags: [github, pull-request, credentials]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-12-11T17:08:26.153Z
 sources:
   - id: openwiki-source-27c2433bab843f01a51418b1
     resource: repo://crates/server/src/routes/workspaces/pr.rs

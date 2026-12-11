@@ -5,10 +5,12 @@ description: Run の意味記録、Git、Wiki と回復 artifact の境界。
 tags: [repository-memory, manifest, openwiki, reconciliation]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-11T17:08:26.153Z
 sources:
   - id: openwiki-source-21149aa9001849998cda42a2
     resource: repo://crates/db/src/models/repository_state/manifests.rs
+  - id: openwiki-source-a63f928e1639ddcd68543253
+    resource: repo://crates/git/src/wiki_projection.rs
   - id: openwiki-source-3ec71fa8cd8936e31e523736
     resource: repo://crates/server/src/remote_mcp/integration_read.rs
   - id: openwiki-source-0545bff1ae2507a92137efaf
@@ -23,7 +25,7 @@ sources:
     resource: repo://crates/services/src/services/openwiki/sync_scope.rs
   - id: openwiki-source-6067be8d6f85caa8ac03638f
     resource: repo://crates/services/src/services/repository_memory.rs
-generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
+generated: { by: "codex", at: "2026-12-11T17:08:26.153Z" }
 ---
 
 # Change Manifest・Run 完了と Wiki
@@ -40,7 +42,7 @@ generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
 
 通常の成功 coding Run では host が Repo・Workspace・Run と開始 base を固定し、agent の semantic draft に Git から得た changed paths と source commit を結び付ける。draft は目的、要約、振る舞い・構造・不変条件、判断、見送り案、未決点と検証要約を運ぶ。Git identity や対象ファイルをモデルの申告だけで決めない。[完了](../../crates/services/src/services/repository_memory.rs)・[型](../../crates/utils/src/repository_memory.rs)
 
-変更なしでは空の Manifest や余分な commit を作らない。変更があり draft が欠落・不正な場合は原本を保持し、意図・理由・試験が不明と明示した Git-only checkpoint に縮退する。I/O 障害や Git・Wiki guard を無視する意味ではない。DirectFolder、Review、制御 Run などを一律に通常 coding の自動 commit とみなさない。[完了処理](../../crates/services/src/services/repository_memory.rs)・[Workspace](workspace.md)
+変更なしでは空の Manifest や余分な commit を作らない。変更があり draft が欠落・不正な場合は原本を保持し、意図・理由・試験が不明と明示した Git-only checkpoint に縮退する。I/O 障害と Git の不整合は完了処理で報告する。DirectFolder、Review、制御 Run などを一律に通常 coding の自動 commit とみなさない。[完了処理](../../crates/services/src/services/repository_memory.rs)・[Workspace](workspace.md)
 
 確定 Manifest は instance DB の `(repository_id, Run ID)` をキーとする不変 record である。同一内容の再送は許し、同じ identity の異なる内容や Workspace 不一致は拒否する。旧 event ファイルを通常読取 fallback としない。[DB model](../../crates/db/src/models/repository_state/manifests.rs)
 
@@ -48,7 +50,7 @@ Git 変更前には staged tree と Manifest を publication record に固定す
 
 ## 統合と Wiki を分ける
 
-通常 Workspace の `openwiki/` 変更は source 完了・統合の guard が拒否する。source を統合してから専用 maintenance が canonical Wiki を更新し、通常の複数 branch に派生 Wiki を作って merge しない。[guard](../../crates/services/src/services/repository_memory.rs)・[保守](../operations/openwiki-maintenance.md)
+通常 Workspace の `openwiki/` は Git 管理ファイルとして扱い、Wiki 単独の変更やソースとの混在も通常の完了・統合の対象にする。正規の Wiki 保守では、固定基点の tree に許可された Wiki 成果物を反映する。[完了処理](../../crates/services/src/services/repository_memory.rs)・[保守](../operations/openwiki-maintenance.md)
 
 [Auto-merge](formal-integration.md) は受付時に source commit と選択 event を固定し、同じ専用会話で候補・検証・有効な Wiki 更新を行う。Host は code SHA、Wiki SHA、完成候補と証拠を照合してから公開する。source 統合、Wiki 完了、Git 公開、receipt と現在の鮮度は別の事実である。
 
@@ -58,11 +60,11 @@ Git 変更前には staged tree と Manifest を publication record に固定す
 
 ## 保存先と回復
 
-Wiki の指示設定は DB に保存され、保存や解除だけでは Git や公開 Wiki を変更しない。明示更新の受付時に DB の上書き、なければ同梱の既定テンプレートを選び、Run 全体で固定する。成功した明示更新だけが適用済みの指示を進め、自動マージは未反映の編集ではなく最後に適用した上書き、なければ既定テンプレートを使う。repository の `openwiki/INSTRUCTIONS.md` は暗黙の入力ではなく、設定画面からの明示取り込みと一時配置後の原状復元に使う。[設定](../../crates/server/src/routes/openwiki/management.rs)・[選択と完了](../../crates/server/src/routes/openwiki.rs)・[保守](../operations/openwiki-maintenance.md)
+Wiki の指示設定は DB に保存され、保存や解除だけでは Git や公開 Wiki を変更しない。明示更新の受付時に DB の上書き、なければ同梱の既定テンプレートを選び、Run 全体で固定する。成功した明示更新だけが適用済みの指示を進め、自動マージは未反映の編集ではなく最後に適用した上書き、なければ既定テンプレートを使う。repository の `openwiki/INSTRUCTIONS.md` は暗黙の入力ではなく、設定画面からの明示取り込みと一時配置の入力に使う。公開 tree には固定基点の指示ファイルを引き継ぐ。[設定](../../crates/server/src/routes/openwiki/management.rs)・[選択と完了](../../crates/server/src/routes/openwiki.rs)・[保守](../operations/openwiki-maintenance.md)
 
-確定 Manifest、Wiki の設定・所有者と公開 checkpoint、Run の結果と coding Run の永続診断は instance DB に置く。旧同期台帳は現行処理から外れ、既存行の物理削除はこの移行に含まれない。固定 Sync 入力、source publication、setup 原本と復元 journal は復旧用の管理 tmp に置く。共有 persistent はユーザーが保持する成果物用で、内部 journal の代わりではない。[path と cleanup](../../crates/utils/src/repository_memory.rs)・[DB state](../../crates/db/src/models/repository_state.rs)
+確定 Manifest、Wiki の設定・所有者と公開 checkpoint、Run の結果と coding Run の永続診断は instance DB に置く。旧同期台帳は現行処理から外れ、既存行の物理削除はこの移行に含まれない。固定 Sync 入力と source publication の中間記録は復旧用の管理 tmp に置く。共有 persistent はユーザーが保持する成果物に使う。[path と cleanup](../../crates/utils/src/repository_memory.rs)・[DB state](../../crates/db/src/models/repository_state.rs)
 
-Workspace 完了 lock、Repo の Wiki lock、短い publication lock は異なる寿命を持ち、モデルの実行中に publication lock を保持しない。復元・公開・照合と後続読取の完了を確認してから管理 artifact を掃除する。中断や失敗では原本を保持し、時間経過や Run 終端だけで安全に削除できると判断しない。[lock と cleanup](../../crates/utils/src/repository_memory.rs)・[保守の回復](../operations/openwiki-maintenance.md)
+Workspace 完了 lock、Repo の Wiki lock、短い publication lock は異なる寿命を持ち、モデルの実行中に publication lock を保持しない。公開・照合と後続読取の完了を確認してから管理 artifact を掃除する。中断や失敗では保存された入力と公開記録を照合する。[lock と cleanup](../../crates/utils/src/repository_memory.rs)・[保守の回復](../operations/openwiki-maintenance.md)
 
 読取専用 observer は DB 設定がなければ未設定とし、閲覧だけで管理ディレクトリを作成しない。逆に必要な凍結入力の欠損や破損は成功へ補完しない。[reader](../../crates/db/src/models/repository_state.rs)
 

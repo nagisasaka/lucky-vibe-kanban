@@ -5,7 +5,7 @@ description: provider の認証、利用枠取得、profile、能力と MCP の�
 tags: [providers, codex, claude, mcp]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-11T17:08:26.153Z
 sources:
   - id: openwiki-source-a3956271cbf62ae0786e7fc7
     resource: repo://crates/executors/src/env.rs
@@ -29,11 +29,13 @@ sources:
     resource: repo://crates/executors/src/executors/codex/client/openwiki/tests.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
+  - id: openwiki-source-231241ac3c842dcd67525890
+    resource: repo://crates/server/src/routes/openwiki.rs
   - id: openwiki-source-92ef988228c55634defb8970
     resource: repo://scripts/test-codex-app-server.py
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
+generated: { by: "codex", at: "2026-12-11T17:08:26.153Z" }
 ---
 
 # Agent provider・設定・MCP・Skill
@@ -80,7 +82,7 @@ Codex は CODE と会話型 REVIEW を Default、PLAN をネイティブ Plan �
 
 通常 Run の表示用 discovery と保存する明示 override は別のデータである。継続時も次 Run のモデル・推論深さを解決する。起動時には同じ resolver が得た値を未指定の一時パラメータへ適用し、native resume に残る古いモデル・effortとの食い違いを防ぐ。保存済み profile や Run override は書き換えない。再開 discovery で隠すのは未観測の承認値だけである。[起動値](../../crates/executors/src/executors/codex.rs)・[Claude 起動](../../crates/executors/src/executors/claude.rs)・[再開時の表示境界](../../crates/services/src/services/container.rs)
 
-Codex は既存の作業位置・環境で `config/read` と `model/list` を独立に、各4秒の期限で読む。設定済みのモデル・推論深さを優先し、設定がない項目は対応する provider 既定値で補う。モデル一覧が失敗しても読めた設定を保持する。設定読取が失敗した場合は、候補一覧だけから次 Run の既定値を推測せず、起動値も上書きしない。作業位置が未確定なら defaults を取得しない。[Codex resolver](../../crates/executors/src/executors/codex.rs)
+Codex の次 Run 表示では作業位置と環境を指定して `config/read` と `model/list` を独立に照会し、各照会の期限は 4 秒である。起動側は同じ接続で取得済みの設定を再利用し、モデルと effort が揃っている場合は既定値の照会を省く。設定済みのモデル・推論深さを優先し、設定がない項目は対応する provider 既定値で補う。モデル一覧が失敗しても読めた設定を保持する。設定読取が失敗した場合は、候補一覧だけから次 Run の既定値を推測せず、起動値も上書きしない。作業位置が未確定なら defaults を取得しない。[Codex resolver](../../crates/executors/src/executors/codex.rs)
 
 取得した候補外モデル、独自 effort、特殊な approval 設定は表示用情報に保持し、既知の選択肢へ勝手に丸めない。モデル変更時は旧 LVK profile の effort を持ち越さない一方、Codex native config の effort は新しいモデルにも適用する。明示指定は読み取った既定値より優先する。具体的な色・出典・解除操作は [Run 入力欄](../concepts/agent-run.md#次の-run-の設定を読む変更する)を参照する。[値の解決](../../crates/executors/src/executors/codex.rs)
 
@@ -111,6 +113,8 @@ MCP の設定・資格情報は provider の実行環境と権限に依存する
 共通rootの [Project共有とWorkspace local](../concepts/repository-shared-storage.md)は、hostの管理Workspace判定と一意なProject文脈に基づく。生成AGENTS v2がある場合は共有案内の重複を避け、親と対象Repositoryの指示を順に読むよう案内する。[Project 文脈](../../crates/local-deployment/src/agent_run_port.rs)・[指示合成](../../crates/executors/src/env.rs)
 
 ## OpenWiki 保守の起動
+
+通常の Codex 起動は継承した OpenWiki MCP 設定に従う。正規保守は専用 writer 設定と Skill を供給する。
 
 初期生成と全面再構成では、保守 Session に通常の Codex Goal を予約し、選択された OpenWiki Skill と固定された対象を渡す。保守 Run では初回・再開とも writer tool の事前確認を行い、Goal 設定や最初の turn より先に有効性を確かめる。通常チャットの起動では事前照会は発生しない。[保守の予約](../../crates/server/src/routes/openwiki.rs)・[transport tests](../../crates/executors/src/executors/codex/client/openwiki/tests.rs)・[Wiki 保守](../operations/openwiki-maintenance.md)
 

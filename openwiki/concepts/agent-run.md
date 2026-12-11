@@ -5,7 +5,7 @@ description: Session 内の実行依頼と試行、状態の関係。
 tags: [agent-run, session, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-11T17:08:26.153Z
 sources:
   - id: openwiki-source-5c693a62e6ccf09ccb60592f
     resource: repo://crates/db/src/models/agent_runtime_kanban.rs
@@ -31,6 +31,8 @@ sources:
     resource: repo://crates/server/src/remote_mcp/runtime_write.rs
   - id: openwiki-source-09ada4fdc0507a13f9c42776
     resource: repo://crates/server/src/routes/issue_goal.rs
+  - id: openwiki-source-a74a882889154c2549e88f41
+    resource: repo://crates/server/src/routes/sessions/executor_config.rs
   - id: openwiki-source-2b4c7ad36a9b595e1991b189
     resource: repo://crates/server/src/routes/sessions/review.rs
   - id: openwiki-source-bdb4dae5722fe76ec5e44001
@@ -55,7 +57,7 @@ sources:
     resource: repo://tests/review-mode/review.spec.ts
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
+generated: { by: "codex", at: "2026-12-11T17:08:26.153Z" }
 ---
 
 # Agent Run
@@ -115,7 +117,7 @@ Codex の GOAL では、合意済みの Issue 仕様が作業範囲を、Objecti
 | Off（0） | ネイティブ subagent を無効にする |
 | Maximum（正の整数） | メインを除くネイティブ subagent の同時実行数を指定する |
 
-`goal_max_concurrent_agents` はネイティブ subagent に適用される。許可済みの別 Workspace 委任には LVK の実行枠と委任先の設定が適用される。並列作業全般や別 Workspace 起動を制限する明示指示は、どの方式を選ぶ場合も守る。MCP の設定読取は保存された値と対応能力を示す。provider が採用した実効値は実行時の観測で確認する。[並列設定](../../crates/executors/src/executors/codex.rs)・[Objective への制約付加](../../crates/executors/src/goal.rs)・[remote MCP の設定読取](../../crates/server/src/remote_mcp/runtime_read.rs)
+`goal_max_concurrent_agents` はネイティブ subagent に適用される。許可済みの別 Workspace 委任には LVK の実行枠と委任先の設定が適用される。並列作業全般や別 Workspace 起動を制限する明示指示は、どの方式を選ぶ場合も守る。MCP の Session 設定は保存値を返す。対象 Workspace の対応能力まで調べる場合は `include_capabilities: true` を指定する。provider が採用した実効値は実行時の観測で確認する。[並列設定](../../crates/executors/src/executors/codex.rs)・[Objective への制約付加](../../crates/executors/src/goal.rs)・[remote MCP の設定読取](../../crates/server/src/remote_mcp/runtime_read.rs)
 
 ## 実行中の Run への追加入力
 
