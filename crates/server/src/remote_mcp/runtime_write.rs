@@ -89,7 +89,10 @@ struct AnswerArgs {
 pub(super) enum Change {
     Steer,
     Continue(NextRunOverrides),
-    PreparedContinue(executors::profile::ExecutorConfig),
+    PreparedContinue(
+        executors::profile::ExecutorConfig,
+        Option<sessions::ModelContinuation>,
+    ),
 }
 
 #[async_trait]
@@ -274,6 +277,19 @@ impl RuntimeActions for ExistingRuntime {
                 .container_ref
                 .as_deref()
                 .ok_or_else(|| ApiError::Conflict("Workspace path unavailable".into()))?;
+            let model_continuation = if overrides.model_id.is_some() {
+                Some(
+                    sessions::ModelContinuation::check(
+                        pool,
+                        target.session_id,
+                        &saved,
+                        std::path::Path::new(path),
+                    )
+                    .await?,
+                )
+            } else {
+                None
+            };
             let config = sessions::executor_config::apply_next_run_overrides(
                 &saved,
                 overrides,
@@ -287,7 +303,7 @@ impl RuntimeActions for ExistingRuntime {
                 .await.map_err(|_| ApiError::BadRequest(
                     "The Session provider and runtime profile are fixed. A native-adopted Session supports mode-only changes supported by its provider; use a new Session to change other bound settings.".into()
                 ))?;
-            return Ok(Change::PreparedContinue(config));
+            return Ok(Change::PreparedContinue(config, model_continuation));
         }
         Ok(kind)
     }
@@ -322,7 +338,7 @@ impl RuntimeActions for ExistingRuntime {
             Change::Continue(_) => Err(ApiError::BadRequest(
                 "Continuation settings were not prepared".into(),
             )),
-            Change::PreparedContinue(executor_config) => {
+            Change::PreparedContinue(executor_config, model_continuation) => {
                 let session = Session::find_by_id(pool, target.session_id)
                     .await?
                     .ok_or_else(|| ApiError::Conflict("Session missing".into()))?;
@@ -341,6 +357,7 @@ impl RuntimeActions for ExistingRuntime {
                         target.agent_run_id,
                         (!target.project_id.is_nil()).then_some(target.project_id),
                     )),
+                    model_continuation,
                 )
                 .await?
                 .0
@@ -518,7 +535,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<ContinueArgs>(
             "continue_session",
-            "Continue the selected latest finished run in the same Session/native conversation. After target and permission checks, the response waits up to 30 seconds for the next Run's admission outcome and returns its ID on acceptance. The Run completes separately. Check get_operation with the original request_id and inspect the Session if admission is unconfirmed. overrides apply to the next run only; omitted fields retain saved values, null clears an override. Engine changes require a new Session. Review investigates and reports. TODO allows REVIEW only, including while a TODO REVIEW is temporarily In Progress. Codex Plan ends with a plan. Select Code or Goal and supply explicit implementation instructions for a later Run. Never stops a running run or bypasses a queue.",
+            "Continue the latest finished Run in the same Session and native conversation. Where supported, change the model, reasoning depth, or execution mode. Use start_session to change engines. TODO Issues allow REVIEW only. The response waits up to 30 seconds for the admission outcome and returns the next Run ID on acceptance. The Run completes separately. If unconfirmed, use get_operation with the original request_id and inspect the Session.",
         ),
         definition::<AnswerArgs>(
             "answer_question",

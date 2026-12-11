@@ -2993,6 +2993,35 @@ async fn design_note_mcp_deleted_project_is_not_available() {
 }
 
 #[test]
+fn model_tools_share_catalog_and_session_choices() {
+    let catalog = CATALOG
+        .iter()
+        .find(|tool| tool.name == "list_models")
+        .unwrap();
+    assert_eq!(
+        catalog.input_schema["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        vec!["engine"],
+    );
+    assert_eq!(catalog.input_schema["additionalProperties"], false);
+    assert_eq!(
+        operation_scopes("list_models").unwrap(),
+        &[json!("lvk:read")]
+    );
+    assert!(native_tool("list_models") && !board_input::accepts_keys("list_models"));
+    assert!(native_tool("get_settings") && native_tool("continue_session"));
+    let continuation = CATALOG
+        .iter()
+        .find(|tool| tool.name == "continue_session")
+        .unwrap();
+    let schema = serde_json::to_string(&continuation.input_schema).unwrap();
+    assert!(schema.contains("get_settings(scope=") && schema.contains("include_capabilities=true"));
+}
+
+#[test]
 fn synchronous_operation_catalog_preserves_launch_admission_and_scope() {
     for name in ["start_workspace", "start_session", "continue_session"] {
         let tool = CATALOG.iter().find(|tool| tool.name == name).unwrap();

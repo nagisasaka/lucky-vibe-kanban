@@ -49,6 +49,15 @@ impl LaunchActions for FixtureLaunch {
         }
         Ok(())
     }
+    async fn initial_model_capabilities(
+        &self,
+        config: &ExecutorConfig,
+        path: &std::path::Path,
+    ) -> Result<Value, ApiError> {
+        assert!(path.is_absolute() && path.read_dir().unwrap().next().is_none());
+        Ok(json!({"executor":config.executor,"variant":config.variant}))
+    }
+
     async fn wiki_status(&self, repository: Uuid) -> anyhow::Result<Value> {
         Ok(
             json!({"repository_id":repository,"status":"available","current_source_commit":"a".repeat(40)}),
@@ -292,6 +301,47 @@ pub(super) async fn fixture(
         directory, remote, dispatch, principal, target, issue, repo.id,
     )
 }
+#[tokio::test]
+async fn model_catalog_uses_neutral_cwd_and_only_read_scope() {
+    let (_repo, mut remote, _, mut principal, _, _, _) = fixture(false).await;
+    Arc::make_mut(&mut remote.config).project_ids.clear();
+    principal.scopes.retain(|scope| scope == "lvk:read");
+    for (input, engine, variant) in [
+        (json!({}), "CODEX", json!("SAVED")),
+        (json!({"engine":"CODEX"}), "CODEX", json!("SAVED")),
+        (json!({"engine":"CLAUDE_CODE"}), "CLAUDE_CODE", Value::Null),
+    ] {
+        let mut resolved = input.clone();
+        super::run_input::resolve(&remote, "list_models", &mut resolved)
+            .await
+            .unwrap();
+        assert_eq!(resolved, input);
+        let result = launch::call(&remote, &principal, "list_models", resolved)
+            .await
+            .unwrap();
+        assert_eq!(result["executor"], engine);
+        assert_eq!(result["variant"], variant);
+    }
+    for legacy in ["project_id", "workspace_id", "repository_id", "session_id"] {
+        assert!(
+            launch::call(
+                &remote,
+                &principal,
+                "list_models",
+                json!({(legacy): Uuid::new_v4()})
+            )
+            .await
+            .is_err()
+        );
+    }
+    principal.scopes.clear();
+    assert!(
+        launch::call(&remote, &principal, "list_models", json!({}))
+            .await
+            .is_err()
+    );
+}
+
 pub(super) async fn start_args(remote: &Remote, target: &Target, issue: Uuid, repo: Uuid) -> Value {
     let revision: String = sqlx::query_scalar("SELECT updated_at FROM local_issues WHERE id=?")
         .bind(issue)

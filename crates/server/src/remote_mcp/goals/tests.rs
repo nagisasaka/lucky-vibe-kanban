@@ -506,7 +506,7 @@ async fn goal_real_dispatch_releases_lock_and_rejects_missing_provider_binding()
             target.clone(),
             Uuid::new_v4(),
             "Do not dispatch".into(),
-            Change::PreparedContinue(executor_config),
+            Change::PreparedContinue(executor_config, None),
         )
         .await;
     assert!(

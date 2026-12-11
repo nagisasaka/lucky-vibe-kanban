@@ -1,10 +1,16 @@
-use std::str::FromStr;
+use std::{path::Path, str::FromStr, time::Duration};
 
 use axum::{Extension, extract::State, response::Json};
 use db::models::session::Session;
 use deployment::Deployment;
 use executors::{
-    executors::BaseCodingAgent, profile::ExecutorConfig, runtime::ProviderSessionReference,
+    executors::{
+        BaseCodingAgent, CodingAgent, StandardCodingAgentExecutor, claude::claude_model_options,
+        codex::resolve_model,
+    },
+    model_selector::ModelInfo,
+    profile::{ExecutorConfig, ExecutorConfigs},
+    runtime::ProviderSessionReference,
 };
 use serde_json::{Value, json};
 use sqlx::{SqlitePool, types::Json as SqlJson};
@@ -60,28 +66,23 @@ pub(super) async fn get_execution_settings(
     State(deployment): State<DeploymentImpl>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, ApiError> {
     Ok(Json(ApiResponse::success(
-        read_execution_settings(&deployment.db().pool, session.id).await?,
+        execution_settings(&deployment.db().pool, session.id, true, false).await?,
     )))
 }
 
 pub(crate) async fn read_execution_settings(
     pool: &SqlitePool,
     session_id: Uuid,
-) -> Result<serde_json::Value, ApiError> {
-    execution_settings(pool, session_id, true).await
-}
-
-pub(crate) async fn read_saved_execution_settings(
-    pool: &sqlx::SqlitePool,
-    session_id: Uuid,
+    discover: bool,
 ) -> Result<Value, ApiError> {
-    execution_settings(pool, session_id, false).await
+    execution_settings(pool, session_id, discover, true).await
 }
 
 async fn execution_settings(
-    pool: &sqlx::SqlitePool,
+    pool: &SqlitePool,
     session_id: Uuid,
     discover: bool,
+    include_models: bool,
 ) -> Result<Value, ApiError> {
     let session = Session::find_by_id(pool, session_id)
         .await?
@@ -100,16 +101,23 @@ async fn execution_settings(
         .and_then(|m| m.get("source"))
         .and_then(|s| s.as_str())
         == Some("native_adopted");
-    let path: Option<String> =
-        sqlx::query_scalar("SELECT container_ref FROM workspaces WHERE id=?")
-            .bind(session.workspace_id)
-            .fetch_one(pool)
-            .await?;
-    let capabilities = match (&config, path) {
-        (Some(config), Some(path)) if discover && !adopted => {
-            Some(next_run_capabilities(config, std::path::Path::new(&path)).await)
+    let capabilities = if discover
+        && !adopted
+        && let Some(config) = &config
+    {
+        let path: Option<String> =
+            sqlx::query_scalar("SELECT container_ref FROM workspaces WHERE id=?")
+                .bind(session.workspace_id)
+                .fetch_one(pool)
+                .await?;
+        match path {
+            Some(path) => {
+                Some(next_run_capabilities(config, Path::new(&path), include_models).await)
+            }
+            None => None,
         }
-        _ => None,
+    } else {
+        None
     };
     Ok(
         json!({"session_id":session_id,"workspace_id":session.workspace_id,
@@ -126,6 +134,7 @@ async fn execution_settings(
 /// Provider adoption of these values is only known after an actual launch.
 #[derive(Debug, serde::Serialize)]
 pub(crate) struct NextRunCapabilities {
+    pub models: Vec<ModelInfo>,
     pub execution_modes: Vec<executors::profile::ExecutionMode>,
     pub reasoning_options: Vec<executors::model_selector::ReasoningOption>,
     pub effective_model_id: Option<String>,
@@ -135,12 +144,10 @@ pub(crate) struct NextRunCapabilities {
 
 pub(crate) async fn next_run_capabilities(
     config: &ExecutorConfig,
-    workdir: &std::path::Path,
+    workdir: &Path,
+    include_models: bool,
 ) -> NextRunCapabilities {
-    use executors::{
-        executors::{CodingAgent, StandardCodingAgentExecutor},
-        profile::{ExecutionMode, ExecutorConfigs},
-    };
+    use executors::profile::ExecutionMode;
     let modes = if config.executor == BaseCodingAgent::Codex {
         vec![
             ExecutionMode::Code,
@@ -155,6 +162,7 @@ pub(crate) async fn next_run_capabilities(
     };
     let mut result = NextRunCapabilities {
         execution_modes: modes,
+        models: vec![],
         reasoning_options: vec![],
         effective_model_id: None,
         reasoning_scope: "selected_model",
@@ -169,7 +177,7 @@ pub(crate) async fn next_run_capabilities(
     };
     agent.apply_overrides(config);
     let preset = agent.get_preset_options();
-    let model_id = preset.model_id;
+    let mut model_id = preset.model_id;
     result.effective_model_id = model_id.clone();
     let discovered = match agent {
         CodingAgent::Codex(codex) => {
@@ -179,7 +187,10 @@ pub(crate) async fn next_run_capabilities(
             )
             .await
             {
-                Ok(Ok((model, options))) => {
+                Ok(Ok((models, model, options))) => {
+                    if include_models {
+                        result.models = models;
+                    }
                     result.reasoning_scope = if model.is_some() {
                         "selected_model"
                     } else {
@@ -201,8 +212,23 @@ pub(crate) async fn next_run_capabilities(
             }
             return result;
         }
+        CodingAgent::ClaudeCode(claude) if include_models => {
+            match claude
+                .discover_model_choices(workdir, model_id.as_deref().as_slice())
+                .await
+            {
+                Ok(selection) => {
+                    model_id = selection
+                        .resolved_model(model_id.as_deref())
+                        .map(str::to_owned);
+                    result.effective_model_id = model_id.clone();
+                    Ok(selection.models)
+                }
+                Err(_) => Err("Unable to verify Claude Code model discovery".into()),
+            }
+        }
         CodingAgent::ClaudeCode(claude) => match claude.supports_effort_flag().await {
-            Ok(true) => Ok(executors::executors::claude::claude_model_options(true)),
+            Ok(true) => Ok(claude_model_options(true)),
             Ok(false) => Err("Installed Claude Code CLI does not support --effort".into()),
             Err(_) => Err("Unable to verify Claude Code CLI --effort support".into()),
         },
@@ -225,6 +251,9 @@ pub(crate) async fn next_run_capabilities(
             } else {
                 result.unavailable_reason = Some("The effective model cannot be identified in provider discovery; select a model before setting reasoning".into());
             }
+            if include_models {
+                result.models = models;
+            }
         }
         Err(error) => result.unavailable_reason = Some(error),
     }
@@ -244,10 +273,6 @@ pub(crate) async fn initial_model_capabilities(
     config: &ExecutorConfig,
     workdir: &std::path::Path,
 ) -> Result<InitialModelCapabilities, ApiError> {
-    use executors::{
-        executors::{CodingAgent, StandardCodingAgentExecutor},
-        profile::ExecutorConfigs,
-    };
     let mut agent = ExecutorConfigs::get_cached()
         .get_coding_agent(&config.profile_id())
         .ok_or_else(|| ApiError::BadRequest("Runtime profile does not exist".into()))?;
@@ -269,9 +294,9 @@ pub(crate) async fn initial_model_capabilities(
             "reasoning_id cannot be applied by the selected provider".into(),
         ));
     }
-    let (models, provider_model, provider_reasoning) = match agent {
+    let (models, model, reasoning) = match agent {
         CodingAgent::Codex(codex) => tokio::time::timeout(
-            std::time::Duration::from_secs(30),
+            Duration::from_secs(30),
             codex.discover_initial_models(workdir.to_path_buf()),
         )
         .await
@@ -282,9 +307,9 @@ pub(crate) async fn initial_model_capabilities(
                 ApiError::BadRequest("Unable to verify Claude Code CLI --effort support".into())
             })?;
             (
-                executors::executors::claude::claude_model_options(supported),
-                None,
-                None,
+                claude_model_options(supported),
+                preset.model_id,
+                preset.reasoning_id,
             )
         }
         #[cfg(feature = "qa-mode")]
@@ -294,21 +319,6 @@ pub(crate) async fn initial_model_capabilities(
             ));
         }
     };
-    let model = preset.model_id.or(provider_model);
-    let model = if config.executor == BaseCodingAgent::Codex {
-        executors::executors::codex::resolve_model(model.as_deref())
-            .0
-            .map(str::to_owned)
-    } else {
-        model
-    };
-    let reasoning = preset.reasoning_id.or(provider_reasoning).or_else(|| {
-        model
-            .as_ref()
-            .and_then(|id| models.iter().find(|m| &m.id == id))
-            .and_then(|m| m.reasoning_options.iter().find(|r| r.is_default))
-            .map(|r| r.id.clone())
-    });
     Ok(InitialModelCapabilities {
         models,
         effective_model_id: model,
@@ -383,14 +393,161 @@ pub(crate) async fn apply_next_run_overrides(
             config.goal_max_concurrent_agents = None;
         }
     }
+    if let Some(model) = &overrides.model_id {
+        if model
+            .as_ref()
+            .is_some_and(|id| id.trim().is_empty() || id.trim() != id)
+        {
+            return Err(ApiError::BadRequest(
+                "model_id must be non-empty and have no surrounding whitespace".into(),
+            ));
+        }
+        config.model_id = model.clone();
+        if let Some(reasoning) = &overrides.reasoning_id {
+            config.reasoning_id = reasoning.clone();
+        }
+        let explicit_effort = overrides.reasoning_id.as_ref().and_then(Option::as_deref);
+        let compare_models = overrides.reasoning_id.is_none()
+            && saved.reasoning_id.is_some()
+            && saved.model_id != config.model_id;
+        if model.is_some() || compare_models || explicit_effort.is_some() {
+            let changed =
+                validate_model_override(saved, &config, workdir, compare_models, explicit_effort)
+                    .await?;
+            if changed {
+                config.reasoning_id = None;
+            }
+        }
+        return Ok(config);
+    }
     if let Some(reasoning) = &overrides.reasoning_id {
         if let Some(value) = reasoning {
-            let capabilities = next_run_capabilities(&config, workdir).await;
+            let capabilities = next_run_capabilities(&config, workdir, false).await;
             validate_reasoning(value, &capabilities)?;
         }
         config.reasoning_id = reasoning.clone();
     }
     Ok(config)
+}
+
+async fn validate_model_override(
+    saved: &ExecutorConfig,
+    next: &ExecutorConfig,
+    cwd: &Path,
+    compare_models: bool,
+    explicit_effort: Option<&str>,
+) -> Result<bool, ApiError> {
+    let mut agent = ExecutorConfigs::get_cached()
+        .get_coding_agent(&next.profile_id())
+        .ok_or_else(|| ApiError::BadRequest("Runtime profile does not exist".into()))?;
+    let previous = compare_models
+        .then(|| {
+            let mut old = agent.clone();
+            old.apply_overrides(saved);
+            old.get_preset_options().model_id
+        })
+        .flatten();
+    agent.apply_overrides(next);
+    let preset = agent.get_preset_options();
+    if explicit_effort.is_some_and(|effort| preset.reasoning_id.as_deref() != Some(effort)) {
+        return Err(ApiError::BadRequest(
+            "reasoning_id cannot be applied by the selected provider".into(),
+        ));
+    }
+    let upcoming = preset.model_id;
+    let (models, previous, upcoming) = match agent {
+        CodingAgent::Codex(codex) => {
+            let previous = resolve_model(previous.as_deref()).0;
+            let upcoming = resolve_model(upcoming.as_deref()).0;
+            let read_default = (compare_models && previous.is_none()) || upcoming.is_none();
+            let (models, default) = tokio::time::timeout(
+                Duration::from_secs(30),
+                codex.discover_model_choices(cwd.to_path_buf(), read_default),
+            )
+            .await
+            .map_err(|_| ApiError::BadRequest("Codex model discovery timed out".into()))?
+            .map_err(|_| ApiError::BadRequest("Unable to verify Codex model discovery".into()))?;
+            let resolved =
+                |value: Option<&str>| value.map(str::to_owned).or_else(|| default.clone());
+            (models, resolved(previous), resolved(upcoming))
+        }
+        CodingAgent::ClaudeCode(claude) => {
+            let requested: Vec<_> = [previous.as_deref(), upcoming.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect();
+            let selection = claude
+                .discover_model_choices(cwd, &requested)
+                .await
+                .map_err(|_| {
+                    ApiError::BadRequest("Unable to verify Claude Code model discovery".into())
+                })?;
+            if explicit_effort.is_some() && !claude.supports_effort_flag().await.unwrap_or(false) {
+                return Err(ApiError::BadRequest(
+                    "reasoning_id cannot be applied by the selected Claude Code CLI".into(),
+                ));
+            }
+            let previous = selection
+                .resolved_model(previous.as_deref())
+                .map(str::to_owned);
+            let upcoming = selection
+                .resolved_model(upcoming.as_deref())
+                .map(str::to_owned);
+            (selection.models, previous, upcoming)
+        }
+        #[cfg(feature = "qa-mode")]
+        CodingAgent::QaMock(_) => {
+            return Err(ApiError::BadRequest(
+                "Model discovery is unavailable for this provider".into(),
+            ));
+        }
+    };
+    validate_model_change(
+        next,
+        compare_models,
+        explicit_effort,
+        &models,
+        previous,
+        upcoming,
+    )
+}
+
+fn validate_model_change(
+    next: &ExecutorConfig,
+    compare_models: bool,
+    explicit_effort: Option<&str>,
+    models: &[ModelInfo],
+    previous: Option<String>,
+    upcoming: Option<String>,
+) -> Result<bool, ApiError> {
+    if next.model_id.is_some() || explicit_effort.is_some() {
+        let model = models
+            .iter()
+            .find(|entry| Some(&entry.id) == upcoming.as_ref())
+            .ok_or_else(|| {
+                ApiError::BadRequest(format!(
+                    "model_id {:?} cannot be verified in provider discovery",
+                    next.model_id.as_ref().or(upcoming.as_ref())
+                ))
+            })?;
+        if let Some(effort) = explicit_effort
+            && !model
+                .reasoning_options
+                .iter()
+                .any(|option| option.id == effort)
+        {
+            return Err(ApiError::BadRequest(format!(
+                "reasoning_id {effort:?} is not available for model {:?}",
+                model.id
+            )));
+        }
+    }
+    if compare_models && (previous.is_none() || upcoming.is_none()) {
+        return Err(ApiError::BadRequest(
+            "The previous and next effective models could not both be verified".into(),
+        ));
+    }
+    Ok(compare_models && previous != upcoming)
 }
 
 fn validate_reasoning(value: &str, capabilities: &NextRunCapabilities) -> Result<(), ApiError> {
@@ -532,9 +689,55 @@ mod tests {
     }
 
     #[test]
+    fn model_change_compares_effective_ids_and_checks_only_explicit_effort() {
+        let mut next = ExecutorConfig::new(BaseCodingAgent::Codex);
+        next.model_id = Some("new-fast".into());
+        let models = vec![ModelInfo {
+            id: "new".into(),
+            name: "New".into(),
+            provider_id: None,
+            reasoning_options: executors::model_selector::ReasoningOption::from_names(["high"]),
+        }];
+        let validate = |old: Option<&str>, effort, upcoming: Option<&str>| {
+            validate_model_change(
+                &next,
+                true,
+                effort,
+                &models,
+                old.map(str::to_owned),
+                upcoming.map(str::to_owned),
+            )
+        };
+        assert!(validate(Some("old"), None, Some("new")).unwrap());
+        assert!(!validate(Some("new"), None, Some("new")).unwrap());
+        assert!(validate(Some("old"), Some("high"), Some("new")).unwrap());
+        assert!(validate(Some("old"), Some("ultra"), Some("new")).is_err());
+        assert!(validate(Some("old"), None, Some("unknown")).is_err());
+        assert!(validate(None, None, Some("new")).is_err());
+    }
+
+    #[tokio::test]
+    async fn clearing_overrides_with_no_model_comparison_needs_no_provider() {
+        let saved = ExecutorConfig {
+            variant: Some("MISSING_PROFILE".into()),
+            model_id: Some("old".into()),
+            ..ExecutorConfig::new(BaseCodingAgent::Codex)
+        };
+        let config = apply_next_run_overrides(
+            &saved,
+            &serde_json::from_value(json!({"model_id":null})).unwrap(),
+            Path::new("/no-cwd"),
+        )
+        .await
+        .unwrap();
+        assert!(config.model_id.is_none() && config.reasoning_id.is_none());
+    }
+
+    #[test]
     fn reasoning_values_must_be_advertised_for_effective_model() {
         let mut capabilities = NextRunCapabilities {
             execution_modes: vec![],
+            models: vec![],
             reasoning_options: executors::model_selector::ReasoningOption::from_names([
                 "high", "max",
             ]),

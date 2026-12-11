@@ -1,6 +1,6 @@
 //! Read the official CLI's next-Run settings without sending a user/model turn.
 //! `initialize` and `get_settings` are Agent SDK 0.3.308 control methods.
-use std::{path::Path, time::Duration};
+use std::{collections::HashMap, path::Path, time::Duration};
 
 use serde_json::Value;
 use tokio::process::Command;
@@ -15,10 +15,24 @@ use crate::{
 };
 
 #[derive(Default)]
-pub(super) struct Selection {
+pub struct Selection {
     pub models: Vec<ModelInfo>,
     pub defaults: RunDefaults,
-    pub unsupported: Vec<String>,
+    pub(super) unsupported: Vec<String>,
+    aliases: HashMap<String, String>,
+}
+
+impl Selection {
+    pub fn resolved_model(&self, model: Option<&str>) -> Option<&str> {
+        let value = model.or(self.defaults.model.as_deref())?;
+        if let Some(id) = self.aliases.get(value) {
+            return Some(id);
+        }
+        self.models
+            .iter()
+            .find(|entry| entry.id == value)
+            .map(|entry| entry.id.as_str())
+    }
 }
 
 fn selection_from_responses(
@@ -38,6 +52,9 @@ fn selection_from_responses(
         let Some(id) = string(&m["resolvedModel"]).or_else(|| string(&m["value"])) else {
             continue;
         };
+        if let Some(alias) = string(&m["value"]) {
+            selection.aliases.insert(alias, id.clone());
+        }
         if m["value"] == "default"
             && initial["models"]
                 .as_array()
@@ -187,6 +204,48 @@ impl ClaudeCode {
         }).await.map_err(|e| ExecutorError::Io(std::io::Error::other(e)))?
     }
 
+    /// Probe the unselected catalog first, so an arbitrary requested model cannot
+    /// make itself appear available in the response.
+    pub async fn discover_model_choices(
+        &self,
+        cwd: &Path,
+        requested_models: &[&str],
+    ) -> Result<Selection, ExecutorError> {
+        let mut probe = self.clone();
+        probe.model = None;
+        probe.effort = None;
+        let mut selection = probe.read_run_selection(cwd).await?;
+        if selection.resolved_model(Some("opus[1m]")).is_none()
+            && let Some(opus) = selection.resolved_model(Some("opus"))
+        {
+            let expected = format!("{opus}[1m]");
+            if requested_models
+                .iter()
+                .any(|id| *id == "opus[1m]" || *id == expected)
+                && let Some(mut entry) = selection
+                    .models
+                    .iter()
+                    .find(|entry| entry.id == opus)
+                    .cloned()
+            {
+                probe.model = Some("opus[1m]".into());
+                let selected = probe.read_run_selection(cwd).await?;
+                if selected.defaults.model.as_deref() == Some(expected.as_str()) {
+                    entry.id = expected.clone();
+                    entry.name = "Opus (1M context)".into();
+                    selection.models.push(entry);
+                    selection.aliases.insert("opus[1m]".into(), expected);
+                }
+            }
+        }
+        for model in &mut selection.models {
+            if selection.unsupported.contains(&model.id) {
+                model.reasoning_options.clear();
+            }
+        }
+        Ok(selection)
+    }
+
     /// Only resolve the requested model; never enumerate candidate defaults.
     pub async fn discover_selected_model(
         &self,
@@ -209,6 +268,24 @@ mod tests {
 
     use super::*;
     #[cfg(unix)]
+    #[test]
+    fn unselected_catalog_preserves_alias_identity_and_native_default() {
+        let selection = selection_from_responses(
+            json!({"models":[
+                {"value":"default","resolvedModel":"model-a"},
+                {"value":"opus","resolvedModel":"model-a","supportsEffort":true},
+                {"value":"sonnet","resolvedModel":"model-b","supportsEffort":true}
+            ]}),
+            json!({"applied":{"model":"model-b"}}),
+            None,
+        );
+        assert_eq!(selection.resolved_model(None), Some("model-b"));
+        assert_eq!(selection.resolved_model(Some("opus")), Some("model-a"));
+        assert_eq!(selection.resolved_model(Some("model-a")), Some("model-a"));
+        assert_eq!(selection.resolved_model(Some("unknown")), None);
+        assert_eq!(selection.models.len(), 2);
+    }
+
     #[tokio::test]
     async fn next_run_control_probe_and_runtime_arguments_preserve_independent_fields() {
         use std::os::unix::fs::PermissionsExt;

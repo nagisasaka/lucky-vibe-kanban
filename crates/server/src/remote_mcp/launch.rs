@@ -249,11 +249,6 @@ struct BranchArgs {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ModelCandidatesArgs {
-    project_id: Option<Uuid>,
-    session_id: Option<Uuid>,
-    /// Select exactly one repository or existing Workspace as discovery's working directory.
-    repository_id: Option<Uuid>,
-    workspace_id: Option<Uuid>,
     /// Omit to use the configured default engine/profile.
     engine: Option<Engine>,
 }
@@ -491,7 +486,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<ModelCandidatesArgs>(
             "list_models",
-            "Discover models and reasoning options for an engine in a Project repository or Workspace directory without starting a Session. Repository results are provisional for a new Workspace; its actual root is checked before starting the first Run.",
+            "List available models, reasoning depths and known defaults for the selected engine in a neutral working directory. Run settings and validation use the target Workspace.",
         ),
     ]
 }
@@ -793,86 +788,19 @@ pub(super) async fn call(
         "list_repository_branches" => return remote.branches(arguments(input)?).await,
         "list_models" => {
             let args: ModelCandidatesArgs = arguments(input)?;
-            if let Some(session) = args.session_id {
-                ensure!(
-                    args.workspace_id.is_none() && args.repository_id.is_none(),
-                    super::errors::rejection(Category::Validation)
-                );
-                let workspace: Uuid =
-                    sqlx::query_scalar("SELECT workspace_id FROM sessions WHERE id=?")
-                        .bind(session)
-                        .fetch_optional(&remote.pool)
-                        .await?
-                        .ok_or_else(|| super::errors::rejection(Category::NotFound))?;
-                let (owner, _) = remote.workspace_membership(workspace).await?;
-                ensure!(
-                    args.project_id.is_none() || owner == args.project_id,
-                    super::errors::rejection(Category::Permission)
-                );
-                let settings = crate::routes::sessions::executor_config::read_execution_settings(
-                    &remote.pool,
-                    session,
+            let cwd = tempfile::tempdir().map_err(|_| {
+                super::errors::rejection_with_message(
+                    Category::Unavailable,
+                    "Unable to prepare a neutral directory for model discovery",
                 )
-                .await?;
-                if let Some(engine) = args.engine {
-                    ensure!(
-                        settings["executor_config"]["executor"] == json!(engine.executor()),
-                        super::errors::rejection(Category::Conflict)
-                    );
-                }
-                return Ok(settings);
-            }
-            let path = match (args.repository_id, args.workspace_id) {
-                (Some(id), None) => {
-                    let mut permitted = false;
-                    for project in remote
-                        .config
-                        .project_ids
-                        .iter()
-                        .filter(|p| args.project_id.is_none_or(|id| id == **p))
-                    {
-                        if local_remote::project_associated_repository_ids(&remote.pool, *project)
-                            .await?
-                            .contains(&id)
-                        {
-                            permitted = true;
-                            break;
-                        }
-                    }
-                    ensure!(permitted, super::errors::rejection(Category::Permission));
-                    Repo::find_by_id(&remote.pool, id)
-                        .await?
-                        .ok_or_else(|| super::errors::rejection(Category::NotFound))?
-                        .path
-                }
-                (None, Some(id)) => {
-                    let (project, _) = remote.workspace_membership(id).await?;
-                    ensure!(
-                        args.project_id.is_none() || project == args.project_id,
-                        super::errors::rejection(Category::Permission)
-                    );
-                    let workspace = Workspace::find_by_id(&remote.pool, id)
-                        .await?
-                        .ok_or_else(|| super::errors::rejection(Category::NotFound))?;
-                    workspace
-                        .container_ref
-                        .map(std::path::PathBuf::from)
-                        .ok_or_else(|| super::errors::rejection(Category::Unavailable))?
-                }
-                _ => {
-                    return Err(super::errors::rejection_with_message(
-                        Category::Validation,
-                        "Select exactly one repository_id or workspace_id for discovery",
-                    ));
-                }
-            };
+            })?;
             let launch = remote
                 .launch
                 .as_ref()
                 .ok_or_else(|| super::errors::rejection(Category::Unavailable))?;
             let config = select_engine(launch.defaults().await, args.engine);
             return launch
-                .initial_model_capabilities(&config, &path)
+                .initial_model_capabilities(&config, cwd.path())
                 .await
                 .map_err(|_| {
                     super::errors::rejection_with_message(

@@ -52,7 +52,7 @@ pub(super) fn describe(tool: &mut Tool) {
 pub(super) async fn resolve(remote: &Remote, name: &str, input: &mut Value) -> anyhow::Result<()> {
     let command = name == "get_run_command";
     let run_key = run_key(name);
-    let workspace_op = matches!(name, "start_session" | "control_dev_server" | "list_models");
+    let workspace_op = matches!(name, "start_session" | "control_dev_server");
     if run_key.is_none() && !command && !workspace_op {
         return Ok(());
     }
@@ -111,7 +111,7 @@ pub(super) async fn resolve(remote: &Remote, name: &str, input: &mut Value) -> a
     if let Some(asserted) = args.get("project_id") {
         anyhow::ensure!(Some(id(asserted)?) == project, missing());
     }
-    let value = if matches!(name, "get_run" | "start_session" | "list_models") {
+    let value = if matches!(name, "get_run" | "start_session") {
         json!(project)
     } else {
         json!(project.unwrap_or_default())

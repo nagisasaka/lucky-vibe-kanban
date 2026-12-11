@@ -245,6 +245,10 @@ fn provider_session_source(reference: &ProviderSessionReference) -> Option<&str>
         .and_then(Value::as_str)
 }
 
+pub(super) fn is_native_adopted(reference: &ProviderSessionReference) -> bool {
+    provider_session_source(reference) == Some("native_adopted")
+}
+
 pub(super) fn validate_native_resume_identity(
     provider: DirectProvider,
     provider_session_id: &str,
@@ -322,7 +326,7 @@ pub(super) async fn validate_session_provider_binding(
                 existing.provider_session_id, requested.provider_session_id
             )));
         }
-        if provider_session_source(&existing) == Some("native_adopted") {
+        if is_native_adopted(&existing) {
             let expected_scope = existing
                 .metadata
                 .as_ref()

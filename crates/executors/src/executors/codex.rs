@@ -830,9 +830,10 @@ impl Codex {
     pub async fn discover_next_run_reasoning(
         &self,
         cwd: PathBuf,
-    ) -> Result<(Option<String>, Vec<ReasoningOption>), ExecutorError> {
+    ) -> Result<(Vec<ModelInfo>, Option<String>, Vec<ReasoningOption>), ExecutorError> {
         let models = self.discover_models(cwd).await?;
-        Ok(next_run_reasoning_options(self.model.as_deref(), &models))
+        let (model, reasoning) = next_run_reasoning_options(self.model.as_deref(), &models);
+        Ok((models, model, reasoning))
     }
 
     /// Live picker data and configured defaults for a new session. Unlike the
@@ -841,8 +842,39 @@ impl Codex {
         &self,
         cwd: PathBuf,
     ) -> Result<(Vec<ModelInfo>, Option<String>, Option<String>), ExecutorError> {
+        let mut params = self.build_thread_start_params(&cwd);
         let (models, defaults) = self.discover_run_defaults(cwd).await?;
-        Ok((models, defaults.model, defaults.reasoning))
+        apply_next_run_defaults(&mut params, &models, &defaults);
+        let reasoning = params
+            .config
+            .as_ref()
+            .and_then(|config| config.get("model_reasoning_effort"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        Ok((models, params.model, reasoning))
+    }
+
+    /// Read the unmodified catalog. Only query settings when a caller needs the native model.
+    pub async fn discover_model_choices(
+        &self,
+        cwd: PathBuf,
+        read_default: bool,
+    ) -> Result<(Vec<ModelInfo>, Option<String>), ExecutorError> {
+        if !read_default {
+            return Ok((self.discover_models(cwd).await?, None));
+        }
+        let request_cwd = cwd.to_string_lossy().into_owned();
+        self.with_discovery_app_server(&cwd, move |client| async move {
+            let (config, models) = tokio::join!(
+                timed_config_read(&client, Some(request_cwd)),
+                client.model_list(),
+            );
+            let models = models?;
+            let default = config
+                .and_then(|config| config.model.or_else(|| advertised_default_model(&models)));
+            Ok((model_list_response_to_model_infos(models), default))
+        })
+        .await
     }
 
     async fn discover_run_defaults(
@@ -1351,6 +1383,7 @@ impl Codex {
                     client.set_resume_instructions(instructions);
                 }
                 client.set_skill_extra_roots(extra_roots).await?;
+                let mut launch_config = None;
                 let disable_openwiki = params.config.as_ref().is_some_and(|config| {
                     config.get("mcp_servers.openwiki.enabled") == Some(&Value::Bool(false))
                 });
@@ -1358,9 +1391,10 @@ impl Codex {
                     // Discover the effective inherited configuration before
                     // disabling each MCP/plugin for this thread only. Empty
                     // tables alone would not remove layered configuration.
-                    let effective =
-                        serde_json::to_value(client.config_read(params.cwd.clone()).await?.config)
-                            .map_err(|e| ExecutorError::Io(std::io::Error::other(e)))?;
+                    let observed = client.config_read(params.cwd.clone()).await?.config;
+                    let effective = serde_json::to_value(&observed)
+                        .map_err(|e| ExecutorError::Io(std::io::Error::other(e)))?;
+                    launch_config = Some(observed);
                     let config = params.config.get_or_insert_with(HashMap::new);
                     if disable_openwiki {
                         omit_absent_openwiki_disable(config, &effective);
@@ -1371,8 +1405,7 @@ impl Codex {
                 }
                 // Native resume may retain the previous model/effort. Ordinary Runs
                 // resolve the same next-Run values as discovery, on this connection.
-                let (models, defaults) = read_run_defaults(&client, params.cwd.clone()).await;
-                apply_next_run_defaults(&mut params, &models, &defaults);
+                resolve_launch_model_defaults(&client, &mut params, launch_config).await;
                 match action {
                     CodexSessionAction::Chat {
                         prompt,
@@ -1667,11 +1700,34 @@ async fn read_run_defaults(
     client: &AppServerClient,
     cwd: Option<String>,
 ) -> (Vec<ModelInfo>, crate::model_selector::RunDefaults) {
+    read_run_defaults_with_config(client, cwd, None).await
+}
+
+async fn timed_config_read(
+    client: &AppServerClient,
+    cwd: Option<String>,
+) -> Option<codex_app_server_protocol::Config> {
+    tokio::time::timeout(Duration::from_secs(4), client.config_read(cwd))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .map(|response| response.config)
+}
+
+async fn read_run_defaults_with_config(
+    client: &AppServerClient,
+    cwd: Option<String>,
+    known_config: Option<codex_app_server_protocol::Config>,
+) -> (Vec<ModelInfo>, crate::model_selector::RunDefaults) {
     let (config, models) = tokio::join!(
-        tokio::time::timeout(Duration::from_secs(4), client.config_read(cwd)),
+        async {
+            match known_config {
+                Some(config) => Some(config),
+                None => timed_config_read(client, cwd).await,
+            }
+        },
         tokio::time::timeout(Duration::from_secs(4), client.model_list()),
     );
-    let config = config.ok().and_then(Result::ok).map(|r| r.config);
     let models = models.ok().and_then(Result::ok).unwrap_or_else(|| {
         serde_json::from_value(serde_json::json!({"data":[],"nextCursor":null}))
             .expect("empty model list")
@@ -1689,6 +1745,31 @@ async fn read_run_defaults(
         return (models, Default::default());
     };
     run_defaults_from_config(config, models)
+}
+
+async fn resolve_launch_model_defaults(
+    client: &AppServerClient,
+    params: &mut ThreadStartParams,
+    known_config: Option<codex_app_server_protocol::Config>,
+) {
+    if params.model.is_none()
+        || !params
+            .config
+            .as_ref()
+            .is_some_and(|config| config.contains_key("model_reasoning_effort"))
+    {
+        let (models, defaults) =
+            read_run_defaults_with_config(client, params.cwd.clone(), known_config).await;
+        apply_next_run_defaults(params, &models, &defaults);
+    }
+}
+
+fn advertised_default_model(response: &ModelListResponse) -> Option<String> {
+    response
+        .data
+        .iter()
+        .find(|model| model.is_default && !model.hidden)
+        .map(|model| model.id.clone())
 }
 
 /// Resolve ephemeral launch parameters only; never save them as Run/profile overrides.
@@ -1728,13 +1809,7 @@ fn run_defaults_from_config(
     } else {
         "provider"
     };
-    let model = config.model.or_else(|| {
-        response
-            .data
-            .iter()
-            .find(|m| m.is_default && !m.hidden)
-            .map(|m| m.id.clone())
-    });
+    let model = config.model.or_else(|| advertised_default_model(&response));
     let mut models = model_list_response_to_model_infos(response);
     // Native config effort applies to the selected model too. Keep it separate
     // from the LVK profile's old-model effort, which model changes clear.
@@ -3221,6 +3296,64 @@ mod next_run_defaults_tests {
     use serde_json::json;
 
     use super::*;
+
+    #[tokio::test]
+    async fn model_changes_query_only_needed_defaults_and_reuse_launch_config() {
+        let root = tempfile::tempdir().unwrap();
+        let record = root.path().join("wire.jsonl");
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/run-selection/fake-codex.py");
+        let agent: Codex = serde_json::from_value(json!({
+            "base_command_override":format!("python3 '{}'", fixture.display()),
+            "env":{"LVK480_RECORD":record}
+        }))
+        .unwrap();
+        let cwd = root.path().to_path_buf();
+        let count = |rpc: &str| {
+            std::fs::read_to_string(&record)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .filter(|value| value["method"] == rpc)
+                .count()
+        };
+
+        let (catalog, default) = agent
+            .discover_model_choices(cwd.clone(), false)
+            .await
+            .unwrap();
+        assert_eq!(catalog[0].id, "astra");
+        assert!(default.is_none());
+        assert_eq!((count("model/list"), count("config/read")), (1, 0));
+        let (_, default) = agent
+            .discover_model_choices(cwd.clone(), true)
+            .await
+            .unwrap();
+        assert_eq!(default.as_deref(), Some("astra"));
+        assert_eq!((count("model/list"), count("config/read")), (2, 1));
+
+        let request_cwd = cwd.to_string_lossy().into_owned();
+        agent
+            .with_discovery_app_server(&cwd, move |client| async move {
+                let config = client.config_read(Some(request_cwd.clone())).await?.config;
+                let mut params = ThreadStartParams {
+                    cwd: Some(request_cwd),
+                    ..Default::default()
+                };
+                resolve_launch_model_defaults(&client, &mut params, Some(config)).await;
+                assert_eq!(params.model.as_deref(), Some("astra"));
+                assert_eq!(
+                    params.config.as_ref().unwrap()["model_reasoning_effort"],
+                    "medium"
+                );
+                // Both fields are now explicit; this call must do no RPCs.
+                resolve_launch_model_defaults(&client, &mut params, None).await;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert_eq!((count("model/list"), count("config/read")), (3, 2));
+    }
 
     #[tokio::test]
     async fn next_run_partial_reads_and_resume_wire_match_display_without_saved_overrides() {

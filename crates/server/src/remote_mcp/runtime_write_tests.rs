@@ -1327,7 +1327,7 @@ async fn continuation_overrides_are_bound_to_receipt_and_never_steered() {
     let (remote, dispatch, principal, target, _) = fixture().await;
     let mut args = input(&target);
     args["prompt"] = json!("Continue the agreed work");
-    args["overrides"] = json!({"execution_mode":"review"});
+    args["overrides"] = json!({"execution_mode":"review", "model_id":"candidate"});
     assert!(
         runtime_write::call(&remote, &principal, "steer_run", args.clone())
             .await
@@ -1353,6 +1353,17 @@ async fn continuation_overrides_are_bound_to_receipt_and_never_steered() {
         .await
         .unwrap();
     assert_eq!(accepted["operation_id"], replay["operation_id"]);
+    for changed in [
+        json!({"execution_mode":"review"}),
+        json!({"execution_mode":"review","model_id":null}),
+    ] {
+        args["overrides"] = changed;
+        assert!(
+            runtime_write::call(&remote, &principal, "continue_session", args.clone())
+                .await
+                .is_err()
+        );
+    }
     args["overrides"] = json!({"execution_mode":null});
     assert!(
         runtime_write::call(&remote, &principal, "continue_session", args.clone())
@@ -1408,7 +1419,18 @@ async fn native_adopted_execution_settings_explain_fixed_identity_without_discov
         .bind(Uuid::new_v4()).bind(target.session_id)
         .bind(sqlx::types::Json(reference)).bind(chrono::Utc::now())
         .execute(&remote.pool).await.unwrap();
-    let mut args = json!({"scope":"session","session_id":target.session_id});
+    let mut args =
+        json!({"scope":"session","session_id":target.session_id,"include_capabilities":true});
+    assert!(
+        crate::routes::sessions::ModelContinuation::check(
+            &remote.pool,
+            target.session_id,
+            &config,
+            std::path::Path::new("/fixture")
+        )
+        .await
+        .is_err()
+    );
     let actual = super::runtime_read::call(&remote, "get_settings", args.clone())
         .await
         .unwrap();

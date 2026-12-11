@@ -60,6 +60,17 @@ impl ExecutionMode {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NextRunOverrides {
+    /// Model for the next Run in the same native conversation. Omit to keep the saved override,
+    /// or pass null to use the configured default. Specifying this field requires an existing
+    /// native conversation and is unavailable for native-adopted Sessions. Check Session choices
+    /// with get_settings(scope="session", include_capabilities=true).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_present_override"
+    )]
+    #[schemars(with = "Option<String>")]
+    pub model_id: Option<Option<String>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -86,7 +97,7 @@ where
 
 impl NextRunOverrides {
     pub fn is_empty(&self) -> bool {
-        self.execution_mode.is_none() && self.reasoning_id.is_none()
+        self.model_id.is_none() && self.execution_mode.is_none() && self.reasoning_id.is_none()
     }
 }
 
@@ -703,8 +714,18 @@ mod next_run_override_tests {
                 .unwrap()
                 .is_empty()
         );
-        let reset: NextRunOverrides =
-            serde_json::from_value(json!({"execution_mode":null,"reasoning_id":null})).unwrap();
+        let reset: NextRunOverrides = serde_json::from_value(
+            json!({"model_id":null,"execution_mode":null,"reasoning_id":null}),
+        )
+        .unwrap();
+        assert_eq!(reset.model_id, Some(None));
+        let selected: NextRunOverrides =
+            serde_json::from_value(json!({"model_id":"model"})).unwrap();
+        assert_eq!(selected.model_id, Some(Some("model".to_owned())));
+        assert_eq!(
+            serde_json::to_value(selected).unwrap(),
+            json!({"model_id":"model"})
+        );
         assert_eq!(reset.execution_mode, Some(None));
         assert_eq!(reset.reasoning_id, Some(None));
         assert!(

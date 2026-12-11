@@ -28,7 +28,7 @@ use deployment::Deployment;
 use executors::{
     actions::SelectedSkill,
     profile::ExecutorConfig,
-    runtime::{AgentRunIntent, AgentRunPortSnapshot, RunAttemptMode},
+    runtime::{AgentRunIntent, AgentRunPortSnapshot, ProviderSessionReference, RunAttemptMode},
 };
 pub use native_history::{
     NativeAgentSessionPreview, NativeSessionDiscoveryState, NativeSessionPreviewEntry,
@@ -234,10 +234,61 @@ pub async fn follow_up(
     State(deployment): State<DeploymentImpl>,
     Json(payload): Json<CreateFollowUpAttempt>,
 ) -> Result<ResponseJson<ApiResponse<AgentRunPortSnapshot>>, ApiError> {
-    follow_up_checked(deployment, session, payload, None).await
+    follow_up_checked(deployment, session, payload, None, None).await
 }
 
 pub(crate) const FOLLOW_UP_QUEUE_EXISTS: &str = "Resume or clear the follow-up queue first.";
+
+#[derive(Clone)]
+pub(crate) struct ModelContinuation {
+    cwd: PathBuf,
+    reference: ProviderSessionReference,
+}
+
+impl ModelContinuation {
+    pub(crate) async fn check(
+        pool: &sqlx::SqlitePool,
+        session_id: Uuid,
+        config: &ExecutorConfig,
+        cwd: &Path,
+    ) -> Result<Self, ApiError> {
+        let provider = agent_run::direct_provider(config)?;
+        let reference = agent_run::latest_provider_session(
+            pool,
+            session_id,
+            provider,
+            &config.profile_id().cache_key(),
+        )
+        .await?;
+        let Some(reference) = reference.filter(|reference| {
+            reference.provider_id == provider.id()
+                && !agent_run::is_native_adopted(reference)
+                && executors::executors::provider_adapter::validate_native_session_id(
+                    provider,
+                    &reference.provider_session_id,
+                )
+                .is_ok()
+        }) else {
+            return Err(ApiError::BadRequest(
+                "Model overrides require an existing native conversation bound to this runtime profile. Native-adopted Sessions allow mode-only changes.".into(),
+            ));
+        };
+        Ok(Self {
+            cwd: cwd.to_path_buf(),
+            reference,
+        })
+    }
+
+    fn matches(&self, cwd: &Path, reference: Option<&ProviderSessionReference>) -> bool {
+        self.cwd == cwd
+            && reference.is_some_and(|reference| {
+                reference.provider_session_id == self.reference.provider_session_id
+                    && reference.provider_id == self.reference.provider_id
+                    && reference.runtime_profile_id == self.reference.runtime_profile_id
+                    && !agent_run::is_native_adopted(reference)
+            })
+    }
+}
 
 /// The remote caller pins the terminal run it intends to continue. Verify that
 /// selection under the existing lock shared with direct UI follow-ups.
@@ -246,6 +297,7 @@ pub(crate) async fn follow_up_checked(
     session: Session,
     payload: CreateFollowUpAttempt,
     expected_run: Option<(Uuid, Option<Uuid>)>,
+    model_continuation: Option<ModelContinuation>,
 ) -> Result<ResponseJson<ApiResponse<AgentRunPortSnapshot>>, ApiError> {
     let _queue_lock = deployment
         .queued_message_service()
@@ -277,14 +329,12 @@ pub(crate) async fn follow_up_checked(
             ));
         }
     }
-    let agent_run = start_coding_agent_execution_for_session(
+    let agent_run = prepare_coding_agent_execution_for_session(
         &deployment,
         session,
-        payload.prompt,
-        payload.selected_skills,
-        payload.executor_config,
-        payload.resume_session_id,
-        payload.resume_scope_path,
+        payload,
+        agent_run::AgentRunDispatch::Immediate,
+        model_continuation,
     )
     .await?;
 
@@ -303,11 +353,15 @@ pub async fn start_coding_agent_execution_for_session(
     prepare_coding_agent_execution_for_session(
         deployment,
         session,
-        prompt,
-        selected_skills,
-        executor_config,
-        (resume_session_id, resume_scope_path),
+        CreateFollowUpAttempt {
+            prompt,
+            selected_skills,
+            executor_config,
+            resume_session_id,
+            resume_scope_path,
+        },
         agent_run::AgentRunDispatch::Immediate,
+        None,
     )
     .await
 }
@@ -324,11 +378,15 @@ pub(crate) async fn reserve_coding_agent_execution_for_session(
     prepare_coding_agent_execution_for_session(
         deployment,
         session,
-        prompt,
-        selected_skills,
-        executor_config,
-        (resume_session_id, resume_scope_path),
+        CreateFollowUpAttempt {
+            prompt,
+            selected_skills,
+            executor_config,
+            resume_session_id,
+            resume_scope_path,
+        },
         agent_run::AgentRunDispatch::Reserved,
+        None,
     )
     .await
 }
@@ -336,13 +394,17 @@ pub(crate) async fn reserve_coding_agent_execution_for_session(
 async fn prepare_coding_agent_execution_for_session(
     deployment: &DeploymentImpl,
     session: Session,
-    prompt: String,
-    selected_skills: Option<Vec<SelectedSkill>>,
-    executor_config: ExecutorConfig,
-    resume: (Option<String>, Option<String>),
+    payload: CreateFollowUpAttempt,
     dispatch: agent_run::AgentRunDispatch,
+    model_continuation: Option<ModelContinuation>,
 ) -> Result<AgentRunPortSnapshot, ApiError> {
-    let (resume_session_id, resume_scope_path) = resume;
+    let CreateFollowUpAttempt {
+        prompt,
+        selected_skills,
+        executor_config,
+        resume_session_id,
+        resume_scope_path,
+    } = payload;
     crate::routes::issue_goal::preflight(&executor_config, &prompt)?;
     let pool = &deployment.db().pool;
 
@@ -419,6 +481,14 @@ async fn prepare_coding_agent_execution_for_session(
                 .await?
         }
     };
+
+    if let Some(expected) = model_continuation
+        && !expected.matches(Path::new(&workspace_path), provider_session.as_ref())
+    {
+        return Err(ApiError::FollowUpRejected(
+            "Workspace path or native conversation changed; inspect the Session before continuing",
+        ));
+    }
 
     // The saved-Goal UI action and MCP adapter both use this exact command.
     // Never silently start a fresh provider thread when its binding is missing.

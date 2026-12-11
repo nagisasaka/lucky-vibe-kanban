@@ -246,6 +246,7 @@ pub(super) async fn dispatch(
                 resume_scope_path: None,
             },
             Some((target.agent_run_id, target.project())),
+            None,
         )
         .await?
         .0

@@ -48,6 +48,9 @@ enum SettingsArgs {
     Global {},
     Session {
         session_id: Uuid,
+        /// Discover next-Run choices in the Session Workspace. Omit or set false to read saved settings only.
+        #[serde(default)]
+        include_capabilities: bool,
     },
     Repository {
         /// Project UUID or key.
@@ -133,7 +136,10 @@ pub(super) async fn call(remote: &Remote, name: &str, args: Value) -> anyhow::Re
                     json!({"scope":"global","executor":config.executor,"variant":config.variant,"execution_mode":config.execution_mode.unwrap_or_default(),"model":"configured_profile"}),
                 )
             }
-            SettingsArgs::Session { session_id } => {
+            SettingsArgs::Session {
+                session_id,
+                include_capabilities,
+            } => {
                 let workspace: Uuid =
                     sqlx::query_scalar("SELECT workspace_id FROM sessions WHERE id=?")
                         .bind(session_id)
@@ -143,12 +149,12 @@ pub(super) async fn call(remote: &Remote, name: &str, args: Value) -> anyhow::Re
                             super::errors::rejection(utils::mcp_error::Category::NotFound)
                         })?;
                 remote.workspace_membership(workspace).await?;
-                let mut v =
-                    crate::routes::sessions::executor_config::read_saved_execution_settings(
-                        &remote.pool,
-                        session_id,
-                    )
-                    .await?;
+                let mut v = crate::routes::sessions::executor_config::read_execution_settings(
+                    &remote.pool,
+                    session_id,
+                    include_capabilities,
+                )
+                .await?;
                 v["scope"] = json!("session");
                 Ok(v)
             }

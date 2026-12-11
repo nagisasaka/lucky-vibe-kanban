@@ -53,7 +53,6 @@ pub(super) fn accepts_keys(name: &str) -> bool {
                 | "update_workspace"
                 | "get_workspace"
                 | "start_session"
-                | "list_models"
                 | "control_dev_server"
         )
 }

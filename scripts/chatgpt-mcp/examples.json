@@ -334,7 +334,8 @@
     "tool": "get_settings",
     "arguments": {
       "scope": "session",
-      "session_id": "00000000-0000-0000-0000-000000000003"
+      "session_id": "00000000-0000-0000-0000-000000000003",
+      "include_capabilities": true
     },
     "scopes": [
       "lvk:read"
@@ -342,10 +343,7 @@
   },
   {
     "tool": "list_models",
-    "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002"
-    },
+    "arguments": {},
     "scopes": [
       "lvk:read"
     ]
@@ -417,6 +415,7 @@
       "prompt": "Apply the agreed fixture change.",
       "expected_run_id": "00000000-0000-0000-0000-000000000006",
       "overrides": {
+        "model_id": "gpt-6.2-sol",
         "execution_mode": "review",
         "reasoning_id": null
       }

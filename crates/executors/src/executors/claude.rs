@@ -5,6 +5,7 @@ pub mod command_adapter;
 mod instructions;
 pub mod protocol;
 mod run_defaults;
+pub use run_defaults::Selection;
 pub mod slash_commands;
 pub mod types;
 pub mod usage;
