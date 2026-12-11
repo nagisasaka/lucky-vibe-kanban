@@ -195,9 +195,16 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         tool(
             "run_process",
-            "Run an absolute existing executable with args and absolute cwd. Execution setting/scope required; independent of file roots/toggle. Workspace cwd refused at launch; ancestor/sibling cwd allowed. Programs may read/write/delete outside cwd and file roots; NOT sandboxed. Do not directly edit managed Workspaces: use their agents. Obtain explicit user authorisation for direct operations. No executable allowlist or command-word inspection. request_id is durable; receipt success means startup only. wait=false returns startup; wait=true waits up to 30 seconds total for bounded output. Optional lifetime (1–86400 seconds) is independent. Expiry sends TERM then KILL after 5 seconds; descendants are not managed. Self-restart uses the dedicated tool.",
-            json!({"project_id":uuid,"request_id":uuid,"purpose":text,"executable":text,"args":{"type":"array","items":{"type":"string"},"maxItems":128},"cwd":text,"wait":{"type":"boolean"},"lifetime_seconds":{"type":"integer","minimum":1,"maximum":86400}}),
-            &["request_id", "purpose", "executable", "cwd", "wait"],
+            "LVKサーバー上で指定したコマンドを実行する。同期実行と非同期実行に対応し、同期実行では最大30秒間、終了と実行結果を待つ。プロセスの最大生存時間も指定できる。\n\nWorkspace内を作業ディレクトリとした起動はできない。実行するプロセスはサンドボックス化されていない。\n\n起動後のプロセスの観測・出力取得には `observe_process`、停止には `stop_process`、LVK自身の再起動には `self_restart` を利用する。",
+            json!({
+                "project_id":uuid,"request_id":uuid,"purpose":text,
+                "executable":{"type":"string","description":"Absolute executable path or bare command name resolved using the inherited server PATH and standard OS lookup."},
+                "args":{"type":"array","items":{"type":"string"},"description":"Arguments passed directly to the executable. Omit for no arguments."},
+                "cwd":{"type":["string","null"],"default":"/","description":"Absolute working directory. Omit or use null for /."},
+                "wait":{"type":"boolean","default":true,"description":"True (default) waits up to 30 seconds total for startup, exit and output. False returns after startup confirmation."},
+                "lifetime_seconds":{"type":["integer","null"],"minimum":1,"default":null,"description":"Positive lifetime in seconds, independent of the response deadline. Omit or use null for unlimited lifetime. Expiry and stop_process target only the one PID started here. Descendants started through a wrapper may remain running."}
+            }),
+            &["request_id", "purpose", "executable"],
             true,
             "lvk:runtime:execute",
         ),
@@ -285,12 +292,16 @@ pub(super) fn protect_workspace(
 struct Run {
     request_id: Uuid,
     purpose: String,
-    executable: PathBuf,
+    executable: String,
     #[serde(default)]
     args: Vec<String>,
-    cwd: PathBuf,
+    cwd: Option<PathBuf>,
+    #[serde(default = "wait_by_default")]
     wait: bool,
     lifetime_seconds: Option<u64>,
+}
+fn wait_by_default() -> bool {
+    true
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -580,27 +591,16 @@ pub(super) async fn call(
                 wait = a.wait;
                 preflight!(
                     Category::Validation,
-                    a.executable.is_absolute()
-                        && a.executable
-                            .canonicalize()
-                            .map_err(|error| preflight_error(error.into()))?
-                            .is_file(),
-                    "Executable must be an absolute existing file"
+                    !a.executable.is_empty()
+                        && !a.executable.contains('\0')
+                        && (Path::new(&a.executable).is_absolute() || !a.executable.contains('/')),
+                    "Executable must be an absolute path or a bare command name"
                 );
                 preflight!(
                     Category::Validation,
-                    a.cwd.is_absolute() && !a.cwd.components().any(|c| c == Component::ParentDir),
+                    a.cwd.as_ref().is_none_or(|cwd| cwd.is_absolute()
+                        && !cwd.components().any(|c| c == Component::ParentDir)),
                     "cwd must be absolute without traversal"
-                );
-                preflight!(
-                    Category::Validation,
-                    a.args.len() <= 128 && a.args.iter().map(String::len).sum::<usize>() <= 32768,
-                    "Runtime arguments exceed limit"
-                );
-                preflight!(
-                    Category::Validation,
-                    a.lifetime_seconds.is_none_or(|s| (1..=86400).contains(&s)),
-                    "Runtime lifetime exceeds limit"
                 );
                 (
                     a.request_id,
@@ -688,26 +688,17 @@ pub(super) async fn call(
                     }
                     "run_process" => {
                         let a: Run = arguments(input)?;
-                        let executable = a
-                            .executable
-                            .canonicalize()
-                            .map_err(|error| preflight_error(error.into()))?;
-                        let cwd = a
-                            .cwd
-                            .canonicalize()
-                            .map_err(|error| preflight_error(error.into()))?;
                         let workspaces = workspace_paths(&owned).await.map_err(preflight_error)?;
-                        protect_workspace(&cwd, &workspaces, false)?;
                         environment
                             .processes
                             .run_audited(
                                 &process_owner,
-                                &executable,
-                                &a.args,
-                                &cwd,
+                                a.executable.into(),
+                                a.args,
+                                a.cwd.unwrap_or_else(|| PathBuf::from("/")),
                                 a.lifetime_seconds,
                                 Some((owned.pool.clone(), owner.clone(), operation_id)),
-                                &workspaces,
+                                workspaces,
                             )
                             .await
                     }
@@ -745,13 +736,17 @@ pub(super) async fn call(
                 Ok(value) => ("succeeded", value),
                 Err(error) => {
                     let diagnostic = super::errors::diagnostic(&error, true);
+                    let mut message = super::errors::message(&error);
+                    if let Some(path) = error.downcast_ref::<ps::SpawnSearchPath>() {
+                        message = format!("{message} ({path})");
+                    }
                     (
                         if diagnostic.outcome == utils::mcp_error::Outcome::Failed {
                             "failed"
                         } else {
                             "uncertain"
                         },
-                        json!({"message":super::errors::message(&error),"error":diagnostic.value()}),
+                        json!({"message":message,"error":diagnostic.value()}),
                     )
                 }
             }
@@ -769,36 +764,77 @@ pub(super) async fn call(
                 )
                 .await;
         }
-        let submit = operations.submit_and_wait(
-            principal_key,
-            request,
-            project,
-            name.to_owned(),
-            original,
-            targets,
-            move |id| execute(id, deadline),
+        if name != "run_process" {
+            let receipt = operations
+                .submit_and_wait(
+                    principal_key,
+                    request,
+                    project,
+                    name.to_owned(),
+                    original,
+                    targets,
+                    move |id| execute(id, deadline),
+                )
+                .await?;
+            return Ok(remote.receipt_value(receipt));
+        }
+        let (receipt, timed_out) = operations
+            .submit_and_wait_until(
+                &principal_key,
+                request,
+                project,
+                name,
+                original,
+                targets,
+                deadline,
+                execute,
+            )
+            .await?;
+        let mut response = receipt.map_or_else(
+            || json!({"request_id":request,"operation":name}),
+            |receipt| remote.receipt_value(receipt),
         );
-        let receipt = if wait {
-            match tokio::time::timeout_at(deadline, submit).await {
-                Ok(r) => r?,
-                Err(_) => {
-                    return Ok(
-                        json!({"request_id":request,"outcome":"unknown","recovery":"get_operation"}),
-                    );
-                }
+        if response["status"] != "succeeded" {
+            if timed_out {
+                super::operations::mark_timeout(&mut response, "run_process");
+                response["outcome"] = json!("unknown");
             }
-        } else {
-            submit.await?
-        };
-        let mut response = remote.receipt_value(receipt);
-        if wait
-            && let Some(id) = response["result"]["run_id"].as_str()
-            && let Some(observed) = observer
-                .processes
-                .wait_output(&observer_owner, id, deadline)
-                .await
-        {
-            response["process"] = observed;
+            if timed_out || response["status"] == "uncertain" {
+                response["read_back"] = json!("get_operation");
+                response["recovery"] = json!("get_operation");
+            }
+        } else if wait {
+            let observed = match response["result"]["run_id"].as_str() {
+                Some(id) => {
+                    observer
+                        .processes
+                        .wait_output(&observer_owner, id, deadline)
+                        .await
+                }
+                None => None,
+            };
+            let status = match observed {
+                Some((process, timed_out)) => {
+                    let unknown = process["state"] == "unknown";
+                    response["process"] = process;
+                    if unknown {
+                        "unavailable"
+                    } else if timed_out {
+                        "timed_out"
+                    } else {
+                        "completed"
+                    }
+                }
+                None => "unavailable",
+            };
+            response["wait_status"] = json!(status);
+            if status != "completed" {
+                response["read_back"] = json!("observe_process");
+            }
+            if status == "unavailable" {
+                response["observation"] =
+                    json!({"state":"unknown","observed_at":chrono::Utc::now()});
+            }
         }
         Ok(response)
     }
@@ -816,9 +852,31 @@ mod error_contract_tests {
             .find(|tool| tool.name == "run_process")
             .unwrap();
         let description = process.description.as_deref().unwrap();
-        assert!(description.contains("outside cwd and file roots"));
-        assert!(description.contains("NOT sandboxed"));
-        assert!(description.contains("use their agents"));
+        assert!(description.contains("実行するプロセスはサンドボックス化されていない。"));
+        assert!(description.contains("最大30秒間"));
+        assert!(description.contains("`observe_process`、停止には `stop_process`"));
+        let schema = serde_json::to_value(&process.input_schema).unwrap();
+        assert_eq!(
+            schema["required"],
+            json!(["request_id", "purpose", "executable"])
+        );
+        assert_eq!(schema["properties"]["cwd"]["default"], "/");
+        assert_eq!(
+            schema["properties"]["cwd"]["type"],
+            json!(["string", "null"])
+        );
+        assert_eq!(schema["properties"]["wait"]["default"], true);
+        let lifetime = &schema["properties"]["lifetime_seconds"];
+        assert_eq!(lifetime["type"], json!(["integer", "null"]));
+        assert_eq!(lifetime["minimum"], 1);
+        assert!(lifetime.get("maximum").is_none());
+        assert!(
+            lifetime["description"]
+                .as_str()
+                .unwrap()
+                .contains("one PID")
+        );
+        assert!(schema["properties"]["args"].get("maxItems").is_none());
         assert!(!description.contains("resource coordination"));
         assert!(tools.iter().any(|tool| tool.name == "query_filesystem"));
     }

@@ -19,7 +19,7 @@ pub(super) async fn wait_before_deadline<F: Future>(
     (Instant::now() < deadline).then_some(result)
 }
 
-fn mark_timeout(value: &mut Value, operation: &str) {
+pub(super) fn mark_timeout(value: &mut Value, operation: &str) {
     value["wait_status"] = json!("timed_out");
     value["confirmation"] = value["result"]["confirmation"]
         .as_str()
@@ -231,7 +231,7 @@ impl Operations {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn submit_and_wait_until<F, Fut>(
+    pub(super) async fn submit_and_wait_until<F, Fut>(
         &self,
         principal: &str,
         request: Uuid,
