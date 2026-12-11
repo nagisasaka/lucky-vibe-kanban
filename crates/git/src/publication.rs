@@ -95,7 +95,27 @@ impl GitService {
         confirmed: bool,
         managed_worktrees: &[PathBuf],
     ) -> Result<ExactPublicationState, GitServiceError> {
-        let _guard = self.try_publication_guard(root)?;
+        let guard = self.try_publication_guard(root)?;
+        self.inspect_exact_publication_guarded(
+            &guard,
+            target_ref,
+            base,
+            result,
+            confirmed,
+            managed_worktrees,
+        )
+    }
+
+    pub fn inspect_exact_publication_guarded(
+        &self,
+        guard: &GitPublicationGuard,
+        target_ref: &str,
+        base: &str,
+        result: &str,
+        confirmed: bool,
+        managed_worktrees: &[PathBuf],
+    ) -> Result<ExactPublicationState, GitServiceError> {
+        let root = &guard.root;
         if !target_ref.starts_with("refs/heads/") || !Reference::is_valid_name(target_ref) {
             return Err(GitServiceError::InvalidRepository(
                 "Invalid local target identity".into(),
@@ -216,14 +236,37 @@ impl GitService {
         managed_worktrees: &[PathBuf],
         run_id: &str,
     ) -> Result<(), GitServiceError> {
-        let _guard = self.try_publication_guard(root)?;
-        self.promote_exact_inner(
-            root,
+        let guard = self.try_publication_guard(root)?;
+        self.promote_exact_guarded(
+            &guard,
             target_ref,
             expected_base,
             verified_result,
             managed_worktrees,
             run_id,
+            || Ok(()),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn promote_exact_guarded(
+        &self,
+        guard: &GitPublicationGuard,
+        target_ref: &str,
+        expected_base: &str,
+        verified_result: &str,
+        managed_worktrees: &[PathBuf],
+        run_id: &str,
+        before_write: impl FnOnce() -> Result<(), GitServiceError>,
+    ) -> Result<(), GitServiceError> {
+        self.promote_exact_inner(
+            &guard.root,
+            target_ref,
+            expected_base,
+            verified_result,
+            managed_worktrees,
+            run_id,
+            before_write,
             || Ok(()),
         )
     }
@@ -237,6 +280,7 @@ impl GitService {
         verified_result: &str,
         managed_worktrees: &[PathBuf],
         run_id: &str,
+        before_write: impl FnOnce() -> Result<(), GitServiceError>,
         after_checkout: impl FnOnce() -> Result<(), GitServiceError>,
     ) -> Result<(), GitServiceError> {
         if !target_ref.starts_with("refs/heads/")
@@ -302,6 +346,10 @@ impl GitService {
                     "Target checkout switched branches".into(),
                 ));
             }
+        }
+        // Persist caller intent only once admission succeeds, immediately before the first write.
+        before_write()?;
+        for path in &checked_out {
             // The existing CLI boundary updates files AND index. A crash before ref commit
             // can leave B with R's files: durable caller intent must detect that
             // and require recovery, never reset user edits or claim success.
@@ -349,6 +397,7 @@ mod tests {
         let root = temp.path().join("repo");
         std::fs::create_dir(&root).unwrap();
         git(&root, &["init", "-b", "main"]);
+        git(&root, &["config", "commit.gpgSign", "false"]);
         git(&root, &["config", "user.name", "Test"]);
         git(&root, &["config", "user.email", "test@example.com"]);
         std::fs::write(root.join("source"), "base").unwrap();
@@ -479,6 +528,7 @@ mod tests {
             &result,
             std::slice::from_ref(&root),
             "crash",
+            || Ok(()),
             || {
                 Err(GitServiceError::IoError(std::io::Error::other(
                     "injected after checkout",
@@ -603,6 +653,7 @@ mod tests {
                 &result,
                 paths,
                 "interrupted-checkout",
+                || Ok(()),
                 || Err(GitServiceError::IoError(std::io::Error::other("crash"))),
             )
             .unwrap_err();

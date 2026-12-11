@@ -190,8 +190,13 @@ mod tests {
         let (writer, _reader) = tokio::io::duplex(65536);
         let writer = LogWriter::new(writer);
         let receipt = ResumeInstructions::new(dir.path(), "fixed-1", "RUN=2".into());
-        let mut state =
-            Instructions::new(receipt.clone(), "fixed-1 RUN=2".into(), Some("s".into()));
+        let mut env = crate::env::ExecutionEnv::new(Default::default());
+        env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", "fixed-1 RUN=2");
+        let mut state = Instructions::new(
+            receipt.clone(),
+            env.repository_memory_instructions().unwrap(),
+            Some("s".into()),
+        );
         assert!(!state.prepare().unwrap());
         state.acknowledge_user("s").unwrap();
         assert!(state.prepare().unwrap());

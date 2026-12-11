@@ -70,41 +70,8 @@ pub fn remove_generated(root: &Path, source: &str) -> anyhow::Result<Vec<String>
     Ok(paths)
 }
 
-/// Preserve every byte outside the managed markers, including trailing spaces.
-pub fn remove_managed_block(text: &str) -> anyhow::Result<String> {
-    const START: &str = "<!-- OPENWIKI:START -->";
-    const END: &str = "<!-- OPENWIKI:END -->";
-    match (text.find(START), text.find(END)) {
-        (None, None) => Ok(text.into()),
-        (Some(start), Some(end))
-            if end > start
-                && text.matches(START).count() == 1
-                && text.matches(END).count() == 1 =>
-        {
-            Ok(format!("{}{}", &text[..start], &text[end + END.len()..]))
-        }
-        _ => anyhow::bail!("Malformed OpenWiki managed instruction markers"),
-    }
-}
-
 pub fn reference_prompt(source: &str) -> String {
     format!(
         "\nThis is a full reconstruction using the saved instructions and ignore rules. The immutable previous Wiki is in this repository's Git commit {source}. Read it via git show {source}:openwiki/<path> (enumerate with git ls-tree -r {source} -- openwiki); never treat the changing working tree as the old version. Respect the saved .openwikiignore when consulting historical pages and report excluded reference paths as coverage limits. Reconsider structure and explanation order, not only wording. Compare important operational knowledge and design constraints from that fixed version against current source/tests/configuration and maintained README/docs. Retain evidenced knowledge, label uncertainty, never invent rationale or blindly inherit old claims. Verify main entry links from README/AGENTS and stable Wiki entry points. Preserve INSTRUCTIONS.md, saved configuration and stable operational entry paths. Report remaining knowledge gaps; complete recovery of all old knowledge is not guaranteed.\n"
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn managed_block_preserves_outside_bytes_and_rejects_partial_markers() {
-        let input =
-            "prefix  \r\n<!-- OPENWIKI:START -->\r\nold\r\n<!-- OPENWIKI:END -->\r\nsuffix  \r\n";
-        assert_eq!(
-            remove_managed_block(input).unwrap(),
-            "prefix  \r\n\r\nsuffix  \r\n"
-        );
-        assert_eq!(remove_managed_block("human  \n").unwrap(), "human  \n");
-        assert!(remove_managed_block("<!-- OPENWIKI:START -->").is_err());
-    }
 }

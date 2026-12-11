@@ -3184,7 +3184,7 @@ pub fn encode_stdio_rpc(request: &Value) -> Result<Vec<u8>, serde_json::Error> {
     Ok(bytes)
 }
 
-/// Provider-neutral Change Manifest and read-only Wiki guidance. Codex receives this through
+/// Provider-neutral repository guidance. Codex receives this through
 /// persistent developer instructions; other providers receive a self-contained
 /// prompt suffix. Do not change slash-command parsing or Codex Goal objectives.
 pub fn prompt_with_repository_memory(
@@ -3505,18 +3505,7 @@ mod tests {
         let actual = prompt_with_repository_memory(DirectProvider::ClaudeCode, "task", &env);
         assert!(actual.contains("CURRENT Manifest identity"));
         assert!(actual.contains(".lvk/shared/cache/"));
-        assert_eq!(
-            actual
-                .matches(crate::env::OPENWIKI_READ_ONLY_GUIDANCE)
-                .count(),
-            1
-        );
-        let mut maintenance = env.clone();
-        maintenance.insert("LVK_OPENWIKI_MAINTENANCE", "1");
-        let actual =
-            prompt_with_repository_memory(DirectProvider::ClaudeCode, "maintain", &maintenance);
-        assert!(!actual.contains(crate::env::OPENWIKI_READ_ONLY_GUIDANCE));
-        assert!(actual.contains("CURRENT Manifest identity"));
+        assert!(!actual.to_lowercase().contains("openwiki"));
     }
 
     #[test]

@@ -6,21 +6,18 @@ The pin is `assets/openwiki-version`. Official release:
 https://github.com/langchain-ai/openwiki/releases/tag/v0.9.0
 The unscoped npm package is `openwiki`; Node.js >=22.22.0 is required.
 Install test versions into disposable prefixes, never the shared global runtime.
-Set `OPENWIKI_BIN` to the prefix's `node_modules/.bin/openwiki` and
-`OPENWIKI_TEST_PACKAGE_ROOT` to its `node_modules/openwiki`. Use a disposable
-`HOME` and `OPENWIKI_CONFIG_DIR` for installer/MCP tests; when invoking the Rust
+Set `OPENWIKI_BIN` to the prefix's `node_modules/.bin/openwiki`. Use a disposable
+`HOME` and `OPENWIKI_CONFIG_DIR` for MCP tests; when invoking the Rust
 driver, retain the existing `CARGO_HOME` and `RUSTUP_HOME` toolchain paths.
-The installer adapter uses `openwiki` on PATH, so prepend the same prefix's bin.
+The maintenance adapter uses `openwiki` on PATH, so prepend the same prefix's bin.
 
 ```sh
 node --test scripts/openwiki-probe.test.mjs
 node scripts/test-openwiki-host.mjs
 node scripts/test-openwiki-focused.mjs
-# Production restoration/publication guard, including regular or absent CLAUDE.md:
+# Production publication projection, including regular or absent CLAUDE.md:
 node scripts/test-openwiki-host.mjs --lvk-setup --claude-file
 node scripts/test-openwiki-host.mjs --lvk-setup --claude-absent
-# Set OPENWIKI_PREVIOUS_BIN to an isolated public 0.7.2 CLI:
-node scripts/test-openwiki-install.mjs
 node scripts/dev-cargo.mjs test -p services openwiki --lib -- --include-ignored
 ```
 
@@ -61,7 +58,7 @@ passing `--ignored` and a fresh absolute `LVK_INSTANCE_DIR` named
 
 - `same_sha_instruction_only_sync_publishes_frozen_text` exercises the Run
   subscription, contention with another Wiki operation, the Git guard before
-  any write, publication, instruction restoration and Workspace release.
+  any write, publication, configuration preservation and Workspace release.
 - `startup_wiki_sync_only_resubscribes_existing_run_and_releases_terminal_workspaces`
   exercises failure of an unlaunched reservation and reconnection to the
   terminal event stream of a simulated existing Run.

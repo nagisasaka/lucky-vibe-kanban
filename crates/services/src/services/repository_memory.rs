@@ -31,8 +31,9 @@ pub async fn begin_coding_run(
     else {
         return Ok(None);
     };
-    let state = store.state().await?;
-    if workspace.is_execution_only() && state.maintenance_workspace_id == Some(workspace.id) {
+    if workspace.is_execution_only()
+        && store.state().await?.maintenance_workspace_id == Some(workspace.id)
+    {
         return Ok(None);
     }
     if let Some(existing) = store.run(run_id).await? {
@@ -59,36 +60,6 @@ pub async fn begin_coding_run(
     };
     store.save_run(&run).await?;
     Ok(Some(run))
-}
-
-pub fn canonical_wiki_path(path: &str) -> bool {
-    path == "openwiki" || path.starts_with("openwiki/")
-}
-
-/// Detect committed AND uncommitted changes, including renamed/deleted Wiki
-/// files. Never discard them; reject completion/integration with a clear error.
-pub fn guard_normal_workspace(
-    git: &GitService,
-    root: &Path,
-    base: &str,
-) -> anyhow::Result<Vec<String>> {
-    let commit = base.parse().context("invalid frozen Git base")?;
-    let mut paths: Vec<_> = git
-        .get_diff_file_paths(root, &commit)?
-        .into_iter()
-        .collect();
-    paths.sort();
-    // A rename out of openwiki/ must not bypass a new-path-only file list.
-    if paths.iter().any(|path| canonical_wiki_path(path))
-        || !git
-            .get_diffs(root, &commit, Some(&["openwiki"]))?
-            .is_empty()
-    {
-        bail!(
-            "Normal workspace modified canonical openwiki/. Source commit/integration is blocked; review and move Wiki edits to repository maintenance. No files were discarded."
-        );
-    }
-    Ok(paths)
 }
 
 /// Called before consuming a queued follow-up. Immutable event identity makes
@@ -236,16 +207,7 @@ async fn complete_coding_run_inner(
     let git = GitService::new();
     let head = git.get_head_info(&run.repository_path)?;
     let branch_base = git.get_fork_point(&run.repository_path, &run.target_branch, &head.oid)?;
-    // A direct-folder workspace can be on the integrated branch itself; its
-    // current merge base would hide committed Wiki edits made by this run.
-    let checked_out_branch = git.get_head_info(&run.repository_path)?.branch;
-    let guard_base = if checked_out_branch == run.target_branch {
-        &run.base_commit
-    } else {
-        &branch_base
-    };
-    guard_normal_workspace(&git, &run.repository_path, guard_base)?;
-    let effective_base = if checked_out_branch != run.target_branch
+    let effective_base = if head.branch != run.target_branch
         && git.is_ancestor(&run.repository_path, &run.base_commit, &branch_base)?
     {
         // Rebase/merge may have incorporated upstream source and Wiki since
@@ -259,7 +221,6 @@ async fn complete_coding_run_inner(
     let mut paths: Vec<_> = git
         .get_diff_file_paths(&run.repository_path, &effective_base.parse()?)?
         .into_iter()
-        .filter(|path| !canonical_wiki_path(path))
         .collect();
     paths.sort();
     if paths.is_empty() {
@@ -420,16 +381,11 @@ async fn finish_source_publication(
     Ok(event)
 }
 
-/// The same completion/guard boundary is used by direct merge, push and PR
-/// creation. Remote merges must not bypass canonical Wiki ownership or publish
-/// source before its semantic outbox record is available.
+/// Finish pending source and Manifest records before Git integration.
 pub async fn prepare_workspace_source(
     pool: &sqlx::SqlitePool,
-    git: &GitService,
     repo: &Repo,
     workspace: &Workspace,
-    root: &Path,
-    target_branch: &str,
     include_manifest: bool,
 ) -> anyhow::Result<Option<String>> {
     if workspace.is_direct_folder() {
@@ -440,8 +396,6 @@ pub async fn prepare_workspace_source(
     else {
         return Ok(None);
     };
-    let base = git.get_base_commit(root, &workspace.branch, target_branch)?;
-    guard_normal_workspace(git, root, &base.to_string())?;
     let active: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agent_runs WHERE workspace_id = ? AND status IN ('pending','starting','running','awaiting_input','awaiting_approval','cancelling')")
         .bind(workspace.id).fetch_one(pool).await?;
     if active > 0 {
@@ -915,7 +869,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn direct_folder_on_target_branch_cannot_hide_committed_wiki_edits() {
+    async fn wiki_only_run_keeps_existing_commit_on_the_target_branch() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("repo");
         repository(&root);
@@ -923,10 +877,16 @@ mod tests {
         std::fs::create_dir(&persistent).unwrap();
         let store = RepositoryMemoryStore::at_artifacts(&persistent).unwrap();
         let context = run(&store, &root);
-        std::fs::write(root.join("openwiki/index.md"), "unexpected edit").unwrap();
-        git_command(&root, &["commit", "-am", "unexpected wiki change"]);
-        assert!(complete_coding_run(&store, &context, false).await.is_err());
-        assert!(store.events().await.unwrap().is_empty());
+        std::fs::write(root.join("openwiki/index.md"), "agent-authored Wiki page").unwrap();
+        git_command(&root, &["commit", "-am", "Edit Wiki page"]);
+        let commit = git_command(&root, &["rev-parse", "HEAD"]);
+        let event = complete_coding_run(&store, &context, false)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(event.changed_paths, ["openwiki/index.md"]);
+        assert_eq!(event.source_commit, commit);
+        assert_eq!(git_command(&root, &["rev-parse", "HEAD"]), commit);
     }
 
     #[tokio::test]
@@ -984,7 +944,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn no_change_checkpoint_does_not_capture_a_later_task_and_wiki_rename_is_rejected() {
+    async fn no_change_checkpoint_and_retried_mixed_wiki_renames_keep_their_own_paths() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("repo");
         repository(&root);
@@ -1009,18 +969,30 @@ mod tests {
         );
         let b = run(&store, &root);
         git_command(&root, &["mv", "openwiki/index.md", "moved.md"]);
-        assert!(
-            complete_coding_run(&store, &b, false)
-                .await
-                .unwrap_err()
-                .to_string()
-                .contains("canonical openwiki")
+        let event = complete_coding_run(&store, &b, false)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            event.changed_paths,
+            ["moved.md", "next-task.txt", "openwiki/index.md"]
         );
         assert_eq!(
-            GitService::new().get_head_info(&root).unwrap().oid,
-            b.base_commit
+            event.source_commit,
+            git_command(&root, &["rev-parse", "HEAD"])
         );
-        assert!(root.join("moved.md").exists());
+        let retry = complete_coding_run(&store, &b, false)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(retry.source_commit, event.source_commit);
+        let c = run(&store, &root);
+        git_command(&root, &["mv", "moved.md", "openwiki/page.md"]);
+        let event = complete_coding_run(&store, &c, false)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(event.changed_paths, ["moved.md", "openwiki/page.md"]);
     }
     #[tokio::test]
     async fn source_commit_outbox_crash_replays_frozen_semantics_not_a_later_task() {
@@ -1238,7 +1210,15 @@ mod tests {
                 .await
                 .unwrap();
         }
-        std::fs::write(root.join("first.txt"), "first result").unwrap();
+        std::fs::write(root.join("openwiki/page.md"), "first result").unwrap();
+        // Records left behind when a successful Run hit the former Wiki guard.
+        store
+            .record_coding_result(
+                &first,
+                Some("Normal workspace modified canonical openwiki/".into()),
+            )
+            .await
+            .unwrap();
         let next = Uuid::new_v4();
         std::fs::write(&first.draft_path, "invalid JSON").unwrap();
         // The previous source is checkpointed before a new host can edit it,
@@ -1247,7 +1227,7 @@ mod tests {
             .await
             .unwrap();
         let first_event = store.event(first.run_id).await.unwrap().unwrap();
-        assert_eq!(first_event.changed_paths, vec!["first.txt"]);
+        assert_eq!(first_event.changed_paths, vec!["openwiki/page.md"]);
         assert!(
             store
                 .event(unrelated_workspace.run_id)
@@ -1320,13 +1300,5 @@ mod tests {
                 .await
                 .unwrap()
         );
-    }
-
-    #[test]
-    fn wiki_guard_is_precise() {
-        assert!(canonical_wiki_path("openwiki/a.md"));
-        assert!(canonical_wiki_path("openwiki"));
-        assert!(!canonical_wiki_path("src/openwiki.rs"));
-        assert!(!canonical_wiki_path("openwiki-example/a.md"));
     }
 }

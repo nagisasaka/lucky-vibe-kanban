@@ -1010,7 +1010,7 @@ impl LocalContainerService {
             ""
         };
         let mut content = format!(
-            "{MARKER}\n# Workspace instructions\n\nThis non-Git directory is the Workspace's common working root. Each child repository is a separate Git worktree. Run Git commands inside the relevant repository, not at this root.\n\nBefore working in any repository, read its AGENTS.md and every lower AGENTS.md applicable to the target path. Imported repository instructions apply ONLY to their own repository and subtree, never to siblings. The parent does not replace repository instructions. Do not edit user instruction files to add LVK policy. AGENTS.md is LVK's standard; existing CLAUDE.md compatibility is not guaranteed.\n\nWorkspace attachments are relative to this root under .lvk/attachments. Each repository retains its own openwiki; do not move it into this root.\n\n{}\n\n{shared_guidance}\n\n## Repositories and scoped instructions\n",
+            "{MARKER}\n# Workspace instructions\n\nThis non-Git directory is the Workspace's common working root. Each child repository is a separate Git worktree. Run Git commands inside the relevant repository, not at this root.\n\nBefore working in any repository, read its AGENTS.md and every lower AGENTS.md applicable to the target path. Imported repository instructions apply ONLY to their own repository and subtree, never to siblings. The parent does not replace repository instructions. Do not edit user instruction files to add LVK policy. AGENTS.md is LVK's standard; existing CLAUDE.md compatibility is not guaranteed.\n\nWorkspace attachments are relative to this root under .lvk/attachments.\n\n{}\n\n{shared_guidance}\n\n## Repositories and scoped instructions\n",
             utils::path::WORKSPACE_LOCAL_GUIDANCE
         );
         for repo in repos {
@@ -2587,13 +2587,7 @@ mod tests {
         );
         assert!(
             services::services::repository_memory::prepare_workspace_source(
-                &pool,
-                &git::GitService::new(),
-                &repos[0],
-                &direct,
-                tmp.path(),
-                "main",
-                false
+                &pool, &repos[0], &direct, false
             )
             .await
             .is_err()
@@ -2606,6 +2600,7 @@ mod tests {
         let generated = std::fs::read_to_string(tmp.path().join("AGENTS.md")).unwrap();
         assert!(generated.contains("@a/AGENTS.md"));
         assert!(generated.contains("@b/AGENTS.md"));
+        assert!(!generated.to_lowercase().contains("openwiki"));
         assert!(generated.contains("ONLY to their own repository"));
         assert!(!tmp.path().join("CLAUDE.md").exists());
         assert!(tmp.path().join(".lvk/legacy-workspace-CLAUDE.md").is_file());

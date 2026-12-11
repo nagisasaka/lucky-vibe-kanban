@@ -1,7 +1,7 @@
 //! Explicit settings writes/deletion; no model execution or implicit generation.
 use serde::Serialize;
 use services::services::openwiki::{WikiPublicationRequest, management as files};
-use utils::repository_memory::RepositoryWikiFileOperation;
+use utils::repository_memory::{RepositoryWikiFileOperation, reject_symlinks};
 
 use super::*;
 
@@ -359,20 +359,8 @@ async fn mutate(
             std::fs::write(destination, content)?;
             vec![path.into()]
         } else {
-            let mut paths = files::remove_generated(&root, source)?;
+            let paths = files::remove_generated(&root, source)?;
             anyhow::ensure!(!paths.is_empty(), "No generated Wiki to delete");
-            for name in ["AGENTS.md", "CLAUDE.md"] {
-                let path = root.join(name);
-                reject_symlinks(&path)?;
-                if path.exists() {
-                    let original = std::fs::read_to_string(&path)?;
-                    let updated = files::remove_managed_block(&original)?;
-                    if original != updated {
-                        std::fs::write(path, updated)?;
-                        paths.push(name.into());
-                    }
-                }
-            }
             paths
         };
         // Persist ownership before any Git publication. Recovery replays only this
@@ -457,6 +445,7 @@ pub(super) async fn finish_file_operation(
         target_branch: &operation.branch,
         source_commit: &operation.source,
         run_id: operation.id,
+        require_quickstart: false,
     };
     let mut result = Err(anyhow::anyhow!(
         "OpenWiki file operation interrupted before publication"
@@ -582,6 +571,7 @@ mod tests {
         let root = instance.join("fixture");
         std::fs::create_dir_all(root.join("openwiki"))?;
         git(&root, &["init", "-b", "main"]);
+        git(&root, &["config", "commit.gpgSign", "false"]);
         git(&root, &["config", "user.name", "Fixture"]);
         git(&root, &["config", "user.email", "fixture@example.invalid"]);
         std::fs::write(root.join("source"), "current implementation")?;
@@ -825,7 +815,9 @@ mod tests {
         );
         state.active_run_id = None;
         store.save_state(&state).await?;
-        mutate(
+        let local_file = root.join("untracked");
+        std::fs::write(&local_file, "user data")?;
+        let rejection = mutate(
             deployment,
             repo.id,
             "main",
@@ -833,7 +825,92 @@ mod tests {
             None,
             Some(&confirmation),
         )
+        .await
+        .unwrap_err();
+        assert!(matches!(
+            rejection.downcast_ref::<git::GitServiceError>(),
+            Some(git::GitServiceError::WorktreeDirty(..))
+        ));
+        let rejected = store.state().await?;
+        assert!(rejected.file_operation.is_none() && !rejected.generation_suppressed);
+        assert_eq!(git(&root, &["rev-parse", "main"]), source);
+        assert_eq!(std::fs::read_to_string(&local_file)?, "user data");
+        std::fs::remove_file(local_file)?;
+        // Pause the real deletion before its checkpoint. First wait for ownership,
+        // then hold SQLite's writer while the detached publisher holds the target ref.
+        let gate = deployment.git().try_publication_guard(&root)?;
+        let deletion = tokio::spawn({
+            let deployment = deployment.clone();
+            let source = source.clone();
+            let id = repo.id;
+            async move { mutate(&deployment, id, "main", &source, None, Some(&confirmation)).await }
+        });
+        use tokio::time::{Duration, sleep, timeout};
+        let op = timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(op) = store.state().await?.file_operation {
+                    return Ok::<_, anyhow::Error>(op);
+                }
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await??;
+        let writer = deployment.db().pool.begin_with("BEGIN IMMEDIATE").await?;
+        drop(gate);
+        timeout(Duration::from_secs(5), async {
+            while !root.join(".git/refs/heads/main.lock").exists() {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
         .await?;
+        deletion.abort();
+        assert!(deletion.await.unwrap_err().is_cancelled());
+        assert!(store.publication(op.id).await?.is_none());
+        // An absent checkpoint is still unconfirmed while the publisher is alive.
+        let inspection = services::services::openwiki::inspect_wiki_publication(
+            deployment.git(),
+            &store,
+            &root,
+            "main",
+            &source,
+            op.id,
+        );
+        tokio::pin!(inspection);
+        assert!(
+            timeout(Duration::from_millis(150), &mut inspection)
+                .await
+                .is_err()
+        );
+        assert!(store.state().await?.file_operation.is_some());
+        assert!(
+            Workspace::find_by_id(&deployment.db().pool, op.workspace_id)
+                .await?
+                .unwrap()
+                .execution_owner
+                .unwrap()
+                .result
+                .is_none()
+        );
+        writer.rollback().await?;
+        let published = inspection.await?.context("Expected completed deletion")?;
+        assert_eq!(published, (Some(git(&root, &["rev-parse", "main"])), false));
+        let _lock = store.try_lock()?;
+        let mut pending = store.state().await?;
+        super::super::confirm_interrupted(deployment, &repo, &store, &mut pending, false).await?;
+        drop(_lock);
+        let outcome = Workspace::find_by_id(&deployment.db().pool, op.workspace_id)
+            .await?
+            .unwrap()
+            .execution_owner
+            .unwrap()
+            .0
+            .result
+            .unwrap();
+        assert_eq!(
+            outcome.status,
+            db::models::workspace_usage::WorkspaceExecutionTerminalStatus::Succeeded
+        );
+        assert_eq!(outcome.wiki_commit, published.0);
         let (state, _) = status_snapshot(deployment, repo.id).await?;
         assert!(!state.wiki_exists && state.generation_suppressed);
         let ordinary_sync = sync(
@@ -864,7 +941,7 @@ mod tests {
         assert!(!root.join("openwiki/unmarked.md").exists());
         assert_eq!(
             std::fs::read_to_string(root.join("AGENTS.md"))?,
-            "prefix\n\nsuffix  \n"
+            "prefix\n<!-- OPENWIKI:START -->generated<!-- OPENWIKI:END -->\nsuffix  \n"
         );
         assert!(!root.join("openwiki/old.md").exists());
         assert!(

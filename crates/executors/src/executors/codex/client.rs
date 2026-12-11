@@ -2816,10 +2816,15 @@ mod version_check_tests {
             ));
             tokio::time::timeout(std::time::Duration::from_secs(5), async {
                 client.initialize().await.unwrap();
+                let mut env = crate::env::ExecutionEnv::new(Default::default());
+                env.insert(
+                    "LVK_REPOSITORY_MEMORY_INSTRUCTIONS",
+                    RESUME_FIXTURE_INSTRUCTIONS,
+                );
                 let result = client
                     .thread_resume(codex_app_server_protocol::ThreadResumeParams {
                         thread_id: "resumed".into(),
-                        developer_instructions: Some(RESUME_FIXTURE_INSTRUCTIONS.into()),
+                        developer_instructions: env.repository_memory_instructions(),
                         ..Default::default()
                     })
                     .await;

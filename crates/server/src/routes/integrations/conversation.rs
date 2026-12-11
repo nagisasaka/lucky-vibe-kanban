@@ -262,7 +262,7 @@ pub(crate) async fn action(
 
     // Immutable request receipt in existing history, persisted before any process side effect.
     let input = serde_json::to_value(&request)?;
-    let mut resume_publication = false;
+    let mut retry_accepted = false;
     if let Some(old) = run
         .payload
         .history
@@ -271,25 +271,6 @@ pub(crate) async fn action(
     {
         ensure!(old["input"] == input, "Idempotency conflict");
         let receipt = old.clone();
-        if request.action == "prepare_wiki" && receipt["state"] == "accepted" {
-            let digest = prepare_wiki(deployment, &run, &request).await?;
-            let entry = run
-                .payload
-                .history
-                .iter_mut()
-                .find(|v| v["request_id"] == request.request_id.to_string())
-                .unwrap();
-            entry["state"] = serde_json::json!("recorded");
-            entry["setup_original_digest"] = serde_json::json!(digest);
-            run.save(pool).await?;
-            return Ok(run
-                .payload
-                .history
-                .iter()
-                .find(|v| v["request_id"] == request.request_id.to_string())
-                .cloned()
-                .unwrap_or(receipt));
-        }
         if request.action == "verify"
             && !run
                 .payload
@@ -364,7 +345,7 @@ pub(crate) async fn action(
             };
             return Ok(serde_json::json!({"operation":receipt,"evidence":evidence,"logs":logs}));
         }
-        if request.action == "publish"
+        if matches!(request.action.as_str(), "publish" | "prepare_wiki")
             && receipt["state"] == "accepted"
             && run.payload.publication_request.is_none()
             && !run.payload.publication_intent
@@ -378,7 +359,7 @@ pub(crate) async fn action(
                     .is_some_and(|entry| entry["request_id"] == request.request_id.to_string()),
                 "Incomplete publication receipt was superseded; inspect retained history"
             );
-            resume_publication = true;
+            retry_accepted = true;
         } else {
             return Ok(receipt);
         }
@@ -401,15 +382,14 @@ pub(crate) async fn action(
         .as_deref()
         .context("expected_commit required")?;
     if run.payload.wiki_enabled && request.action == "publish" {
-        let code = request
-            .code_commit
-            .as_deref()
-            .context("code_commit required")?;
-        validate_wiki_setup(deployment, &repo, &run, &root, code, expected).await?;
-    } else if request.action == "prepare_wiki" {
-        // Repeated preparation may resume the same journal after Wiki commits.
-        // A new journal still requires the exact clean, evidenced code HEAD.
-        ensure!(run.payload.wiki_enabled, "OpenWiki is disabled");
+        deployment
+            .git()
+            .require_wiki_output_commit(&root, expected)?;
+    } else if request.action == "prepare_wiki" && retry_accepted {
+        ensure!(
+            support::git(&root, &["rev-parse", "HEAD"])? == expected,
+            "Wiki base changed before preparation"
+        );
     } else {
         deployment.git().require_clean_source(&root, expected)?;
     }
@@ -427,25 +407,31 @@ pub(crate) async fn action(
             "Candidate lost a selected source"
         );
     }
-    super::issue_archive::verify(&run, &root, expected)?;
+    let archive_sha = if run.payload.wiki_enabled && request.action == "publish" {
+        request
+            .code_commit
+            .as_deref()
+            .context("code_commit required")?
+    } else {
+        expected
+    };
+    super::issue_archive::verify(&run, &root, archive_sha)?;
     let user_skip = run.payload.skip_validation;
-    if !run.payload.wiki_enabled {
-        services::services::repository_memory::guard_normal_workspace(
-            deployment.git(),
-            &root,
-            &run.payload.observed_target,
-        )?;
-    }
-    let mut receipt = serde_json::json!({"request_id":request.request_id,"input":input,"state":"accepted","candidate_commit":expected});
     if request.action == "prepare_wiki" {
-        receipt["setup_phase_base_commit"] =
-            serde_json::json!(support::git(&root, &["rev-parse", "HEAD"])?);
+        return prepare_wiki(
+            deployment,
+            &mut run,
+            &request,
+            &repo,
+            &root,
+            expected,
+            retry_accepted,
+        )
+        .await;
     }
+    let receipt = serde_json::json!({"request_id":request.request_id,"input":input,"state":"accepted","candidate_commit":expected});
     ensure!(
-        matches!(
-            request.action.as_str(),
-            "verify" | "skip" | "prepare_wiki" | "publish"
-        ),
+        matches!(request.action.as_str(), "verify" | "skip" | "publish"),
         "Unknown worker action"
     );
     if matches!(request.action.as_str(), "verify" | "skip") {
@@ -476,17 +462,12 @@ pub(crate) async fn action(
             );
         }
     }
-    if !resume_publication {
+    if !retry_accepted {
         run.payload.history.push(receipt);
     }
     run.payload.result_commit = Some(expected.into());
     run.save(pool).await?;
     match request.action.as_str() {
-        "prepare_wiki" => {
-            let digest = prepare_wiki(deployment, &run, &request).await?;
-            run.payload.history.last_mut().unwrap()["setup_original_digest"] =
-                serde_json::json!(digest);
-        }
         "verify" => {
             let command = request.command.clone().unwrap();
             let action = ExecutorAction::new(
@@ -604,20 +585,7 @@ pub(crate) async fn action(
                 "Code candidate is not in final candidate"
             );
             if run.payload.wiki_enabled {
-                // Part of the existing publication identity check, not a new
-                // Wiki validation stage: never relabel a repaired code tree as
-                // the Wiki continuation of an earlier tested code SHA.
-                let paths = support::git(
-                    &root,
-                    &["diff", "--no-renames", "--name-only", "-z", &code, expected],
-                )?;
-                ensure!(
-                    paths
-                        .split('\0')
-                        .filter(|p| !p.is_empty())
-                        .all(services::services::repository_memory::canonical_wiki_path),
-                    "Final candidate does not preserve the recorded code tree; record the repaired code candidate before Wiki publication"
-                );
+                wiki_preparation(&run, &code)?;
                 ensure!(
                     request.wiki_commit.as_deref() == Some(expected),
                     "Wiki completion must identify the final candidate (or unchanged code SHA)"
@@ -660,81 +628,35 @@ pub(crate) async fn action(
     )
 }
 
-pub(super) fn wiki_setup_identity<'a>(
+fn wiki_preparation<'a>(
     run: &'a IntegrationRun,
-    root: &'a std::path::Path,
-    code: &'a str,
-) -> anyhow::Result<services::services::openwiki::setup::integration::Identity<'a>> {
-    Ok(services::services::openwiki::setup::integration::Identity {
-        integration_id: run.id,
-        repository_id: run.repository_id,
-        session_id: run.session_id.context("Missing integration Session")?,
-        workspace_id: run.workspace_id.context("Missing integration Workspace")?,
-        storage_identity: &run.storage_identity,
-        root,
-        code_commit: code,
-    })
-}
-
-async fn validate_wiki_setup(
-    deployment: &DeploymentImpl,
-    repo: &Repo,
-    run: &IntegrationRun,
-    root: &std::path::Path,
     code: &str,
-    final_commit: &str,
-) -> anyhow::Result<()> {
-    let store =
-        RepositoryMemoryStore::existing_for_repository(&deployment.db().pool, &repo.name, repo.id)
-            .await?
-            .context("Missing setup journal store")?;
-    services::services::openwiki::setup::integration::validate(
-        &store,
-        &wiki_setup_identity(run, root, code)?,
-        final_commit,
-    )?;
-    Ok(())
+) -> anyhow::Result<&'a serde_json::Value> {
+    run.payload
+        .history
+        .iter()
+        .find(|entry| {
+            entry["input"]["action"] == "prepare_wiki"
+                && entry["state"] == "recorded"
+                && entry["candidate_commit"] == code
+        })
+        .context("Missing Wiki preparation on the evidenced code SHA")
 }
 
 async fn prepare_wiki(
     deployment: &DeploymentImpl,
-    run: &IntegrationRun,
+    run: &mut IntegrationRun,
     request: &WorkerRequest,
-) -> anyhow::Result<String> {
-    ensure!(
-        run.payload.wiki_enabled
-            && run.status == "integrating"
-            && !run.cancel_requested
-            && !run.payload.publication_intent
-            && run.payload.publication_request.is_none(),
-        "Integration cannot prepare OpenWiki"
-    );
-    let agent = AgentRunRecord::find(&deployment.db().pool, request.agent_run_id)
-        .await?
-        .context("Worker missing")?;
-    ensure!(
-        !agent.status.is_terminal(),
-        "Setup preparation worker has exited"
-    );
+    repo: &Repo,
+    root: &std::path::Path,
+    code: &str,
+    retry: bool,
+) -> anyhow::Result<serde_json::Value> {
+    ensure!(run.payload.wiki_enabled, "OpenWiki is disabled");
     let other_writers: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE workspace_id=? AND id!=? AND status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed')) OR EXISTS(SELECT 1 FROM agent_process_registry p JOIN agent_run_attempts a ON a.id=p.run_attempt_id JOIN agent_runs r ON r.id=a.agent_run_id WHERE r.workspace_id=? AND r.id!=? AND (p.registry_status IN ('spawned','running','unreachable') OR (p.registry_status='reserved' AND (p.host_endpoint IS NOT NULL OR p.host_token IS NOT NULL OR p.host_pid IS NOT NULL OR p.pid IS NOT NULL))))")
         .bind(request.workspace_id).bind(request.agent_run_id).bind(request.workspace_id).bind(request.agent_run_id).fetch_one(&deployment.db().pool).await?;
-    ensure!(!other_writers, "Another writer owns this setup preparation");
-    let code = request
-        .expected_commit
-        .as_deref()
-        .context("Missing code SHA")?;
-    // Reuse the publication evidence verifier, including unresolved failures and
-    // process/SHA/command provenance. This does not create a publication request.
-    let mut evidence = run.clone();
-    evidence.payload.result_commit = Some(code.into());
-    evidence.payload.publication_request = Some(IntegrationPublicationRequest {
-        request_id: request.request_id,
-        agent_run_id: request.agent_run_id,
-        code_commit: code.into(),
-        wiki_commit: None,
-        candidate_commit: code.into(),
-    });
-    verify_evidence(&deployment.db().pool, &evidence).await?;
+    ensure!(!other_writers, "Another writer owns this Wiki preparation");
+    verify_code_evidence(&deployment.db().pool, run, code).await?;
     ensure!(
         deployment
             .container()
@@ -742,147 +664,75 @@ async fn prepare_wiki(
             .await?,
         "Verification writers have not settled"
     );
-    let (repo, workspace, _, root) = runtime::context(deployment, run).await?;
-    support::require_private_branch(&root, &workspace.branch, &run.target_ref)?;
-    let store =
-        RepositoryMemoryStore::existing_for_repository(&deployment.db().pool, &repo.name, repo.id)
-            .await?
-            .context("Missing setup journal store")?;
-    let _settings_lock = store.try_lock()?;
-    let state = store.state().await?;
-    let applied_override = state.applied_wiki_instructions_override.as_deref();
-    let effective_instructions = applied_override.unwrap_or(include_str!(
-        "../../../../../assets/openwiki-instructions.md"
-    ));
-    if let Some(text) = applied_override {
+    if !retry {
         ensure!(
-            state.applied_wiki_instructions_digest.as_deref()
-                == Some(crate::routes::openwiki::instructions_digest(text).as_str()),
-            "Applied Wiki instruction checkpoint is inconsistent"
-        );
-    }
-    let phase_base = run
-        .payload
-        .history
-        .iter()
-        .find(|receipt| receipt["request_id"] == request.request_id.to_string())
-        .and_then(|receipt| receipt["setup_phase_base_commit"].as_str())
-        .context("Missing writer-phase base receipt")?;
-    let head = support::git(&root, &["rev-parse", "HEAD"])?;
-    ensure!(
-        deployment.git().is_ancestor(&root, phase_base, &head)?,
-        "Writer phase lost its admitted Wiki base"
-    );
-    if let Some(journal) = store.integration_wiki_setup(run.id)?
-        && validate_setup_origin_receipt(run, &journal).is_err()
-    {
-        // The first journal save can precede its acknowledgement. Only the
-        // same pending request on the original clean code can complete it.
-        ensure!(
-            run.payload
+            !run.payload
                 .history
                 .iter()
-                .any(
-                    |receipt| receipt["request_id"] == request.request_id.to_string()
-                        && receipt["state"] == "accepted"
-                        && receipt["input"]["action"] == "prepare_wiki"
-                )
-                && !run
-                    .payload
-                    .history
-                    .iter()
-                    .any(|receipt| receipt["input"]["action"] == "prepare_wiki"
-                        && receipt["state"] == "recorded")
-                && journal.previous_final_commits.is_empty()
-                && journal.final_commit.is_none()
-                && matches!(
-                    journal.checkpoint.phase,
-                    utils::repository_memory::WikiSetupPhase::Preparing
-                        | utils::repository_memory::WikiSetupPhase::Prepared
-                ),
-            "Original setup receipt is missing or changed"
+                .any(|entry| entry["input"]["action"] == "prepare_wiki"),
+            "Wiki inputs are already frozen; reuse the original preparation request"
         );
-        if journal.checkpoint.version == 2 {
-            ensure!(
-                journal.checkpoint.files.iter().any(|entry| entry.path
-                    == "openwiki/INSTRUCTIONS.md"
-                    && matches!(&entry.prepared,
-                        utils::repository_memory::WikiSetupFile::Regular { content, .. }
-                        if content == effective_instructions)),
-                "Unacknowledged Wiki instructions differ from the applied checkpoint"
-            );
-            services::services::openwiki::setup::integration::validate(
-                &store,
-                &wiki_setup_identity(run, &root, code)?,
-                &head,
-            )?;
-            ensure!(head == code, "Unacknowledged setup source changed");
-        } else {
-            deployment.git().require_clean_source(&root, code)?;
-        }
+        let store = RepositoryMemoryStore::existing_for_repository(
+            &deployment.db().pool,
+            &repo.name,
+            repo.id,
+        )
+        .await?
+        .context("Missing Wiki settings")?;
+        let _settings_lock = store.try_lock()?;
+        let state = store.state().await?;
+        let instructions = match &state.applied_wiki_instructions_override {
+            Some(text) => {
+                ensure!(
+                    state.applied_wiki_instructions_digest.as_deref()
+                        == Some(crate::routes::openwiki::instructions_digest(text).as_str()),
+                    "Applied Wiki instruction checkpoint is inconsistent"
+                );
+                text.as_str()
+            }
+            None => include_str!("../../../../../assets/openwiki-instructions.md"),
+        };
+        run.payload.history.push(serde_json::json!({
+            "request_id": request.request_id, "input": request, "state": "accepted",
+            "candidate_commit": code, "wiki_instructions": instructions
+        }));
+        run.payload.result_commit = Some(code.to_owned());
+        run.save(&deployment.db().pool).await?;
     }
-    services::services::openwiki::setup::integration::prepare_with_instructions(
-        &store,
-        &wiki_setup_identity(run, &root, code)?,
-        Some(effective_instructions),
-    )?;
-    services::services::openwiki::setup::integration::original_digest(
-        &store
-            .integration_wiki_setup(run.id)?
-            .context("Missing prepared setup journal")?,
-    )
-}
-
-fn validate_setup_origin_receipt(
-    run: &IntegrationRun,
-    journal: &utils::repository_memory::IntegrationWikiSetup,
-) -> anyhow::Result<()> {
-    let digest = services::services::openwiki::setup::integration::original_digest(journal)?;
+    let receipt = run
+        .payload
+        .history
+        .last_mut()
+        .context("Missing Wiki preparation receipt")?;
     ensure!(
-        run.payload
-            .history
-            .iter()
-            .any(|receipt| receipt["input"]["action"] == "prepare_wiki"
-                && receipt["state"] == "recorded"
-                && receipt["setup_original_digest"].as_str() == Some(digest.as_str())),
-        "Setup original journal differs from its durable host receipt"
+        receipt["request_id"] == request.request_id.to_string(),
+        "Wiki preparation receipt changed"
     );
-    Ok(())
+    let instructions = receipt["wiki_instructions"]
+        .as_str()
+        .context("Missing frozen Wiki instructions")?;
+    services::services::openwiki::setup::prepare(root, instructions)?;
+    receipt["prepared_at"] = serde_json::json!(chrono::Utc::now());
+    receipt["state"] = serde_json::json!("recorded");
+    let result = serde_json::json!({"candidate_commit":code, "state":"recorded", "request_id":request.request_id});
+    run.save(&deployment.db().pool).await?;
+    Ok(result)
 }
 
-/// Completion proof remains authoritative; this additional check prevents a
-/// clean/noop begin before preparation from being laundered into a later journal.
+/// Bind starts in the existing writer audit to the frozen input on the verified code.
 pub(super) async fn validate_prepared_wiki_proof(
     pool: &sqlx::SqlitePool,
     run: &IntegrationRun,
-    store: &RepositoryMemoryStore,
+    root: &std::path::Path,
+    code: &str,
 ) -> anyhow::Result<()> {
-    let journal = store
-        .integration_wiki_setup(run.id)?
-        .context("Missing setup journal")?;
-    validate_setup_origin_receipt(run, &journal)?;
-    let final_commit = run
-        .payload
-        .publication_request
-        .as_ref()
-        .context("Missing publication request")?
-        .candidate_commit
-        .as_str();
-    for receipt in run.payload.history.iter().filter(|receipt| {
-        receipt["input"]["action"] == "prepare_wiki" && receipt["state"] == "recorded"
-    }) {
-        let base = receipt["setup_phase_base_commit"]
-            .as_str()
-            .context("Missing writer-phase base receipt")?;
-        ensure!(
-            git::GitService::new().is_ancestor(
-                &journal.checkpoint.repository_path,
-                base,
-                final_commit
-            )?,
-            "Final Wiki candidate lost a previously admitted writer phase"
-        );
-    }
+    let preparation = wiki_preparation(run, code)?;
+    let instructions = preparation["wiki_instructions"]
+        .as_str()
+        .context("Missing frozen Wiki instructions")?;
+    services::services::openwiki::setup::verify_instructions(root, instructions)?;
+    let prepared_at: chrono::DateTime<chrono::Utc> =
+        serde_json::from_value(preparation["prepared_at"].clone())?;
     let streams: Vec<db::models::agent_runtime::NativeAuditStreamRecord> =
         sqlx::query_as("SELECT * FROM native_audit_streams WHERE session_id=?")
             .bind(run.session_id)
@@ -907,8 +757,8 @@ pub(super) async fn validate_prepared_wiki_proof(
                 && item["tool"] == "openwiki_begin"
             {
                 ensure!(
-                    frame.timestamp >= journal.prepared_at,
-                    "OpenWiki begin preceded original setup journal; candidate preserved"
+                    frame.timestamp >= prepared_at,
+                    "OpenWiki begin preceded preparation of the verified code candidate"
                 );
             }
         }
@@ -1089,6 +939,24 @@ pub(super) async fn advance(
         run.save(pool).await?;
         runtime::publish(deployment, run).await
     } else {
+        if run
+            .payload
+            .history
+            .iter()
+            .any(|entry| entry["input"]["action"] == "prepare_wiki" && entry["state"] == "accepted")
+        {
+            run.payload.stop = Some(db::models::integration::IntegrationStop {
+                stage: "conversation".into(),
+                category: "unpublished".into(),
+                next_action: "新しいAuto-mergeを開始してください。".into(),
+            });
+            return stop(
+                deployment,
+                run,
+                "Wiki準備の途中で担当Runが終了しました。未公開です。".into(),
+            )
+            .await;
+        }
         stop(deployment, run, "担当Runが終了しました。候補と実施・省略した検証を保持しました。未公開です。追加の指示で同じ会話から再開できます。".into()).await
     }
 }
@@ -1186,11 +1054,19 @@ pub(super) async fn verify_evidence(
         run.payload.result_commit.as_deref() == Some(&request.candidate_commit),
         "Publication candidate changed"
     );
+    verify_code_evidence(pool, run, &request.code_commit).await
+}
+
+async fn verify_code_evidence(
+    pool: &sqlx::SqlitePool,
+    run: &IntegrationRun,
+    code_commit: &str,
+) -> anyhow::Result<()> {
     let evidence: Vec<_> = run
         .payload
         .evidence
         .iter()
-        .filter(|e| e.code_commit == request.code_commit)
+        .filter(|e| e.code_commit == code_commit)
         .collect();
     ensure!(
         !evidence.is_empty(),
@@ -1242,8 +1118,7 @@ pub(super) async fn verify_evidence(
         }
         let (before, after): (Option<String>, Option<String>) = sqlx::query_as("SELECT before_head_commit,after_head_commit FROM execution_process_repo_states WHERE execution_process_id=? AND repo_id=?").bind(process.id).bind(run.repository_id).fetch_one(pool).await?;
         ensure!(
-            before.as_deref() == Some(&request.code_commit)
-                && after.as_deref() == Some(&request.code_commit),
+            before.as_deref() == Some(code_commit) && after.as_deref() == Some(code_commit),
             "Verification SHA mismatch"
         );
         let action = process

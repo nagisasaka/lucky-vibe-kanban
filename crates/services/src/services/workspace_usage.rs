@@ -1,10 +1,7 @@
 //! Workspace usage policy shared by admission, dispatch and inspection.
 //! Product owners retain their existing state machines; attribution is not a
 //! capability supplied by clients and it never expires with a dispatcher lease.
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeMap, path::PathBuf};
 
 use anyhow::{Context, ensure};
 use db::models::{
@@ -39,71 +36,6 @@ pub async fn backfill(pool: &SqlitePool) -> anyhow::Result<()> {
             .or_default()
             .push(WorkspaceExecutionOwner::new(&kind, repo, Some(run)));
     }
-    let mut unproven = 0;
-    for (id,) in sqlx::query_as::<_, (Uuid,)>(
-        "SELECT id FROM workspaces WHERE usage='interactive' AND execution_owner IS NULL",
-    )
-    .fetch_all(pool)
-    .await?
-    {
-        if evidence.contains_key(&id) {
-            continue;
-        }
-        let workspace = Workspace::find_by_id(pool, id)
-            .await?
-            .context("Workspace disappeared during usage backfill")?;
-        for repo in WorkspaceRepo::find_repos_for_workspace(pool, id).await? {
-            let store = match RepositoryMemoryStore::read_only_configured_for_repository(
-                pool, &repo.name, repo.id,
-            )
-            .await
-            {
-                Ok(Some(store)) => store,
-                Ok(None) => continue,
-                Err(error) => {
-                    tracing::warn!(%id, %error, "Unreadable historical repository memory; preserving usage");
-                    continue;
-                }
-            };
-            let setup = match store.wiki_setup(id) {
-                Ok(Some(setup)) => setup,
-                Ok(None) => continue,
-                Err(error) => {
-                    tracing::warn!(%id, %error, "Unreadable historical Wiki setup; preserving usage");
-                    continue;
-                }
-            };
-            let expected = workspace
-                .container_ref
-                .as_ref()
-                .map(|root| Path::new(root).join(repo.worktree_name()));
-            if setup.workspace_id != id
-                || expected.as_deref() != Some(Path::new(&setup.repository_path))
-            {
-                tracing::warn!(%id, "Wiki setup path identity mismatch; preserving usage");
-                continue;
-            }
-            let runs: Vec<(Uuid,)> =
-                sqlx::query_as("SELECT id FROM agent_runs WHERE workspace_id=?")
-                    .bind(id)
-                    .fetch_all(pool)
-                    .await?;
-            // A setup checkpoint proves internal purpose, but multiple unrelated
-            // runs do not establish which one published. Keep that outcome unknown.
-            let run_id = if runs.len() == 1 {
-                Some(runs[0].0)
-            } else {
-                None
-            };
-            evidence
-                .entry(id)
-                .or_default()
-                .push(WorkspaceExecutionOwner::new(OPENWIKI_SYNC, repo.id, run_id));
-        }
-        if !evidence.contains_key(&id) {
-            unproven += 1;
-        }
-    }
     let mut classified = 0;
     let mut conflicts = 0;
     for (id, mut owners) in evidence {
@@ -132,7 +64,6 @@ pub async fn backfill(pool: &SqlitePool) -> anyhow::Result<()> {
     tracing::info!(
         classified,
         conflicts,
-        without_internal_evidence = unproven,
         "Workspace usage backfill (unproven workspaces remain interactive; not inferred from names)"
     );
     // Backfill links once at startup. The release monitor must not recreate a

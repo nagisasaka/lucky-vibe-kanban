@@ -1126,15 +1126,6 @@ impl Codex {
                 serde_json::json!({"OPENWIKI_TELEMETRY_DISABLED":"1"}),
             );
         }
-        if env
-            .get("LVK_OPENWIKI_MAINTENANCE")
-            .is_none_or(|value| value != "1")
-        {
-            params
-                .config
-                .get_or_insert_with(HashMap::new)
-                .insert("mcp_servers.openwiki.enabled".into(), Value::Bool(false));
-        }
         if env.get("LVK_INTEGRATION_WORKER").is_some_and(|v| v == "1")
             && let Some(agent) = env.get("VK_AGENT_RUN_ID")
         {
@@ -1384,24 +1375,16 @@ impl Codex {
                 }
                 client.set_skill_extra_roots(extra_roots).await?;
                 let mut launch_config = None;
-                let disable_openwiki = params.config.as_ref().is_some_and(|config| {
-                    config.get("mcp_servers.openwiki.enabled") == Some(&Value::Bool(false))
-                });
-                if disable_openwiki || native_mcp.is_some() {
-                    // Discover the effective inherited configuration before
-                    // disabling each MCP/plugin for this thread only. Empty
-                    // tables alone would not remove layered configuration.
+                if let Some(native) = &native_mcp {
                     let observed = client.config_read(params.cwd.clone()).await?.config;
                     let effective = serde_json::to_value(&observed)
                         .map_err(|e| ExecutorError::Io(std::io::Error::other(e)))?;
                     launch_config = Some(observed);
-                    let config = params.config.get_or_insert_with(HashMap::new);
-                    if disable_openwiki {
-                        omit_absent_openwiki_disable(config, &effective);
-                    }
-                    if let Some(native) = &native_mcp {
-                        bind_native_mcp(config, &effective, native)?;
-                    }
+                    bind_native_mcp(
+                        params.config.get_or_insert_with(HashMap::new),
+                        &effective,
+                        native,
+                    )?;
                 }
                 // Native resume may retain the previous model/effort. Ordinary Runs
                 // resolve the same next-Run values as discovery, on this connection.
@@ -2074,19 +2057,6 @@ fn bind_native_mcp(
     Ok(())
 }
 
-// A disabled MCP entry still needs a transport in Codex. Do not create an
-// incomplete server merely to disable one that was never configured.
-fn omit_absent_openwiki_disable(config: &mut HashMap<String, Value>, effective: &Value) {
-    if config.get("mcp_servers.openwiki.enabled") == Some(&Value::Bool(false))
-        && effective
-            .get("mcp_servers")
-            .and_then(|servers| servers.get("openwiki"))
-            .is_none()
-    {
-        config.remove("mcp_servers.openwiki.enabled");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2120,53 +2090,6 @@ mod tests {
             || key == "mcp_servers.lvk.env.LVK_MCP_BACKEND_URL"));
     }
 
-    #[test]
-    fn openwiki_disable_does_not_create_a_transportless_server() {
-        for effective in [serde_json::json!({}), serde_json::json!({"mcp_servers":{}})] {
-            let mut config = std::collections::HashMap::from([
-                (
-                    "mcp_servers.openwiki.enabled".into(),
-                    serde_json::json!(false),
-                ),
-                ("model".into(), serde_json::json!("test-model")),
-            ]);
-            super::omit_absent_openwiki_disable(&mut config, &effective);
-            assert!(!config.contains_key("mcp_servers.openwiki.enabled"));
-            assert_eq!(config["model"], "test-model");
-        }
-    }
-
-    #[test]
-    fn openwiki_disable_preserves_inherited_transports_and_maintenance() {
-        for server in [
-            serde_json::json!({"command":"openwiki","args":["mcp"]}),
-            serde_json::json!({"url":"https://example.invalid/mcp"}),
-        ] {
-            let mut config = std::collections::HashMap::from([(
-                "mcp_servers.openwiki.enabled".into(),
-                serde_json::json!(false),
-            )]);
-            let before = config.clone();
-            super::omit_absent_openwiki_disable(
-                &mut config,
-                &serde_json::json!({"mcp_servers":{"openwiki":server}}),
-            );
-            assert_eq!(config, before);
-        }
-        let mut maintenance = std::collections::HashMap::from([
-            (
-                "mcp_servers.openwiki.enabled".into(),
-                serde_json::json!(true),
-            ),
-            (
-                "mcp_servers.openwiki.command".into(),
-                serde_json::json!("openwiki"),
-            ),
-        ]);
-        let before = maintenance.clone();
-        super::omit_absent_openwiki_disable(&mut maintenance, &serde_json::json!({}));
-        assert_eq!(maintenance, before);
-    }
     #[test]
     fn goal_length_counts_unicode_characters_not_utf8_bytes() {
         assert!(super::validate_goal_objective(&"😀".repeat(4000)).is_ok());
@@ -2803,7 +2726,7 @@ mod tests {
         assert_eq!(json["runtimeWorkspaceRoots"], json!([cwd, shared]));
         assert_eq!(json["sandbox"], "read-only");
         let instructions = params.developer_instructions.as_deref().unwrap();
-        assert!(instructions.contains(crate::env::OPENWIKI_READ_ONLY_GUIDANCE));
+        assert!(!instructions.to_lowercase().contains("openwiki"));
         assert!(instructions.contains(".lvk/shared/cache/"));
         assert!(instructions.contains("survives Workspace deletion"));
         assert!(instructions.contains("change/delete shared data being used by other work"));
@@ -3056,7 +2979,7 @@ mod goal_skill_tests {
     fn manifest_guidance_is_persistent_for_initial_and_resumed_threads() {
         let codex: Codex = serde_json::from_value(serde_json::json!({})).unwrap();
         let mut env = ExecutionEnv::new(RepoContext::default());
-        env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", "Re-read repository instructions after context compaction. Write the current source Change Manifest draft; canonical openwiki/ is read-only.");
+        env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", "Re-read repository instructions after context compaction. Write the current source Change Manifest draft.");
         let params = codex.build_thread_start_params_with_resources(Path::new("/workspace"), &env);
         assert!(
             params
@@ -3066,25 +2989,18 @@ mod goal_skill_tests {
                 .contains("after context compaction")
         );
         assert!(
-            params
+            !params
                 .developer_instructions
                 .as_deref()
                 .unwrap()
-                .contains(crate::env::OPENWIKI_READ_ONLY_GUIDANCE)
+                .to_lowercase()
+                .contains("openwiki")
         );
-        assert_eq!(
-            params.config.as_ref().unwrap()["mcp_servers.openwiki.enabled"],
-            false
-        );
-        assert_eq!(
-            params
-                .developer_instructions
-                .as_deref()
-                .unwrap()
-                .matches(crate::env::OPENWIKI_READ_ONLY_GUIDANCE)
-                .count(),
-            1
-        );
+        assert!(!params.config.as_ref().is_some_and(|config| {
+            config
+                .keys()
+                .any(|key| key.starts_with("mcp_servers.openwiki."))
+        }));
         let resumed = resume_params_from("existing".into(), params.clone());
         assert_eq!(
             params.developer_instructions,

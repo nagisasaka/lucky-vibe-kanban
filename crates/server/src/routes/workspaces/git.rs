@@ -178,12 +178,7 @@ pub async fn push_workspace_branch(
 ) -> Result<ResponseJson<ApiResponse<(), PushError>>, ApiError> {
     let pool = &deployment.db().pool;
 
-    let workspace_repo =
-        WorkspaceRepo::find_by_workspace_and_repo_id(pool, workspace.id, request.repo_id)
-            .await?
-            .ok_or(RepoError::NotFound)?;
-
-    let repo = WorkspaceRepo::find_repo_for_workspace(pool, workspace.id, workspace_repo.repo_id)
+    let repo = WorkspaceRepo::find_repo_for_workspace(pool, workspace.id, request.repo_id)
         .await?
         .ok_or(RepoError::NotFound)?;
 
@@ -196,11 +191,8 @@ pub async fn push_workspace_branch(
 
     services::services::repository_memory::prepare_workspace_source(
         pool,
-        deployment.git(),
         &repo,
         &workspace,
-        &worktree_path,
-        &workspace_repo.target_branch,
         deployment.config().read().await.manifest_in_commit_body,
     )
     .await
@@ -225,12 +217,7 @@ pub async fn force_push_workspace_branch(
 ) -> Result<ResponseJson<ApiResponse<(), PushError>>, ApiError> {
     let pool = &deployment.db().pool;
 
-    let workspace_repo =
-        WorkspaceRepo::find_by_workspace_and_repo_id(pool, workspace.id, request.repo_id)
-            .await?
-            .ok_or(RepoError::NotFound)?;
-
-    let repo = WorkspaceRepo::find_repo_for_workspace(pool, workspace.id, workspace_repo.repo_id)
+    let repo = WorkspaceRepo::find_repo_for_workspace(pool, workspace.id, request.repo_id)
         .await?
         .ok_or(RepoError::NotFound)?;
 
@@ -243,11 +230,8 @@ pub async fn force_push_workspace_branch(
 
     services::services::repository_memory::prepare_workspace_source(
         pool,
-        deployment.git(),
         &repo,
         &workspace,
-        &worktree_path,
-        &workspace_repo.target_branch,
         deployment.config().read().await.manifest_in_commit_body,
     )
     .await

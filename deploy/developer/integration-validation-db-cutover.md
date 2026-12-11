@@ -44,6 +44,5 @@ API への保存だけでは検証実行・成功・省略・Integration 開始�
 
 503 は本体の旧設定ファイル・通常の読書き・旧設定の案内を撤去する。
 426 は共有領域の変更と Repository 内 `.lvk/` 全体の最終整理を担当する。
-Canonical OpenWiki は通常 coding Run では read-only のため変更しない。
 統合時の Wiki 保守では `openwiki/concepts/formal-integration.md` の検証設定説明を、
 DB 正本・Repository 単一設定・revision 競合・受付固定・新旧 evidence に更新する。

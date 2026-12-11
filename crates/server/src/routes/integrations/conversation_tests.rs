@@ -60,14 +60,15 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         "drift",
         "wiki-error",
         "wiki-resume",
-        "wiki-restored-resume",
+        "wiki-target-busy",
         "wiki-success",
         "wiki-override",
         "wiki-noop",
         "wiki-unsettled",
-        "wiki-missing-journal",
-        "wiki-tampered-journal",
-        "wiki-before-journal",
+        "wiki-missing-preparation",
+        "wiki-interrupted-preparation",
+        "wiki-modified-input",
+        "wiki-before-preparation",
         "wiki-receipt-crash",
         "cancel",
         "wiki-cancel",
@@ -86,7 +87,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         let drift = mode == "drift";
         let wiki_error = mode == "wiki-error";
         let wiki_resume = mode == "wiki-resume";
-        let restored_resume = mode == "wiki-restored-resume";
+        let target_busy = mode == "wiki-target-busy";
         let cancel = mode.ends_with("cancel");
         let wiki = mode.starts_with("wiki-");
         let pool = &deployment.db().pool;
@@ -94,6 +95,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         std::fs::create_dir_all(&root)?;
         let git = |a: &[&str]| support::git(&root, a);
         git(&["init", "-b", "main"])?;
+        git(&["config", "commit.gpgSign", "false"])?;
         git(&["config", "user.name", "Fixture"])?;
         git(&["config", "user.email", "fixture@example.invalid"])?;
         std::fs::write(root.join("code"), "base")?;
@@ -109,6 +111,19 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         let base = git(&["rev-parse", "HEAD"])?;
         git(&["checkout", "-b", "source"])?;
         std::fs::write(root.join("code"), "source")?;
+        let adopted_wiki = matches!(mode, "success" | "wiki-success");
+        if adopted_wiki {
+            std::fs::create_dir_all(root.join("openwiki"))?;
+            std::fs::create_dir_all(root.join(".github/workflows"))?;
+            std::fs::write(root.join("openwiki/adopted.md"), "selected Wiki")?;
+            std::fs::write(root.join("openwiki/retired.md"), "old Wiki")?;
+            std::fs::write(root.join("AGENTS.md"), "# Selected rules\n")?;
+            std::fs::write(
+                root.join(".github/workflows/openwiki-update.yml"),
+                "selected workflow",
+            )?;
+            git(&["add", "."])?;
+        }
         git(&["commit", "-am", "source"])?;
         let source = git(&["rev-parse", "HEAD"])?;
         git(&["checkout", "main"])?;
@@ -579,7 +594,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                     Some(crate::routes::openwiki::instructions_digest("applied A\n"));
             }
             store.save_state(&state).await?;
-            if mode == "wiki-before-journal" {
+            if mode == "wiki-before-preparation" {
                 record_wiki_audit(
                     pool,
                     &request,
@@ -595,13 +610,12 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             // Neither a failed old code SHA nor a later Wiki HEAD is an origin.
             let rejected = call(Uuid::new_v4(), "prepare_wiki", &source, None);
             ensure!(action(deployment, rejected).await.is_err());
-            ensure!(store.integration_wiki_setup(id)?.is_none());
+
             let prepare = call(Uuid::new_v4(), "prepare_wiki", &code_candidate, None);
-            if mode != "wiki-missing-journal" {
+            if mode != "wiki-missing-preparation" {
                 action(deployment, prepare.clone()).await?;
-                if mode == "wiki-success" {
-                    // Crash after durable journal, before acknowledgement: retry
-                    // resumes the same receipt without recapturing originals.
+                if matches!(mode, "wiki-success" | "wiki-interrupted-preparation") {
+                    // Retry an interrupted preparation using the saved frozen input.
                     let mut interrupted = IntegrationRun::find(pool, id).await?;
                     interrupted
                         .payload
@@ -611,7 +625,9 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                         .unwrap()["state"] = serde_json::json!("accepted");
                     interrupted.save(pool).await?;
                 }
-                action(deployment, prepare).await?;
+                if mode != "wiki-interrupted-preparation" {
+                    action(deployment, prepare).await?;
+                }
                 if mode == "wiki-success" {
                     ensure!(
                         std::fs::read_to_string(checkout.join("openwiki/INSTRUCTIONS.md"))?
@@ -632,18 +648,36 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                     );
                 }
             }
-            let snippet =
-                include_str!("../../../../services/src/services/openwiki/setup/agents-0.9.0.txt");
-            std::fs::write(
-                checkout.join("AGENTS.md"),
-                format!("# User rules\n\n{snippet}\n"),
-            )?;
+            std::fs::write(checkout.join("AGENTS.md"), "temporary writer setup")?;
+            if matches!(mode, "wiki-success" | "wiki-noop") {
+                // Even a committed side effect is only an input, never a public ancestor.
+                std::fs::write(checkout.join("unknown-setup"), "private setup")?;
+                support::git(&checkout, &["add", "AGENTS.md", "unknown-setup"])?;
+                if mode == "wiki-success" {
+                    std::fs::write(
+                        checkout.join(".github/workflows/openwiki-update.yml"),
+                        "writer workflow",
+                    )?;
+                    support::git(&checkout, &["mv", "openwiki/retired.md", "outside-wiki.md"])?;
+                    support::git(
+                        &checkout,
+                        &[
+                            "add",
+                            ".github/workflows/openwiki-update.yml",
+                            "openwiki/INSTRUCTIONS.md",
+                        ],
+                    )?;
+                }
+                support::git(&checkout, &["commit", "-m", "private writer setup"])?;
+            }
         }
         let mut candidate = if wiki && mode != "wiki-noop" {
             std::fs::create_dir_all(checkout.join("openwiki"))?;
             std::fs::write(checkout.join("openwiki/index.md"), "fixture Wiki")?;
             support::git(&checkout, &["add", "openwiki/index.md"])?;
             support::git(&checkout, &["commit", "-m", "Wiki only"])?;
+            support::git(&checkout, &["rev-parse", "HEAD"])?
+        } else if wiki {
             support::git(&checkout, &["rev-parse", "HEAD"])?
         } else {
             candidate
@@ -653,10 +687,13 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         if wiki {
             publish.wiki_commit = Some(candidate.clone());
         }
-        if mode == "wiki-missing-journal" {
+        if matches!(
+            mode,
+            "wiki-missing-preparation" | "wiki-interrupted-preparation"
+        ) {
             ensure!(action(deployment, publish).await.is_err());
             ensure!(
-                std::fs::read_to_string(checkout.join("AGENTS.md"))?.contains("OPENWIKI:START")
+                std::fs::read_to_string(checkout.join("AGENTS.md"))? == "temporary writer setup"
             );
             ensure!(git(&["rev-parse", "main"])? == base);
             // This reserved, unlaunched fixture agent is settled below as well.
@@ -669,6 +706,21 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 .execute(pool)
                 .await?;
             sqlx::query("UPDATE agent_process_registry SET registry_status='not_started' WHERE run_attempt_id=?").bind(attempt.run_attempt_id).execute(pool).await?;
+            if mode == "wiki-interrupted-preparation" {
+                advance(deployment, IntegrationRun::find(pool, id).await?).await?;
+                let stopped = IntegrationRun::find(pool, id).await?;
+                ensure!(stopped.status == "blocked" && !stopped.payload.published);
+                ensure!(stopped.error.unwrap().contains("Wiki準備の途中"));
+                ensure!(
+                    stopped
+                        .payload
+                        .stop
+                        .as_ref()
+                        .unwrap()
+                        .next_action
+                        .contains("新しいAuto-merge")
+                );
+            }
             continue;
         }
         if !wiki_resume {
@@ -694,7 +746,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         if mode == "wiki-unsettled" {
             advance(deployment, IntegrationRun::find(pool, id).await?).await?;
             ensure!(
-                std::fs::read_to_string(checkout.join("AGENTS.md"))?.contains("OPENWIKI:START")
+                std::fs::read_to_string(checkout.join("AGENTS.md"))? == "temporary writer setup"
             );
             ensure!(!IntegrationRun::find(pool, id).await?.payload.published);
         }
@@ -757,12 +809,12 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             sqlx::query("UPDATE agent_process_registry SET registry_status='running',pid=999999997,process_started_at=datetime('now','subsec') WHERE run_attempt_id=?").bind(attempt.run_attempt_id).execute(pool).await?;
             advance(deployment, IntegrationRun::find(pool, id).await?).await?;
             ensure!(
-                std::fs::read_to_string(checkout.join("AGENTS.md"))?.contains("OPENWIKI:START")
+                std::fs::read_to_string(checkout.join("AGENTS.md"))? == "temporary writer setup"
             );
             ensure!(!IntegrationRun::find(pool, id).await?.payload.published);
         }
         sqlx::query("UPDATE agent_process_registry SET registry_status='exited',pid=999999997,process_started_at=datetime('now','subsec'),observed_exited_at=datetime('now','subsec') WHERE run_attempt_id IN (SELECT id FROM agent_run_attempts WHERE agent_run_id=?)").bind(agent).execute(pool).await?;
-        if wiki_resume || restored_resume {
+        if wiki_resume || target_busy {
             let wiki_id = Uuid::new_v4();
             record_wiki_audit(
                 pool,
@@ -771,44 +823,13 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 &checkout,
                 wiki_id,
                 false,
-                restored_resume,
+                target_busy,
                 false,
             )
             .await?;
-            if restored_resume {
-                // A crash/guard failure after restoration but before durable
-                // publication intent must not consume permission to resume Wiki.
-                sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TRIGGER fixture_intent_failure BEFORE UPDATE ON integration_runs WHEN NEW.id=X'{}' AND json_extract(NEW.payload,'$.publication_intent')=1 BEGIN SELECT RAISE(FAIL,'injected before publication intent'); END",id.simple()))).execute(pool).await?;
-                ensure!(
-                    advance(deployment, IntegrationRun::find(pool, id).await?)
-                        .await
-                        .is_err()
-                );
-                sqlx::query("DROP TRIGGER fixture_intent_failure")
-                    .execute(pool)
-                    .await?;
-                let store = RepositoryMemoryStore::existing_for_repository(
-                    &deployment.db().pool,
-                    &repo.name,
-                    repo.id,
-                )
-                .await?
-                .unwrap();
-                let restored = store.integration_wiki_setup(id)?.unwrap();
-                ensure!(
-                    restored.checkpoint.phase == utils::repository_memory::WikiSetupPhase::Restored
-                );
-                ensure!(
-                    !IntegrationRun::find(pool, id)
-                        .await?
-                        .payload
-                        .publication_intent
-                );
-                deployment
-                    .git()
-                    .require_clean_source(&checkout, &candidate)?;
+            if target_busy {
                 // A target writer appears between attempts. Exercise the real
-                // target-workspace idle guard while the candidate is restored.
+                // target-workspace idle guard before host publication.
                 use db::models::{
                     execution_process::CreateExecutionProcess,
                     workspace::CreateWorkspace,
@@ -866,13 +887,12 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                     .await
                     .unwrap_err();
                 ensure!(format!("{error:#}").contains("active or unconfirmed writer"));
-                ensure!(store.integration_wiki_setup(id)?.unwrap() == restored);
                 ensure!(git(&["rev-parse", "main"])? == base);
                 sqlx::query("UPDATE execution_processes SET status='completed',exit_code=0,completed_at=datetime('now','subsec') WHERE id=?").bind(target_writer.id).execute(pool).await?;
                 stop(
                     deployment,
                     IntegrationRun::find(pool, id).await?,
-                    "target writer guard after restored candidate".into(),
+                    "target writer still active".into(),
                 )
                 .await?;
             } else {
@@ -900,44 +920,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 .agent_run_port()
                 .reserve(followup.clone(), followup_attempt.clone())
                 .await?;
-            let mut continued_prepare = call(Uuid::new_v4(), "prepare_wiki", &code_candidate, None);
-            continued_prepare.agent_run_id = followup.agent_run_id;
-            action(deployment, continued_prepare.clone()).await?;
-            action(deployment, continued_prepare).await?;
-            if restored_resume {
-                let store = RepositoryMemoryStore::existing_for_repository(
-                    &deployment.db().pool,
-                    &repo.name,
-                    repo.id,
-                )
-                .await?
-                .unwrap();
-                let reopened = store.integration_wiki_setup(id)?.unwrap();
-                ensure!(
-                    reopened.checkpoint.phase == utils::repository_memory::WikiSetupPhase::Prepared
-                        && reopened.final_commit.is_none()
-                );
-                ensure!(reopened.previous_final_commits == vec![candidate.clone()]);
-                let digest =
-                    services::services::openwiki::setup::integration::original_digest(&reopened)?;
-                ensure!(
-                    IntegrationRun::find(pool, id)
-                        .await?
-                        .payload
-                        .history
-                        .iter()
-                        .filter(|entry| entry["setup_original_digest"].as_str()
-                            == Some(digest.as_str()))
-                        .count()
-                        >= 2
-                );
-                let snippet = include_str!(
-                    "../../../../services/src/services/openwiki/setup/agents-0.9.0.txt"
-                );
-                std::fs::write(
-                    checkout.join("AGENTS.md"),
-                    format!("# User rules\n\n{snippet}\n"),
-                )?;
+            if target_busy {
                 std::fs::write(
                     checkout.join("openwiki/continued.md"),
                     "new writer phase Wiki content",
@@ -965,12 +948,8 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 &followup,
                 &followup_attempt,
                 &checkout,
-                if restored_resume {
-                    Uuid::new_v4()
-                } else {
-                    wiki_id
-                },
-                !restored_resume,
+                if target_busy { Uuid::new_v4() } else { wiki_id },
+                !target_busy,
                 true,
                 false,
             )
@@ -979,9 +958,9 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         if wiki
             && !wiki_error
             && !wiki_resume
-            && !restored_resume
+            && !target_busy
             && !cancel
-            && mode != "wiki-before-journal"
+            && mode != "wiki-before-preparation"
         {
             record_wiki_audit(
                 pool,
@@ -994,17 +973,11 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 mode == "wiki-noop",
             )
             .await?;
-            if mode == "wiki-tampered-journal" {
-                let store = RepositoryMemoryStore::existing_for_repository(
-                    &deployment.db().pool,
-                    &repo.name,
-                    repo.id,
-                )
-                .await?
-                .unwrap();
-                let mut journal = store.integration_wiki_setup(id)?.unwrap();
-                journal.prepared_at = chrono::Utc::now() + chrono::Duration::seconds(1);
-                store.save_integration_wiki_setup(&journal)?;
+            if mode == "wiki-modified-input" {
+                std::fs::write(
+                    checkout.join("openwiki/INSTRUCTIONS.md"),
+                    "changed after freeze",
+                )?;
             }
         }
         let mut next = IntegrationRun::find(pool, id).await?;
@@ -1040,16 +1013,29 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             call.await??;
         }
         if mode.ends_with("receipt-crash") {
-            ensure!(result.is_err() && git(&["rev-parse", "main"])? == candidate);
             let uncertain = IntegrationRun::find(pool, id).await?;
+            ensure!(
+                result.is_err()
+                    && uncertain.payload.result_commit.as_deref()
+                        == Some(git(&["rev-parse", "main"])?.as_str())
+            );
             ensure!(uncertain.payload.publication_intent && !uncertain.payload.published);
             sqlx::query("DROP TRIGGER fixture_receipt_failure")
                 .execute(pool)
                 .await?;
+            if wiki {
+                // Intent fixes the published tree. Reconciliation must not reconstruct it
+                // from whatever is currently in the private writer checkout.
+                std::fs::write(
+                    checkout.join("openwiki/after-intent.md"),
+                    "private later edit",
+                )?;
+            }
             runtime::recover_publication(deployment, uncertain).await?;
+            ensure!(!root.join("openwiki/after-intent.md").exists());
         } else if drift
             || wiki_error
-            || matches!(mode, "wiki-tampered-journal" | "wiki-before-journal")
+            || matches!(mode, "wiki-modified-input" | "wiki-before-preparation")
         {
             ensure!(result.is_err());
             stop(
@@ -1063,7 +1049,8 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         }
         let end = IntegrationRun::find(pool, id).await?;
         ensure!(end.payload.evidence[0].result == "failed");
-        if drift || wiki_error || matches!(mode, "wiki-tampered-journal" | "wiki-before-journal") {
+        if drift || wiki_error || matches!(mode, "wiki-modified-input" | "wiki-before-preparation")
+        {
             ensure!(
                 end.status == "blocked"
                     && !end.payload.published
@@ -1074,18 +1061,8 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         } else if cancel {
             if wiki {
                 ensure!(
-                    std::fs::read_to_string(checkout.join("AGENTS.md"))?.contains("OPENWIKI:START")
-                );
-                let store = RepositoryMemoryStore::existing_for_repository(
-                    &deployment.db().pool,
-                    &repo.name,
-                    repo.id,
-                )
-                .await?
-                .unwrap();
-                ensure!(
-                    store.integration_wiki_setup(id)?.unwrap().checkpoint.phase
-                        == utils::repository_memory::WikiSetupPhase::Prepared
+                    std::fs::read_to_string(checkout.join("AGENTS.md"))?
+                        == "temporary writer setup"
                 );
             }
             ensure!(
@@ -1114,10 +1091,46 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 "Resume admission must not automatically create another Run"
             );
         } else {
+            let published = end.payload.result_commit.as_deref().unwrap();
+            if adopted_wiki {
+                ensure!(
+                    std::fs::read_to_string(root.join("openwiki/adopted.md"))? == "selected Wiki"
+                );
+                ensure!(
+                    std::fs::read_to_string(root.join(".github/workflows/openwiki-update.yml"))?
+                        == "selected workflow"
+                );
+                ensure!(std::fs::read_to_string(root.join("AGENTS.md"))? == "# Selected rules\n");
+            }
             if wiki {
-                ensure!(std::fs::read_to_string(root.join("AGENTS.md"))? == "# User rules\n");
-                deployment.git().require_clean_source(&root, &candidate)?;
+                let request = end.payload.publication_request.as_ref().unwrap();
+                ensure!(request.wiki_commit.as_deref() == Some(published));
+                ensure!(
+                    request.candidate_commit == published && request.code_commit == code_candidate
+                );
+                ensure!(
+                    end.payload
+                        .history
+                        .iter()
+                        .any(|entry| entry["input"]["wiki_commit"] == candidate.as_str())
+                );
+                ensure!(!root.join("unknown-setup").exists());
+                if mode == "wiki-noop" {
+                    ensure!(published == code_candidate && published != candidate);
+                } else {
+                    ensure!(git(&["show", "-s", "--format=%P", published])? == code_candidate);
+                    ensure!(
+                        std::fs::read_to_string(root.join("openwiki/index.md"))? == "fixture Wiki"
+                    );
+                }
+                if !adopted_wiki {
+                    ensure!(std::fs::read_to_string(root.join("AGENTS.md"))? == "# User rules\n");
+                }
+                deployment.git().require_clean_source(&root, published)?;
                 if mode == "wiki-success" {
+                    ensure!(!root.join("openwiki/retired.md").exists());
+                    ensure!(!root.join("outside-wiki.md").exists());
+                    ensure!(!deployment.git().is_ancestor(&root, &candidate, published)?);
                     ensure!(
                         std::fs::read_to_string(root.join("openwiki/INSTRUCTIONS.md"))?
                             == "git-only marker\n"
@@ -1149,7 +1162,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             ensure!(
                 end.status == "succeeded"
                     && end.payload.published
-                    && git(&["rev-parse", "main"])? == candidate
+                    && git(&["rev-parse", "main"])? == published
             );
             if mode == "source-head-unavailable" {
                 ensure!(
