@@ -39,8 +39,8 @@ If your shell exports `DO_NOT_TRACK`, the Compose examples pass it to LVK and th
 - [From an issue to integration](openwiki/workflows/task-to-integration.md) and [Auto-merge](openwiki/concepts/formal-integration.md)
 - [Change Manifests and authorised Wiki maintenance](openwiki/operations/openwiki-maintenance.md)
 
-The Help UI handles conversational questions. For source investigation through remote
-or stdio MCP, use `query_repository` with `source: "lvk"`.
+The Help UI handles conversational questions. For source investigation through
+remote MCP, use `query_repository` with `source: "lvk"`.
 For server paths, remote MCP offers `query_filesystem` (list, read, glob, grep)
 and `change_filesystem` (write, delete).
 

@@ -1,4 +1,4 @@
-//! Shared read service for HTTP/stdio and remote MCP. Only registered roots.
+//! Repository read service for HTTP routes and remote MCP. Project requests use registered roots.
 use std::path::PathBuf;
 
 use anyhow::{Result, ensure};
@@ -143,6 +143,11 @@ mod bundled_tests {
             std::fs::write(temp.path().join("guide.md"), text).unwrap();
             let mut index = repo.index().unwrap();
             index.add_path(std::path::Path::new("guide.md")).unwrap();
+            if parent.is_some() {
+                let large = format!("{}\nBundled tail\n", "α".repeat(3 * 1024 * 1024));
+                std::fs::write(temp.path().join("large.txt"), large).unwrap();
+                index.add_path(std::path::Path::new("large.txt")).unwrap();
+            }
             let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
             let parents: Vec<_> = parent
                 .map(|id| repo.find_commit(id).unwrap())
@@ -176,6 +181,18 @@ mod bundled_tests {
         assert!(grep.to_string().contains("Current help"));
         let log = read(json!({"source":"lvk","operation":{"kind":"log","base":null}})).unwrap();
         assert!(log.to_string().contains("Explain the original problem"));
+        let large = read(json!({"source":"lvk","operation":{"kind":"grep","query":"^Bundled tail$",
+            "syntax":"regex","case_sensitive":true,"output":"content","filter":{"glob":"large.txt"}}})).unwrap();
+        assert_eq!(large["items"][0]["line"], 2);
+        assert_eq!(large["source_head"], head.to_string());
+        assert!(large["budgets"]["maximum_source_bytes"].is_null());
+        let large = read(
+            json!({"source":"lvk","operation":{"kind":"read","path":"large.txt",
+            "start_line":1,"end_line":1}}),
+        )
+        .unwrap();
+        assert_eq!(large["items"][0]["original_line_bytes"], 6 * 1024 * 1024);
+        assert_eq!(large["items"][0]["total_lines"], 2);
         let diff = read(json!({"source":"lvk","target":{"mode":"commit","ref":head.to_string()},"operation":{"kind":"diff","comparison":"direct","base":null,"end":null,"parent":null,"path":"guide.md"}})).unwrap();
         assert!(diff.to_string().contains("Original help"));
         assert!(diff.to_string().contains("Current help"));

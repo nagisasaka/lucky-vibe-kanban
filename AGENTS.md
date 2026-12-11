@@ -7,6 +7,7 @@
 - Do not complicate interfaces or internal implementations for normal use merely to accommodate extreme edge cases.
 - Preserve existing user data, necessary migration paths, security, and data integrity.
 - Do not commit secrets to Git.
+- Do not read or modify files in other Workspaces, or run commands in those Workspaces, unless explicitly instructed by the user.
 
 ## 2. Repository Structure and References
 

@@ -435,10 +435,7 @@ mod linux {
             }
             self.offset += read as u64;
             self.binary |= bytes.contains(&0);
-            // Match str::lines, which drops CR only as part of CRLF.
-            if bytes.pop_if(|last| *last == b'\n').is_some() {
-                bytes.pop_if(|last| *last == b'\r');
-            }
+            bytes.truncate(utils::reference_file::line_content(bytes).len());
             Ok(true)
         }
 

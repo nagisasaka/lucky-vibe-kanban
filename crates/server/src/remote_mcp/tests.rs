@@ -1953,8 +1953,12 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             "{face}"
         );
         assert_eq!(publishes("run_process"), has_host);
-        for tool in ["query_filesystem", "change_filesystem"] {
-            assert_eq!(publishes(tool), has_host, "{face}: {tool}");
+        for (tool, expected) in [
+            ("query_filesystem", has_host),
+            ("change_filesystem", has_host),
+            ("query_repository", matches!(face, "remote" | "operator")),
+        ] {
+            assert_eq!(publishes(tool), expected, "{face}: {tool}");
             if matches!(face, "member-stdio" | "native-stdio") {
                 let response = tool_request()
                     .json(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":tool,"arguments":{}}}))
@@ -1974,7 +1978,6 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         assert!(!publishes("read_runtime_path") && !publishes("change_runtime_path"));
         assert_eq!(publishes("self_restart"), has_restart);
         assert!(publishes("decide_approval") && !publishes("auto_merge_action"));
-        assert!(publishes("query_repository"));
         let definitions: Vec<_> = [
             "create_issue",
             "diff_issue_versions",
@@ -2513,7 +2516,9 @@ async fn run_events_remote_cursor_resumes_through_stdio_relay() -> anyhow::Resul
     let base = format!("http://{}", listener.local_addr()?);
     Arc::make_mut(&mut remote.config).public_base_url = base.clone();
     let app = transport_at(remote.clone(), "/mcp")
-        .merge(transport_at(remote, "/mcp/stdio"))
+        .merge(
+            transport_at(remote, "/mcp/stdio").layer(axum::Extension(native_issue::Native(None))),
+        )
         .layer(axum::middleware::from_fn_with_state(auth, auth::require));
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
@@ -2577,6 +2582,19 @@ async fn run_events_remote_cursor_resumes_through_stdio_relay() -> anyhow::Resul
             .clone()
     };
     assert_eq!(find_tool(&http_tools), find_tool(&stdio_tools));
+    let has_repository_query = |reply: &Value| {
+        reply["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "query_repository")
+    };
+    assert!(has_repository_query(&http_tools));
+    assert!(!has_repository_query(&stdio_tools));
+    let rejected = exchange(json!({"jsonrpc":"2.0","id":3,"method":"tools/call",
+        "params":{"name":"query_repository","arguments":{"source":"lvk","operation":{"kind":"list"}}}
+    }), &mut input, &mut output).await?;
+    assert_eq!(rejected["error"]["message"], "Unknown tool", "{rejected}");
 
     let initial = remote_request(tool_request(
         json!({"run_id":target.agent_run_id,"limit":1}),

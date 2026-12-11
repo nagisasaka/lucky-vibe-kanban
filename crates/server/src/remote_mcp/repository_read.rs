@@ -222,105 +222,178 @@ pub(super) mod tests {
         );
     }
     #[tokio::test]
-    async fn repository_read_remote_and_native_share_schema_and_paging() {
-        use axum::{
-            body::{Body, to_bytes},
-            http::Request as HttpRequest,
-        };
-        use tower::ServiceExt;
-
-        let (_repo, fixture, ids) = fixture().await;
+    async fn repository_read_remote_catalog_and_large_text_paging() {
+        let (repo, fixture, ids) = fixture().await;
+        let first_line = b"match first \xe2\x82\r\n";
+        let mut source = first_line.to_vec();
+        source.extend(std::iter::repeat_n(b'x', 5 * 1024 * 1024));
+        source.extend_from_slice(b" match \xe2\x82");
+        fs::write(repo.path().join("src/large.txt"), &source).unwrap();
+        git(repo.path(), &["add", "src/large.txt"]);
+        git(repo.path(), &["commit", "-m", "large malformed text"]);
         let (mut remote, auth, provider) = super::super::tests::fixture().await;
-        remote.pool = fixture.pool.clone();
+        remote.pool = fixture.pool;
+        remote.environment = Some(std::sync::Arc::new(
+            super::super::environment::Environment::new(super::super::environment_tests::settings(
+                repo.path(),
+            ))
+            .unwrap(),
+        ));
         let external = super::super::environment_tests::serve(remote, auth).await;
 
-        let access_dir = tempfile::tempdir().unwrap();
-        let access_pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
-        let access = server_access::test_support::access(
-            access_pool,
-            access_dir.path().to_owned(),
-            json!({"keys":[]}),
-        )
-        .await;
-        let token = server_access::test_support::internal_token(&access);
-        let native = access.layer(super::super::access_router(
-            fixture.pool,
-            None,
-            None,
-            access.clone(),
-            None,
-        ));
-        let native_rpc = |method, params| {
-            let native = native.clone();
-            let request = HttpRequest::post(super::super::native_issue::PATH)
-                .header("host", "localhost")
-                .header("content-type", "application/json")
-                .header("accept", "application/json, text/event-stream")
-                .header("mcp-protocol-version", "2025-03-26")
-                .header("x-lvk-internal-token", &token)
-                .body(Body::from(
-                    json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string(),
-                ))
-                .unwrap();
-            async move {
-                let response = native.oneshot(request).await.unwrap();
-                assert_eq!(response.status(), 200);
-                let body = to_bytes(response.into_body(), 1_000_000).await.unwrap();
-                let envelope: Value = serde_json::from_slice(&body).unwrap();
-                assert!(envelope.get("error").is_none(), "{envelope}");
-                envelope["result"].clone()
-            }
-        };
-
-        let native_tools = native_rpc("tools/list", json!({})).await;
-        let (status, remote_tools) = external.rpc("valid", "tools/list", json!({})).await;
+        let (status, tools) = external.rpc("valid", "tools/list", json!({})).await;
         assert_eq!(status, 200);
-        let query = |tools: &Value| {
-            tools
+        assert!(
+            tools["result"]["tools"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .find(|tool| tool["name"] == "query_repository")
-                .unwrap()
-                .clone()
-        };
-        assert_eq!(
-            query(&native_tools["tools"])["inputSchema"],
-            query(&remote_tools["result"]["tools"])["inputSchema"]
+                .any(|tool| tool["name"] == "query_repository")
         );
 
         let mut request = json!({
             "project_id":ids["project_id"],"repository_id":ids["repository_id"],
-            "target":{"mode":"commit","ref":"main"},
-            "operation":{"kind":"list"},"limit":1
+            "target":{"mode":"commit","ref":"main"},"limit":1,
+            "operation":{"kind":"grep","query":"e","syntax":"literal","case_sensitive":true,
+                "output":"content","filter":{"glob":"src/000.txt"}},
         });
-        for page in 0..2 {
-            let native = native_rpc(
-                "tools/call",
-                json!({"name":"query_repository","arguments":request}),
+        let first = external
+            .call("valid", "query_repository", request.clone())
+            .await;
+        assert_eq!(first["isError"], false, "{first}");
+        let continuation = first["structuredContent"]["next_cursor"].as_str().unwrap();
+        let mut legacy: Value = serde_json::from_str(continuation).unwrap();
+        assert_eq!(legacy["version"], 5);
+        assert_eq!(legacy["item"], 0);
+        assert_eq!(legacy["match_byte"], 5);
+        // Version 4 stored the absolute byte offset of the match in item.
+        legacy["version"] = json!(4);
+        legacy["item"] = legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("match_byte")
+            .unwrap();
+        legacy["content_revision"] = Value::Null;
+        request["cursor"] = json!(legacy.to_string());
+        let rejected = external
+            .call("valid", "query_repository", request.clone())
+            .await;
+        assert_eq!(rejected["isError"], true, "{rejected}");
+        assert_eq!(
+            rejected["structuredContent"]["error"]["category"],
+            "validation"
+        );
+        assert!(
+            rejected
+                .to_string()
+                .contains("Foreign cursor or query mismatch")
+        );
+
+        request["cursor"] = json!(continuation);
+        let resumed = external.call("valid", "query_repository", request).await;
+        assert_eq!(resumed["isError"], false, "{resumed}");
+        assert_eq!(resumed["structuredContent"]["items"][0]["column"], 6);
+        assert_eq!(resumed["structuredContent"]["complete"], true);
+
+        let filesystem = external
+            .value(
+                "query_filesystem",
+                json!({
+                    "project_id":ids["project_id"],"action":"grep","path":repo.path(),
+                    "query":"match","syntax":"literal","case_sensitive":true,"output":"content",
+                    "context_lines":1,"filter":{"glob":"src/large.txt"}
+                }),
             )
             .await;
-            let remote = external
+        assert_eq!(filesystem["items"].as_array().unwrap().len(), 2);
+        assert_eq!(filesystem["items"][0]["context"][0], "match first �");
+
+        for target in [
+            json!({"mode":"commit","ref":"fixture"}),
+            json!({"mode":"workspace","workspace_id":ids["workspace_id"]}),
+        ] {
+            let mut request = json!({
+                "project_id":ids["project_id"],"repository_id":ids["repository_id"],
+                "target":target,"limit":1,
+                "operation":{"kind":"grep","query":"match","syntax":"literal","case_sensitive":true,
+                    "output":"content","context_lines":1,"filter":{"glob":"src/large.txt"}},
+            });
+            let first = external
                 .call("valid", "query_repository", request.clone())
                 .await;
-            assert_eq!(native["isError"], false, "{native}");
-            assert_eq!(remote["isError"], false, "{remote}");
-            let result = &native["structuredContent"];
-            for field in [
-                "items",
-                "revision",
-                "next_cursor",
-                "complete",
-                "search_complete",
-                "stop_reason",
-            ] {
-                assert_eq!(result[field], remote["structuredContent"][field], "{field}");
+            assert_eq!(first["isError"], false, "{first}");
+            let first = &first["structuredContent"];
+            assert_eq!(first["items"][0]["line"], 1);
+            assert_eq!(first["items"][0]["invalid_utf8"], true);
+            assert_eq!(first["scan_bytes_charged"], source.len());
+            assert!(first["budgets"]["maximum_source_bytes"].is_null());
+            request["cursor"] = first["next_cursor"].clone();
+
+            let second = external
+                .call("valid", "query_repository", request.clone())
+                .await;
+            assert_eq!(second["isError"], false, "{second}");
+            let second = &second["structuredContent"];
+            assert_eq!(second["items"][0]["line"], 2);
+            assert_eq!(second["items"][0]["column"], 5 * 1024 * 1024 + 2);
+            assert_eq!(second["complete"], true);
+
+            for (index, page) in [first, second].into_iter().enumerate() {
+                for field in [
+                    "line",
+                    "column",
+                    "end_column_exclusive",
+                    "matched",
+                    "context",
+                    "context_start_line",
+                    "context_truncated",
+                    "invalid_utf8",
+                ] {
+                    assert_eq!(
+                        page["items"][0][field], filesystem["items"][index][field],
+                        "{field}"
+                    );
+                }
             }
-            if page == 0 {
-                assert_eq!(result["stop_reason"], "item_limit");
-                request["cursor"] = json!(result["next_cursor"].as_str().unwrap());
-            }
+
+            request.as_object_mut().unwrap().remove("cursor");
+            request["operation"] = json!({"kind":"read","ranges":[{"path":"src/large.txt",
+                "start_line":2,"end_line":3,"expected_revision":second["items"][0]["revision"]}]});
+            let read = external.call("valid", "query_repository", request).await;
+            assert_eq!(read["isError"], false, "{read}");
+            let item = &read["structuredContent"]["items"][0];
+            assert_eq!(item["original_line_bytes"], source.len() - first_line.len());
+            assert_eq!(item["invalid_utf8"], true);
+            assert_eq!(item["total_lines"], 2);
+            assert_eq!(item["actual_end_line"], 2);
         }
+        provider.abort();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires LVK_SOURCE_PATH with a matching bundled source checkout"]
+    async fn repository_read_remote_uses_matching_bundled_commit() {
+        let (remote, auth, provider) = super::super::tests::fixture().await;
+        let external = super::super::environment_tests::serve(remote, auth).await;
+        let read = external.call("valid", "query_repository", json!({
+            "source":"lvk","operation":{"kind":"read","path":"AGENTS.md","start_line":1,"end_line":1}
+        })).await;
+        assert_eq!(read["isError"], false, "{read}");
+        let read = &read["structuredContent"];
+        assert_eq!(read["source"]["build_revision"], env!("LVK_BUILD_REVISION"));
+        assert_eq!(read["source_head"], env!("LVK_BUILD_REVISION"));
+        assert_eq!(read["items"][0]["lines"][0], "# Repository Guidelines");
+        assert!(read["budgets"]["maximum_source_bytes"].is_null());
+        let grep = external.call("valid", "query_repository", json!({
+            "source":"lvk","operation":{"kind":"grep","query":"^# Repository Guidelines$",
+                "syntax":"regex","case_sensitive":true,"output":"content","filter":{"glob":"AGENTS.md"}}
+        })).await;
+        assert_eq!(grep["isError"], false, "{grep}");
+        assert_eq!(
+            grep["structuredContent"]["items"][0]["revision"],
+            read["items"][0]["revision"]
+        );
+        assert_eq!(grep["structuredContent"]["items"][0]["line"], 1);
         provider.abort();
     }
 

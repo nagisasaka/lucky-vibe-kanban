@@ -2,6 +2,14 @@
 //! in any relative component, including during concurrent checkout changes.
 use std::{fs::File, io, io::Read, path::Path};
 
+/// Like str::lines, strip CR only when it is part of a CRLF ending.
+pub fn line_content(bytes: &[u8]) -> &[u8] {
+    match bytes.strip_suffix(b"\n") {
+        Some(line) => line.strip_suffix(b"\r").unwrap_or(line),
+        None => bytes,
+    }
+}
+
 pub fn read(root: &Path, relative: &Path, limit: usize) -> io::Result<Option<Vec<u8>>> {
     let Some((file, _)) = open_regular(root, relative)? else {
         return Ok(None);
