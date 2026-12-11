@@ -24,7 +24,7 @@ use utils::response::ApiResponse;
 use uuid::Uuid;
 use workspace_manager::WorkspaceManager;
 
-use crate::{DeploymentImpl, error::ApiError};
+use crate::{DeploymentImpl, error::ApiError, routes::frontend::check_debug_frontend_dist};
 
 pub const CONFIRMATION: &str = "ワークツリーが削除されます";
 pub(crate) const RETRY_CONFIRMATION: &str =
@@ -150,7 +150,7 @@ pub(crate) async fn prepare_scoped(
         None
     };
     drop(connection);
-    super::archive_processes::check(workspace.container_ref.as_deref()).await?;
+    check_debug_frontend_dist(workspace.container_ref.as_deref())?;
     let token = Uuid::new_v4();
     let mut confirmations = CONFIRMATIONS.lock().await;
     confirmations.retain(|_, value| value.expires > Instant::now());
@@ -394,7 +394,7 @@ where
             return Err(ApiError::Conflict("Workspace changed; confirm again".into()).into());
         }
     }
-    super::archive_processes::check(workspace.container_ref.as_deref()).await?;
+    check_debug_frontend_dist(workspace.container_ref.as_deref())?;
     let mut physical_effects_possible = false;
     let deletion_error =
         archive_checked_observed(&mut tx, &workspace, &repos, &mut physical_effects_possible)
@@ -654,7 +654,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     #[cfg(target_os = "linux")]
-    async fn manual_archive_unregistered_process_blocks_preflight_and_confirmation_race() {
+    async fn manual_archive_allows_unregistered_process_with_workspace_cwd() {
         struct FixtureChild(std::process::Child);
         impl Drop for FixtureChild {
             fn drop(&mut self) {
@@ -663,31 +663,14 @@ pub(crate) mod tests {
             }
         }
         let (_root, pool, ws, _repo, _session) = fixture().await;
-        let prepared = prepare_for_pool(&pool, &ws).await.unwrap();
-        let child = FixtureChild(
+        let worktree = Path::new(ws.container_ref.as_ref().unwrap());
+        let mut child = FixtureChild(
             std::process::Command::new("/bin/sleep")
                 .arg("60")
-                .current_dir(ws.container_ref.as_ref().unwrap())
+                .current_dir(worktree)
                 .spawn()
                 .unwrap(),
         );
-        assert!(prepare_for_pool(&pool, &ws).await.is_err());
-        assert!(
-            archive_for_pool(&pool, ws.id, prepared.confirmation_token, || async {
-                Ok(true)
-            })
-            .await
-            .is_err()
-        );
-        assert!(
-            !Workspace::find_by_id(&pool, ws.id)
-                .await
-                .unwrap()
-                .unwrap()
-                .archived
-        );
-        assert!(Path::new(ws.container_ref.as_ref().unwrap()).exists());
-        drop(child);
         let prepared = prepare_for_pool(&pool, &ws).await.unwrap();
         let result = archive_for_pool(&pool, ws.id, prepared.confirmation_token, || async {
             Ok(true)
@@ -695,6 +678,8 @@ pub(crate) mod tests {
         .await
         .unwrap();
         assert!(result.workspace.archived && result.workspace.worktree_deleted);
+        assert!(!worktree.exists());
+        assert!(child.0.try_wait().unwrap().is_none());
     }
 
     #[tokio::test]

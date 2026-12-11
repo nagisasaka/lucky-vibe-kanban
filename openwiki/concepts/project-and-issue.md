@@ -110,7 +110,7 @@ Team / Personal は同じ Issue 集合に対する表示 preset であり、権�
 
 Issue の `archived` は通常表示から外す属性で、status や Workspace archive と独立する。既存の関連実行は続けられるが、新規 Workspace・候補と新しい link は拒否される。解除後は再び可能になる。[archive schema](../../crates/db/migrations/20261025150000_issue_archive.sql)
 
-Archive の確認は Issue とリンク集合、各 Workspace と任意の Workspace archive 指定を固定する。対象 Workspace を含める場合は実 process と idle を再確認し、履歴と Git branch を保ちながら worktree を削除対象にする。確認 token は caller と対象に束縛され10分で失効する。物理変更後の DB 失敗は rollback だけでファイル復元を証明できず、結果不明として receipt と実状態を調べる。[archive](../../crates/server/src/routes/local_remote/issue_archive.rs)・[Workspace archive](workspace.md)
+Archive の確認は Issue とリンク集合、各 Workspace と任意の Workspace archive 指定を固定する。対象 Workspace を含める場合はLVK が管理する実行・書き込み処理の状態を再確認し、履歴と Git branch を保ちながら worktree を削除対象にする。確認 token は caller と対象に束縛され10分で失効する。物理変更後の DB 失敗は rollback だけでファイル復元を証明できず、結果不明として receipt と実状態を調べる。[archive](../../crates/server/src/routes/local_remote/issue_archive.rs)・[Workspace archive](workspace.md)
 
 Issue の物理削除は archive と異なり復元操作ではない。単一 Issue の UI では直接リンクした Workspace の削除を任意に選べ、既定は OFF である。選択時は保護条件を検査し DB commit 後に物理 cleanup を記録する。外部 Workspace は除外し、失敗や結果不明を成功と扱わない。MCP は `prepare_issue_delete` で直接リンクした管理 Workspace を含む対象を確認できる。表示された対象を人が確認した後に `confirm_issue_delete` を使う。[削除](../../crates/server/src/routes/local_remote/issue_delete.rs)
 

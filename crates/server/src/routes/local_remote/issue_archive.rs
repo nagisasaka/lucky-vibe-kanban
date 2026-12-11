@@ -25,9 +25,9 @@ use crate::{
     DeploymentImpl,
     error::ApiError,
     remote_mcp::operations::{Operations, Receipt},
-    routes::workspaces::{
-        archive::{self, ConfirmationScope},
-        archive_processes,
+    routes::{
+        frontend::check_debug_frontend_dist,
+        workspaces::archive::{self, ConfirmationScope},
     },
 };
 
@@ -200,7 +200,7 @@ where
     if request.archive_workspaces {
         for target in before.targets.iter().filter(|t| !t.archived) {
             archive::check_idle(&mut tx, target.workspace_id).await?;
-            archive_processes::check(target.path.as_deref()).await?;
+            check_debug_frontend_dist(target.path.as_deref())?;
         }
     }
     tx.rollback().await?;
@@ -334,7 +334,7 @@ where
     // Complete all checks before the first logical or physical mutation.
     for (ws, _) in &workspaces {
         archive::check_idle(&mut tx, ws.id).await?;
-        archive_processes::check(ws.container_ref.as_deref()).await?;
+        check_debug_frontend_dist(ws.container_ref.as_deref())?;
     }
     sqlx::query("UPDATE local_issues SET archived=1,updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=?")
         .bind(issue).bind(project).execute(&mut *tx).await?;
@@ -635,7 +635,7 @@ where
             .bind(issue).bind(ws.id).fetch_one(&mut *tx).await?;
         if status_pending { return Err(failure("Generated Issue has not reached Done; automatic archive refused")); }
         archive::check_idle(&mut tx, ws.id).await?;
-        archive_processes::check(ws.container_ref.as_deref()).await?;
+        check_debug_frontend_dist(ws.container_ref.as_deref())?;
         // Write the Issue before worktree deletion so an unadvanceable legacy
         // revision aborts before filesystem effects. Only this Workspace is being archived.
         let issue_archived = sqlx::query("UPDATE local_issues SET archived=1,updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=? AND NOT EXISTS(SELECT 1 FROM local_workspace_links l JOIN workspaces w ON w.id=l.workspace_id WHERE l.issue_id=? AND w.id!=? AND w.archived=0)")
