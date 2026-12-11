@@ -17,8 +17,8 @@ members = [
     "crates/git-host",
     "crates/local-deployment",
     "crates/deployment",
+    "crates/sqlite-test-init",
 ]
-exclude = ["crates/sqlite-test-init"]
 
 [workspace.dependencies]
 tokio = { version = "1.0", features = ["full"] }
