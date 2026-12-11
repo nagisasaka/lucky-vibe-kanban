@@ -136,11 +136,13 @@ pub(super) fn filesystem_type(file: &File) -> Result<libc::c_long> {
 }
 
 #[cfg(target_os = "linux")]
+pub(super) fn is_kernel_filesystem(kind: libc::c_long) -> bool {
+    matches!(kind, libc::PROC_SUPER_MAGIC | libc::SYSFS_MAGIC)
+}
+
+#[cfg(target_os = "linux")]
 fn kernel_filesystem(file: &File) -> Result<bool> {
-    Ok(matches!(
-        filesystem_type(file)?,
-        libc::PROC_SUPER_MAGIC | libc::SYSFS_MAGIC
-    ))
+    filesystem_type(file).map(is_kernel_filesystem)
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -319,6 +321,18 @@ pub(super) fn stamp(meta: &Metadata) -> Value {
     json!({"size":meta.len()})
 }
 
+pub(super) fn same_file(before: &Value, after: &Value) -> bool {
+    before["device"] == after["device"] && before["inode"] == after["inode"]
+}
+
+pub(super) fn unchanged_or_grew(before: &Value, after: &Value) -> bool {
+    before == after
+        || before["size"]
+            .as_u64()
+            .zip(after["size"].as_u64())
+            .is_some_and(|(old, new)| new > old)
+}
+
 fn number(args: &Value, key: &str, default: u64, max: u64) -> Result<u64> {
     let value = match args.get(key) {
         Some(value) => value
@@ -489,8 +503,7 @@ fn read_observed(root: &Path, args: Value, after_read: impl FnOnce()) -> Result<
         );
         preflight!(
             Category::Validation,
-            cursor["snapshot"]["device"] == before["device"]
-                && cursor["snapshot"]["inode"] == before["inode"],
+            same_file(&cursor["snapshot"], &before),
             "file_rotated: restart reading"
         );
         offset = cursor["offset"].as_u64().context("invalid cursor offset")?;
@@ -509,7 +522,7 @@ fn read_observed(root: &Path, args: Value, after_read: impl FnOnce()) -> Result<
         );
         preflight!(
             Category::Conflict,
-            size != old_size || cursor["snapshot"] == before,
+            unchanged_or_grew(&cursor["snapshot"], &before),
             "file_changed: same-size rewrite; restart reading"
         );
     }

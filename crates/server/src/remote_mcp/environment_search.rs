@@ -8,11 +8,12 @@ mod linux {
         ffi::{OsStr, OsString},
         fs::File,
         io::{BufRead, BufReader, Read, Seek, SeekFrom, Take},
-        os::unix::ffi::OsStrExt,
-        path::{Component, Path, PathBuf},
+        os::unix::ffi::{OsStrExt, OsStringExt},
+        path::{Path, PathBuf},
     };
 
     use anyhow::Result;
+    use base64::{Engine, engine::general_purpose::STANDARD};
     use git::repository_read::{
         Filter, OUTPUT, Output, Page, PathMatcher, Syntax, grep_excerpt, grep_matches_from,
         grep_regex,
@@ -52,16 +53,10 @@ mod linux {
     struct Cursor {
         version: u8,
         query: String,
-        // An OS path may contain invalid UTF-8. Keep its exact bytes for ordering.
-        path: Vec<u8>,
+        // Base64 preserves the exact OS path bytes, including invalid UTF-8.
+        path: String,
         exclusions: usize,
         file: Option<FileCursor>,
-    }
-
-    #[derive(Serialize, Deserialize)]
-    struct EncodedCursor {
-        position: Cursor,
-        checksum: String,
     }
 
     #[derive(Serialize, Deserialize)]
@@ -99,27 +94,20 @@ mod linux {
         )
     }
 
-    impl EncodedCursor {
-        fn decode(cursor: &str, query: &str) -> Result<Cursor> {
-            let Self { position, checksum } =
+    impl Cursor {
+        fn decode(cursor: &str, query: &str) -> Result<(Self, PathBuf)> {
+            let position: Self =
                 serde_json::from_str(cursor).map_err(|_| validation("Invalid search cursor"))?;
             preflight!(
                 Category::Validation,
-                position.version == 1
-                    && position.query == query
-                    && checksum == digest(&position)?
-                    && !position.path.contains(&0)
-                    && Path::new(OsStr::from_bytes(&position.path))
-                        .components()
-                        .all(|part| matches!(part, Component::Normal(_))),
+                position.version == 2 && position.query == query,
                 "Search cursor does not match this request"
             );
-            Ok(position)
-        }
-
-        fn encode(position: Cursor) -> Result<String> {
-            let checksum = digest(&position)?;
-            Ok(serde_json::to_string(&Self { position, checksum })?)
+            let bytes = STANDARD
+                .decode(&position.path)
+                .map_err(|_| validation("Invalid search path in cursor"))?;
+            // This path only guides traversal. Each returned entry still comes from a checked parent FD.
+            Ok((position, PathBuf::from(OsString::from_vec(bytes))))
         }
     }
 
@@ -162,22 +150,6 @@ mod linux {
         }
     }
 
-    #[derive(PartialEq, Eq)]
-    enum SearchFs {
-        Proc,
-        Sys,
-        Other(libc::c_long),
-    }
-
-    fn search_fs(file: &File) -> Result<SearchFs> {
-        let kind = fd::filesystem_type(file)?;
-        Ok(match kind {
-            libc::PROC_SUPER_MAGIC => SearchFs::Proc,
-            libc::SYSFS_MAGIC => SearchFs::Sys,
-            _ => SearchFs::Other(kind),
-        })
-    }
-
     struct Directory {
         file: File,
         path: PathBuf,
@@ -200,6 +172,7 @@ mod linux {
     }
 
     enum Entry {
+        Directory(Directory),
         File(File),
         Excluded(&'static str),
     }
@@ -207,45 +180,57 @@ mod linux {
     struct Walk<'a> {
         directories: Vec<Directory>,
         start: &'a Path,
-        start_fs: SearchFs,
+        start_fs: libc::c_long,
         filter: PathMatcher<'a>,
     }
 
     impl Walk<'_> {
         fn inspect(&self, parent: &File, name: &OsStr, path: &Path) -> Result<Option<Entry>> {
-            let Some(text) = path.to_str() else {
-                return Ok(Some(Entry::Excluded("non_utf8_name")));
-            };
-            let visit_directory = self.filter.may_descend(text);
-            let match_file = self.filter.matches(text);
+            // Only the filter sees the lossy spelling. Open and report the actual entry.
+            let text = path.to_string_lossy();
+            let visit_directory = self.filter.may_descend(&text);
+            let match_file = self.filter.matches(&text);
             if !visit_directory && !match_file {
                 return Ok(None);
             }
             let file = fd::inspect_at(parent, name)?;
-            let metadata = file.metadata().map_err(fd::io_error)?;
-            if metadata.is_dir() {
-                if !visit_directory {
-                    return Ok(None);
-                }
-            } else if !match_file {
+            let kind = file.metadata().map_err(fd::io_error)?.file_type();
+            if !(if kind.is_dir() {
+                visit_directory
+            } else {
+                match_file
+            }) {
                 return Ok(None);
-            } else if !metadata.is_file() {
-                let status = if metadata.is_symlink() {
+            }
+            let invalid_name = matches!(text, std::borrow::Cow::Owned(_));
+            if !kind.is_dir() && !kind.is_file() {
+                let status = if invalid_name {
+                    "non_utf8_name"
+                } else if kind.is_symlink() {
                     "symlink_rejected"
                 } else {
                     "special_rejected"
                 };
                 return Ok(Some(Entry::Excluded(status)));
             }
-            let kind = search_fs(&file)?;
-            let skip = match self.start_fs {
-                SearchFs::Other(_) => {
-                    matches!(kind, SearchFs::Proc | SearchFs::Sys)
-                        || (self.start == Path::new("/") && matches!(text, "proc" | "sys"))
-                }
-                _ => kind != self.start_fs,
+            let child_fs = fd::filesystem_type(&file)?;
+            let skip = if fd::is_kernel_filesystem(self.start_fs) {
+                child_fs != self.start_fs
+            } else {
+                fd::is_kernel_filesystem(child_fs)
+                    || (self.start == Path::new("/")
+                        && (path == Path::new("proc") || path == Path::new("sys")))
             };
-            Ok((!skip).then_some(Entry::File(file)))
+            if skip {
+                return Ok(None);
+            }
+            Ok(Some(if invalid_name {
+                Entry::Excluded("non_utf8_name")
+            } else if kind.is_dir() {
+                Entry::Directory(Directory::new(file, path.to_owned())?)
+            } else {
+                Entry::File(file)
+            }))
         }
 
         fn next(&mut self, resume: Option<&Path>) -> Option<(PathBuf, Entry)> {
@@ -261,26 +246,11 @@ mod linux {
                     continue;
                 }
                 let parent = self.directories.last().unwrap();
-                let entry = match self.inspect(&parent.file, &name, &path) {
-                    Ok(Some(entry)) => entry,
-                    Ok(None) => continue,
-                    Err(_) => Entry::Excluded("unreadable"),
-                };
-                if let Entry::File(file) = entry {
-                    match file.metadata().map(|meta| meta.is_dir()) {
-                        Ok(false) => return Some((path, Entry::File(file))),
-                        Ok(true) => {
-                            match fd::reopen(&file)
-                                .and_then(|dir| Directory::new(dir, path.clone()))
-                            {
-                                Ok(directory) => self.directories.push(directory),
-                                Err(_) => return Some((path, Entry::Excluded("unreadable"))),
-                            }
-                        }
-                        Err(_) => return Some((path, Entry::Excluded("unreadable"))),
-                    }
-                } else {
-                    return Some((path, entry));
+                match self.inspect(&parent.file, &name, &path) {
+                    Ok(Some(Entry::Directory(directory))) => self.directories.push(directory),
+                    Ok(Some(entry)) => return Some((path, entry)),
+                    Ok(None) => {}
+                    Err(_) => return Some((path, Entry::Excluded("unreadable"))),
                 }
             }
             None
@@ -346,10 +316,10 @@ mod linux {
         })?;
         let directory = fd::open(root, relative, true)?;
         let start = root.join(relative);
-        let start_fs = search_fs(&directory)?;
+        let start_fs = fd::filesystem_type(&directory)?;
         preflight!(
             Category::Validation,
-            !grep || matches!(start_fs, SearchFs::Other(_)),
+            !grep || !fd::is_kernel_filesystem(start_fs),
             "recursive grep is unsupported on procfs and sysfs"
         );
         let stat = fd::stamp(&directory.metadata().map_err(fd::io_error)?);
@@ -362,14 +332,16 @@ mod linux {
         let mut resume = options
             .cursor
             .as_deref()
-            .map(|value| EncodedCursor::decode(value, &query))
+            .map(|value| Cursor::decode(value, &query))
             .transpose()?;
         let mut results = Results {
             page: Page::default(),
             limit,
             items: Vec::new(),
             exclusions: Vec::new(),
-            exclusions_total: resume.as_ref().map_or(0, |position| position.exclusions),
+            exclusions_total: resume
+                .as_ref()
+                .map_or(0, |(position, _)| position.exclusions),
             stop_reason: None,
         };
         let mut walk = Walk {
@@ -379,20 +351,17 @@ mod linux {
             filter,
         };
         let mut next_cursor = None;
-        while let Some((path, entry)) = walk.next(
-            resume
-                .as_ref()
-                .map(|position| Path::new(OsStr::from_bytes(&position.path))),
-        ) {
-            if let Some(position) = &resume {
+        while let Some((path, entry)) = walk.next(resume.as_ref().map(|(_, path)| path.as_path())) {
+            if let Some((_, position)) = &resume {
                 preflight!(
                     Category::Conflict,
-                    path.as_os_str().as_bytes() == position.path,
+                    path.as_os_str() == position.as_os_str(),
                     "filesystem search position changed; restart from the first page"
                 );
             }
-            let prior = resume.take().and_then(|position| position.file);
+            let prior = resume.take().and_then(|(position, _)| position.file);
             let pending = match (entry, &pattern) {
+                (Entry::Directory(_), _) => unreachable!("walk consumes directories"),
                 (Entry::Excluded(status), _) => {
                     if prior.is_some() {
                         return Err(changed());
@@ -401,31 +370,7 @@ mod linux {
                     None
                 }
                 (Entry::File(file), Some(pattern)) => {
-                    let path_str = path.to_str().unwrap();
-                    let start_item = results.items.len();
-                    let budget = results.page.clone();
-                    let continuing = prior.is_some();
-                    match fd::reopen(&file)
-                        .and_then(|file| grep_file(file, path_str, pattern, prior, &mut results))
-                    {
-                        Ok(next) => next,
-                        Err(error) => {
-                            if continuing {
-                                return Err(changed());
-                            }
-                            if error
-                                .downcast_ref::<Diagnostic>()
-                                .is_some_and(|error| error.category == Category::Conflict)
-                            {
-                                return Err(error);
-                            }
-                            results.items.truncate(start_item);
-                            results.page = budget;
-                            results.stop_reason = None;
-                            results.exclude(&path, "unreadable");
-                            None
-                        }
-                    }
+                    grep_file(file, &path, pattern, prior, &mut results)?
                 }
                 (Entry::File(_), None) => {
                     results.push_item(json!({"path":path}));
@@ -433,10 +378,10 @@ mod linux {
                 }
             };
             if results.stop_reason.is_some() {
-                next_cursor = Some(EncodedCursor::encode(Cursor {
-                    version: 1,
+                next_cursor = Some(serde_json::to_string(&Cursor {
+                    version: 2,
                     query,
-                    path: path.as_os_str().as_bytes().to_vec(),
+                    path: STANDARD.encode(path.as_os_str().as_bytes()),
                     exclusions: results.exclusions_total,
                     file: pending,
                 })?);
@@ -458,27 +403,9 @@ mod linux {
         }))
     }
 
-    fn compatible(before: &Value, after: &Value) -> bool {
-        before["device"] == after["device"]
-            && before["inode"] == after["inode"]
-            && (before == after || after["size"].as_u64() > before["size"].as_u64())
-    }
-
     struct Line {
         offset: u64,
-        bytes: Vec<u8>,
-    }
-
-    impl Line {
-        fn text(&self) -> std::borrow::Cow<'_, str> {
-            String::from_utf8_lossy(&self.bytes)
-        }
-
-        fn excerpt(&self) -> (String, bool) {
-            let text = self.text();
-            let (prefix, truncated) = grep_excerpt(&text, 512);
-            (prefix.to_owned(), truncated)
-        }
+        text: String,
     }
 
     struct Lines<'a> {
@@ -500,7 +427,6 @@ mod linux {
             }
             self.offset += read as u64;
             self.binary |= bytes.contains(&0);
-            self.invalid_utf8 |= std::str::from_utf8(bytes).is_err();
             // Match str::lines, which drops CR only as part of CRLF.
             if bytes.pop_if(|last| *last == b'\n').is_some() {
                 bytes.pop_if(|last| *last == b'\r');
@@ -510,7 +436,26 @@ mod linux {
 
         fn next(&mut self, mut bytes: Vec<u8>) -> Result<Option<Line>> {
             let offset = self.offset;
-            Ok(self.line(&mut bytes)?.then_some(Line { offset, bytes }))
+            if !self.line(&mut bytes)? || self.binary {
+                return Ok(None);
+            }
+            // Reuse the allocation for valid lines. Only malformed text needs a replacement buffer.
+            let text = match String::from_utf8(bytes) {
+                Ok(text) => text,
+                Err(error) => {
+                    self.invalid_utf8 = true;
+                    String::from_utf8_lossy(error.as_bytes()).into_owned()
+                }
+            };
+            Ok(Some(Line { offset, text }))
+        }
+
+        fn classify_remaining(&mut self) -> Result<()> {
+            let mut bytes = Vec::new();
+            while !self.binary && self.line(&mut bytes)? {
+                self.invalid_utf8 |= std::str::from_utf8(&bytes).is_err();
+            }
+            Ok(())
         }
     }
 
@@ -541,114 +486,145 @@ mod linux {
                 break;
             }
         }
-        let mut seeking = resume.is_some();
+        let mut resume = resume;
         while let Some(line) = ahead.pop_front() {
             if lines.binary {
                 break;
             }
-            let text = line.text();
-            let mut local = 0;
-            if seeking {
-                let position = resume.unwrap();
-                if line_number < position.line {
-                    let (prefix, cut) = line.excerpt();
-                    previous.push_back((line.offset, prefix, cut));
-                    line_number += 1;
-                    if let Some(next) = lines.next(line.bytes)? {
-                        ahead.push_back(next);
-                    }
-                    continue;
-                }
-                local = position.byte_in_text;
-                if line.offset != position.offset
-                    || !text.is_char_boundary(local)
-                    || grep
-                        .regex
-                        .find_at(&text, local)
-                        .is_none_or(|found| found.start() != local)
-                {
+            let text = line.text.as_str();
+            let mut excerpt = None;
+            if resume.is_none_or(|position| line_number >= position.line) {
+                let position = resume.take();
+                let local = position.map_or(0, |position| position.byte_in_text);
+                if position.is_some_and(|position| {
+                    line.offset != position.offset || !text.is_char_boundary(local)
+                }) {
                     return Err(changed());
                 }
-                seeking = false;
-            }
-
-            let mut context = None;
-            let mut last_end = 0;
-            let mut last_end_column = 1;
-            for hit in grep_matches_from(&grep.regex, &text, local) {
-                let stop = MatchPosition {
-                    offset: line.offset,
-                    line: line_number,
-                    byte_in_text: hit.start(),
-                    context_offset: previous.front().map_or(line.offset, |item| item.0),
-                };
-                if results.items.len() >= results.limit {
-                    results.stop_reason = Some("item_limit");
-                    return Ok(Some(stop));
+                let mut hits = grep_matches_from(&grep.regex, text, local).peekable();
+                if position.is_some() && hits.peek().is_none_or(|found| found.start() != local) {
+                    return Err(changed());
                 }
-                let column = last_end_column + text[last_end..hit.start()].chars().count();
-                let end_column = column + hit.as_str().chars().count();
-                last_end = hit.end();
-                last_end_column = end_column;
-                let (matched, matched_truncated) = grep_excerpt(hit.as_str(), 1024);
-                let (context, truncated) = context.get_or_insert_with(|| {
-                    let (prefix, cut) = line.excerpt();
-                    let mut truncated = cut;
-                    let mut context = Vec::with_capacity(previous.len() + ahead.len() + 1);
-                    for (_, prefix, cut) in &previous {
-                        context.push(prefix.clone());
-                        truncated |= *cut;
-                    }
-                    context.push(prefix);
-                    for following in &ahead {
-                        let (prefix, cut) = following.excerpt();
+                let mut context = None;
+                let mut last_end = 0;
+                let mut last_end_column = 1;
+                for hit in hits {
+                    let column = last_end_column + text[last_end..hit.start()].chars().count();
+                    let end_column = column + hit.as_str().chars().count();
+                    last_end = hit.end();
+                    last_end_column = end_column;
+                    let (matched, matched_truncated) = grep_excerpt(hit.as_str(), 1024);
+                    let (context, truncated) = context.get_or_insert_with(|| {
+                        let (prefix, mut truncated) =
+                            *excerpt.get_or_insert_with(|| grep_excerpt(text, 512));
+                        let mut context = Vec::with_capacity(previous.len() + ahead.len() + 1);
+                        for (_, prefix, cut) in &previous {
+                            context.push(prefix.as_str());
+                            truncated |= *cut;
+                        }
                         context.push(prefix);
-                        truncated |= cut;
+                        for following in &ahead {
+                            let (prefix, cut) = grep_excerpt(&following.text, 512);
+                            context.push(prefix);
+                            truncated |= cut;
+                        }
+                        (context, truncated)
+                    });
+                    let item = json!({
+                        "path":path, "line":line_number, "column":column,
+                        "end_column_exclusive":end_column,"matched":matched,
+                        "matched_truncated":matched_truncated,"context":context,
+                        "context_start_line":line_number-previous.len() as u64,
+                        "context_truncated":truncated,"invalid_utf8":false
+                    });
+                    if !results.push_item(item) {
+                        return Ok(Some(MatchPosition {
+                            offset: line.offset,
+                            line: line_number,
+                            byte_in_text: hit.start(),
+                            context_offset: previous.front().map_or(line.offset, |item| item.0),
+                        }));
                     }
-                    (context, truncated)
-                });
-                let item = json!({
-                    "path":path, "line":line_number, "column":column,
-                    "end_column_exclusive":end_column,"matched":matched,
-                    "matched_truncated":matched_truncated,"context":context,
-                    "context_start_line":line_number-previous.len() as u64,
-                    "context_truncated":truncated,"invalid_utf8":false
-                });
-                if !results.push_item(item) {
-                    return Ok(Some(stop));
                 }
             }
             if grep.context > 0 {
                 if previous.len() == grep.context {
                     previous.pop_front();
                 }
-                let (prefix, cut) = line.excerpt();
-                previous.push_back((line.offset, prefix, cut));
+                let (prefix, cut) = excerpt.unwrap_or_else(|| grep_excerpt(text, 512));
+                previous.push_back((line.offset, prefix.to_owned(), cut));
             }
             line_number += 1;
-            if let Some(next) = lines.next(line.bytes)? {
+            if let Some(next) = lines.next(line.text.into_bytes())? {
                 ahead.push_back(next);
             }
         }
-        if seeking && !lines.binary {
+        if resume.is_some() && !lines.binary {
             return Err(changed());
         }
         Ok(None)
     }
 
     fn grep_file(
+        fd: File,
+        path: &Path,
+        grep: &Grep,
+        prior: Option<FileCursor>,
+        results: &mut Results,
+    ) -> Result<Option<FileCursor>> {
+        let start_item = results.items.len();
+        let budget = results.page.clone();
+        let continuing = prior.is_some();
+        let (reason, pending) = match fd::reopen(&fd).and_then(|file| {
+            scan_file(
+                file,
+                path.to_str().unwrap(),
+                grep,
+                prior,
+                results,
+                start_item,
+            )
+        }) {
+            Ok(Some(file)) if matches!(file.next, FilePosition::Binary) => ("binary", Some(file)),
+            Ok(next) => return Ok(next),
+            Err(_) if continuing => return Err(changed()),
+            Err(error)
+                if error
+                    .downcast_ref::<Diagnostic>()
+                    .is_some_and(|e| e.category == Category::Conflict) =>
+            {
+                return Err(error);
+            }
+            Err(_) => ("unreadable", None),
+        };
+        // Every provisional match from this file is discarded on binary or I/O failure.
+        results.items.truncate(start_item);
+        results.page = budget;
+        results.stop_reason = None;
+        Ok(if results.exclude(path, reason) {
+            None
+        } else {
+            pending
+        })
+    }
+
+    fn scan_file(
         mut file: File,
         path: &str,
         grep: &Grep,
         prior: Option<FileCursor>,
         results: &mut Results,
+        start_item: usize,
     ) -> Result<Option<FileCursor>> {
         let before = fd::stamp(&file.metadata().map_err(fd::io_error)?);
         let current_size = before["size"].as_u64().unwrap();
         let (size, end_anchor, mut invalid_utf8, next) = match prior {
             Some(prior) => {
-                if prior.size > current_size
-                    || !compatible(&prior.observed, &before)
+                if prior.observed["size"]
+                    .as_u64()
+                    .is_none_or(|size| prior.size > size)
+                    || !fd::same_file(&prior.observed, &before)
+                    || !fd::unchanged_or_grew(&prior.observed, &before)
                     || fd::anchor(&mut file, prior.size)? != prior.end_anchor
                 {
                     return Err(changed());
@@ -672,7 +648,6 @@ mod linux {
         let mut binary = false;
         let initial = next.is_none();
         let known_binary = matches!(next, Some(FilePosition::Binary));
-        let checkpoint = (results.page.clone(), results.items.len());
         match next {
             Some(FilePosition::Aggregate(count))
                 if !matches!(grep.output, Output::Content) && count > 0 =>
@@ -691,15 +666,6 @@ mod linux {
                                 == (position.line <= grep.context as u64 + 1)
                             && fd::anchor(&mut file, position.offset)? == anchor =>
                     {
-                        if position.context_offset > 0 {
-                            file.seek(SeekFrom::Start(position.context_offset - 1))
-                                .map_err(fd::io_error)?;
-                            let mut before = [0];
-                            file.read_exact(&mut before).map_err(fd::io_error)?;
-                            if before[0] != b'\n' {
-                                return Err(changed());
-                            }
-                        }
                         Some(position)
                     }
                     None => None,
@@ -708,7 +674,15 @@ mod linux {
                 let start = resume
                     .as_ref()
                     .map_or(0, |position| position.context_offset);
-                file.seek(SeekFrom::Start(start)).map_err(fd::io_error)?;
+                file.seek(SeekFrom::Start(start.saturating_sub(1)))
+                    .map_err(fd::io_error)?;
+                if start > 0 {
+                    let mut before = [0];
+                    file.read_exact(&mut before).map_err(fd::io_error)?;
+                    if before[0] != b'\n' {
+                        return Err(changed());
+                    }
+                }
                 let mut lines = Lines {
                     reader: BufReader::new((&mut file).take(size - start)),
                     offset: start,
@@ -721,25 +695,21 @@ mod linux {
                     }
                     Output::Count | Output::Files => {
                         let mut bytes = Vec::new();
-                        while lines.line(&mut bytes)? && !lines.binary {
+                        while let Some(line) = lines.next(bytes)? {
                             if matches!(grep.output, Output::Count) {
-                                aggregate += grep
-                                    .regex
-                                    .find_iter(&String::from_utf8_lossy(&bytes))
-                                    .count() as u64;
-                            } else if aggregate == 0
-                                && grep.regex.is_match(&String::from_utf8_lossy(&bytes))
-                            {
+                                aggregate += grep.regex.find_iter(&line.text).count() as u64;
+                            } else if grep.regex.is_match(&line.text) {
                                 aggregate = 1;
+                                lines.classify_remaining()?;
+                                break;
                             }
+                            bytes = line.text.into_bytes();
                         }
                     }
                 }
-                // The first page classifies the entire fixed extent, even
-                // when its unreturned matches already establish a next page.
+                // Classify the fixed extent before committing any first-page matches.
                 if initial && content.is_some() {
-                    let mut bytes = Vec::new();
-                    while !lines.binary && lines.line(&mut bytes)? {}
+                    lines.classify_remaining()?;
                 }
                 invalid_utf8 |= lines.invalid_utf8;
                 binary = lines.binary;
@@ -749,17 +719,14 @@ mod linux {
             return Err(changed());
         }
         let observed = fd::stamp(&file.metadata().map_err(fd::io_error)?);
-        if !compatible(&before, &observed) {
+        if !fd::same_file(&before, &observed) || !fd::unchanged_or_grew(&before, &observed) {
             return Err(changed());
         }
         let next = if binary {
             if !initial && !known_binary {
                 return Err(changed());
             }
-            results.page = checkpoint.0;
-            results.items.truncate(checkpoint.1);
-            results.stop_reason = None;
-            (!results.exclude(Path::new(path), "binary")).then_some(FilePosition::Binary)
+            Some(FilePosition::Binary)
         } else if let Some(position) = content {
             Some(FilePosition::Match {
                 anchor: fd::anchor(&mut file, position.offset)?,
@@ -774,8 +741,8 @@ mod linux {
         } else {
             None
         };
-        if invalid_utf8 {
-            for item in &mut results.items[checkpoint.1..] {
+        if invalid_utf8 && !binary {
+            for item in &mut results.items[start_item..] {
                 item["invalid_utf8"] = json!(true);
             }
         }
@@ -924,6 +891,112 @@ mod tests {
     }
 
     #[test]
+    fn non_utf8_names_only_count_as_exclusions_when_in_scope() {
+        use std::ffi::OsStr;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("logs")).unwrap();
+        fs::create_dir(root.join(OsStr::from_bytes(b"outside\xff"))).unwrap();
+        fs::write(root.join("logs/hit.log"), "hit").unwrap();
+        fs::write(root.join(OsStr::from_bytes(b"logs/ignored\xff.bin")), "hit").unwrap();
+        for i in 0..330 {
+            let mut name = format!("{i:04}-{}", "x".repeat(222)).into_bytes();
+            name.extend_from_slice(b"\xff");
+            fs::write(root.join(OsStr::from_bytes(&name)), "").unwrap();
+        }
+        let filter = json!({"directory_prefix":"logs","glob":"**/*.log","filename_contains":"hit"});
+        for (is_grep, mut args) in [(false, json!({})), (true, grep("hit", "files"))] {
+            args["filter"] = filter.clone();
+            args["limit"] = json!(1);
+            let result = search(root, "", is_grep, args).unwrap();
+            assert_eq!(result["items"][0]["path"], "logs/hit.log");
+            assert_eq!(result["search_complete"], true);
+            assert_eq!(result["exclusions_total"], 0);
+            assert!(result["next_cursor"].is_null());
+        }
+
+        fs::write(root.join(OsStr::from_bytes(b"logs/hit\xff.log")), "hit").unwrap();
+        let (items, exclusions, _) = all_pages(root, false, json!({"filter":filter,"limit":1}));
+        assert_eq!(items, [json!({"path":"logs/hit.log"})]);
+        assert_eq!(exclusions.len(), 1);
+        assert_eq!(exclusions[0]["status"], "non_utf8_name");
+        assert!(
+            exclusions[0]["path"]
+                .as_str()
+                .unwrap()
+                .contains("hit\\xFF.log")
+        );
+
+        // A page can stop on an exclusion whose raw path contains invalid UTF-8.
+        let args = json!({});
+        let first = search(root, "", false, args.clone()).unwrap();
+        assert_eq!(first["stop_reason"], "output_byte_limit");
+        let (_, exclusions, _) = all_pages(root, false, args);
+        assert_eq!(exclusions.len(), 333);
+        assert_eq!(
+            exclusions
+                .iter()
+                .filter_map(|item| item["path"].as_str())
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            333
+        );
+    }
+
+    #[tokio::test]
+    async fn long_paths_continue_across_http_result_pages() {
+        let root = tempfile::tempdir().unwrap();
+        let relative = std::iter::repeat_n("d".repeat(242), 15)
+            .collect::<Vec<_>>()
+            .join("/");
+        let directory = root.path().join(relative);
+        fs::create_dir_all(&directory).unwrap();
+        for n in 0..20 {
+            fs::write(
+                directory.join(format!("{n:03}-{}{}", "\"".repeat(200), "x".repeat(17))),
+                "hit",
+            )
+            .unwrap();
+        }
+
+        let (mut remote, auth, provider) = runtime_fixture().await;
+        remote.environment = Some(Arc::new(Environment::new(settings(root.path())).unwrap()));
+        let http = serve(remote, auth).await;
+        for (action, mut args) in [("glob", json!({})), ("grep", grep("hit", "content"))] {
+            args["path"] = json!(root.path());
+            args["action"] = json!(action);
+            let mut paths = Vec::new();
+            for page_index in 0..2 {
+                let page = http.value("query_filesystem", args.clone()).await;
+                paths.extend(
+                    page["items"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|item| item["path"].as_str().unwrap().to_owned()),
+                );
+                if page_index == 0 {
+                    assert_eq!(page["stop_reason"], "output_byte_limit");
+                    assert!(page["next_cursor"].is_string());
+                    eprintln!(
+                        "long-path {action}: {} bytes with {}-byte cursor",
+                        page.to_string().len(),
+                        page["next_cursor"].as_str().unwrap().len()
+                    );
+                    args["cursor"] = page["next_cursor"].clone();
+                } else {
+                    assert_eq!(page["search_complete"], true);
+                }
+            }
+            assert_eq!(paths.len(), 20);
+            assert!(paths.iter().all(|path| path.len() == 3866));
+            assert!(paths.windows(2).all(|pair| pair[0] < pair[1]));
+        }
+        provider.abort();
+    }
+
+    #[test]
     fn large_lines_keep_regex_unicode_context_and_empty_matches_across_pages() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("large.log");
@@ -994,7 +1067,7 @@ mod tests {
         let args = json!({"query":"hit","syntax":"literal","case_sensitive":false,"output":"content","limit":1});
         let first = search(root, "", true, args.clone()).unwrap();
         assert_eq!(first["stop_reason"], "output_byte_limit");
-        assert!(first.to_string().len() <= 64 * 1024);
+        assert!(first["exclusions"].to_string().len() <= 64 * 1024);
         let (hits, excluded, _) = all_pages(root, true, args);
         assert_eq!(excluded.len(), 331);
         assert!(excluded.iter().all(|item| item["status"] == "binary"));
@@ -1039,7 +1112,7 @@ mod tests {
             true
         );
         let mut corrupted: Value = serde_json::from_str(next["cursor"].as_str().unwrap()).unwrap();
-        corrupted["position"]["file"]["next"]["match"]["position"]["offset"] = json!(99);
+        corrupted["file"]["next"]["match"]["position"]["offset"] = json!(99);
         next["cursor"] = json!(corrupted.to_string());
         assert_eq!(
             http.call("runtime", "query_filesystem", next.clone()).await["isError"],
@@ -1083,6 +1156,26 @@ mod tests {
         )
         .unwrap();
         assert_eq!(glob["items"], json!([{"path":"version"}]));
+        if Path::new("/proc/bus/pci/devices").is_file() {
+            let proc_bus = search(
+                Path::new("/"),
+                "proc",
+                false,
+                json!({"filter":{"directory_prefix":"bus/pci","glob":"bus/pci/devices"}}),
+            )
+            .unwrap();
+            assert_eq!(proc_bus["items"], json!([{"path":"bus/pci/devices"}]));
+        }
+        if Path::new("/sys/fs/cgroup/cgroup.controllers").is_file() {
+            let cgroup = search(
+                Path::new("/"),
+                "sys",
+                false,
+                json!({"filter":{"directory_prefix":"fs/cgroup","glob":"fs/cgroup/cgroup.controllers"}}),
+            ).unwrap();
+            assert_eq!(cgroup["items"], json!([]));
+            assert_eq!(cgroup["exclusions"], json!([]));
+        }
         // Test the traversal rule from / without scanning unrelated live trees.
         let proc_filter = json!({"filter":{"directory_prefix":"proc","glob":"proc/version"}});
         let glob = search(Path::new("/"), "", false, proc_filter).unwrap();
