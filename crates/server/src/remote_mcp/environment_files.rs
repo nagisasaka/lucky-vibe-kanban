@@ -1,6 +1,14 @@
-//! Bounded, non-following runtime file access. The caller authorizes the root.
-//! Symlinks (including in-root links) are rejected. Mounts under the root are
-//! included: administrators must account for bind mounts when granting roots.
+//! Non-following runtime file access. The caller authorizes the root.
+//! Reads can cross mounts. Recursive removal stays on the explicit target's mount.
+#[cfg(target_os = "linux")]
+use std::{
+    ffi::{CStr, CString, OsStr, OsString},
+    os::{
+        fd::{AsRawFd, FromRawFd},
+        unix::{ffi::OsStrExt, fs::OpenOptionsExt},
+    },
+    path::PathBuf,
+};
 use std::{
     fs::{self, File, Metadata},
     io::{Read, Seek, SeekFrom},
@@ -15,7 +23,7 @@ use utils::mcp_error::Category;
 
 use super::environment::preflight;
 
-fn io_error(error: std::io::Error) -> anyhow::Error {
+pub(super) fn io_error(error: std::io::Error) -> anyhow::Error {
     use std::io::ErrorKind;
     let message: &'static str = match error.kind() {
         ErrorKind::NotFound => "runtime_file_not_found",
@@ -55,20 +63,95 @@ fn validate(args: &Value, keys: &[&str]) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OpenPolicy {
+    Filesystem,
+    ProcessCwd,
+    WorkspaceUpload,
+}
+
 #[cfg(target_os = "linux")]
-fn open_with_policy(
-    root: &Path,
-    path: &str,
-    directory: bool,
-    workspace_upload: bool,
-) -> Result<File> {
-    use std::{
-        ffi::CString,
-        os::{
-            fd::{AsRawFd, FromRawFd},
-            unix::{ffi::OsStrExt, fs::OpenOptionsExt},
-        },
+fn fd_path(file: &File) -> PathBuf {
+    PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
+}
+
+#[cfg(target_os = "linux")]
+fn open_at(parent: &File, name: &OsStr, flags: libc::c_int) -> Result<File> {
+    let name = CString::new(name.as_bytes()).context("runtime path contains NUL")?;
+    let fd = unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), flags | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return Err(io_error(std::io::Error::last_os_error()));
+    }
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+#[cfg(target_os = "linux")]
+fn open_at2(parent: &File, name: &CStr, flags: libc::c_int, resolve: u64) -> std::io::Result<File> {
+    let mut how: libc::open_how = unsafe { std::mem::zeroed() };
+    how.flags = (flags | libc::O_CLOEXEC) as u64;
+    how.resolve = resolve;
+    let fd = unsafe {
+        libc::syscall(
+            libc::SYS_openat2,
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            &how,
+            std::mem::size_of_val(&how),
+        )
     };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(unsafe { File::from_raw_fd(fd as i32) })
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn inspect_at(parent: &File, name: &OsStr) -> Result<File> {
+    open_at(parent, name, libc::O_PATH | libc::O_NOFOLLOW)
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn reopen(file: &File) -> Result<File> {
+    // Reopen the pinned inode after checking its type.
+    File::open(fd_path(file)).map_err(io_error)
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn directory_entries(dir: &File) -> Result<fs::ReadDir> {
+    fs::read_dir(fd_path(dir)).map_err(io_error)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn directory_entries(_dir: &File) -> Result<fs::ReadDir> {
+    anyhow::bail!("runtime file access requires Linux")
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn filesystem_type(file: &File) -> Result<libc::c_long> {
+    let mut filesystem = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    if unsafe { libc::fstatfs(file.as_raw_fd(), filesystem.as_mut_ptr()) } != 0 {
+        return Err(io_error(std::io::Error::last_os_error()));
+    }
+    Ok(unsafe { filesystem.assume_init() }.f_type)
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn is_kernel_filesystem(kind: libc::c_long) -> bool {
+    matches!(kind, libc::PROC_SUPER_MAGIC | libc::SYSFS_MAGIC)
+}
+
+#[cfg(target_os = "linux")]
+fn kernel_filesystem(file: &File) -> Result<bool> {
+    filesystem_type(file).map(is_kernel_filesystem)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn kernel_filesystem(_file: &File) -> Result<bool> {
+    anyhow::bail!("runtime file access requires Linux")
+}
+
+#[cfg(target_os = "linux")]
+fn open_with_policy(root: &Path, path: &str, directory: bool, policy: OpenPolicy) -> Result<File> {
     preflight!(
         Category::Validation,
         !Path::new(path).is_absolute(),
@@ -99,6 +182,7 @@ fn open_with_policy(
             .all(|part| matches!(part, Component::Normal(_))),
         "runtime root must be canonical"
     );
+    let workspace_upload = policy == OpenPolicy::WorkspaceUpload;
     let root_len = root_parts.len();
     let parts: Vec<_> = if workspace_upload {
         root_parts
@@ -113,11 +197,8 @@ fn open_with_policy(
         .open("/")
         .map_err(io_error)?;
     for (index, part) in parts.iter().enumerate() {
-        let name = CString::new(part.as_os_str().as_bytes())
-            .map_err(|_| anyhow::anyhow!("runtime path contains NUL"))?;
         let dir = index < root_len || index + 1 < parts.len() || directory;
         let flags = libc::O_NOFOLLOW
-            | libc::O_CLOEXEC
             | if dir {
                 libc::O_RDONLY | libc::O_DIRECTORY
             } else {
@@ -125,49 +206,33 @@ fn open_with_policy(
             };
         // Each component is opened relative to a pinned parent. Renaming a
         // component or swapping it for a symlink cannot redirect this walk.
-        let fd = unsafe { libc::openat(file.as_raw_fd(), name.as_ptr(), flags) };
-        if fd < 0 {
-            return Err(io_error(std::io::Error::last_os_error()));
-        }
-        file = unsafe { File::from_raw_fd(fd) };
+        file = open_at(&file, part.as_os_str(), flags)?;
     }
     if workspace_upload {
         let name = CString::new(path).context("Workspace path contains NUL")?;
-        let mut how: libc::open_how = unsafe { std::mem::zeroed() };
-        how.flags = (libc::O_PATH | libc::O_CLOEXEC) as u64;
-        how.resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_XDEV;
         // Resolve the whole relative path beneath the pinned root, including
         // across concurrent renames. Bind mounts can alias excluded trees.
-        let fd = unsafe {
-            libc::syscall(
-                libc::SYS_openat2,
-                file.as_raw_fd(),
-                name.as_ptr(),
-                &how,
-                std::mem::size_of_val(&how),
-            )
-        };
-        if fd < 0 {
-            let error = std::io::Error::last_os_error();
+        file = open_at2(
+            &file,
+            &name,
+            libc::O_PATH,
+            libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_XDEV,
+        )
+        .map_err(|error| {
             if matches!(error.raw_os_error(), Some(libc::EXDEV) | Some(libc::EAGAIN)) {
-                return Err(super::errors::rejection_with_message(
+                super::errors::rejection_with_message(
                     Category::Permission,
                     "Workspace path crosses a mount or changed during resolution",
-                ));
+                )
+            } else {
+                io_error(error)
             }
-            return Err(io_error(error));
-        }
-        file = unsafe { File::from_raw_fd(fd as i32) };
+        })?;
     }
     let metadata = file.metadata().map_err(io_error)?;
-    let mut filesystem = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    if unsafe { libc::fstatfs(file.as_raw_fd(), filesystem.as_mut_ptr()) } != 0 {
-        return Err(io_error(std::io::Error::last_os_error()));
-    }
-    let filesystem = unsafe { filesystem.assume_init() };
     preflight!(
         Category::Validation,
-        filesystem.f_type != libc::PROC_SUPER_MAGIC && filesystem.f_type != libc::SYSFS_MAGIC,
+        policy == OpenPolicy::Filesystem || !kernel_filesystem(&file)?,
         "runtime_kernel_filesystem_denied"
     );
     preflight!(
@@ -197,7 +262,7 @@ fn open_with_policy(
     } else {
         // O_PATH allowed type inspection without opening a device/FIFO. Reopen
         // the pinned regular inode, never its potentially substituted pathname.
-        File::open(format!("/proc/self/fd/{}", file.as_raw_fd())).map_err(io_error)
+        reopen(&file)
     }
 }
 
@@ -206,17 +271,17 @@ fn open_with_policy(
     _root: &Path,
     _path: &str,
     _directory: bool,
-    _workspace_upload: bool,
+    _policy: OpenPolicy,
 ) -> Result<File> {
     anyhow::bail!("runtime file access requires Linux")
 }
 
-fn open(root: &Path, path: &str, directory: bool) -> Result<File> {
-    open_with_policy(root, path, directory, false)
+pub(super) fn open(root: &Path, path: &str, directory: bool) -> Result<File> {
+    open_with_policy(root, path, directory, OpenPolicy::Filesystem)
 }
 
 pub(super) fn read_workspace_upload(root: &Path, path: &str, limit: u64) -> Result<Vec<u8>> {
-    let file = open_with_policy(root, path, false, true)?;
+    let file = open_with_policy(root, path, false, OpenPolicy::WorkspaceUpload)?;
     let metadata = file.metadata().map_err(io_error)?;
     preflight!(
         Category::Validation,
@@ -243,17 +308,29 @@ pub(super) fn read_workspace_upload(root: &Path, path: &str, limit: u64) -> Resu
 }
 
 pub(super) fn open_directory(root: &Path, path: &str) -> Result<File> {
-    open(root, path, true)
+    open_with_policy(root, path, true, OpenPolicy::ProcessCwd)
 }
 
 #[cfg(target_os = "linux")]
-fn stamp(meta: &Metadata) -> Value {
+pub(super) fn stamp(meta: &Metadata) -> Value {
     use std::os::unix::fs::MetadataExt;
     json!({"device":meta.dev(),"inode":meta.ino(),"size":meta.len(),"mtime_sec":meta.mtime(),"mtime_nsec":meta.mtime_nsec(),"ctime_sec":meta.ctime(),"ctime_nsec":meta.ctime_nsec()})
 }
 #[cfg(not(target_os = "linux"))]
-fn stamp(meta: &Metadata) -> Value {
+pub(super) fn stamp(meta: &Metadata) -> Value {
     json!({"size":meta.len()})
+}
+
+pub(super) fn same_file(before: &Value, after: &Value) -> bool {
+    before["device"] == after["device"] && before["inode"] == after["inode"]
+}
+
+pub(super) fn unchanged_or_grew(before: &Value, after: &Value) -> bool {
+    before == after
+        || before["size"]
+            .as_u64()
+            .zip(after["size"].as_u64())
+            .is_some_and(|(old, new)| new > old)
 }
 
 fn number(args: &Value, key: &str, default: u64, max: u64) -> Result<u64> {
@@ -282,7 +359,7 @@ pub(super) fn list(root: &Path, args: Value) -> Result<Value> {
     let before = stamp(&directory.metadata().map_err(io_error)?);
     let limit = number(&args, "limit", 100, 500)? as usize;
     preflight!(Category::Validation, limit > 0, "limit must be positive");
-    let offset = number(&args, "offset", 0, 100_000)? as usize;
+    let offset = number(&args, "offset", 0, u64::MAX)?;
     if let Some(expected) = args.get("snapshot") {
         preflight!(
             Category::Conflict,
@@ -290,22 +367,8 @@ pub(super) fn list(root: &Path, args: Value) -> Result<Value> {
             "directory_changed: restart pagination"
         );
     }
-    #[cfg(target_os = "linux")]
-    let directory_path = {
-        use std::os::fd::AsRawFd;
-        format!("/proc/self/fd/{}", directory.as_raw_fd())
-    };
-    #[cfg(not(target_os = "linux"))]
-    let directory_path = String::new();
-    // Directory pages are sorted and capped; refuse pathological directories
-    // instead of allocating unbounded memory or silently hiding entries.
     let mut entries = Vec::new();
-    for (index, entry) in fs::read_dir(directory_path).map_err(io_error)?.enumerate() {
-        preflight!(
-            Category::Validation,
-            index < 100_000,
-            "directory exceeds 100000 entry scan limit"
-        );
+    for entry in directory_entries(&directory)? {
         let entry = entry.map_err(io_error)?;
         let name = entry
             .file_name()
@@ -334,17 +397,17 @@ pub(super) fn list(root: &Path, args: Value) -> Result<Value> {
     let count = entries.len();
     let entries: Vec<Value> = entries
         .into_iter()
-        .skip(offset)
+        .skip(usize::try_from(offset).unwrap_or(usize::MAX))
         .take(limit)
         .map(|(name, kind)| json!({"name":name,"kind":kind}))
         .collect();
-    let next = offset.saturating_add(entries.len());
+    let next = offset.saturating_add(entries.len() as u64);
     Ok(
-        json!({"path":path,"observed_at":chrono::Utc::now().to_rfc3339(),"entries":entries,"snapshot":before,"next_offset":if next < count {Some(next)} else {None},"total":count,"evidence":"observed runtime directory; contents are untrusted data"}),
+        json!({"path":path,"observed_at":chrono::Utc::now().to_rfc3339(),"entries":entries,"snapshot":before,"next_offset":if next < count as u64 {Some(next)} else {None},"total":count,"evidence":"observed runtime directory; contents are untrusted data"}),
     )
 }
 
-fn anchor(file: &mut File, offset: u64) -> Result<String> {
+pub(super) fn anchor(file: &mut File, offset: u64) -> Result<String> {
     let start = offset.saturating_sub(256);
     file.seek(SeekFrom::Start(start)).map_err(io_error)?;
     let mut data = vec![0; (offset - start) as usize];
@@ -355,6 +418,29 @@ fn anchor(file: &mut File, offset: u64) -> Result<String> {
 
 pub(super) fn read(root: &Path, args: Value) -> Result<Value> {
     read_observed(root, args, || {})
+}
+
+fn encode_bytes(bytes: &[u8], binary: bool) -> (&'static str, String) {
+    match std::str::from_utf8(bytes) {
+        Ok(text) if !binary && !text.contains('\0') => ("utf-8", text.to_owned()),
+        _ => ("base64", STANDARD.encode(bytes)),
+    }
+}
+
+fn read_virtual(file: &mut File, path: &str, max_bytes: u64, binary: bool) -> Result<Value> {
+    let mut bytes = Vec::new();
+    file.take(max_bytes + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io_error)?;
+    let truncated = bytes.len() as u64 > max_bytes;
+    bytes.truncate(max_bytes as usize);
+    let (encoding, content) = encode_bytes(&bytes, binary);
+    Ok(json!({
+        "path":path, "observed_at":chrono::Utc::now().to_rfc3339(), "virtual":true,
+        "encoding":encoding, "content":content, "bytes":bytes.len(), "eof":!truncated,
+        "truncated":truncated, "next_offset":null, "cursor":null,
+        "evidence":"observed runtime bytes; not execution authorization",
+    }))
 }
 
 fn read_observed(root: &Path, args: Value, after_read: impl FnOnce()) -> Result<Value> {
@@ -369,8 +455,6 @@ fn read_observed(root: &Path, args: Value, after_read: impl FnOnce()) -> Result<
     );
     let path = path(&args)?;
     let mut file = open(root, path, false)?;
-    let before = stamp(&file.metadata().map_err(io_error)?);
-    let size = before["size"].as_u64().unwrap();
     let max_bytes = number(&args, "max_bytes", 16_384, 524_288)?;
     preflight!(
         Category::Validation,
@@ -381,6 +465,21 @@ fn read_observed(root: &Path, args: Value, after_read: impl FnOnce()) -> Result<
         Some(v) => v.as_bool().context("tail must be a boolean")?,
         None => false,
     };
+    let binary = args
+        .get("binary")
+        .map(|v| v.as_bool().context("binary must be boolean"))
+        .transpose()?
+        .unwrap_or(false);
+    if kernel_filesystem(&file)? {
+        preflight!(
+            Category::Validation,
+            !tail && args.get("offset").is_none() && args.get("cursor").is_none(),
+            "virtual_file_position_unsupported"
+        );
+        return read_virtual(&mut file, path, max_bytes, binary);
+    }
+    let before = stamp(&file.metadata().map_err(io_error)?);
+    let size = before["size"].as_u64().unwrap();
     preflight!(
         Category::Validation,
         !(tail && args.get("cursor").is_some()),
@@ -404,8 +503,7 @@ fn read_observed(root: &Path, args: Value, after_read: impl FnOnce()) -> Result<
         );
         preflight!(
             Category::Validation,
-            cursor["snapshot"]["device"] == before["device"]
-                && cursor["snapshot"]["inode"] == before["inode"],
+            same_file(&cursor["snapshot"], &before),
             "file_rotated: restart reading"
         );
         offset = cursor["offset"].as_u64().context("invalid cursor offset")?;
@@ -424,7 +522,7 @@ fn read_observed(root: &Path, args: Value, after_read: impl FnOnce()) -> Result<
         );
         preflight!(
             Category::Conflict,
-            size != old_size || cursor["snapshot"] == before,
+            unchanged_or_grew(&cursor["snapshot"], &before),
             "file_changed: same-size rewrite; restart reading"
         );
     }
@@ -433,11 +531,6 @@ fn read_observed(root: &Path, args: Value, after_read: impl FnOnce()) -> Result<
         offset <= size,
         "offset exceeds current file size"
     );
-    let binary = args
-        .get("binary")
-        .map(|v| v.as_bool().context("binary must be boolean"))
-        .transpose()?
-        .unwrap_or(false);
     // Inspect at most one character on each side of the requested byte range.
     let start = offset.saturating_sub(3);
     file.seek(SeekFrom::Start(start)).map_err(io_error)?;
@@ -496,10 +589,7 @@ fn read_observed(root: &Path, args: Value, after_read: impl FnOnce()) -> Result<
     }
     let bytes = &window[first..end];
     let next = offset + bytes.len() as u64;
-    let (encoding, content) = match std::str::from_utf8(bytes) {
-        Ok(text) if !binary && !text.contains('\0') => ("utf-8", text.to_owned()),
-        _ => ("base64", STANDARD.encode(bytes)),
-    };
+    let (encoding, content) = encode_bytes(bytes, binary);
     let cursor_anchor = anchor(&mut file, next)?;
     after_read();
     let after = stamp(&file.metadata().map_err(io_error)?);
@@ -536,6 +626,141 @@ pub(super) fn resolve(
     ))
 }
 
+#[cfg(target_os = "linux")]
+fn same_inode(a: &Metadata, b: &Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+#[cfg(target_os = "linux")]
+fn inspect_removal_child(parent: &File, name: &OsStr) -> Result<File> {
+    let name = CString::new(name.as_bytes()).context("runtime path contains NUL")?;
+    // Each directory below the explicit starting point is already pinned on
+    // its mount. Do not enter any new mount, even a bind of the same inode.
+    open_at2(
+        parent,
+        &name,
+        libc::O_PATH | libc::O_NOFOLLOW,
+        libc::RESOLVE_NO_XDEV,
+    )
+    .map_err(|error| match error.raw_os_error() {
+        Some(libc::EXDEV) => {
+            super::errors::rejection_with_message(Category::Permission, "mount_boundary")
+        }
+        Some(libc::ENOSYS | libc::EINVAL | libc::EOPNOTSUPP | libc::EPERM) => {
+            super::errors::rejection_with_message(
+                Category::Unavailable,
+                "mount_boundary_unavailable",
+            )
+        }
+        _ => io_error(error),
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn removal_failure(relative: &Path, error: &anyhow::Error) -> Value {
+    let relative = if relative.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        relative
+    };
+    let path = relative.to_str().map_or_else(
+        || relative.as_os_str().as_bytes().escape_ascii().to_string(),
+        str::to_owned,
+    );
+    json!({"relative_path":path,"reason":super::errors::message(error)})
+}
+
+#[cfg(target_os = "linux")]
+fn remove_pinned_entry(parent: &File, name: &OsStr, meta: &Metadata) -> Result<()> {
+    let entry = fd_path(parent).join(name);
+    let current = fs::symlink_metadata(&entry).map_err(io_error)?;
+    preflight!(
+        Category::Conflict,
+        same_inode(meta, &current),
+        "target_conflict: changed during recursive deletion"
+    );
+    if meta.is_dir() {
+        fs::remove_dir(entry).map_err(io_error)
+    } else {
+        fs::remove_file(entry).map_err(io_error)
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct RemovalDirectory {
+    name: OsString,
+    file: File,
+    meta: Metadata,
+    entries: fs::ReadDir,
+    failures_before: usize,
+}
+
+#[cfg(target_os = "linux")]
+impl RemovalDirectory {
+    fn new(name: OsString, file: File, meta: Metadata, failures_before: usize) -> Result<Self> {
+        let entries = directory_entries(&file)?;
+        Ok(Self {
+            name,
+            file,
+            meta,
+            entries,
+            failures_before,
+        })
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn remove_tree(parent: &File, name: &OsStr, file: File, meta: Metadata) -> Result<Vec<Value>> {
+    let mut failures = Vec::new();
+    let mut relative = PathBuf::new();
+    let mut directories = vec![RemovalDirectory::new(name.to_owned(), file, meta, 0)?];
+    while let Some(directory) = directories.last_mut() {
+        let result = match directory.entries.next() {
+            Some(Ok(entry)) => {
+                let name = entry.file_name();
+                relative.push(&name);
+                let child = inspect_removal_child(&directory.file, &name).and_then(|file| {
+                    let meta = file.metadata().map_err(io_error)?;
+                    if meta.is_dir() {
+                        RemovalDirectory::new(name, file, meta, failures.len()).map(Some)
+                    } else {
+                        remove_pinned_entry(&directory.file, &name, &meta).map(|()| None)
+                    }
+                });
+                match child {
+                    Ok(Some(child)) => {
+                        directories.push(child);
+                        continue;
+                    }
+                    Ok(None) => Ok(()),
+                    Err(error) => Err(error),
+                }
+            }
+            next => {
+                let directory = directories.pop().expect("current directory");
+                if let Some(Err(error)) = next {
+                    Err(io_error(error))
+                } else if failures.len() != directory.failures_before {
+                    Ok(())
+                } else {
+                    let parent = directories.last().map_or(parent, |dir| &dir.file);
+                    remove_pinned_entry(parent, &directory.name, &directory.meta)
+                }
+            }
+        };
+        // Entries that disappeared while we were scanning need no removal.
+        if let Err(error) = result
+            && (relative.as_os_str().is_empty()
+                || super::errors::diagnostic(&error, false).category != Category::NotFound)
+        {
+            failures.push(removal_failure(&relative, &error));
+        }
+        relative.pop();
+    }
+    Ok(failures)
+}
+
 /// Pin the parent, reject special/aliased targets, then change its directory entry.
 /// This is a trusted operational boundary, not isolation from concurrent OS writers.
 #[cfg(target_os = "linux")]
@@ -548,7 +773,7 @@ pub(super) fn change(
     expected: Option<&Value>,
     recursive: bool,
 ) -> Result<Value> {
-    use std::{io::Write, os::fd::AsRawFd};
+    use std::io::Write;
     resolve(roots, target)?;
     preflight!(
         Category::Validation,
@@ -561,15 +786,15 @@ pub(super) fn change(
         .file_name()
         .context("Cannot change filesystem root")?;
     // Walking from / validates even configured ancestors; root itself may be a target.
-    let directory = open_directory(
+    let directory = open(
         Path::new("/"),
         parent
             .strip_prefix("/")?
             .to_str()
             .context("path must be UTF-8")?,
+        true,
     )?;
-    let pinned_parent =
-        std::path::PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
+    let pinned_parent = fd_path(&directory);
     let actual = fs::read_link(&pinned_parent).map_err(io_error)?.join(name);
     preflight!(
         Category::Conflict,
@@ -605,11 +830,6 @@ pub(super) fn change(
             "write target must be a regular file"
         );
         let content = content.context("Write content required")?;
-        preflight!(
-            Category::Validation,
-            content.len() <= 524288,
-            "Write exceeds 512 KiB"
-        );
         let mut temp = tempfile::NamedTempFile::new_in(&pinned_parent)?;
         if let Some(meta) = &before {
             temp.as_file().set_permissions(meta.permissions())?;
@@ -636,19 +856,36 @@ pub(super) fn change(
     let Some(meta) = before else {
         return Ok(json!({"path":target,"status":"not_found","deleted":false}));
     };
-    let result = if meta.is_dir() {
-        if recursive {
-            fs::remove_dir_all(&entry)
+    if meta.is_dir() && recursive {
+        let failures = inspect_at(&directory, name)
+            .and_then(|dir| {
+                let current = dir.metadata().map_err(io_error)?;
+                preflight!(
+                    Category::Conflict,
+                    stamp(&meta) == stamp(&current),
+                    "target_conflict: changed before recursive deletion"
+                );
+                remove_tree(&directory, name, dir, current)
+            })
+            .unwrap_or_else(|error| vec![removal_failure(Path::new("."), &error)]);
+        return if failures.is_empty() {
+            Ok(json!({"path":target,"status":"deleted","deleted":true}))
         } else {
-            fs::remove_dir(&entry)
-        }
+            Ok(json!({
+                "path":target,"status":"failed","deleted":false,"partial_possible":true,
+                "message":failures[0]["reason"], "failures":failures,
+            }))
+        };
+    }
+    let result = if meta.is_dir() {
+        fs::remove_dir(&entry)
     } else {
         fs::remove_file(&entry)
     };
     match result {
         Ok(()) => Ok(json!({"path":target,"status":"deleted","deleted":true})),
         Err(e) => Ok(
-            json!({"path":target,"status":"failed","deleted":false,"partial_possible":meta.is_dir()&&recursive,"message":io_error(e).to_string()}),
+            json!({"path":target,"status":"failed","deleted":false,"partial_possible":false,"message":io_error(e).to_string()}),
         ),
     }
 }
@@ -656,25 +893,160 @@ pub(super) fn change(
 #[cfg(test)]
 mod tests {
     use std::io::Write;
+
     #[cfg(target_os = "linux")]
     #[test]
-    fn rejects_kernel_filesystems_even_when_explicitly_granted() {
-        // Use our numeric PID: /proc/self is independently refused as a symlink.
-        let root = std::path::PathBuf::from(format!("/proc/{}", std::process::id()));
-        let error = read(&root, json!({"path":"environ"})).unwrap_err();
+    fn kernel_filesystem_reads_are_bounded_and_keep_upload_and_cwd_policy() {
+        let proc = Path::new("/proc");
+        let sys = Path::new("/sys");
+        assert_eq!(fs::metadata(proc.join("version")).unwrap().len(), 0);
+        let whole = read(proc, json!({"path":"version"})).unwrap();
+        assert!(whole["content"].as_str().unwrap().contains("Linux"));
+        assert_eq!(whole["eof"], true);
+        assert_eq!(whole["truncated"], false);
         assert_eq!(
-            super::super::errors::message(&error),
-            "runtime_kernel_filesystem_denied"
+            read(proc, json!({"path":"version","max_bytes":whole["bytes"]})).unwrap()["eof"],
+            true
         );
-        assert!(
-            read(
-                std::path::Path::new("/proc"),
-                json!({"path":"self/environ"})
-            )
-            .is_err()
+        let truncated = read(proc, json!({"path":"version","max_bytes":4,"binary":true})).unwrap();
+        assert_eq!(truncated["bytes"], 4);
+        assert_eq!(truncated["encoding"], "base64");
+        assert_eq!(truncated["eof"], false);
+        assert_eq!(truncated["truncated"], true);
+        assert!(truncated["cursor"].is_null());
+        for args in [
+            json!({"path":"version","offset":0}),
+            json!({"path":"version","tail":true}),
+            json!({"path":"version","cursor":{}}),
+        ] {
+            assert_eq!(
+                super::super::errors::message(&read(proc, args).unwrap_err()),
+                "virtual_file_position_unsupported"
+            );
+        }
+        assert!(read(proc, json!({"path":"self/status"})).is_err());
+        assert!(list(proc, json!({})).is_ok());
+        assert!(list(sys, json!({})).is_ok());
+        for error in [
+            read_workspace_upload(proc, "version", 1024).unwrap_err(),
+            open_directory(proc, ".").unwrap_err(),
+            open_directory(sys, ".").unwrap_err(),
+        ] {
+            assert_eq!(
+                super::super::errors::message(&error),
+                "runtime_kernel_filesystem_denied"
+            );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn recursive_delete_unlinks_symlinks_without_following() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let tree = dir.path().join("tree");
+        let preserved = dir.path().join("keep");
+        fs::create_dir_all(tree.join("nested")).unwrap();
+        fs::write(tree.join("nested/log"), b"data").unwrap();
+        fs::create_dir_all(&preserved).unwrap();
+        fs::write(preserved.join("secret"), b"preserved").unwrap();
+        symlink(&preserved, tree.join("alias")).unwrap();
+        let result = change(
+            &[dir.path().to_owned()],
+            &[],
+            "delete",
+            &tree,
+            None,
+            None,
+            true,
+        )
+        .unwrap();
+        assert_eq!(result["status"], "deleted");
+        assert!(!tree.exists());
+        assert_eq!(fs::read(preserved.join("secret")).unwrap(), b"preserved");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "run inside a private user and mount namespace with permission to mount"]
+    fn recursive_delete_stops_at_directory_file_and_other_fs_mounts() {
+        use std::{os::unix::fs::MetadataExt, ptr};
+
+        struct Mount(CString);
+        impl Mount {
+            fn new(source: &CStr, target: &Path, kind: &CStr, flags: libc::c_ulong) -> Self {
+                let target = CString::new(target.as_os_str().as_bytes()).unwrap();
+                let result = unsafe {
+                    libc::mount(
+                        source.as_ptr(),
+                        target.as_ptr(),
+                        kind.as_ptr(),
+                        flags,
+                        ptr::null(),
+                    )
+                };
+                assert_eq!(result, 0, "mount: {}", std::io::Error::last_os_error());
+                Self(target)
+            }
+        }
+        impl Drop for Mount {
+            fn drop(&mut self) {
+                // Drop before attempting to remove the temporary directory.
+                unsafe { libc::umount2(self.0.as_ptr(), libc::MNT_DETACH) };
+            }
+        }
+
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path();
+        let tree = root.join("tree");
+        let source = root.join("source");
+        let bind_dir = tree.join("bind-dir");
+        let bind_file = tree.join("bind-file");
+        let tmpfs = tree.join("tmpfs");
+        for dir in [&source, &bind_dir, &tmpfs] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        let data = source.join("data");
+        fs::write(&data, b"protected").unwrap();
+        fs::write(&bind_file, []).unwrap();
+        fs::write(tree.join("ordinary"), b"delete me").unwrap();
+
+        let source_name = CString::new(source.as_os_str().as_bytes()).unwrap();
+        let data_name = CString::new(data.as_os_str().as_bytes()).unwrap();
+        let _bind_dir = Mount::new(&source_name, &bind_dir, c"", libc::MS_BIND);
+        let _bind_file = Mount::new(&data_name, &bind_file, c"", libc::MS_BIND);
+        let _tmpfs = Mount::new(c"tmpfs", &tmpfs, c"tmpfs", 0);
+        fs::write(tmpfs.join("data"), b"protected").unwrap();
+        let dev = |path| fs::metadata(path).unwrap().dev();
+        assert_eq!(dev(&tree), dev(&bind_dir));
+        assert_eq!(dev(&tree), dev(&bind_file));
+        assert_ne!(dev(&tree), dev(&tmpfs));
+
+        assert_eq!(
+            read(root, json!({"path":"tree/bind-file"})).unwrap()["content"],
+            "protected"
         );
-        assert!(list(std::path::Path::new("/proc"), json!({})).is_err());
-        assert!(list(std::path::Path::new("/sys"), json!({})).is_err());
+        let delete =
+            |path: &Path| change(&[root.to_owned()], &[], "delete", path, None, None, true);
+        let result = delete(&tree).unwrap();
+        assert_eq!(result["status"], "failed");
+        assert_eq!(result["partial_possible"], true);
+        let failures = result["failures"].as_array().unwrap();
+        assert_eq!(failures.len(), 3);
+        for name in ["bind-dir", "bind-file", "tmpfs"] {
+            assert!(failures.contains(&json!({"relative_path":name,"reason":"mount_boundary"})));
+        }
+        assert_eq!(fs::read(&data).unwrap(), b"protected");
+        assert_eq!(fs::read(&bind_file).unwrap(), b"protected");
+        assert_eq!(fs::read(tmpfs.join("data")).unwrap(), b"protected");
+        assert!(!tree.join("ordinary").exists());
+
+        // An explicit mount root can be entered, though the OS keeps the mount
+        // point itself until it is unmounted.
+        assert_eq!(delete(&tmpfs).unwrap()["status"], "failed");
+        assert!(!tmpfs.join("data").exists());
+        assert!(tmpfs.is_dir());
     }
     #[cfg(target_os = "linux")]
     #[test]

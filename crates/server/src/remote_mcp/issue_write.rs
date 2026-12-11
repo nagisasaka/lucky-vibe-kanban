@@ -252,11 +252,12 @@ pub(super) async fn call(
                 "Operation not found in this Project"
             )
         );
-        // Retained self-restart receipts still require their original read scope.
+        // Saved runtime receipts retain their original read scope across tool renames.
         if matches!(
             receipt.operation.as_str(),
             "run_process"
                 | "stop_process"
+                | "change_filesystem"
                 | "change_runtime_path"
                 | "self_restart"
                 | "start_dev_server"

@@ -38,6 +38,8 @@ LVKは利用統計や障害レポートを自動送信しません。診断ロ�
 
 対話式の質問にはHelp画面を使います。
 remote／stdio MCPでLVKのソースを調べるには、`query_repository` に `source: "lvk"` を指定します。
+サーバー上のパスはremote MCPの `query_filesystem`（list、read、glob、grep）と
+`change_filesystem`（write、delete）で扱えます。
 
 ## Claude WebからSkillとMCP接続先を導入する
 
