@@ -110,6 +110,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         git(root, &["init", "-b", "main"]);
+        git(root, &["config", "commit.gpgSign", "false"]);
         git(root, &["config", "user.name", "Test"]);
         git(root, &["config", "user.email", "test@example.invalid"]);
         git(root, &["commit", "--allow-empty", "-m", "base"]);
