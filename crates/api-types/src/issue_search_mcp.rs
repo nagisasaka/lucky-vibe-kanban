@@ -206,8 +206,6 @@ pub struct McpDiffIssueVersionsArgs {
     pub to_version_id: Option<Uuid>,
     pub expected_from_revision: Option<i64>,
     pub expected_to_revision: Option<i64>,
-    /// Pass the returned diff_format on continuation. Restart at offset zero if the format changes.
-    pub expected_diff_format: Option<String>,
     #[serde(default)]
     pub offset: u32,
     #[schemars(range(min = 1, max = 16000))]

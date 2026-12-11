@@ -155,7 +155,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         definition::<McpDiffIssueVersionsArgs>(
             "diff_issue_versions",
-            "Compare two saved specifications (body and acceptance criteria). Omit both IDs to compare the previous numbered version to the latest version. Continue with the returned IDs, revisions, and diff_format as expected_diff_format. Concatenate diff_page strings before parsing JSON Lines. Review targets do not identify historical snapshots.",
+            "Compare two saved specifications (body and acceptance criteria). Omit both IDs to compare the previous numbered version to the latest version. Continue with the returned version IDs, revisions, and next_offset as offset. Concatenate diff_page strings before parsing JSON Lines. Review targets do not identify historical snapshots.",
         ),
         definition::<CreateArgs>(
             "create_issue_version",
@@ -629,15 +629,6 @@ async fn diff(pool: &sqlx::SqlitePool, args: McpDiffIssueVersionsArgs) -> anyhow
     ensure!(
         args.from_version_id.is_some() == args.to_version_id.is_some(),
         invalid("Specify both version IDs or omit both")
-    );
-    ensure!(
-        args.expected_diff_format
-            .as_deref()
-            .map_or(args.offset == 0, |format| format == DIFF_FORMAT),
-        super::errors::rejection_with_message(
-            Category::Conflict,
-            "Diff format changed or is missing; restart the diff at offset zero"
-        )
     );
     ensure!(
         args.offset == 0
@@ -1684,23 +1675,15 @@ mod tests {
         assert_eq!(page["to"]["version_number"], 2);
         assert_eq!(page["next_offset"], 1);
         paged["offset"] = page["next_offset"].clone();
-        assert!(compare(paged.clone()).await.is_err());
+        let error = compare(paged.clone()).await.unwrap_err();
+        assert_eq!(
+            super::super::errors::diagnostic(&error, false).category,
+            Category::Validation
+        );
         paged["from_version_id"] = page["from"]["id"].clone();
         paged["to_version_id"] = page["to"]["id"].clone();
         paged["expected_from_revision"] = page["from"]["revision"].clone();
         paged["expected_to_revision"] = page["to"]["revision"].clone();
-        for format in [
-            Value::Null,
-            json!("unified-diff"),
-            json!("issue-diff-jsonl-v0"),
-        ] {
-            paged["expected_diff_format"] = format;
-            let error = compare(paged.clone()).await.unwrap_err();
-            let diagnostic = super::super::errors::diagnostic(&error, false);
-            assert_eq!(diagnostic.category, Category::Conflict);
-            assert!(diagnostic.message.contains("offset zero"));
-        }
-        paged["expected_diff_format"] = page["diff_format"].clone();
         let unpaged = compare(base.clone()).await.unwrap();
         assert_eq!(unpaged["offset"], 0);
         let records: Vec<Value> = unpaged["diff_page"]

@@ -1,7 +1,5 @@
 //! Ordinary Issue mutations, separate from execution. Domain writes reuse the
 //! local Board services; the remote boundary owns scope and request receipts.
-use std::collections::HashSet;
-
 use anyhow::ensure;
 use api_types::{
     issue::{CreateIssueRequest, UpdateIssueRequest},
@@ -308,8 +306,7 @@ pub(super) async fn call(
                 let result:Result<_,local_remote::IssueMutationError>=async {
                     let mut tx=owned.pool.begin_with("BEGIN IMMEDIATE").await?;
                     let issue=local_remote::create_issue_on(&mut tx,request,&args.tag_ids).await?;
-                    let mut seen = HashSet::new();
-                    for related_issue_id in args.related_issue_ids.into_iter().filter(|&id| seen.insert(id)) {
+                    for related_issue_id in args.related_issue_ids {
                         local_remote::issue_relations::create_on(
                             &mut tx,
                             &CreateIssueRelationshipRequest {
@@ -659,7 +656,7 @@ mod tests {
             (foreign, "validation"),
             (rejected, "internal"),
         ] {
-            let input = input(json!([good, bad]));
+            let input = input(json!([good, good, bad]));
             let receipt = create(input.clone()).await.unwrap();
             assert_eq!(receipt["status"], "failed", "{receipt}");
             assert_eq!(receipt["error"]["category"], category, "{receipt}");

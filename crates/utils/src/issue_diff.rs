@@ -22,10 +22,7 @@ impl Change {
 }
 
 fn changes(old: &[char], new: &[char]) -> Vec<Change> {
-    if old == new {
-        return Vec::new();
-    }
-    if old.is_empty() || new.is_empty() || !have_common_scalar(old, new) {
+    if !have_common_scalar(old, new) {
         return vec![Change {
             old: 0..old.len(),
             new: 0..new.len(),
@@ -50,7 +47,10 @@ fn changes(old: &[char], new: &[char]) -> Vec<Change> {
 }
 
 fn have_common_scalar(old: &[char], new: &[char]) -> bool {
-    if old.first() == new.first() || old.last() == new.last() {
+    let (Some(old_first), Some(new_first)) = (old.first(), new.first()) else {
+        return false;
+    };
+    if old_first == new_first || old.last() == new.last() {
         return true;
     }
     let old: HashSet<_> = old.iter().copied().collect();

@@ -233,11 +233,6 @@ try {
   );
   assert.equal(createSchema.properties.related_issue_ids.maxItems, undefined);
   assert.ok(!createSchema.required.includes("related_issue_ids"));
-  const diffSchema = tools.find(
-    ({ name }) => name === "diff_issue_versions",
-  ).inputSchema;
-  assert.ok(diffSchema.properties.expected_diff_format);
-  assert.ok(!diffSchema.required.includes("expected_diff_format"));
   for (const retired of [
     "get_context",
     "get_connection",
@@ -387,7 +382,6 @@ try {
       limit: 5,
       expected_from_revision: diff.from.revision,
       expected_to_revision: diff.to.revision,
-      expected_diff_format: diff.diff_format,
     });
     joined += page.diff_page;
     offset = page.next_offset;
