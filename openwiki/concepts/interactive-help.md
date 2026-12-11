@@ -32,7 +32,7 @@ REVIEW は強制 read-only sandbox ではない。ヘルプの目的は公開資
 
 ## 質問せずに source を確認する
 
-稼働版のソースを直接調べるには、remote MCP の `query_repository` に `source: "lvk"` を指定する。Project ID は不要で、target を省略すると配布 commit を読む。履歴を調べるときは commit を明示する。読取範囲は同梱リポジトリの Git オブジェクトに限られる。[repository reader](../../crates/server/src/repository_read.rs)・[外部 MCP の公開範囲](../integrations/remote-access.md#対話ヘルプと通常-run-の入口)
+稼働版のソースを直接調べるには、remote または stdio MCP の `query_repository` に `source: "lvk"` を指定する。Project ID は不要で、target を省略すると配布 commit を読む。履歴を調べるときは commit を明示する。読取範囲は同梱リポジトリの Git オブジェクトに限られる。[repository reader](../../crates/server/src/repository_read.rs)・[外部 MCP の公開範囲](../integrations/remote-access.md#対話ヘルプと通常-run-の入口)
 
 ## 版と配布の検証
 
