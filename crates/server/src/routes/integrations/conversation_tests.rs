@@ -66,6 +66,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         "wiki-noop",
         "wiki-unsettled",
         "wiki-missing-preparation",
+        "wiki-interrupted-preparation",
         "wiki-modified-input",
         "wiki-before-preparation",
         "wiki-receipt-crash",
@@ -94,6 +95,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         std::fs::create_dir_all(&root)?;
         let git = |a: &[&str]| support::git(&root, a);
         git(&["init", "-b", "main"])?;
+        git(&["config", "commit.gpgSign", "false"])?;
         git(&["config", "user.name", "Fixture"])?;
         git(&["config", "user.email", "fixture@example.invalid"])?;
         std::fs::write(root.join("code"), "base")?;
@@ -612,7 +614,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             let prepare = call(Uuid::new_v4(), "prepare_wiki", &code_candidate, None);
             if mode != "wiki-missing-preparation" {
                 action(deployment, prepare.clone()).await?;
-                if mode == "wiki-success" {
+                if matches!(mode, "wiki-success" | "wiki-interrupted-preparation") {
                     // Retry an interrupted preparation using the saved frozen input.
                     let mut interrupted = IntegrationRun::find(pool, id).await?;
                     interrupted
@@ -623,7 +625,9 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                         .unwrap()["state"] = serde_json::json!("accepted");
                     interrupted.save(pool).await?;
                 }
-                action(deployment, prepare).await?;
+                if mode != "wiki-interrupted-preparation" {
+                    action(deployment, prepare).await?;
+                }
                 if mode == "wiki-success" {
                     ensure!(
                         std::fs::read_to_string(checkout.join("openwiki/INSTRUCTIONS.md"))?
@@ -683,7 +687,10 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         if wiki {
             publish.wiki_commit = Some(candidate.clone());
         }
-        if mode == "wiki-missing-preparation" {
+        if matches!(
+            mode,
+            "wiki-missing-preparation" | "wiki-interrupted-preparation"
+        ) {
             ensure!(action(deployment, publish).await.is_err());
             ensure!(
                 std::fs::read_to_string(checkout.join("AGENTS.md"))? == "temporary writer setup"
@@ -699,6 +706,21 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 .execute(pool)
                 .await?;
             sqlx::query("UPDATE agent_process_registry SET registry_status='not_started' WHERE run_attempt_id=?").bind(attempt.run_attempt_id).execute(pool).await?;
+            if mode == "wiki-interrupted-preparation" {
+                advance(deployment, IntegrationRun::find(pool, id).await?).await?;
+                let stopped = IntegrationRun::find(pool, id).await?;
+                ensure!(stopped.status == "blocked" && !stopped.payload.published);
+                ensure!(stopped.error.unwrap().contains("Wiki準備の途中"));
+                ensure!(
+                    stopped
+                        .payload
+                        .stop
+                        .as_ref()
+                        .unwrap()
+                        .next_action
+                        .contains("新しいAuto-merge")
+                );
+            }
             continue;
         }
         if !wiki_resume {

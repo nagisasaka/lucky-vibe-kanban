@@ -95,7 +95,27 @@ impl GitService {
         confirmed: bool,
         managed_worktrees: &[PathBuf],
     ) -> Result<ExactPublicationState, GitServiceError> {
-        let _guard = self.try_publication_guard(root)?;
+        let guard = self.try_publication_guard(root)?;
+        self.inspect_exact_publication_guarded(
+            &guard,
+            target_ref,
+            base,
+            result,
+            confirmed,
+            managed_worktrees,
+        )
+    }
+
+    pub fn inspect_exact_publication_guarded(
+        &self,
+        guard: &GitPublicationGuard,
+        target_ref: &str,
+        base: &str,
+        result: &str,
+        confirmed: bool,
+        managed_worktrees: &[PathBuf],
+    ) -> Result<ExactPublicationState, GitServiceError> {
+        let root = &guard.root;
         if !target_ref.starts_with("refs/heads/") || !Reference::is_valid_name(target_ref) {
             return Err(GitServiceError::InvalidRepository(
                 "Invalid local target identity".into(),
@@ -377,6 +397,7 @@ mod tests {
         let root = temp.path().join("repo");
         std::fs::create_dir(&root).unwrap();
         git(&root, &["init", "-b", "main"]);
+        git(&root, &["config", "commit.gpgSign", "false"]);
         git(&root, &["config", "user.name", "Test"]);
         git(&root, &["config", "user.email", "test@example.com"]);
         std::fs::write(root.join("source"), "base").unwrap();

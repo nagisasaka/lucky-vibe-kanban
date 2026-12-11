@@ -197,6 +197,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires ssh-keygen and Git with SSH signing support"]
     fn projection_honors_git_signing_for_both_writer_modes() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("repo");
@@ -267,6 +268,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         git(root, &["init"]);
+        git(root, &["config", "commit.gpgSign", "false"]);
         git(root, &["config", "user.name", "Fixture"]);
         git(root, &["config", "user.email", "fixture@example.invalid"]);
         for (path, content) in [

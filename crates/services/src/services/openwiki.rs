@@ -250,7 +250,7 @@ pub struct WikiPublicationRequest<'a> {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("Git publication guard is still busy; no Wiki publication was started")]
+#[error("Git publication guard is still busy")]
 pub struct PublicationBusy;
 
 async fn publication_guard(
@@ -309,19 +309,18 @@ pub async fn publish_repository_files(
         None => "docs(openwiki): reconcile repository memory",
     };
     let message = format!("{subject}\n\nSource: {source}\n{marker}");
-    if store.publication(request.run_id).await?.is_some() {
-        return inspect_wiki_publication(
+    let guard = publication_guard(git, request.repository_root).await?;
+    if let Some(publication) = store.publication(request.run_id).await? {
+        return inspect_recorded_wiki_publication(
             git,
-            store,
+            &guard,
             request.repository_root,
             target,
             source,
-            request.run_id,
-        )
-        .await?
+            &publication,
+        )?
         .context("Wiki publication was not applied; start a new explicit operation");
     }
-    let guard = publication_guard(git, request.repository_root).await?;
     let publication = {
         if git.get_branch_oid(request.repository_root, target)? != source {
             anyhow::bail!(
@@ -417,9 +416,22 @@ pub async fn inspect_wiki_publication(
     source: &str,
     id: uuid::Uuid,
 ) -> anyhow::Result<Option<(Option<String>, bool)>> {
+    // A detached publisher holds this guard even before its checkpoint is visible.
+    let guard = publication_guard(git, root).await?;
     let Some(publication) = store.publication(id).await? else {
         return Ok(None);
     };
+    inspect_recorded_wiki_publication(git, &guard, root, target, source, &publication)
+}
+
+fn inspect_recorded_wiki_publication(
+    git: &git::GitService,
+    guard: &git::publication::GitPublicationGuard,
+    root: &Path,
+    target: &str,
+    source: &str,
+    publication: &utils::repository_memory::WikiPublication,
+) -> anyhow::Result<Option<(Option<String>, bool)>> {
     anyhow::ensure!(
         publication.source_commit == source && publication.target_branch == target,
         "Wiki publication checkpoint identity mismatch"
@@ -434,8 +446,8 @@ pub async fn inspect_wiki_publication(
     let target_head = git.get_branch_oid(root, target)?;
     let applied = git.is_ancestor(root, maintenance, &target_head)?;
     let checkout = git.find_checkout_path_for_branch(root, target)?;
-    match git.inspect_exact_publication(
-        root,
+    match git.inspect_exact_publication_guarded(
+        guard,
         &format!("refs/heads/{target}"),
         source,
         maintenance,
@@ -486,6 +498,7 @@ mod tests {
     ) {
         std::fs::create_dir_all(root.join("openwiki")).unwrap();
         command(root, &["init", "-b", "main"]);
+        command(root, &["config", "commit.gpgSign", "false"]);
         command(root, &["config", "user.email", "fixture@example.invalid"]);
         command(root, &["config", "user.name", "LVK fixture"]);
         std::fs::write(root.join("source.txt"), "integrated source").unwrap();

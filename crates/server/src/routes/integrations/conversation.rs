@@ -939,6 +939,24 @@ pub(super) async fn advance(
         run.save(pool).await?;
         runtime::publish(deployment, run).await
     } else {
+        if run
+            .payload
+            .history
+            .iter()
+            .any(|entry| entry["input"]["action"] == "prepare_wiki" && entry["state"] == "accepted")
+        {
+            run.payload.stop = Some(db::models::integration::IntegrationStop {
+                stage: "conversation".into(),
+                category: "unpublished".into(),
+                next_action: "新しいAuto-mergeを開始してください。".into(),
+            });
+            return stop(
+                deployment,
+                run,
+                "Wiki準備の途中で担当Runが終了しました。未公開です。".into(),
+            )
+            .await;
+        }
         stop(deployment, run, "担当Runが終了しました。候補と実施・省略した検証を保持しました。未公開です。追加の指示で同じ会話から再開できます。".into()).await
     }
 }
