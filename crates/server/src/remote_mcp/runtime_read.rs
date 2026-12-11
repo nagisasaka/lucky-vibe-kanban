@@ -1,6 +1,6 @@
 use anyhow::ensure;
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
@@ -69,7 +69,7 @@ enum SettingsArgs {
     },
     Runtime {},
 }
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum ExecutionSection {
     WikiResult,
@@ -77,6 +77,27 @@ enum ExecutionSection {
     Plan,
     Input,
     Goal,
+    Evidence,
+}
+
+const PLAN_CONTENT: &str = r#"(SELECT json_extract(e.event_envelope,'$.payload.data.payload.content')
+    FROM agent_events e WHERE e.agent_run_id=r.id AND e.run_attempt_id=s.last_run_attempt_id
+    AND r.provider_id='codex' AND e.schema_version=1 AND e.payload_version=1
+    AND json_extract(e.event_envelope,'$.payload.type')='provider_extension'
+    AND json_extract(e.event_envelope,'$.payload.data.provider_namespace')='codex'
+    AND json_extract(e.event_envelope,'$.payload.data.provider_event')='plan'
+    AND json_type(e.event_envelope,'$.payload.data.payload.content')='text'
+    ORDER BY e.sequence DESC LIMIT 1)"#;
+const FINAL_CONTENT: &str = "json_extract(s.state_json,'$.terminal_output.content')";
+const RUN_STARTED_AT: &str = "(SELECT MIN(p.process_started_at) FROM agent_run_attempts a
+    JOIN agent_process_registry p ON p.run_attempt_id=a.id WHERE a.agent_run_id=r.id)";
+
+fn default_section(mode: Option<&str>) -> Option<ExecutionSection> {
+    match mode {
+        Some("plan") => Some(ExecutionSection::Plan),
+        Some("review" | "code" | "goal") => Some(ExecutionSection::FinalResponse),
+        _ => None,
+    }
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -86,15 +107,19 @@ struct ExecutionArgs {
     workspace_id: Uuid,
     /// Run ID. Error diagnostics may include error_kind, error_provider_code and error_will_retry.
     agent_run_id: Uuid,
-    /// Use plan to read the plan text of a PLAN Run. The final_response section reads the Run's final reply.
+    /// Defaults to plan for PLAN and final_response for REVIEW, CODE and GOAL. Continue using the resolved section.
     section: Option<ExecutionSection>,
+    /// For evidence only. The event UUID from list_run_events or an associated ExecutionProcess UUID.
+    evidence_ref: Option<Uuid>,
+    /// For ExecutionProcess evidence only. Pass next_cursor even at the current saved end.
+    cursor: Option<super::run_evidence::LogCursor>,
     /// Zero-based character offset. Continue with next_offset.
     #[serde(default)]
     offset: u32,
     #[serde(default = "super::read::text_limit")]
     #[schemars(range(min = 1, max = 16000))]
     limit: u32,
-    /// Required after offset zero. Pass revision from the previous page.
+    /// Required after offset zero for fixed text and event evidence. Pass the prior revision. Omit for ExecutionProcess logs.
     expected_revision: Option<String>,
 }
 
@@ -115,7 +140,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<ExecutionArgs>(
             "get_run",
-            "Read a Run's result and status. Select the final response, implementation plan, initial instruction, Wiki publication result, or GOAL objective with section. GOAL usage is cumulative.",
+            "Read Run status, saved results and latest-attempt subagent observations. Observed children and their last explicit states do not establish actual live activity or total usage. Select evidence and pass evidence_ref to read a saved event or associated ExecutionProcess log. Event content is projected JSON text, using Unicode offsets and a revision; host logs use an append cursor and separate stdout/stderr. GOAL usage is cumulative.",
         ),
     ]
 }
@@ -239,9 +264,7 @@ impl Remote {
                         THEN json_extract(first.request_envelope,'$.executor_config.model_id') END AS requested_model,
                    CASE WHEN json_type(first.request_envelope,'$.executor_config.reasoning_id')='text'
                         THEN json_extract(first.request_envelope,'$.executor_config.reasoning_id') END AS requested_reasoning,
-                   (SELECT MIN(p.process_started_at) FROM agent_run_attempts a
-                    JOIN agent_process_registry p ON p.run_attempt_id=a.id
-                    WHERE a.agent_run_id=r.id) AS started_at,
+                   {RUN_STARTED_AT} AS started_at,
                    CASE WHEN r.status IN ('succeeded','failed','cancelled','crashed','audit_failed')
                         THEN (SELECT a.finished_at FROM agent_run_attempts a
                               WHERE a.agent_run_id=r.id ORDER BY a.attempt_number DESC LIMIT 1)
@@ -322,12 +345,40 @@ impl Remote {
                 "limit must be between 1 and 16000 characters"
             )
         );
+        if args.section == Some(ExecutionSection::Evidence) {
+            return super::run_evidence::read(
+                self,
+                project,
+                args.workspace_id,
+                args.agent_run_id,
+                super::run_evidence::EvidencePage {
+                    reference: args.evidence_ref,
+                    offset: args.offset,
+                    limit: args.limit,
+                    expected_revision: args.expected_revision.as_deref(),
+                    cursor: args.cursor,
+                },
+            )
+            .await;
+        }
+        ensure!(
+            args.evidence_ref.is_none() && args.cursor.is_none(),
+            super::errors::rejection_with_message(
+                utils::mcp_error::Category::Validation,
+                "evidence_ref and cursor require section=evidence"
+            )
+        );
         ensure!(
             args.offset == 0 || args.expected_revision.is_some(),
             super::errors::rejection_with_message(
                 utils::mcp_error::Category::Validation,
                 "Supply expected_revision for subsequent execution pages"
             )
+        );
+        let default_expression = format!(
+            "CASE r.execution_mode WHEN 'plan' THEN {PLAN_CONTENT}
+                WHEN 'code' THEN {FINAL_CONTENT} WHEN 'review' THEN {FINAL_CONTENT}
+                WHEN 'goal' THEN {FINAL_CONTENT} END"
         );
         let expression = match args.section {
             Some(ExecutionSection::WikiResult) => {
@@ -338,26 +389,16 @@ impl Remote {
                 )
                 .await;
             }
-            None => "NULL",
-            Some(ExecutionSection::FinalResponse) => {
-                "json_extract(s.state_json,'$.terminal_output.content')"
-            }
-            Some(ExecutionSection::Plan) => {
-                r#"(SELECT json_extract(e.event_envelope,'$.payload.data.payload.content')
-                FROM agent_events e WHERE e.agent_run_id=r.id
-                AND e.run_attempt_id=s.last_run_attempt_id AND r.provider_id='codex'
-                AND json_extract(e.event_envelope,'$.payload.type')='provider_extension'
-                AND json_extract(e.event_envelope,'$.payload.data.provider_namespace')='codex'
-                AND json_extract(e.event_envelope,'$.payload.data.provider_event')='plan'
-                AND json_type(e.event_envelope,'$.payload.data.payload.content')='text'
-                ORDER BY e.sequence DESC LIMIT 1)"#
-            }
+            None => &default_expression,
+            Some(ExecutionSection::FinalResponse) => FINAL_CONTENT,
+            Some(ExecutionSection::Plan) => PLAN_CONTENT,
             Some(ExecutionSection::Input) => "json_extract(r.request_envelope,'$.input.content')",
             Some(ExecutionSection::Goal) => "json_extract(s.state_json,'$.goal.objective')",
+            Some(ExecutionSection::Evidence) => unreachable!(),
         };
         // Only the closed enum selects a SQL expression; caller text is bound.
         let sql = format!(
-            "SELECT r.id,r.session_id,r.status,r.projection_status,r.created_at,r.updated_at,r.provider_id,(SELECT json_object('model_id',json_extract(a.request_envelope,'$.executor_config.model_id'),'reasoning_id',json_extract(a.request_envelope,'$.executor_config.reasoning_id')) FROM agent_run_attempts a WHERE a.agent_run_id=r.id AND json_valid(a.request_envelope) ORDER BY a.attempt_number LIMIT 1) AS settings,s.last_event_sequence,CASE WHEN r.execution_mode IN ('code','review','plan','goal') THEN r.execution_mode END AS execution_mode,NOT EXISTS (SELECT 1 FROM agent_runs newer WHERE newer.session_id=r.session_id AND (newer.created_at>r.created_at OR (newer.created_at=r.created_at AND newer.rowid>r.rowid))) AS is_current_run,json_extract(s.state_json,'$.goal.status') AS goal_status,json_extract(s.state_json,'$.goal.token_budget') AS goal_token_budget,json_extract(s.state_json,'$.goal.tokens_used') AS goal_tokens_used,json_extract(s.state_json,'$.goal.time_used_seconds') AS goal_time_used_seconds,json_extract(s.state_json,'$.last_error.code') AS error_code,CASE WHEN json_type(s.state_json,'$.last_error.kind')='text' THEN json_extract(s.state_json,'$.last_error.kind') END AS error_kind,CASE WHEN json_type(s.state_json,'$.last_error.provider_code')='text' THEN json_extract(s.state_json,'$.last_error.provider_code') END AS error_provider_code,CASE WHEN json_type(s.state_json,'$.last_error.will_retry') IN ('true','false') THEN json_extract(s.state_json,'$.last_error.will_retry') END AS error_will_retry,substr(coalesce({expression},''),?,?) AS content,length(coalesce({expression},'')) AS total FROM agent_runs r LEFT JOIN agent_run_state s ON s.agent_run_id=r.id WHERE r.id=? AND r.workspace_id=?"
+            "SELECT r.id,r.session_id,r.status,r.projection_status,r.created_at,r.updated_at,{RUN_STARTED_AT} AS started_at,r.provider_id,(SELECT json_object('model_id',json_extract(a.request_envelope,'$.executor_config.model_id'),'reasoning_id',json_extract(a.request_envelope,'$.executor_config.reasoning_id')) FROM agent_run_attempts a WHERE a.agent_run_id=r.id AND json_valid(a.request_envelope) ORDER BY a.attempt_number LIMIT 1) AS settings,s.last_event_sequence,CASE WHEN r.execution_mode IN ('code','review','plan','goal') THEN r.execution_mode END AS execution_mode,NOT EXISTS (SELECT 1 FROM agent_runs newer WHERE newer.session_id=r.session_id AND (newer.created_at>r.created_at OR (newer.created_at=r.created_at AND newer.rowid>r.rowid))) AS is_current_run,json_extract(s.state_json,'$.goal.status') AS goal_status,json_extract(s.state_json,'$.goal.token_budget') AS goal_token_budget,json_extract(s.state_json,'$.goal.tokens_used') AS goal_tokens_used,json_extract(s.state_json,'$.goal.time_used_seconds') AS goal_time_used_seconds,json_extract(s.state_json,'$.last_error.code') AS error_code,CASE WHEN json_type(s.state_json,'$.last_error.kind')='text' THEN json_extract(s.state_json,'$.last_error.kind') END AS error_kind,CASE WHEN json_type(s.state_json,'$.last_error.provider_code')='text' THEN json_extract(s.state_json,'$.last_error.provider_code') END AS error_provider_code,CASE WHEN json_type(s.state_json,'$.last_error.will_retry') IN ('true','false') THEN json_extract(s.state_json,'$.last_error.will_retry') END AS error_will_retry,substr({expression},?,?) AS content,length(coalesce({expression},'')) AS total FROM agent_runs r LEFT JOIN agent_run_state s ON s.agent_run_id=r.id WHERE r.id=? AND r.workspace_id=?"
         );
         let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(i64::from(args.offset) + 1)
@@ -368,10 +409,14 @@ impl Remote {
             .await?
             .ok_or_else(|| anyhow::anyhow!("Run does not exist in this Workspace"))?;
         let sequence = row.try_get::<Option<i64>, _>("last_event_sequence")?;
+        let mode: Option<String> = row.try_get("execution_mode")?;
+        let section = args.section.or_else(|| default_section(mode.as_deref()));
+        let content: Option<String> = row.try_get("content")?;
+        let status: String = row.try_get("status")?;
         let revision = format!(
             "{}:{:?}:{}:{}",
             args.agent_run_id,
-            args.section,
+            section,
             row.try_get::<String, _>("updated_at")?,
             sequence
                 .map(|s| s.to_string())
@@ -427,8 +472,41 @@ impl Remote {
         } else {
             None
         };
+        let content_status = match (&content, total, status.as_str()) {
+            (Some(_), 0, _) => "empty",
+            (Some(_), _, _) => "available",
+            (None, _, "succeeded" | "failed" | "cancelled" | "crashed" | "audit_failed") => {
+                "not_recorded"
+            }
+            _ => "pending",
+        };
+        let subagents = if args.offset == 0 {
+            Some(
+                super::run_evidence::subagents(
+                    &self.pool,
+                    args.agent_run_id,
+                    session,
+                    row.try_get("provider_id")?,
+                )
+                .await?,
+            )
+        } else {
+            None
+        };
+        let (auto_merge_id, setup_process_id) = if args.offset == 0 {
+            super::run_evidence::links(
+                &self.pool,
+                project,
+                args.workspace_id,
+                session,
+                args.agent_run_id,
+            )
+            .await?
+        } else {
+            (None, None)
+        };
         Ok(
-            json!({"run_id":args.agent_run_id,"provider":row.try_get::<String,_>("provider_id")?,"created_at":row.try_get::<String,_>("created_at")?,"updated_at":row.try_get::<String,_>("updated_at")?,"requested_settings":row.try_get::<Option<sqlx::types::Json<Value>>,_>("settings")?,"goal":goal,"session_id":session,"workspace_id":args.workspace_id,"status":row.try_get::<String,_>("status")?,"projection_status":row.try_get::<String,_>("projection_status")?,"is_current_run":row.try_get::<bool,_>("is_current_run")?,"projection_available":sequence.is_some(),"execution_mode":row.try_get::<Option<String>,_>("execution_mode")?,"goal_status":row.try_get::<Option<String>,_>("goal_status")?,"goal_usage":{"token_budget":row.try_get::<Option<i64>,_>("goal_token_budget")?,"tokens_used":row.try_get::<Option<i64>,_>("goal_tokens_used")?,"time_used_seconds":row.try_get::<Option<i64>,_>("goal_time_used_seconds")?},"error_code":row.try_get::<Option<String>,_>("error_code")?,"error_kind":error_kind,"error_provider_code":error_provider_code,"error_will_retry":error_will_retry,"revision":revision,"content":row.try_get::<String,_>("content")?,"offset":args.offset,"total_characters":total,"has_more":next<total,"next_offset":if next<total {Some(next)} else {None},"url":self.workspace_link(project,issue,args.workspace_id)}),
+            json!({"run_id":args.agent_run_id,"provider":row.try_get::<String,_>("provider_id")?,"created_at":row.try_get::<String,_>("created_at")?,"updated_at":row.try_get::<String,_>("updated_at")?,"requested_settings":row.try_get::<Option<sqlx::types::Json<Value>>,_>("settings")?,"goal":goal,"session_id":session,"workspace_id":args.workspace_id,"status":row.try_get::<String,_>("status")?,"projection_status":row.try_get::<String,_>("projection_status")?,"is_current_run":row.try_get::<bool,_>("is_current_run")?,"projection_available":sequence.is_some(),"execution_mode":row.try_get::<Option<String>,_>("execution_mode")?,"goal_status":row.try_get::<Option<String>,_>("goal_status")?,"goal_usage":{"token_budget":row.try_get::<Option<i64>,_>("goal_token_budget")?,"tokens_used":row.try_get::<Option<i64>,_>("goal_tokens_used")?,"time_used_seconds":row.try_get::<Option<i64>,_>("goal_time_used_seconds")?},"error_code":row.try_get::<Option<String>,_>("error_code")?,"error_kind":error_kind,"error_provider_code":error_provider_code,"error_will_retry":error_will_retry,"started_at":row.try_get::<Option<String>,_>("started_at")?,"section":section,"subagents":subagents,"auto_merge_id":auto_merge_id,"setup_process_id":setup_process_id,"revision":revision,"content_status":content_status,"content":content.unwrap_or_default(),"offset":args.offset,"total_characters":total,"has_more":next<total,"next_offset":if next<total {Some(next)} else {None},"url":self.workspace_link(project,issue,args.workspace_id)}),
         )
     }
 }
@@ -516,12 +594,19 @@ mod tests {
                 .bind(Uuid::new_v4()).bind(target.session_id).bind(target.agent_run_id).bind(turn).bind(attempt)
                 .bind(sequence).bind(Uuid::new_v4()).bind(envelope.to_string()).execute(&remote.pool).await.unwrap();
         }
+        sqlx::query("UPDATE agent_runs SET execution_mode='plan' WHERE id=?")
+            .bind(target.agent_run_id)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
         let mut args = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,
-            "agent_run_id":target.agent_run_id,"section":"plan","limit":3});
+            "agent_run_id":target.agent_run_id,"limit":3});
         let first = call(&remote, "get_run", args.clone()).await.unwrap();
+        assert_eq!(first["section"], "plan");
         assert_eq!(first["content"], "計画を");
         assert_eq!(first["total_characters"], 5);
         assert_eq!(first["has_more"], true);
+        args["section"] = first["section"].clone();
         args["offset"] = first["next_offset"].clone();
         args["expected_revision"] = first["revision"].clone();
         let second = call(&remote, "get_run", args.clone()).await.unwrap();
@@ -534,6 +619,68 @@ mod tests {
         args.as_object_mut().unwrap().remove("expected_revision");
         let missing = call(&remote, "get_run", args).await.unwrap();
         assert_eq!(missing["content"], "");
+    }
+
+    #[tokio::test]
+    async fn default_final_result_distinguishes_pending_missing_and_empty() {
+        let (remote, _, _, target, _) = fixture().await;
+        crate::remote_mcp::runtime_write_tests::emit_questions(&remote.pool, &target).await;
+        let input = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,
+            "agent_run_id":target.agent_run_id});
+        for mode in ["review", "code", "goal"] {
+            sqlx::query("UPDATE agent_runs SET execution_mode=?,status='running' WHERE id=?")
+                .bind(mode)
+                .bind(target.agent_run_id)
+                .execute(&remote.pool)
+                .await
+                .unwrap();
+            let pending = call(&remote, "get_run", input.clone()).await.unwrap();
+            assert_eq!(pending["section"], "final_response");
+            assert_eq!(pending["content_status"], "pending");
+            sqlx::query("UPDATE agent_runs SET status='succeeded' WHERE id=?")
+                .bind(target.agent_run_id)
+                .execute(&remote.pool)
+                .await
+                .unwrap();
+            let missing = call(&remote, "get_run", input.clone()).await.unwrap();
+            assert_eq!(missing["content_status"], "not_recorded");
+            for (value, status) in [("", "empty"), ("Result", "available")] {
+                sqlx::query("UPDATE agent_run_state SET state_json=json_set(state_json,'$.terminal_output',json_object('content',?)) WHERE agent_run_id=?")
+                    .bind(value).bind(target.agent_run_id).execute(&remote.pool).await.unwrap();
+                let reply = call(&remote, "get_run", input.clone()).await.unwrap();
+                assert_eq!(reply["content_status"], status);
+                assert_eq!(reply["content"], value);
+            }
+            sqlx::query("UPDATE agent_run_state SET state_json=json_remove(state_json,'$.terminal_output') WHERE agent_run_id=?")
+                .bind(target.agent_run_id).execute(&remote.pool).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn default_goal_result_keeps_structured_observation_and_usage() {
+        let (remote, _, _, target, _) = fixture().await;
+        crate::remote_mcp::runtime_write_tests::emit_questions(&remote.pool, &target).await;
+        sqlx::query("UPDATE agent_runs SET execution_mode='goal' WHERE id=?")
+            .bind(target.agent_run_id)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+        let state = json!({"objective":"fixture goal","status":"active","tokens_used":11,
+            "token_budget":100,"time_used_seconds":3});
+        sqlx::query("UPDATE agent_run_state SET state_json=json_set(state_json,'$.goal',json(?),'$.terminal_output',json_object('content','saved answer')) WHERE agent_run_id=?")
+            .bind(state.to_string()).bind(target.agent_run_id).execute(&remote.pool).await.unwrap();
+        let mut args = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,
+            "agent_run_id":target.agent_run_id});
+        let result = call(&remote, "get_run", args.clone()).await.unwrap();
+        assert_eq!(result["section"], "final_response");
+        assert_eq!(result["content"], "saved answer");
+        assert_eq!(result["goal"]["goal_status"], "active");
+        assert_eq!(result["goal_usage"]["tokens_used"], 11);
+        args["section"] = json!("goal");
+        let explicit = call(&remote, "get_run", args).await.unwrap();
+        assert_eq!(explicit["content"], "fixture goal");
+        assert!(explicit["goal"].is_null());
+        assert_eq!(explicit["goal_usage"], result["goal_usage"]);
     }
 
     #[tokio::test]

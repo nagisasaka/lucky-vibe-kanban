@@ -59,7 +59,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<DetailArgs>(
             "get_auto_merge",
-            "Read an Auto-merge result and status. Use section to select the summary, merge sources, or validation results.",
+            "Read an Auto-merge result and status. Use section to select the summary, merge sources, or validation results. Use the validation item or pending receipt agent_run_id and process_id with get_run(section=evidence, evidence_ref=process_id) to read saved host output.",
         ),
     ]
 }
@@ -208,6 +208,9 @@ impl Remote {
             );
             let end = (start + args.limit as usize).min(run.payload.evidence.len());
             result["items"] = json!(&run.payload.evidence[start..end]);
+            if start == 0 {
+                result["pending_validation"] = json!(pending_validation(&run));
+            }
             result["offset"] = json!(start);
             result["has_more"] = json!(end < run.payload.evidence.len());
             result["next_offset"] = json!(if end < run.payload.evidence.len() {
@@ -244,4 +247,22 @@ impl Remote {
         result["next_offset"] = json!(if end < total { Some(end) } else { None });
         Ok(result)
     }
+}
+
+// Only publish the reference to a persisted verify receipt. The receipt's
+// private input and saved request metadata are not part of the read contract.
+fn pending_validation(run: &IntegrationRun) -> Vec<Value> {
+    run.payload.history.iter().filter_map(|entry| {
+        let input = &entry["input"];
+        let process: Uuid = entry["process_id"].as_str()?.parse().ok()?;
+        let request: Uuid = entry["request_id"].as_str()?.parse().ok()?;
+        let workspace: Uuid = input["workspace_id"].as_str()?.parse().ok()?;
+        let owner: Uuid = input["agent_run_id"].as_str()?.parse().ok()?;
+        if input["action"] != "verify" || Some(workspace) != run.workspace_id
+            || run.payload.evidence.iter().any(|e| e.request_id == request)
+        {
+            return None;
+        }
+        Some(json!({"agent_run_id":owner,"process_id":process,"code_commit":entry["candidate_commit"]}))
+    }).collect()
 }
