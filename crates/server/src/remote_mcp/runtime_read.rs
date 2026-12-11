@@ -116,6 +116,8 @@ struct ExecutionArgs {
     /// Zero-based character offset. Continue with next_offset.
     #[serde(default)]
     offset: u32,
+    /// Maximum Unicode characters per page. For ExecutionProcess logs, this is the total across
+    /// records in the page. Each empty or non-text record counts as at least one character.
     #[serde(default = "super::read::text_limit")]
     #[schemars(range(min = 1, max = 16000))]
     limit: u32,

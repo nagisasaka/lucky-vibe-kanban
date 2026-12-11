@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use db::models::execution_process::{
     ExecutionProcess, ExecutionProcessRunReason, ExecutionProcessStatus,
 };
+use executors::executors::provider_adapter::DirectProvider;
 use futures_util::TryStreamExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -366,9 +367,9 @@ pub(super) async fn subagents(
     let Some((attempt, number, projection, mapper, integrity)) = attempt else {
         return Ok(json!({"availability":"no_attempt","observed_children":0}));
     };
-    let supported = provider == "codex";
+    let supported = provider == DirectProvider::Codex.id();
     // Earlier mappers could label an interrupt request as interrupted.
-    let current_mapper = mapper.as_deref() == Some("codex-mapper-v10");
+    let current_mapper = mapper.as_deref() == Some(DirectProvider::Codex.versions().mapper);
     let mut partial = projection != "current"
         || !current_mapper
         || matches!(
@@ -570,6 +571,11 @@ mod tests {
             .bind(integration).bind(integration.to_string()).bind(target.project_id).bind(repo)
             .bind(target.workspace_id).bind(target.session_id).bind(other_run)
             .bind(serde_json::to_string(&payload).unwrap()).execute(pool).await.unwrap();
+        sqlx::query("UPDATE execution_processes SET status='running',exit_code=NULL WHERE id=?")
+            .bind(validation)
+            .execute(pool)
+            .await
+            .unwrap();
         let validation_page = integration_read::call(
             &remote,
             "get_auto_merge",
@@ -586,6 +592,48 @@ mod tests {
             json!(target.agent_run_id)
         );
         assert!(!validation_page.to_string().contains("do not publish"));
+        // Cancellation is recorded before the process has stopped.
+        for (status, cancelled) in [("validating", true), ("cancelled", true), ("failed", false)] {
+            sqlx::query("UPDATE integration_runs SET status=?,cancel_requested=? WHERE id=?")
+                .bind(status)
+                .bind(cancelled)
+                .bind(integration)
+                .execute(pool)
+                .await
+                .unwrap();
+            let page = integration_read::call(
+                &remote,
+                "get_auto_merge",
+                json!({"auto_merge_id":integration,"section":"validation"}),
+            )
+            .await
+            .unwrap();
+            assert_eq!(page["pending_validation"], json!([]), "{status}");
+        }
+        sqlx::query(
+            "UPDATE integration_runs SET status='integrating',cancel_requested=0 WHERE id=?",
+        )
+        .bind(integration)
+        .execute(pool)
+        .await
+        .unwrap();
+        for status in ["completed", "killed", "failed"] {
+            sqlx::query("UPDATE execution_processes SET status=?,exit_code=101 WHERE id=?")
+                .bind(status)
+                .bind(validation)
+                .execute(pool)
+                .await
+                .unwrap();
+            let page = integration_read::call(
+                &remote,
+                "get_auto_merge",
+                json!({"auto_merge_id":integration,"section":"validation"}),
+            )
+            .await
+            .unwrap();
+            assert_eq!(page["pending_validation"], json!([]), "{status}");
+        }
+
         for (run, id, allowed) in [
             (target.agent_run_id, setup, true),
             (target.agent_run_id, validation, true),
@@ -666,8 +714,8 @@ mod tests {
                 .await
                 .unwrap();
         sqlx::query("INSERT INTO native_audit_streams(id,session_id,agent_run_id,run_attempt_id,audit_schema_version,adapter_version,mapper_version,manifest_relative_path,frames_relative_path)
-            VALUES(?,?,?,?,1,'current','codex-mapper-v10','fixture-manifest','fixture-frames')")
-            .bind(Uuid::new_v4()).bind(target.session_id).bind(target.agent_run_id).bind(attempt).execute(pool).await.unwrap();
+            VALUES(?,?,?,?,1,'current',?,'fixture-manifest','fixture-frames')")
+            .bind(Uuid::new_v4()).bind(target.session_id).bind(target.agent_run_id).bind(attempt).bind(DirectProvider::Codex.versions().mapper).execute(pool).await.unwrap();
         let args = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"agent_run_id":target.agent_run_id});
         let empty = runtime_read::call(&remote, "get_run", args.clone())
             .await
@@ -709,6 +757,7 @@ mod tests {
                 assert!(summary["currently_running"].is_null());
                 match seq {
                     7 => {
+                        assert_eq!(summary["availability"], "observed");
                         assert_eq!(summary["observed_all_ended_at"], "2026-12-01T01:02:06Z");
                         assert_eq!(summary["last_observed_at"], "2026-12-01T01:02:07Z");
                     }
@@ -723,6 +772,17 @@ mod tests {
                 }
             }
         }
+        // v9 could emit interrupted when an interrupt was only requested.
+        sqlx::query("UPDATE native_audit_streams SET mapper_version='codex-mapper-v9' WHERE run_attempt_id=?")
+            .bind(attempt).execute(pool).await.unwrap();
+        let legacy = subagents(pool, target.agent_run_id, target.session_id, "codex")
+            .await
+            .unwrap();
+        assert_eq!(legacy["availability"], "partial");
+        assert_eq!(legacy["observed_children"], 2);
+        assert_eq!(legacy["observed_state"], "unknown");
+        assert!(legacy["observed_all_ended_at"].is_null());
+
         let unsupported = subagents(pool, target.agent_run_id, target.session_id, "claude_code")
             .await
             .unwrap();
