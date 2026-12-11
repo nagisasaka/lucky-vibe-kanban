@@ -158,6 +158,7 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
     use base64::{Engine, engine::general_purpose::STANDARD};
     use sha2::{Digest, Sha256};
     use tower::ServiceExt;
+    use utils::mcp_connection::STDIO_RESPONSE_LIMIT;
 
     use crate::routes::local_remote::issue_attachments;
 
@@ -242,11 +243,11 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
         let app = access.layer(configured_router(deployment.clone(),access.clone())?.merge(Router::new().nest("/api", Router::new()
             .nest("/local", issue_attachments::router()))
             .with_state(deployment.clone())));
-        let stdio = |tool: &str, args: Value, context: Option<Uuid>| {
+        let stdio_rpc = |tool: &str, args: Value, context: Option<Uuid>, id: Value| {
             let app = app.clone();
             let token = token.clone();
             let cwd=source.to_str().unwrap().to_owned();
-            let rpc=json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":args}});
+            let rpc=json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":tool,"arguments":args}});
             async move {
                 let mut req = Request::post(native_issue::PATH).header("host","127.0.0.1")
                     .header("content-type","application/json").header("accept","application/json, text/event-stream")
@@ -255,9 +256,15 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
                     .header("x-lvk-run",run.to_string()).header("x-lvk-attempt",attempt.to_string()).header("x-lvk-stdio-cwd",reqwest::Url::from_directory_path(cwd).unwrap().as_str());}
                 let response=app.oneshot(req.body(Body::from(rpc.to_string()))?).await?;
                 ensure!(response.status()==StatusCode::OK,"{}",response.status());
-                let value:Value=serde_json::from_slice(&to_bytes(response.into_body(),16*1024*1024).await?)?;
-                Ok::<_,anyhow::Error>(value["result"].clone())
+                let body = to_bytes(response.into_body(), STDIO_RESPONSE_LIMIT).await?;
+                let value: Value = serde_json::from_slice(&body)?;
+                ensure!(value["id"] == id);
+                Ok::<_, anyhow::Error>((body.len(), value["result"].clone()))
             }
+        };
+        let stdio = |tool: &str, args: Value, context: Option<Uuid>| {
+            let call = stdio_rpc(tool, args, context, json!(1));
+            async move { Ok::<_, anyhow::Error>(call.await?.1) }
         };
         let (mut remote, auth, provider) = tests::fixture().await;
         remote.pool = pool.clone();
@@ -434,34 +441,160 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
         ensure!(sqlx::query_scalar::<_, Uuid>("SELECT id FROM agent_runs").fetch_all(pool).await? == [run]);
         ensure!(sqlx::query_scalar::<_, String>("SELECT description FROM local_issues WHERE id=?").bind(issue).fetch_one(pool).await? == "agreed body");
         ensure!(version().await? == initial_version);
-        for (size, reported_as_error) in [(4_194_304, false), (4_194_305, true)] {
-            let mut original = png.clone();
-            original.resize(size, 0);
-            let attachment = deployment.file().store_issue_file(&original, "boundary.png", project, issue).await?;
-            let result = http.call("read-only", attachments::GET, json!({"project_id":project,"issue_id":issue,"attachment_id":attachment.id})).await;
-            ensure!(result["isError"] == reported_as_error);
-            if reported_as_error {
-                ensure!(result["structuredContent"]["limit_bytes"] == 4_194_304);
-                ensure!(result["content"][0]["text"].as_str().unwrap().contains("LVK Issue attachments UI"));
-            } else {
-                ensure!(STANDARD.decode(result["content"][1]["data"].as_str().unwrap())? == original);
-            }
-        }
-        for (name, mime, bytes) in [
-            ("signal.jpeg", "image/jpeg", b"\xff\xd8\xfffixture".as_slice()),
-            ("signal.gif", "image/gif", b"GIF89afixture"),
-            ("signal.webp", "image/webp", b"RIFF\x00\x00\x00\x00WEBPfixture"),
+        for (name, original) in [
+            ("report.md", "# 日本語\r\n".as_bytes()),
+            ("report.json", br#"{"ok":true}"#.as_slice()),
+            ("report.csv", b"id,name\r\n1,example\r\n"),
+            ("source.rs", b"fn main() {}\n"),
+            ("generic.bin", b"UTF-8 in a generic MIME"),
+            ("extensionless", b"UTF-8 without a known MIME"),
+            ("mislabeled.png", b"\xef\xbb\xbftext\r\n\x01\x0c"),
         ] {
-            let image = deployment.file().store_issue_file(bytes, name, project, issue).await?;
-            let result = http.call("read-only", attachments::GET, json!({"project_id":project,"issue_id":issue,"attachment_id":image.id})).await;
-            ensure!(result["content"][1]["type"] == "image");
-            ensure!(result["content"][1]["mimeType"] == mime);
-            ensure!(STANDARD.decode(result["content"][1]["data"].as_str().unwrap())? == bytes);
+            let attachment = deployment.file().store_issue_file(original, name, project, issue).await?;
+            let result = stdio(attachments::GET, json!({"attachment_id":attachment.id}), Some(workspace)).await?;
+            ensure!(result["isError"] == false, "{name}");
+            ensure!(result["content"][1]["type"] == "text", "{name}");
+            ensure!(result["content"][1]["text"].as_str().unwrap().as_bytes() == original, "{name}");
+            ensure!(result["structuredContent"]["attachment"]["mime_type"] == json!(attachment.mime_type));
         }
-        let other_format = deployment.file().store_issue_file(b"<svg/>", "source.svg", project, issue).await?;
-        let unsupported = http.call("read-only", attachments::GET, json!({"project_id":project,"issue_id":issue,"attachment_id":other_format.id})).await;
-        ensure!(unsupported["isError"] == true);
-        ensure!(unsupported["content"][0]["text"].as_str().unwrap().contains("format"));
+
+        // The optional private input is copied from the authenticated HTTP
+        // original for this isolated run. It is never checked into the repository.
+        if let Some(path) = std::env::var_os("LVK_TEST_ISSUE_ATTACHMENT_ORIGINAL") {
+            let original = fs::read(path)?;
+            ensure!(original.len() == 113_609 && std::str::from_utf8(&original)?.chars().count() == 58_572);
+            let attachment = deployment.file().store_issue_file(&original, "MCP-review.md", project, issue).await?;
+            let args = json!({"issue_id":issue,"attachment_id":attachment.id});
+            for result in [
+                stdio(attachments::GET, args.clone(), Some(workspace)).await?,
+                http.call("read-only", attachments::GET, args).await,
+            ] {
+                ensure!(result["content"][1]["type"] == "text");
+                ensure!(result["content"][1]["text"].as_str().unwrap().as_bytes() == original);
+            }
+            eprintln!("LOCAL-610 original matched in full on both routes, SHA-256 {:x}", Sha256::digest(&original));
+        }
+
+        let mut large_png = png.clone();
+        large_png.resize(4 * 1024 * 1024 + 1, 0);
+        for (name, mime, original) in [
+            ("mislabeled-png.txt", "image/png", large_png.as_slice()),
+            ("mislabeled-jpeg.bin", "image/jpeg", b"\xff\xd8\xfffixture".as_slice()),
+            ("mislabeled-gif.pdf", "image/gif", b"GIF89afixture"),
+            ("mislabeled-webp", "image/webp", b"RIFF\x00\x00\x00\x00WEBPfixture"),
+        ] {
+            let attachment = deployment.file().store_issue_file(original, name, project, issue).await?;
+            let result = stdio(attachments::GET, json!({"attachment_id":attachment.id}), Some(workspace)).await?;
+            ensure!(result["content"][1]["type"] == "image", "{name}");
+            ensure!(result["content"][1]["mimeType"] == mime, "{name}");
+            ensure!(STANDARD.decode(result["content"][1]["data"].as_str().unwrap())? == original, "{name}");
+        }
+        let large_blob = vec![0xff; 2 * 1024 * 1024 + 1];
+        for (name, mime, original) in [
+            ("ascii-pdf.txt", "application/pdf", document.as_slice()),
+            ("nul.txt", "application/octet-stream", b"a\x00b".as_slice()),
+            ("invalid.pdf", "application/octet-stream", b"\xffb"),
+            ("unknown", "application/octet-stream", b"\x80b"),
+            ("arbitrary.png", "application/octet-stream", large_blob.as_slice()),
+        ] {
+            let attachment = deployment.file().store_issue_file(original, name, project, issue).await?;
+            let result = stdio(attachments::GET, json!({"attachment_id":attachment.id}), Some(workspace)).await?;
+            ensure!(result["content"][1]["type"] == "resource", "{name}");
+            let resource = &result["content"][1]["resource"];
+            ensure!(resource["mimeType"] == mime, "{name}");
+            ensure!(resource["uri"] == format!("urn:uuid:{}", attachment.id), "{name}");
+            ensure!(STANDARD.decode(resource["blob"].as_str().unwrap())? == original, "{name}");
+        }
+
+        // The C0 character takes six JSON bytes. Use the JSON-RPC ID to put the
+        // same verified original exactly at the budget and then one byte over.
+        let escaped = vec![1; (STDIO_RESPONSE_LIMIT - 4096) / 6];
+        let attachment = deployment.file().store_issue_file(&escaped, "budget.txt", project, issue).await?;
+        let args = json!({"attachment_id":attachment.id});
+        let (baseline, _) = stdio_rpc(attachments::GET, args.clone(), Some(workspace), json!("x")).await?;
+        let id_length = STDIO_RESPONSE_LIMIT.checked_sub(baseline).unwrap() + 1;
+        let (size, result) = stdio_rpc(attachments::GET, args.clone(), Some(workspace), json!("x".repeat(id_length))).await?;
+        ensure!(size == STDIO_RESPONSE_LIMIT);
+        ensure!(result["content"][1]["text"].as_str().unwrap().as_bytes() == escaped);
+        let (_, exceeded) = stdio_rpc(attachments::GET, args.clone(), Some(workspace), json!("x".repeat(id_length + 1))).await?;
+        let download = format!("{attach_url}/{}/file", attachment.id);
+        ensure!(exceeded["isError"] == true);
+        ensure!(exceeded["structuredContent"]["response_bytes"] == STDIO_RESPONSE_LIMIT + 1);
+        ensure!(exceeded["structuredContent"]["limit_bytes"] == STDIO_RESPONSE_LIMIT);
+        ensure!(exceeded["structuredContent"]["download_path"] == download);
+
+        // A binary original within the storage limit can exceed the stdio wire
+        // budget because of base64 expansion. The same result is sent remotely.
+        let oversized_blob = vec![0xff; 13 * 1024 * 1024];
+        let attachment = deployment.file().store_issue_file(&oversized_blob, "budget.bin", project, issue).await?;
+        let args = json!({"attachment_id":attachment.id});
+        let rejected = stdio(attachments::GET, args.clone(), Some(workspace)).await?;
+        let remote_result = reqwest::Client::new().post(format!("{}/mcp", http.base))
+            .header("Host", "lvk.example")
+            .header("Accept", "application/json, text/event-stream")
+            .bearer_auth("read-only")
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":attachments::GET,"arguments":args}}))
+            .send().await?.error_for_status()?.bytes().await?;
+        ensure!(remote_result.len() > STDIO_RESPONSE_LIMIT);
+        ensure!(rejected["isError"] == true);
+        ensure!(rejected["structuredContent"]["response_bytes"] == remote_result.len());
+        ensure!(rejected["structuredContent"]["download_path"] == format!("{attach_url}/{}/file", attachment.id));
+        let remote_result: Value = serde_json::from_slice(&remote_result)?;
+        let blob = remote_result["result"]["content"][1]["resource"]["blob"].as_str().unwrap();
+        ensure!(STANDARD.decode(blob)? == oversized_blob);
+
+        if let Some(binary) = std::env::var_os("LVK_TEST_MCP_RELAY") {
+            use std::{process::Stdio, time::Duration};
+            use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+            let base = format!("http://{}", listener.local_addr()?);
+            let relay_app = app.clone();
+            let server = tokio::spawn(async move { axum::serve(listener, relay_app).await });
+            let mut relay = tokio::process::Command::new(binary)
+                .env_clear()
+                .env(utils::mcp_connection::BACKEND_URL_ENV, base)
+                .env(utils::mcp_connection::TOKEN_FILE_ENV, data.join("access-internal.token"))
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .kill_on_drop(true)
+                .spawn()?;
+            let mut input = relay.stdin.take().unwrap();
+            let mut output = BufReader::new(relay.stdout.take().unwrap()).lines();
+            for request in [
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                    "protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"attachment-test","version":"1"}
+                }}),
+                json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+                    "name":attachments::GET,"arguments":{"attachment_id":attachment.id}
+                }}),
+                json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
+                    "name":attachments::GET,"arguments":{"attachment_id":document_id}
+                }}),
+            ] {
+                input.write_all(&serde_json::to_vec(&request)?).await?;
+                input.write_all(b"\n").await?;
+                let line = tokio::time::timeout(Duration::from_secs(20), output.next_line()).await??
+                    .ok_or_else(|| anyhow::anyhow!("lvk-mcp closed stdout"))?;
+                let reply: Value = serde_json::from_str(&line)?;
+                ensure!(reply["id"] == request["id"] && reply.get("error").is_none(), "{reply}");
+                match reply["id"].as_i64() {
+                    Some(1) => ensure!(reply["result"]["protocolVersion"].is_string()),
+                    Some(2) => {
+                        ensure!(reply["result"]["isError"] == true);
+                        ensure!(reply["result"]["structuredContent"]["download_path"] == rejected["structuredContent"]["download_path"]);
+                    }
+                    _ => {
+                        let blob = reply["result"]["content"][1]["resource"]["blob"].as_str().unwrap();
+                        ensure!(STANDARD.decode(blob)? == document);
+                    }
+                }
+            }
+            relay.kill().await?;
+            server.abort();
+            eprintln!("Verified transfer-limit fallback and a subsequent successful call through lvk-mcp");
+        }
+
         sqlx::query("UPDATE local_issues SET archived=1 WHERE id=?").bind(issue).execute(pool).await?;
         ensure!(http.call("read-only", attachments::GET, target.clone()).await["isError"] == false);
         let mut archived = upload.clone();

@@ -3,8 +3,8 @@ use std::path::{Component, Path};
 
 use anyhow::Result;
 use api_types::issue_attachments_mcp::{
-    DOCUMENT_LIMIT, GET_DESCRIPTION, Get, IMAGE_LIMIT, LIST_DESCRIPTION, List,
-    STDIO_UPLOAD_DESCRIPTION, StdioUpload, UPLOAD_DESCRIPTION, Upload, host_file_schema,
+    GET_DESCRIPTION, Get, LIST_DESCRIPTION, List, STDIO_UPLOAD_DESCRIPTION, StdioUpload,
+    UPLOAD_DESCRIPTION, Upload, host_file_schema,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use db::models::{file::File, workspace::Workspace};
@@ -365,23 +365,6 @@ pub(super) async fn list(pool: &SqlitePool, args: List) -> Result<CallToolResult
     ))
 }
 
-fn content_error(file: &File, uri: &str, reason: &str, limit: Option<i64>) -> CallToolResult {
-    let detail = format!(
-        "{reason} Original size: {} bytes.{} Download the original from the LVK Issue attachments UI or its authenticated endpoint: {uri}",
-        file.size_bytes,
-        limit
-            .map(|limit| format!(" MCP limit: {limit} bytes."))
-            .unwrap_or_default(),
-    );
-    let mut result = CallToolResult::error(vec![Content::text(detail)]);
-    let mut error = Diagnostic::new(Category::Validation, Outcome::Failed);
-    error.message = "Attachment format or size cannot be returned by MCP";
-    result.structured_content = Some(
-        json!({"error":error,"size_bytes":file.size_bytes,"limit_bytes":limit,"download_path":uri}),
-    );
-    result
-}
-
 pub(super) async fn get(pool: &SqlitePool, args: Get) -> Result<CallToolResult> {
     let file = issue_attachments::find(pool, args.project_id, args.issue_id, args.attachment_id)
         .await
@@ -417,54 +400,47 @@ pub(super) async fn get(pool: &SqlitePool, args: Get) -> Result<CallToolResult> 
 }
 
 fn attachment_content(file: File, bytes: Vec<u8>, uri: &str) -> CallToolResult {
-    // MIME in FileService is derived from the filename. Check signatures
-    // before describing arbitrary bytes as an image or PDF to an MCP client.
-    let mime = file.mime_type.as_deref().unwrap_or_default();
-    let (limit, valid) = match mime {
-        "image/png" => (IMAGE_LIMIT, bytes.starts_with(b"\x89PNG\r\n\x1a\n")),
-        "image/jpeg" => (IMAGE_LIMIT, bytes.starts_with(b"\xff\xd8\xff")),
-        "image/gif" => (
-            IMAGE_LIMIT,
-            bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
-        ),
-        "image/webp" => (
-            IMAGE_LIMIT,
-            bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
-        ),
-        "application/pdf" => (DOCUMENT_LIMIT, bytes.starts_with(b"%PDF-")),
-        "text/plain" => (DOCUMENT_LIMIT, std::str::from_utf8(&bytes).is_ok()),
-        _ => {
-            return content_error(
-                &file,
-                uri,
-                "MCP does not support this attachment format.",
-                mime.starts_with("image/").then_some(IMAGE_LIMIT),
-            );
-        }
+    let image_mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("image/webp")
+    } else {
+        None
     };
-    if file.size_bytes > limit {
-        return content_error(
-            &file,
-            uri,
-            "The original exceeds the MCP content limit.",
-            Some(limit),
-        );
-    }
-    if !valid {
-        return content_error(
-            &file,
-            uri,
-            "The original bytes do not match the supported format.",
-            Some(limit),
-        );
-    }
-    let content = match mime {
-        "application/pdf" => Content::resource(
-            ResourceContents::blob(STANDARD.encode(bytes), format!("urn:uuid:{}", file.id))
-                .with_mime_type(mime),
-        ),
-        "text/plain" => Content::text(String::from_utf8(bytes).expect("verified UTF-8")),
-        _ => Content::image(STANDARD.encode(bytes), mime),
+    let content = if let Some(mime) = image_mime {
+        Content::image(STANDARD.encode(bytes), mime)
+    } else {
+        let pdf = bytes.starts_with(b"%PDF-");
+        let text = if pdf || bytes.contains(&0) {
+            Err(bytes)
+        } else {
+            String::from_utf8(bytes).map_err(|error| error.into_bytes())
+        };
+        match text {
+            Ok(text) => Content::text(text),
+            Err(bytes) => {
+                let mime = if pdf {
+                    "application/pdf"
+                } else {
+                    file.mime_type
+                        .as_deref()
+                        .filter(|mime| {
+                            *mime != "application/pdf"
+                                && !mime.starts_with("image/")
+                                && !mime.starts_with("text/")
+                        })
+                        .unwrap_or("application/octet-stream")
+                };
+                Content::resource(
+                    ResourceContents::blob(STANDARD.encode(bytes), format!("urn:uuid:{}", file.id))
+                        .with_mime_type(mime),
+                )
+            }
+        }
     };
     let mut result = CallToolResult::structured(json!({
         "attachment":AttachmentResponse::from_file(file),

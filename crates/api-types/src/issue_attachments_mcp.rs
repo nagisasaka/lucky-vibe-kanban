@@ -4,13 +4,11 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub const INLINE_LIMIT: usize = 2 * 1024 * 1024;
-pub const IMAGE_LIMIT: i64 = 4 * 1024 * 1024;
-pub const DOCUMENT_LIMIT: i64 = 2 * 1024 * 1024;
 
 pub const UPLOAD_DESCRIPTION: &str = "Save an original on the specified Issue. LVK places it at the next Run start. Prefer Host File (up to 20 MiB) where supported, such as ChatGPT. Otherwise use inline standard base64 (decoded up to 2 MiB). Claude remote clients may need the LVK UI for upload; use list/get to read it. Supply exactly one input. Use get_operation with the same request_id to check a pending or lost response.";
 pub const STDIO_UPLOAD_DESCRIPTION: &str = "Save an original on the specified Issue. LVK places it at the next Run start. Supply exactly one of Host File (20 MiB, requires client support), inline standard base64 (decoded up to 2 MiB), or path (20 MiB, regular file relative to the current Workspace root, current linked Issue only). The permitted Workspace management subdirectory is .lvk/local. Path inputs default original_name to the file basename. Claude Code and Codex can use path for Workspace output. For other client files, use the LVK UI if the client cannot supply the bytes. Use get_operation with the same request_id to check a pending or lost response.";
 pub const LIST_DESCRIPTION: &str = "List Issue-owned attachment metadata, including deletion state. Default 25, maximum 50, ordered by attachment creation sequence. Follow next_cursor. file_path identifies the relative destination used at Run start.";
-pub const GET_DESCRIPTION: &str = "Read the verified Issue original. PNG, JPEG, GIF, and WebP up to 4 MiB return MCP image content. PDF up to 2 MiB returns an embedded MCP resource. UTF-8 text/plain up to 2 MiB returns text content. Client support varies. For other formats or sizes, download through the authenticated LVK Issue attachment UI.";
+pub const GET_DESCRIPTION: &str = "Read the verified Issue original. PNG, JPEG, GIF, and WebP signatures return image content. PDF signatures and other binary data return an embedded resource. Strict UTF-8 without NUL returns text. Client and transport support varies. Use download_path to retrieve the original through the authenticated LVK Issue attachment UI.";
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
