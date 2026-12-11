@@ -1,7 +1,8 @@
 //! Linux runtime processes. No AgentRun is created; receipts are owned by the MCP layer.
 //! Stop and timeout target exactly one PID through a pidfd, never a process group.
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
+    ffi::OsString,
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -12,15 +13,39 @@ use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
-    process::Command,
+    process::{Child, Command},
+    time::Instant,
 };
 use uuid::Uuid;
 
 const OUTPUT_CAP: usize = 1024 * 1024;
-const MAX_RECORDS: usize = 128;
+const MAX_EXIT_RESULTS: usize = 128;
 #[derive(Default)]
 pub struct ProcessRegistry {
-    records: Mutex<HashMap<String, Arc<Mutex<Record>>>>,
+    records: Arc<Mutex<Records>>,
+}
+#[derive(Default)]
+struct Records {
+    by_id: HashMap<String, Arc<Mutex<Record>>>,
+    by_identity: HashMap<String, String>,
+    next_exit_order: u64,
+    exited: BTreeMap<u64, (String, String)>,
+}
+impl Records {
+    fn remember_exit(
+        &mut self,
+        order: u64,
+        id: String,
+        identity: String,
+    ) -> Option<Arc<Mutex<Record>>> {
+        self.exited.insert(order, (id, identity));
+        if self.exited.len() <= MAX_EXIT_RESULTS {
+            return None;
+        }
+        let (_, (id, identity)) = self.exited.pop_first().unwrap();
+        self.by_identity.remove(&identity);
+        self.by_id.remove(&id)
+    }
 }
 struct Record {
     finished: tokio::sync::watch::Receiver<bool>,
@@ -41,10 +66,17 @@ struct Buffer {
 impl Buffer {
     fn append(&mut self, data: &[u8]) {
         self.total += data.len() as u64;
-        self.bytes.extend(data);
-        while self.bytes.len() > OUTPUT_CAP {
-            self.bytes.pop_front();
+        let data = &data[data.len().saturating_sub(OUTPUT_CAP)..];
+        let discard = (self.bytes.len() + data.len()).saturating_sub(OUTPUT_CAP);
+        self.bytes.drain(..discard);
+        let required = self.bytes.len() + data.len();
+        if required > self.bytes.capacity() {
+            // Grow with output while keeping allocations within the stream cap,
+            // including when the read size does not divide the cap evenly.
+            self.bytes
+                .reserve_exact(required.next_power_of_two() - self.bytes.len());
         }
+        self.bytes.extend(data);
     }
     fn page(&self, offset: u64, limit: usize) -> Value {
         let start = self.total - self.bytes.len() as u64;
@@ -256,10 +288,171 @@ async fn capture<R: AsyncRead + Unpin>(mut reader: R, record: Arc<Mutex<Record>>
         }
     }
 }
+fn lifetime_deadline(seconds: u64) -> Result<Instant> {
+    let invalid = || {
+        super::errors::rejection_with_message(
+            utils::mcp_error::Category::Validation,
+            "Runtime lifetime cannot be represented by the timer",
+        )
+    };
+    let duration = Duration::from_secs(seconds);
+    let now = Instant::now();
+    let deadline = now.checked_add(duration).ok_or_else(invalid)?;
+    // Tokio rounds up and internally uses u64 milliseconds since its runtime
+    // started, reserving the last two values. The Linux monotonic clock bounds
+    // that elapsed time regardless of when the runtime was constructed.
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) } != 0 {
+        return Err(super::environment::preflight_error(
+            std::io::Error::last_os_error().into(),
+        ));
+    }
+    let tick =
+        (time.tv_sec as u128 + seconds as u128) * 1000 + (time.tv_nsec as u128).div_ceil(1_000_000);
+    if seconds == 0
+        || tick > (u64::MAX - 2) as u128
+        || deadline.checked_add(Duration::from_millis(1)).is_none()
+    {
+        return Err(invalid());
+    }
+    Ok(deadline)
+}
+
+#[derive(Debug)]
+pub(super) struct SpawnSearchPath(Option<OsString>);
+
+impl std::fmt::Display for SpawnSearchPath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            Some(path) => write!(f, "PATH={path:?}"),
+            None => f.write_str("PATH is unset"),
+        }
+    }
+}
+
+struct StartedProcess {
+    child: Child,
+    pid: u32,
+    identity: String,
+    cwd: PathBuf,
+    executable: PathBuf,
+    deadline: Option<Instant>,
+}
+
+fn spawn_process(
+    executable: PathBuf,
+    args: Vec<String>,
+    cwd: PathBuf,
+    lifetime_seconds: Option<u64>,
+    workspaces: Vec<PathBuf>,
+) -> Result<StartedProcess> {
+    lifetime_seconds.map(lifetime_deadline).transpose()?;
+    let executable = if executable.is_absolute() {
+        let executable = executable
+            .canonicalize()
+            .map_err(|error| super::environment::preflight_error(error.into()))?;
+        super::environment::preflight!(
+            utils::mcp_error::Category::Validation,
+            executable.is_file(),
+            "Executable must be an absolute existing file"
+        );
+        executable
+    } else {
+        executable
+    };
+    let cwd = cwd
+        .canonicalize()
+        .map_err(|error| super::environment::preflight_error(error.into()))?;
+    super::environment::protect_workspace(&cwd, &workspaces, false)?;
+    let relative = cwd.strip_prefix("/").map_err(|_| {
+        super::errors::rejection_with_message(
+            utils::mcp_error::Category::Validation,
+            "process_cwd_must_be_absolute",
+        )
+    })?;
+    let directory = super::environment_files::open_directory(
+        Path::new("/"),
+        relative.to_str().ok_or_else(|| {
+            super::errors::rejection_with_message(
+                utils::mcp_error::Category::Validation,
+                "process_cwd_not_utf8",
+            )
+        })?,
+    )
+    .map_err(super::environment::preflight_error)?;
+    // Check the fd we actually use, not only the pre-open pathname.
+    let pinned_cwd = std::fs::read_link(format!("/proc/self/fd/{}", directory.as_raw_fd()))
+        .map_err(|error| super::environment::preflight_error(error.into()))?;
+    if pinned_cwd != cwd {
+        return Err(super::errors::rejection_with_message(
+            utils::mcp_error::Category::Conflict,
+            "process_cwd_changed; reobserve before launching",
+        ));
+    }
+    super::environment::protect_workspace(&pinned_cwd, &workspaces, false)?;
+    let path = std::env::var_os("PATH");
+    let mut command = Command::new(&executable);
+    command
+        .args(args)
+        .current_dir(format!("/proc/self/fd/{}", directory.as_raw_fd()))
+        .env_clear()
+        .env("LANG", "C.UTF-8")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    if let Some(path) = &path {
+        command.env("PATH", path);
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        command.env("HOME", home);
+    }
+    let mut child = command.spawn().map_err(|error| {
+        let category = match error.kind() {
+            std::io::ErrorKind::PermissionDenied => utils::mcp_error::Category::Permission,
+            std::io::ErrorKind::NotFound => utils::mcp_error::Category::NotFound,
+            _ => utils::mcp_error::Category::Internal,
+        };
+        let error = super::errors::rejection_with_message(category, "Process could not be started");
+        if executable.is_absolute() {
+            error
+        } else {
+            error.context(SpawnSearchPath(path))
+        }
+    })?;
+    let pid = child
+        .id()
+        .ok_or_else(|| anyhow!("process_pid_unavailable"))?;
+    let startup = (|| {
+        let deadline = lifetime_seconds.map(lifetime_deadline).transpose()?;
+        let (_, ticks, _) = stat(pid)?;
+        let boot_id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+        Ok((deadline, format!("{}:{pid}:{ticks}", boot_id.trim())))
+    })();
+    match startup {
+        Ok((deadline, identity)) => Ok(StartedProcess {
+            child,
+            pid,
+            identity,
+            cwd,
+            executable,
+            deadline,
+        }),
+        Err(error) => {
+            let _ = child.start_kill();
+            tokio::spawn(async move {
+                let _ = child.wait().await;
+            });
+            Err(error)
+        }
+    }
+}
+
 impl ProcessRegistry {
-    #[allow(clippy::too_many_arguments)]
     #[cfg(test)]
-    pub async fn run(
+    async fn run(
         &self,
         owner: &str,
         executable: &Path,
@@ -269,120 +462,38 @@ impl ProcessRegistry {
     ) -> Result<Value> {
         self.run_audited(
             owner,
-            executable,
-            args,
-            cwd,
+            executable.into(),
+            args.to_vec(),
+            cwd.into(),
             Some(lifetime_seconds),
             None,
-            &[],
+            vec![],
         )
         .await
     }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn run_audited(
         &self,
         owner: &str,
-        executable: &Path,
-        args: &[String],
-        cwd: &Path,
+        executable: PathBuf,
+        args: Vec<String>,
+        cwd: PathBuf,
         lifetime_seconds: Option<u64>,
         audit: Option<(sqlx::SqlitePool, String, Uuid)>,
-        workspaces: &[PathBuf],
+        workspaces: Vec<PathBuf>,
     ) -> Result<Value> {
-        if !cwd.is_absolute()
-            || lifetime_seconds.is_some_and(|s| !(1..=86400).contains(&s))
-            || args.len() > 256
-            || args.iter().map(String::len).sum::<usize>() > 65536
-        {
-            return Err(super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "invalid_process_parameters",
-            ));
-        }
-        // Reserve capacity across spawn: this brief synchronous section has no await.
-        let mut records = self.records.lock().unwrap();
-        if records.len() >= MAX_RECORDS {
-            if let Some(id) = records
-                .iter()
-                .find(|(_, r)| {
-                    matches!(
-                        r.lock().unwrap().state.as_str(),
-                        "exited" | "lifetime_expired"
-                    )
-                })
-                .map(|(id, _)| id.clone())
-            {
-                records.remove(&id);
-            } else {
-                return Err(super::errors::rejection_with_message(
-                    utils::mcp_error::Category::Busy,
-                    "runtime_process_capacity",
-                ));
-            }
-        }
-        use std::os::fd::AsRawFd;
-        let relative = cwd.strip_prefix("/").map_err(|_| {
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "process_cwd_must_be_absolute",
-            )
-        })?;
-        let directory = super::environment_files::open_directory(
-            Path::new("/"),
-            relative.to_str().ok_or_else(|| {
-                super::errors::rejection_with_message(
-                    utils::mcp_error::Category::Validation,
-                    "process_cwd_not_utf8",
-                )
-            })?,
-        )
-        .map_err(super::environment::preflight_error)?;
-        // Check the fd we actually use, not only the pre-open pathname.
-        let pinned_cwd = std::fs::read_link(format!("/proc/self/fd/{}", directory.as_raw_fd()))
-            .map_err(|error| super::environment::preflight_error(error.into()))?;
-        if pinned_cwd != cwd {
-            return Err(super::errors::rejection_with_message(
-                utils::mcp_error::Category::Conflict,
-                "process_cwd_changed; reobserve before launching",
-            ));
-        }
-        super::environment::protect_workspace(&pinned_cwd, workspaces, false)?;
-        let mut command = Command::new(executable);
-        command
-            .args(args)
-            .current_dir(format!("/proc/self/fd/{}", directory.as_raw_fd()))
-            .env_clear()
-            .env("PATH", "/usr/local/bin:/usr/bin:/bin")
-            .env("LANG", "C.UTF-8")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped());
-        let mut child = command.spawn().map_err(|error| {
-            let category = match error.kind() {
-                std::io::ErrorKind::PermissionDenied => utils::mcp_error::Category::Permission,
-                std::io::ErrorKind::NotFound => utils::mcp_error::Category::NotFound,
-                _ => utils::mcp_error::Category::Internal,
-            };
-            super::errors::rejection_with_message(category, "Process could not be started")
-        })?;
-        let pid = child
-            .id()
-            .ok_or_else(|| anyhow!("process_pid_unavailable"))?;
-        let identity = match stat(pid).and_then(|(_, ticks, _)| {
-            Ok(format!(
-                "{}:{pid}:{ticks}",
-                std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?.trim()
-            ))
-        }) {
-            Ok(identity) => identity,
-            Err(e) => {
-                let _ = child.start_kill();
-                tokio::spawn(async move {
-                    let _ = child.wait().await;
-                });
-                return Err(e);
-            }
-        };
+        let StartedProcess {
+            mut child,
+            pid,
+            identity,
+            cwd,
+            executable,
+            deadline,
+        } = tokio::task::spawn_blocking(move || {
+            spawn_process(executable, args, cwd, lifetime_seconds, workspaces)
+        })
+        .await??;
         let id = Uuid::new_v4().to_string();
         let (finished, completion) = tokio::sync::watch::channel(false);
         let record = Arc::new(Mutex::new(Record {
@@ -395,19 +506,22 @@ impl ProcessRegistry {
             exit_code: None,
             signal: None,
         }));
-        records.insert(id.clone(), record.clone());
-        drop(records);
+        {
+            let mut records = self.records.lock().unwrap();
+            records.by_id.insert(id.clone(), record.clone());
+            records.by_identity.insert(identity.clone(), id.clone());
+        }
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
         let out = tokio::spawn(capture(stdout, record.clone(), false));
         let err = tokio::spawn(capture(stderr, record.clone(), true));
         let monitor_identity = identity.clone();
+        let monitor_id = id.clone();
+        let records = self.records.clone();
         tokio::spawn(async move {
             use std::os::unix::process::ExitStatusExt;
-            let result = match lifetime_seconds {
-                Some(seconds) => {
-                    tokio::time::timeout(Duration::from_secs(seconds), child.wait()).await
-                }
+            let result = match deadline {
+                Some(deadline) => tokio::time::timeout_at(deadline, child.wait()).await,
                 None => Ok(child.wait().await),
             };
             let (status, timed_out) = match result {
@@ -431,24 +545,14 @@ impl ProcessRegistry {
                     }
                 }
             };
-            // A detached descendant may keep pipes open. Capturing has a bounded drain period.
-            let mut out = out;
-            let mut err = err;
-            let _ = tokio::time::timeout(Duration::from_millis(500), async {
-                let _ = (&mut out).await;
-                let _ = (&mut err).await;
-            })
-            .await;
-            out.abort();
-            err.abort();
+            let exit_order = status.is_ok().then(|| {
+                let mut records = records.lock().unwrap();
+                let order = records.next_exit_order;
+                records.next_exit_order += 1;
+                order
+            });
             let outcome = {
                 let mut r = record.lock().unwrap();
-                if r.stdout.capture_state.is_none() {
-                    r.stdout.capture_state = Some("drain_deadline");
-                }
-                if r.stderr.capture_state.is_none() {
-                    r.stderr.capture_state = Some("drain_deadline");
-                }
                 match status {
                     Ok(status) => {
                         r.exit_code = status.code();
@@ -464,6 +568,31 @@ impl ProcessRegistry {
                 }
                 json!({"state":r.state,"identity":r.identity,"exit_code":r.exit_code,"signal":r.signal})
             };
+            // A detached descendant may keep pipes open. Report exit evidence
+            // immediately, but keep capturing for at most 500 ms after exit.
+            let abort = (out.abort_handle(), err.abort_handle());
+            let mut drain = std::pin::pin!(async { tokio::join!(out, err) });
+            if tokio::time::timeout(Duration::from_millis(500), &mut drain)
+                .await
+                .is_err()
+            {
+                abort.0.abort();
+                abort.1.abort();
+                let _ = drain.await;
+            }
+            {
+                let mut r = record.lock().unwrap();
+                r.stdout.capture_state.get_or_insert("drain_deadline");
+                r.stderr.capture_state.get_or_insert("drain_deadline");
+            }
+            if let Some(order) = exit_order {
+                let evicted =
+                    records
+                        .lock()
+                        .unwrap()
+                        .remember_exit(order, monitor_id, monitor_identity);
+                drop(evicted);
+            }
             finished.send_replace(true);
             if let Some((pool, actor, operation)) = audit
                 && sqlx::query("INSERT INTO access_audit(at,actor,channel,action,target,outcome) VALUES(?,?,'mcp','runtime_process_exit',?,?)")
@@ -481,23 +610,29 @@ impl ProcessRegistry {
         owner: &str,
         id: &str,
         deadline: tokio::time::Instant,
-    ) -> Option<Value> {
+    ) -> Option<(Value, bool)> {
+        let record = self.record(id)?;
         let mut finished = {
-            let records = self.records.lock().unwrap();
-            let r = records.get(id)?.lock().unwrap();
+            let r = record.lock().unwrap();
             if r.owner != owner {
                 return None;
             }
             r.finished.clone()
         };
-        let _ = tokio::time::timeout_at(deadline, finished.wait_for(|done| *done)).await;
-        let mut output = self.output(owner, id, "stdout", 0, 16384).ok()?;
-        output["stdout"] = output["output"].take();
-        output["stderr"] = self.output(owner, id, "stderr", 0, 16384).ok()?["output"].take();
-        let fields = output.as_object_mut()?;
-        fields.remove("output");
-        fields.remove("stream");
-        Some(output)
+        let timed_out = tokio::time::timeout_at(deadline, finished.wait_for(|done| *done))
+            .await
+            .is_err();
+        let r = record.lock().unwrap();
+        Some((
+            json!({"observed_at":chrono::Utc::now(),"run_id":id,"identity":r.identity,
+                "state":r.state,"exit_code":r.exit_code,"signal":r.signal,
+                "stdout":r.stdout.page(0,16384),"stderr":r.stderr.page(0,16384)}),
+            timed_out,
+        ))
+    }
+
+    fn record(&self, id: &str) -> Option<Arc<Mutex<Record>>> {
+        self.records.lock().unwrap().by_id.get(id).cloned()
     }
     pub fn output(
         &self,
@@ -507,12 +642,13 @@ impl ProcessRegistry {
         offset: u64,
         limit: usize,
     ) -> Result<Value> {
-        let records = self.records.lock().unwrap();
-        let r = records
-            .get(id)
-            .ok_or_else(|| anyhow!("process_output_unavailable_after_restart_or_eviction"))?
-            .lock()
-            .unwrap();
+        let record = self.record(id).ok_or_else(|| {
+            super::errors::rejection_with_message(
+                utils::mcp_error::Category::Unavailable,
+                "process_output_unavailable_after_restart_or_eviction",
+            )
+        })?;
+        let r = record.lock().unwrap();
         if r.owner != owner {
             bail!("process_owner_denied");
         }
@@ -530,25 +666,31 @@ impl ProcessRegistry {
             identity: identity.to_owned(),
             record: None,
         };
-        for (id, record) in self.records.lock().unwrap().iter() {
+        let record = {
+            let records = self.records.lock().unwrap();
+            let id = records
+                .by_identity
+                .get(identity)
+                .map_or(identity, String::as_str);
+            records.by_id.get(id).cloned()
+        };
+        if let Some(record) = record {
             let r = record.lock().unwrap();
-            if r.identity == identity || id == identity {
-                prepared.identity = r.identity.clone();
-                prepared.record = Some(record.clone());
-                if r.owner != owner {
-                    return Err(super::errors::rejection_with_message(
-                        utils::mcp_error::Category::Permission,
-                        "process_owner_denied",
-                    ));
-                }
-                if r.state == "unknown" && id == identity {
-                    bail!(
-                        "process_termination_unknown: reobserve and supply the exact observed identity"
-                    );
-                }
-                if !matches!(r.state.as_str(), "running" | "unknown") {
-                    return Ok(prepared);
-                }
+            prepared.identity = r.identity.clone();
+            prepared.record = Some(record.clone());
+            if r.owner != owner {
+                return Err(super::errors::rejection_with_message(
+                    utils::mcp_error::Category::Permission,
+                    "process_owner_denied",
+                ));
+            }
+            if r.state == "unknown" && r.identity != identity {
+                bail!(
+                    "process_termination_unknown: reobserve and supply the exact observed identity"
+                );
+            }
+            if !matches!(r.state.as_str(), "running" | "unknown") {
+                return Ok(prepared);
             }
         }
         let identity = prepared.identity.as_str();
@@ -726,7 +868,7 @@ mod tests {
         let prepared = registry.prepare_stop("alice", id).unwrap();
 
         std::fs::write(root.join("finish"), "").unwrap();
-        let output = registry
+        let (output, timed_out) = registry
             .wait_output(
                 "alice",
                 id,
@@ -734,6 +876,7 @@ mod tests {
             )
             .await
             .unwrap();
+        assert!(!timed_out);
         assert_eq!(output["state"], "exited");
 
         let (result, handle) = prepared.signal(false).unwrap();
@@ -853,12 +996,13 @@ mod tests {
         );
         assert_eq!(inspect(identity).unwrap()["identity"], identity);
         assert!(registry.prepare_stop("bob", id).is_err());
+        let path = std::env::var("PATH").unwrap();
+        let home = std::env::var("HOME").unwrap_or_else(|_| "unset".into());
+        let expected = format!("{path}|C.UTF-8|{home}|unset|unset|unset");
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let text = registry.output("alice", id, "stdout", 0, 1024).unwrap();
-                if text["output"]["text"]
-                    == "/usr/local/bin:/usr/bin:/bin|C.UTF-8|unset|unset|unset|unset"
-                {
+                let text = registry.output("alice", id, "stdout", 0, 8192).unwrap();
+                if text["output"]["text"] == expected {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -902,7 +1046,7 @@ mod tests {
         let output = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 let output = registry.output("alice", id, "stdout", 0, 4096).unwrap();
-                if output["state"] == "exited" {
+                if output["state"] == "exited" && output["output"]["capture_state"] == "eof" {
                     break output;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -915,7 +1059,8 @@ mod tests {
         assert_eq!(
             output["output"]["text"],
             format!(
-                "{root}/home\n{root}/cargo\n{root}/nvm\n{root}/venv\n{root}/venv/bin:/usr/local/bin:/usr/bin:/bin\n"
+                "{root}/home\n{root}/cargo\n{root}/nvm\n{root}/venv\n{root}/venv/bin:{}\n",
+                std::env::var("PATH").unwrap()
             )
         );
     }
@@ -940,25 +1085,171 @@ mod tests {
         );
         let echo = Path::new("/bin/echo").canonicalize().unwrap();
         let run = registry
-            .run("alice", &echo, &["done".into()], &root, 10)
+            .run("alice", &echo, &["done".into()], &root, 86401)
             .await
             .unwrap();
         let _echo_cleanup = TestProcessCleanup::new(run["identity"].as_str().unwrap()).unwrap();
         let id = run["run_id"].as_str().unwrap();
-        for _ in 0..100 {
-            if registry.output("alice", id, "stdout", 0, 100).unwrap()["state"] == "exited" {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        let output = registry.output("alice", id, "stdout", 0, 100).unwrap();
+        let (output, timed_out) = registry
+            .wait_output("alice", id, Instant::now() + Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert!(!timed_out);
         assert_eq!(output["exit_code"], 0);
-        assert_eq!(output["output"]["text"], "done\n");
+        assert_eq!(output["stdout"]["text"], "done\n");
+        for seconds in [0, u64::MAX / 1000 + 1, u64::MAX] {
+            assert!(lifetime_deadline(seconds).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn exit_is_visible_before_descendant_pipe_drain_finishes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let registry = ProcessRegistry::default();
+        let run = registry
+            .run(
+                "alice",
+                Path::new("/bin/sh"),
+                &[
+                    "-c".into(),
+                    "/bin/sleep 1 & printf out; printf err >&2; exit 7".into(),
+                ],
+                tmp.path(),
+                5,
+            )
+            .await
+            .unwrap();
+        let id = run["run_id"].as_str().unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let observed = registry.output("alice", id, "stdout", 0, 16).unwrap();
+                if observed["state"] == "exited" {
+                    assert_eq!(observed["exit_code"], 7);
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let (early, timed_out) = registry
+            .wait_output("alice", id, Instant::now())
+            .await
+            .unwrap();
+        assert!(timed_out);
+        assert_eq!(early["exit_code"], 7);
+        assert_eq!(early["stdout"]["capture_state"], "capturing");
+
+        let (done, timed_out) = registry
+            .wait_output("alice", id, Instant::now() + Duration::from_secs(2))
+            .await
+            .unwrap();
+        assert!(!timed_out);
+        assert_eq!(done["stdout"]["text"], "out");
+        assert_eq!(done["stderr"]["text"], "err");
+        assert_eq!(done["stdout"]["capture_state"], "drain_deadline");
+        assert_eq!(done["stderr"]["capture_state"], "drain_deadline");
+    }
+
+    #[tokio::test]
+    async fn exit_retention_preserves_exit_order_and_pinned_observation() {
+        let registry = ProcessRegistry::default();
+        let insert = |order: usize| {
+            let id = order.to_string();
+            let (sender, receiver) = tokio::sync::watch::channel(false);
+            let mut records = registry.records.lock().unwrap();
+            records.by_id.insert(
+                id.clone(),
+                Arc::new(Mutex::new(Record {
+                    finished: receiver,
+                    owner: "alice".into(),
+                    identity: format!("identity-{id}"),
+                    stdout: Buffer::default(),
+                    stderr: Buffer::default(),
+                    state: "running".into(),
+                    exit_code: None,
+                    signal: None,
+                })),
+            );
+            records.by_identity.insert(format!("identity-{id}"), id);
+            sender
+        };
+        let finish = |order: usize| {
+            let mut records = registry.records.lock().unwrap();
+            records.remember_exit(order as u64, order.to_string(), format!("identity-{order}"));
+        };
+
+        let exited_first = insert(0);
+        let _running = insert(MAX_EXIT_RESULTS + 1);
+        // Hold the same record across completion and immediate eviction. The
+        // earlier exit's pipes finish draining after all the other exits.
+        let observation =
+            registry.wait_output("alice", "0", Instant::now() + Duration::from_secs(2));
+        let mut observation = std::pin::pin!(observation);
+        std::future::poll_fn(|cx| {
+            assert!(std::future::Future::poll(observation.as_mut(), cx).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+        for order in 1..=MAX_EXIT_RESULTS {
+            let _completion = insert(order);
+            finish(order);
+        }
+        let record = registry.record("0").unwrap();
+        {
+            let mut record = record.lock().unwrap();
+            record.state = "exited".into();
+            record.exit_code = Some(42);
+            record.stdout.append(b"out");
+            record.stderr.append(b"err");
+        }
+        finish(0);
+        exited_first.send_replace(true);
+        let (output, timed_out) = observation.await.unwrap();
+        assert!(!timed_out);
+        assert_eq!(output["exit_code"], 42);
+        assert_eq!(output["stdout"]["text"], "out");
+        assert_eq!(output["stderr"]["text"], "err");
+        assert!(registry.record("0").is_none());
+        let records = registry.records.lock().unwrap();
+        assert!(!records.by_identity.contains_key("identity-0"));
+        assert_eq!(records.by_id.len(), MAX_EXIT_RESULTS + 1);
         assert!(
-            registry
-                .run("alice", &echo, &[], &root, 86401,)
-                .await
-                .is_err()
+            records
+                .by_id
+                .contains_key(&(MAX_EXIT_RESULTS + 1).to_string())
         );
+        assert_eq!(records.exited.first_key_value().unwrap().0, &1);
+    }
+
+    #[test]
+    fn buffer_keeps_only_the_tail_without_growing_past_capacity() {
+        let mut buffer = Buffer::default();
+        assert_eq!(buffer.bytes.capacity(), 0);
+        buffer.append(b"small");
+        assert!(buffer.bytes.capacity() < OUTPUT_CAP);
+        let data = vec![b'x'; 8191];
+        for _ in 0..384 {
+            buffer.append(&data);
+        }
+        assert_eq!(buffer.bytes.len(), OUTPUT_CAP);
+        assert_eq!(buffer.bytes.capacity(), OUTPUT_CAP);
+        buffer.append(b"\xff-tail");
+        let dropped = buffer.total - OUTPUT_CAP as u64;
+        let first = buffer.page(0, 16_384);
+        assert_eq!(first["dropped_before"], dropped);
+        assert_eq!(first["offset"], dropped);
+        assert_eq!(first["cursor_lost"], true);
+        assert_eq!(first["text"].as_str().unwrap().len(), 16_384);
+        let tail = buffer.page(buffer.total - 6, 16_384);
+        assert_eq!(tail["text"], "�-tail");
+        assert_eq!(tail["invalid_utf8"], true);
+        assert_eq!(tail["next_offset"], buffer.total);
+        assert_eq!(buffer.bytes.capacity(), OUTPUT_CAP);
+
+        let mut buffer = Buffer::default();
+        buffer.append(&vec![b'y'; OUTPUT_CAP + 123]);
+        assert_eq!(buffer.bytes.capacity(), OUTPUT_CAP);
+        assert_eq!(buffer.page(0, 2)["dropped_before"], 123);
     }
 }

@@ -19,7 +19,7 @@ pub(super) async fn wait_before_deadline<F: Future>(
     (Instant::now() < deadline).then_some(result)
 }
 
-fn mark_timeout(value: &mut Value, operation: &str) {
+pub(super) fn mark_timeout(value: &mut Value, operation: &str) {
     value["wait_status"] = json!("timed_out");
     value["confirmation"] = value["result"]["confirmation"]
         .as_str()
@@ -255,6 +255,17 @@ impl Operations {
             targets,
             move |id| execute(id, deadline),
         );
+        self.wait_for_settlement(principal, request, deadline, submit)
+            .await
+    }
+
+    pub(super) async fn wait_for_settlement(
+        &self,
+        principal: &str,
+        request: Uuid,
+        deadline: Instant,
+        submit: impl Future<Output = anyhow::Result<Receipt>>,
+    ) -> anyhow::Result<(Option<Receipt>, bool)> {
         let Some(receipt) = wait_before_deadline(deadline, submit).await else {
             return Ok((None, true));
         };

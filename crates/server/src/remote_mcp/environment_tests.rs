@@ -415,7 +415,8 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
         (sibling.join("alias").as_path(), false),
     ] {
         let id = Uuid::new_v4();
-        http.value("run_process",project(json!({"request_id":id,"purpose":"Workspace boundary","executable":"/bin/echo","cwd":cwd,"wait":false,"lifetime_seconds":5}))).await;
+        let result = http.call("runtime","run_process",project(json!({"request_id":id,"purpose":"Workspace boundary","executable":"/bin/echo","cwd":cwd,"wait":false,"lifetime_seconds":5}))).await;
+        assert_eq!(result["isError"], !success);
         assert_eq!(http.settle(id).await["status"] == "succeeded", success);
     }
     let request = Uuid::new_v4();
@@ -648,7 +649,7 @@ async fn environment_http_large_file_and_process_output_limits() {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let out = http.value("observe_process", args.clone()).await;
-            if out["state"] != "running" {
+            if out["output"]["capture_state"] == "eof" {
                 assert_eq!(out["output"]["text"].as_str().unwrap().len(), 65536);
                 break;
             }
@@ -673,23 +674,26 @@ async fn projectless_process_wait_observes_one_child_and_recovers_receipt() {
     remote.environment = Some(Arc::new(Environment::new(settings(dir.path())).unwrap()));
     let http = serve(remote, auth).await;
     let request = Uuid::new_v4();
-    let input = json!({"request_id":request,"executable":"/bin/echo","args":["done"],"purpose":"test","cwd":dir.path(),"wait":true});
-    let mut missing = input.clone();
-    missing.as_object_mut().unwrap().remove("wait");
+    let input = json!({"request_id":request,"executable":"/bin/pwd","purpose":"test"});
+    let first = http.value("run_process", input.clone()).await;
+    assert_eq!(first["wait_status"], "completed");
+    assert_eq!(first["process"]["exit_code"], 0, "{first}");
+    assert_eq!(first["process"]["stdout"]["text"], "/\n");
+    assert!(first["project_id"].is_null());
+    assert!(first["result"]["lifetime_seconds"].is_null());
+    let mut explicit = input.clone();
+    explicit["wait"] = json!(true);
     assert_eq!(
-        http.call("runtime", "run_process", missing).await["isError"],
+        http.call("runtime", "run_process", explicit).await["isError"],
         true
     );
-    let first = http.value("run_process", input.clone()).await;
-    assert_eq!(first["process"]["exit_code"], 0, "{first}");
-    assert_eq!(first["process"]["stdout"]["text"], "done\n");
-    assert!(first["project_id"].is_null());
     let replay = http.value("run_process", input).await;
     assert_eq!(first["result"]["run_id"], replay["result"]["run_id"]);
     let saved = http
         .value("get_operation", json!({"request_id":request}))
         .await;
     assert_eq!(first["operation_id"], saved["operation_id"]);
+    assert!(saved.get("process").is_none());
     provider.abort();
 }
 
