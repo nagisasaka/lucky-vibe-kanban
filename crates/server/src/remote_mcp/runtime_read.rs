@@ -107,7 +107,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<WorkspaceArgs>(
             "get_workspace",
-            "Read Workspace identity, session/run counts, cumulative token_usage (reported scope, not cost) and review link. Use list_runs for current execution IDs.",
+            "Read Workspace identity, session/run counts, cumulative token_usage (reported scope, not cost) and review link. The default response includes workspace_root, the canonical absolute common directory of an available managed interactive worktree Workspace, or null. Use it with query_filesystem and change_filesystem where authorized. Use list_runs for current execution IDs.",
         ),
         definition::<RunListArgs>(
             "list_runs",
@@ -208,10 +208,26 @@ impl Remote {
         .into_iter()
         .map(|r| json!({"repository_id":r.repo.id,"name":r.repo.display_name,"target_branch":r.target_branch}))
         .collect::<Vec<_>>();
-        let row = sqlx::query("SELECT name,branch,workspace_kind,container_ownership,archived,worktree_deleted,pinned,updated_at,(SELECT count(*) FROM sessions WHERE workspace_id=workspaces.id) AS session_count,(SELECT count(*) FROM agent_runs WHERE workspace_id=workspaces.id) AS run_count FROM workspaces WHERE id=?")
-            .bind(args.workspace_id).fetch_one(&self.pool).await?;
+        let row = sqlx::query(
+            "SELECT name,branch,workspace_kind,container_ownership,archived,worktree_deleted,pinned,updated_at,
+                    CASE WHEN workspace_kind='worktree' AND container_ownership='managed'
+                              AND usage='interactive' AND NOT archived AND NOT worktree_deleted
+                         THEN container_ref END AS root_ref,
+                    (SELECT count(*) FROM sessions WHERE workspace_id=workspaces.id) AS session_count,
+                    (SELECT count(*) FROM agent_runs WHERE workspace_id=workspaces.id) AS run_count
+             FROM workspaces WHERE id=?",
+        )
+        .bind(args.workspace_id)
+        .fetch_one(&self.pool)
+        .await?;
+        let workspace_root = row
+            .try_get::<Option<String>, _>("root_ref")?
+            .filter(|path| std::path::Path::new(path).is_absolute())
+            .and_then(|path| super::environment::workspace_path(path).ok())
+            .filter(|path| path.is_dir())
+            .and_then(|path| path.into_os_string().into_string().ok());
         Ok(
-            json!({"repositories":repos,"branch":row.try_get::<String,_>("branch")?,"kind":row.try_get::<String,_>("workspace_kind")?,"ownership":row.try_get::<String,_>("container_ownership")?,"token_usage":db::models::workspace_tokens::WorkspaceTokenUsage::get(&self.pool,args.workspace_id).await?,"workspace_id":args.workspace_id,"project_id":project,"issue_id":issue,"name":row.try_get::<Option<String>,_>("name")?,"archived":row.try_get::<bool,_>("archived")?,"worktree_deleted":row.try_get::<bool,_>("worktree_deleted")?,"pinned":row.try_get::<bool,_>("pinned")?,"updated_at":row.try_get::<String,_>("updated_at")?,"session_count":row.try_get::<i64,_>("session_count")?,"run_count":row.try_get::<i64,_>("run_count")?,"url":self.workspace_link(project,issue,args.workspace_id)}),
+            json!({"repositories":repos,"workspace_root":workspace_root,"branch":row.try_get::<String,_>("branch")?,"kind":row.try_get::<String,_>("workspace_kind")?,"ownership":row.try_get::<String,_>("container_ownership")?,"token_usage":db::models::workspace_tokens::WorkspaceTokenUsage::get(&self.pool,args.workspace_id).await?,"workspace_id":args.workspace_id,"project_id":project,"issue_id":issue,"name":row.try_get::<Option<String>,_>("name")?,"archived":row.try_get::<bool,_>("archived")?,"worktree_deleted":row.try_get::<bool,_>("worktree_deleted")?,"pinned":row.try_get::<bool,_>("pinned")?,"updated_at":row.try_get::<String,_>("updated_at")?,"session_count":row.try_get::<i64,_>("session_count")?,"run_count":row.try_get::<i64,_>("run_count")?,"url":self.workspace_link(project,issue,args.workspace_id)}),
         )
     }
 
@@ -726,6 +742,107 @@ mod tests {
 #[cfg(test)]
 mod token_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn workspace_root_requires_a_live_managed_interactive_directory() {
+        let (remote, _, _, target, _) = crate::remote_mcp::runtime_write_tests::fixture().await;
+        let dir = tempfile::tempdir().unwrap();
+        let live = dir.path().to_str().unwrap();
+        let missing = dir.path().join("missing");
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let args = json!({"project_id":target.project_id,"workspace_id":target.workspace_id});
+
+        for (root, kind, ownership, usage, archived, deleted) in [
+            (None, "worktree", "managed", "interactive", false, false),
+            (
+                missing.to_str(),
+                "worktree",
+                "managed",
+                "interactive",
+                false,
+                false,
+            ),
+            (
+                file.to_str(),
+                "worktree",
+                "managed",
+                "interactive",
+                false,
+                false,
+            ),
+            (
+                Some("."),
+                "worktree",
+                "managed",
+                "interactive",
+                false,
+                false,
+            ),
+            (
+                Some(live),
+                "worktree",
+                "managed",
+                "interactive",
+                true,
+                false,
+            ),
+            (
+                Some(live),
+                "worktree",
+                "managed",
+                "interactive",
+                false,
+                true,
+            ),
+            (
+                Some(live),
+                "worktree",
+                "external",
+                "interactive",
+                false,
+                false,
+            ),
+            (
+                Some(live),
+                "direct_folder",
+                "managed",
+                "interactive",
+                false,
+                false,
+            ),
+            (
+                Some(live),
+                "worktree",
+                "managed",
+                "execution_only",
+                false,
+                false,
+            ),
+        ] {
+            sqlx::query(
+                "UPDATE workspaces SET container_ref=?,workspace_kind=?,container_ownership=?,
+                        usage=?,archived=?,worktree_deleted=? WHERE id=?",
+            )
+            .bind(root)
+            .bind(kind)
+            .bind(ownership)
+            .bind(usage)
+            .bind(archived)
+            .bind(deleted)
+            .bind(target.workspace_id)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+            let detail = call(&remote, "get_workspace", args.clone()).await.unwrap();
+            assert_eq!(detail.get("workspace_root"), Some(&Value::Null), "{detail}");
+        }
+
+        let mut args = args;
+        args["section"] = json!("token_usage");
+        let detail = call(&remote, "get_workspace", args).await.unwrap();
+        assert!(detail.get("workspace_root").is_none());
+    }
 
     #[tokio::test]
     async fn workspace_tokens_share_api_aggregate_and_enforce_project_scope() {

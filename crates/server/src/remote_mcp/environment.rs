@@ -227,7 +227,7 @@ pub(super) async fn workspace_paths(remote: &Remote) -> anyhow::Result<Vec<PathB
     paths.into_iter().map(workspace_path).collect()
 }
 
-fn workspace_path(container_ref: String) -> anyhow::Result<PathBuf> {
+pub(super) fn workspace_path(container_ref: String) -> anyhow::Result<PathBuf> {
     let path = PathBuf::from(container_ref);
     match path.canonicalize() {
         Ok(path) => Ok(path),

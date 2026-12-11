@@ -550,34 +550,60 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
     let workspace = dir.path().join("workspace");
     let checkout = workspace.join("placed-repo");
     let sibling = dir.path().join("sibling");
-    std::fs::create_dir_all(&checkout).unwrap();
+    std::fs::create_dir(&workspace).unwrap();
     std::fs::create_dir(&sibling).unwrap();
-    std::fs::write(checkout.join("source"), "source").unwrap();
+    let alias = sibling.join("workspace-alias");
+    std::os::unix::fs::symlink(&workspace, &alias).unwrap();
     let workspace_id = Uuid::new_v4();
     sqlx::query("INSERT INTO workspaces(id,branch,container_ref) VALUES(?,'fixture',?)")
         .bind(workspace_id)
-        .bind(workspace.to_str().unwrap())
+        .bind(alias.to_str().unwrap())
         .execute(&remote.pool)
         .await
         .unwrap();
     let registered = sibling.join("registered");
-    std::fs::create_dir_all(registered.join(".git")).unwrap();
-    let repo_id = Uuid::new_v4();
-    sqlx::query("INSERT INTO repos(id,path,name,display_name) VALUES(?,?,'repo','Repo')")
-        .bind(repo_id)
-        .bind(registered.to_str().unwrap())
-        .execute(&remote.pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO workspace_repos(id,workspace_id,repo_id,target_branch,worktree_name) VALUES(?,?,?,'main','placed-repo')")
-        .bind(Uuid::new_v4())
-        .bind(workspace_id)
-        .bind(repo_id)
-        .execute(&remote.pool)
-        .await
-        .unwrap();
+    for (name, repo_path, placement) in [
+        ("repo", registered.clone(), "placed-repo"),
+        ("other", sibling.join("other"), "other-repo"),
+    ] {
+        let repo = git2::Repository::init(&repo_path).unwrap();
+        let signature = git2::Signature::now("Fixture", "fixture@localhost").unwrap();
+        let tree = repo
+            .find_tree(repo.index().unwrap().write_tree().unwrap())
+            .unwrap();
+        repo.commit(Some("HEAD"), &signature, &signature, "fixture", &tree, &[])
+            .unwrap();
+        repo.worktree(placement, &workspace.join(placement), None)
+            .unwrap();
+
+        let repo_id = Uuid::new_v4();
+        sqlx::query("INSERT INTO repos(id,path,name,display_name) VALUES(?,?,?,?)")
+            .bind(repo_id)
+            .bind(repo_path.to_str().unwrap())
+            .bind(name)
+            .bind(name)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO workspace_repos(id,workspace_id,repo_id,target_branch,worktree_name) VALUES(?,?,?,'main',?)")
+            .bind(Uuid::new_v4())
+            .bind(workspace_id)
+            .bind(repo_id)
+            .bind(placement)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+    }
+    std::fs::write(checkout.join("source"), "source").unwrap();
     remote.environment = Some(Arc::new(Environment::new(settings(dir.path())).unwrap()));
     let http = serve(remote, auth).await;
+    let detail = http
+        .value("get_workspace", json!({"workspace_id":workspace_id}))
+        .await;
+    let reported_root = Path::new(detail["workspace_root"].as_str().unwrap());
+    assert_eq!(reported_root, workspace.canonicalize().unwrap());
+    assert_eq!(detail["repositories"].as_array().unwrap().len(), 2);
+    let checkout = reported_root.join("placed-repo");
     let content = http
         .value(
             "query_filesystem",
@@ -588,17 +614,21 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
     for (action, path, extra) in [
         ("write", checkout.join("source"), json!({"content":"bad"})),
         ("write", checkout.join("new"), json!({"content":"bad"})),
+        (
+            "write",
+            reported_root.join("other-repo/new"),
+            json!({"content":"bad"}),
+        ),
         ("delete", checkout.join("source"), json!({})),
         ("delete", checkout.clone(), json!({"recursive":true})),
         ("delete", workspace.clone(), json!({"recursive":true})),
         ("delete", dir.path().into(), json!({"recursive":true})),
     ] {
-        assert_eq!(
-            change(&http, action, &path, extra).await["status"],
-            "failed"
-        );
+        let receipt = change(&http, action, &path, extra).await;
+        assert_eq!(receipt["status"], "failed");
+        assert_eq!(receipt["result"]["error"]["category"], "permission");
     }
-    let local = workspace.join(".lvk/local");
+    let local = reported_root.join(".lvk/local");
     std::fs::create_dir_all(&local).unwrap();
     let file = local.join("AGENTS-ja.md");
     assert_eq!(
@@ -620,13 +650,27 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
     )
     .await;
     assert_eq!(updated["status"], "succeeded");
-    assert_eq!(
-        http.value(
+    let listed = http
+        .value(
             "query_filesystem",
-            project(json!({"action":"read","path":file}))
+            project(json!({"action":"list","path":local})),
         )
-        .await["content"],
-        "共同編集"
+        .await;
+    assert_eq!(listed["entries"][0]["name"], "AGENTS-ja.md");
+    let readback = http
+        .value(
+            "query_filesystem",
+            project(json!({"action":"read","path":file})),
+        )
+        .await;
+    assert_eq!(readback["content"], "共同編集");
+    println!(
+        "MCP HTTP: workspace_root={}, repositories={}, .lvk/local entry={}, edit={}, readback={}, both worktree writes denied (permission)",
+        detail["workspace_root"],
+        detail["repositories"].as_array().unwrap().len(),
+        listed["entries"][0]["name"],
+        updated["status"],
+        readback["content"],
     );
     std::fs::write(&file, "changed").unwrap();
     assert_eq!(
