@@ -15,7 +15,7 @@ all Issues. Both use cursor pages of 50 by default and at most 200. Follow
 be incomplete while indexes are built. Combine keyword and semantic candidates
 by Issue ID, then use `get_issue` for the specifications that matter.
 2. Before asserting a specific implementation behavior or defect, verify the relevant code and revision when accessible; otherwise explicitly label the claim a hypothesis or design proposal. Pure design discussions do not require source inspection. Use direct MCP reads for known state, diffs, or a small number of located code passages. A public GitHub branch may omit unpublished local changes; do not equate them.
-3. For repository investigation, prefer `query_repository` when available: select the registered Project/repository, resolve a commit target (no branch Workspace required), and pin the returned full `source_head`. Use list/glob, explicit literal/regex grep with case selection, line read, fixed-head log and direct/merge-base diff. Trace entrypoints, imports and usage before deciding which component runs. Repeat original arguments with `next_cursor` as `cursor`; check `complete`, `search_complete`, exclusions and stop reasons. First line reads need no prior revision; use returned revisions for consistency. Workspace mode is live/non-atomic and changed revisions require restart; cursors expire on server restart. stdio and remote share the read service. Do not infer absence from unsearched scope or automatically start another agent merely to interpret results. If independent agent investigation is explicitly requested, select or reuse the appropriate Issue, Workspace, and Session, then start the authorized AgentRun with the agreed scope and boundaries.
+3. For repository investigation, prefer `query_repository` on remote MCP: select the registered Project/repository, resolve a commit target (no branch Workspace required), and pin the returned full `source_head`. Use list/glob, explicit literal/regex grep with case selection, line read, fixed-head log and direct/merge-base diff. Trace entrypoints, imports and usage before deciding which component runs. Repeat original arguments with `next_cursor` as `cursor`; check `complete`, `search_complete`, exclusions and stop reasons. First line reads need no prior revision; use returned revisions for consistency. Workspace mode is live/non-atomic and changed revisions require restart; cursors expire on server restart. In a stdio Workspace, inspect permitted sources with native file reads, `rg`, and Git. Do not infer absence from unsearched scope or automatically start another agent merely to interpret results. If independent agent investigation is explicitly requested, select or reuse the appropriate Issue, Workspace, and Session, then start the authorized AgentRun with the agreed scope and boundaries.
 4. Distinguish *not exposed through current MCP*, *not found in inspected source*, and *verified absent*. Missing a tool in a catalog is not proof of missing implementation. If a needed capability is not visible, make one relevant discovery check when a discovery mechanism is available before declaring it unavailable; distinguish current tool exposure, permission failures, and verified server-side absence. Do not claim deployment mismatch without evidence.
 5. Track submissions by stable `request_id`, and use operation receipts after uncertain results; never duplicate the action with a new request ID just because a response was lost.
 6. Retrieve an agent's findings when asked or explicitly waiting, and check material claims against code, tests, or auto-merge evidence as appropriate. Completion messages alone do not prove tests, publication, or Wiki success.
@@ -53,13 +53,12 @@ costs apply. This is the same REVIEW-based service as the Help UI, without a
 hidden Project. Help is guidance, not authorization to edit/build/restart LVK or
 create development work.
 
-For direct evidence use `query_repository` with `source:"lvk"` and the existing
+For direct evidence on remote MCP use `query_repository` with `source:"lvk"` and the existing
 read/grep/list/log/diff operation, without Project registration or a host path.
 Default commit is the bundled distribution revision; pin returned `source_head`
 and show the version/revision. Explicit history/diff targets distinguish past
 intent from current behaviour. Cite real commit messages/diffs and label your
 interpretation; absent contribution documents do not justify invented PR rules.
-GitHub and normal Project reads remain available. Workspace agents can also read
-the bundled path exposed in their LVK guide. For requested development, explain
+GitHub and normal Project reads remain available. Workspace agents use Git at the bundled path exposed in their LVK guide. For requested development, explain
 normal Project / Issue / Workspace and an independent public upstream clone at
 the bundled commit; a help question alone does not start this work.

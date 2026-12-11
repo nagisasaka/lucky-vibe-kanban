@@ -118,7 +118,7 @@ remote と stdio の公開カタログでは、ツールの説明に操作の目
 
 LOCAL-692 で、remote と stdio の公開 MCP から Help の `ask_help`、`get_help_conversation`、`cancel_help_conversation`、`delete_help_conversation` と固定 preset 用の `workflow` を撤去した。旧名は `tools/list` に現れず、`tools/call` で指定すると `Unknown tool` を返す。[共通カタログと dispatch](../../crates/server/src/remote_mcp/mod.rs)・[公開契約の回帰テスト](../../crates/server/src/remote_mcp/tests.rs)
 
-製品に関する質問や会話の操作には Help UI を使う。稼働版のソース調査には MCP の `query_repository` に `source: "lvk"` を指定する。上位AIは通常の Issue、Workspace、Session、Run、Goal の操作を組み合わせて手順を決める。旧固定 preset の UI と専用実行基盤は退役した。[対話ヘルプ](../concepts/interactive-help.md)・[上位AI](../concepts/coordinating-ai.md)・[固定 Workflow の退役](../architecture/workflow-runtime.md)
+製品に関する質問や会話の操作には Help UI を使う。稼働版のソース調査には remote MCP の `query_repository` に `source: "lvk"` を指定する。上位AIは通常の Issue、Workspace、Session、Run、Goal の操作を組み合わせて手順を決める。旧固定 preset の UI と専用実行基盤は退役した。[対話ヘルプ](../concepts/interactive-help.md)・[上位AI](../concepts/coordinating-ai.md)・[固定 Workflow の退役](../architecture/workflow-runtime.md)
 
 公開契約の回帰テストはテスト環境の remote と stdio の一覧・旧名の直接呼び出しを扱う。配布済み環境の実 OAuth 接続は対象外である。
 

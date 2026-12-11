@@ -5,7 +5,7 @@ description: Read an LVK Project, turn agreed requirements into normal Issues, s
 
 ## Direct repository evidence
 
-For source exploration, prefer `query_repository` when exposed. Use explicit
+For source exploration on remote MCP, prefer `query_repository`. Use explicit
 Project/repository IDs and a commit target (`ref:"main"` needs no main Workspace).
 Pin the returned full `source_head` for further list/glob, literal/regex grep,
 line read, log and direct/merge-base diff requests. First line reads need no
@@ -14,8 +14,8 @@ until traversal is complete; check `search_complete`, exclusions and stop reason
 before asserting absence. Cursors expire on server restart. Workspace mode is
 an explicit live, non-atomic observation; changed revisions require a restart.
 Trace entrypoints, imports and actual use with grep/read; hits alone do not prove
-which component is active. stdio and remote share the service. These are typed
-read-only operations, not a shell or a request to start an investigation agent.
+which component is active. In a stdio Workspace, use native file reads, `rg`, and
+Git for permitted sources.
 
 ## User-facing feature name
 
@@ -331,7 +331,7 @@ source, unknown revision, absent documentation, provider errors and cancellation
 explicitly. Use `cancel_help_conversation` / `delete_help_conversation` when
 requested; closing a panel does not cancel a run.
 
-For direct evidence, use `query_repository` with `source:"lvk"` and the usual
+For direct evidence on remote MCP, use `query_repository` with `source:"lvk"` and the usual
 `operation` (`read`, `grep`, `list`, `log` or `diff`), without a Project or host
 path. The default commit is the bundled distribution revision. Pin the returned
 `source_head` for subsequent history/diff queries and report the target version.

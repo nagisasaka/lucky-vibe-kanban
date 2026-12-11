@@ -74,9 +74,9 @@ Wiki panel は現在選択した Workspace の worktree を表示するため、
 
 ### MCP でリポジトリを調べる
 
-`query_repository` の行取得は1始まりで、1範囲または順序付きの `ranges` を指定する。行数や範囲数に旧来の固定上限はなく、続きは返却量に応じて `next_cursor` で取得する。応答の `actual_start_line` と `actual_end_line` で取得範囲を確認する。終了行が EOF を越えた場合は実際の末尾まで返す。空ファイル、開始行の範囲外、revision 不一致は個別に示す。長大行は切り詰めと元のバイト数を示し、次の行へ進む。[行範囲と継続](../../crates/git/src/repository_read.rs)
+remote MCP の `query_repository` の行取得は1始まりで、1範囲または順序付きの `ranges` を指定する。行数や範囲数に旧来の固定上限はなく、続きは返却量に応じて `next_cursor` で取得する。応答の `actual_start_line` と `actual_end_line` で取得範囲を確認する。終了行が EOF を越えた場合は実際の末尾まで返す。空ファイル、開始行の範囲外、revision 不一致は個別に示す。長大行は切り詰めと元のバイト数を示し、次の行へ進む。read と grep はファイルサイズによる除外を行わず、不正 UTF-8 は行ごとに置換して `invalid_utf8` を返す。NUL を含むファイルは binary として除外する。[行範囲と継続](../../crates/git/src/repository_read.rs)
 
-grep のページは返却する結果と除外記録の量で区切る。固定の走査ファイル数や合計走査バイト数で中断する仕組みは廃止した。認可・パスの除外と単一ソースの読み取り制約は適用される。grep の診断は `context_lines` の範囲（0〜2）、query の UTF-8 バイト長や改行、正規表現、glob 構文を分ける。[対象解決](../../crates/server/src/remote_mcp/repository_read.rs)・[探索と診断](../../crates/git/src/repository_read.rs)
+grep のページは返却する結果と除外記録の量で区切る。固定の走査ファイル数や合計走査バイト数で中断する仕組みは廃止した。認可とパスの除外は既存の契約に従う。grep の診断は `context_lines` の範囲（0〜2）、query の UTF-8 バイト長や改行、正規表現、glob 構文を分ける。[対象解決](../../crates/server/src/remote_mcp/repository_read.rs)・[探索と診断](../../crates/git/src/repository_read.rs)
 
 パスを指定しない diff の `stats=summary` は、許可パス内の変更ファイル数と取得できたテキストの増減を返す。バイナリなど行数が取得できないファイルがあれば `line_totals_complete` は偽になる。`stats=files` のファイル別結果は同じ条件と `next_cursor` で続けられる。Workspace の `workspace_target` 比較では保存された target branch を解決し、source・target・merge base を同じ観測に束縛する。tracked branch でも一覧・統計・パスの読取りで共通の基点を扱う。作業ツリーの観測中に対象が変化した場合は再取得する。[差分統計](../../crates/git/src/repository_read.rs)
 

@@ -304,7 +304,6 @@ fn native_tool(name: &str) -> bool {
                 | "list_project_repositories"
                 | "update_settings"
                 | "list_repository_branches"
-                | "query_repository"
                 | "preview_repository_push"
                 | "push_repository_branch"
                 | "verify_repository_push"
