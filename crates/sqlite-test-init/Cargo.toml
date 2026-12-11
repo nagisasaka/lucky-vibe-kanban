@@ -1,0 +1,10 @@
+[package]
+name = "sqlite-test-init"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ctor = "1.0.8"
+libc = "0.2"
+libsqlite3-sys = "=0.40.0"

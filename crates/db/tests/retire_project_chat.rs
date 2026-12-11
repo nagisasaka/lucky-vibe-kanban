@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use sqlite_test_init as _;
 use sqlx::{migrate::Migrator, sqlite::SqlitePoolOptions};
 
 #[tokio::test]

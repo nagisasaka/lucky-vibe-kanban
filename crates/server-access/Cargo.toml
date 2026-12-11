@@ -29,6 +29,7 @@ cookie = "0.18"
 tracing = { workspace = true }
 
 [dev-dependencies]
+sqlite-test-init = { path = "../sqlite-test-init" }
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
 http-body-util = "0.1"

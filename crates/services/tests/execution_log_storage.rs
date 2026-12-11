@@ -1,6 +1,7 @@
 //! File logs remain readable after removal of the retired database log table.
 use db::DBService;
 use services::services::execution_process::{append_log_message, load_raw_log_messages};
+use sqlite_test_init as _;
 use utils::{execution_logs::process_log_file_path, log_msg::LogMsg};
 use uuid::Uuid;
 

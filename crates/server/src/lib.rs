@@ -1,3 +1,6 @@
+#[cfg(test)]
+use sqlite_test_init as _;
+
 pub mod error;
 mod host_display_name;
 pub mod issue_embedding;

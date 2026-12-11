@@ -1,5 +1,8 @@
 //! Authentication for one trusted-team LVK server. Auth0 issues OAuth tokens;
 //! this crate owns membership, browser sessions and setup, never OAuth grants.
+#[cfg(test)]
+use sqlite_test_init as _;
+
 mod chatgpt;
 mod handlers;
 mod provider;

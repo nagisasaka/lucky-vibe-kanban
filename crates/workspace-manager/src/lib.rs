@@ -1,3 +1,6 @@
+#[cfg(test)]
+use sqlite_test_init as _;
+
 #[cfg(target_os = "linux")]
 mod archive_mounts;
 pub mod shared_resources;

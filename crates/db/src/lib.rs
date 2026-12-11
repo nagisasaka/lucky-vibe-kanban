@@ -1,5 +1,7 @@
 use std::{str::FromStr, sync::Arc, time::Duration};
 
+#[cfg(test)]
+use sqlite_test_init as _;
 use sqlx::{
     Error, Pool, Sqlite,
     migrate::MigrateError,

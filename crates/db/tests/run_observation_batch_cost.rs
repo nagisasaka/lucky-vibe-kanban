@@ -8,6 +8,7 @@ use executors::runtime::{
     AgentEventEnvelope, AgentEventPayload, AgentRuntimeMessageRole, CanonicalMessage,
 };
 use serde_json::json;
+use sqlite_test_init as _;
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
     types::Json,

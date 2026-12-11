@@ -18,6 +18,8 @@ use services::services::{
     queued_message::QueuedMessageService,
     repo::RepoService,
 };
+#[cfg(test)]
+use sqlite_test_init as _;
 use tokio::sync::{Notify, RwLock};
 use tokio_util::sync::CancellationToken;
 use utils::assets::config_path;

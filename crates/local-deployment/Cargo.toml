@@ -39,6 +39,7 @@ nix = { version = "0.29", features = ["signal", "process"] }
 [build-dependencies]
 
 [dev-dependencies]
+sqlite-test-init = { path = "../sqlite-test-init" }
 tempfile = "3.8"
 
 [[bin]]
