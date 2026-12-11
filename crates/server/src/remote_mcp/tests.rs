@@ -1678,6 +1678,12 @@ fn plugin_tool_catalog() {
             tool.name
         );
     }
+    let get_run = tools.iter().find(|tool| tool.name == "get_run").unwrap();
+    let limit = get_run.input_schema["properties"]["limit"]["description"]
+        .as_str()
+        .unwrap();
+    assert!(limit.contains("Unicode characters per page"));
+    assert!(limit.contains("Each empty or non-text record counts as at least one character"));
     for retired in [
         "list_todos",
         "get_todo",

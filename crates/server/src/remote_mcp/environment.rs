@@ -178,7 +178,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         tool(
             "observe_process",
-            "List and inspect processes on the LVK server. For processes started with run_process, standard output and standard error can also be read.",
+            "List and inspect processes on the LVK server. For processes started with run_process, standard output and standard error can also be read. For saved Workspace execution logs, use get_run(section=evidence).",
             json!({
                 "project_id":uuid,
                 "action":{"enum":["list","inspect","output"],"description":"list and inspect observe same-UID processes. output reads capture from an owned process started with run_process. Requires runtime read scope and enabled execution, independent of file permissions, roots, and current working directory."},

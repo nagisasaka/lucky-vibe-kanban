@@ -3,7 +3,7 @@ use db::models::integration::IntegrationRun;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::Row;
+use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
 
 use super::{
@@ -59,7 +59,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<DetailArgs>(
             "get_auto_merge",
-            "Read an Auto-merge result and status. Use section to select the summary, merge sources, or validation results.",
+            "Read an Auto-merge result and status. Use section to select the summary, merge sources, or validation results. Use the validation item or running validation receipt agent_run_id and process_id with get_run(section=evidence, evidence_ref=process_id) to read saved host output.",
         ),
     ]
 }
@@ -208,6 +208,9 @@ impl Remote {
             );
             let end = (start + args.limit as usize).min(run.payload.evidence.len());
             result["items"] = json!(&run.payload.evidence[start..end]);
+            if start == 0 {
+                result["pending_validation"] = json!(pending_validation(&self.pool, &run).await?);
+            }
             result["offset"] = json!(start);
             result["has_more"] = json!(end < run.payload.evidence.len());
             result["next_offset"] = json!(if end < run.payload.evidence.len() {
@@ -244,4 +247,36 @@ impl Remote {
         result["next_offset"] = json!(if end < total { Some(end) } else { None });
         Ok(result)
     }
+}
+
+// A verify receipt is persisted before entering the wait loop. It can
+// outlive both the process and the integration, without becoming evidence.
+async fn pending_validation(pool: &SqlitePool, run: &IntegrationRun) -> anyhow::Result<Vec<Value>> {
+    let Some(session) = run.session_id else {
+        return Ok(Vec::new());
+    };
+    let running: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT p.id FROM integration_runs i
+         JOIN execution_processes p ON p.session_id=i.session_id
+         WHERE i.id=? AND i.session_id=? AND i.status IN ('integrating','validating')
+           AND i.cancel_requested=0 AND p.status='running' AND p.run_reason='integrationvalidation'",
+    )
+    .bind(run.id)
+    .bind(session)
+    .fetch_all(pool)
+    .await?;
+    Ok(run.payload.history.iter().filter_map(|entry| {
+        let input = &entry["input"];
+        let process: Uuid = entry["process_id"].as_str()?.parse().ok()?;
+        let request: Uuid = entry["request_id"].as_str()?.parse().ok()?;
+        let workspace: Uuid = input["workspace_id"].as_str()?.parse().ok()?;
+        let owner: Uuid = input["agent_run_id"].as_str()?.parse().ok()?;
+        if input["action"] != "verify" || Some(workspace) != run.workspace_id
+            || !running.contains(&process)
+            || run.payload.evidence.iter().any(|e| e.request_id == request)
+        {
+            return None;
+        }
+        Some(json!({"agent_run_id":owner,"process_id":process,"code_commit":entry["candidate_commit"]}))
+    }).collect())
 }

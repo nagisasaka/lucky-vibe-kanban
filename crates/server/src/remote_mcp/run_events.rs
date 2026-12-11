@@ -1,5 +1,4 @@
-//! Read-only, deliberately lossy projection of the UI's canonical event store.
-//! Never read native audit/live deltas or export tool payloads/provider extensions.
+//! Public projection of saved canonical events shared by list and evidence reads.
 use std::collections::{HashMap, HashSet};
 
 use anyhow::ensure;
@@ -50,7 +49,7 @@ enum Start {
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![definition::<Args>(
         "list_run_events",
-        "Read saved progress from a workspace agent Run, from the beginning or the latest events. Use next_cursor to read later events, including after reaching the end. Oversized commentary is shortened with content_truncated and content_original_bytes. Use get_run for the final response.",
+        "Read saved progress from a workspace agent Run, from the beginning or the latest events. Use next_cursor to read later events, including after reaching the end. Returns saved commentary, child activity, tool inputs and results. Long evidence includes evidence_ref for get_run(section=evidence). Use get_run for the final response.",
     )]
 }
 
@@ -94,7 +93,7 @@ pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> 
         "status": run.try_get::<String, _>("status")?,
         "projection_status": run.try_get::<String, _>("projection_status")?,
         "observed_at": chrono::Utc::now(),
-        "visibility": "saved commentary and allowlisted metadata; filtered, not a complete transcript",
+        "visibility": "saved public event data; excludes internal and unsaved events",
         "final_response_tool": "get_run"
     });
     let mut reader = EventReader {
@@ -102,6 +101,7 @@ pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> 
         run_id: args.agent_run_id,
         session_id: args.session_id,
         claude: provider == "claude_code",
+        codex: provider == "codex",
         claude_attempt: None,
     };
     let page = reader
@@ -151,6 +151,7 @@ struct EventReader<'a> {
     run_id: Uuid,
     session_id: Uuid,
     claude: bool,
+    codex: bool,
     claude_attempt: Option<ClaudeAttempt>,
 }
 
@@ -170,6 +171,12 @@ struct ClaudeMessage {
 
 impl EventReader<'_> {
     async fn event(&mut self, id: Uuid) -> anyhow::Result<EventRow> {
+        self.find_event(id)
+            .await?
+            .ok_or_else(|| invalid("Stale or foreign event cursor; restart listing"))
+    }
+
+    async fn find_event(&mut self, id: Uuid) -> anyhow::Result<Option<EventRow>> {
         let sql = format!(
             "SELECT {EVENT_COLUMNS} FROM agent_events WHERE event_id=? AND agent_run_id=? AND session_id=?"
         );
@@ -178,8 +185,8 @@ impl EventReader<'_> {
             .bind(self.run_id)
             .bind(self.session_id)
             .fetch_optional(&mut *self.db)
-            .await?
-            .ok_or_else(|| invalid("Stale or foreign event cursor; restart listing"))
+            .await
+            .map_err(Into::into)
     }
 
     async fn batch(&mut self, position: Position, latest: bool) -> anyhow::Result<Vec<EventRow>> {
@@ -223,7 +230,7 @@ impl EventReader<'_> {
         let Ok(envelope) = serde_json::from_str::<Value>(&envelope) else {
             return Ok(None);
         };
-        let payload = &envelope["payload"];
+        let mut payload = envelope["payload"].clone();
         if self.claude
             && row.kind.as_deref() == Some("message")
             && let Some(message_id) = payload["data"]["message"]["message_id"].as_str()
@@ -235,7 +242,75 @@ impl EventReader<'_> {
         {
             return Ok(None);
         }
-        Ok(project(payload))
+        if payload["type"] == "tool_call" {
+            self.match_tool_start(row, &mut payload["data"]).await?;
+        }
+        let raw_codex_item = self.codex
+            && (payload["data"]["tool_name"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("Codex "))
+                || (payload["data"]["activity"]["kind"] == "tool"
+                    && payload["data"]["activity"]["content"]
+                        .as_str()
+                        .is_some_and(|text| text.starts_with("Codex "))));
+        // The Codex adapter's unknown-item fallback stores the native item.
+        // It does not share the visibility contract of normalized tool fields.
+        if raw_codex_item {
+            if payload["type"] == "tool_call" {
+                payload["data"]["tool_name"] = json!("Tool");
+                payload["data"]["arguments"] = Value::Null;
+                payload["data"]["result"] = Value::Null;
+            } else {
+                payload["data"]["activity"]["content"] = Value::Null;
+            }
+        }
+        let event = project(&payload).map(|mut event| {
+            if raw_codex_item {
+                event["content_withheld"] = json!(true);
+                if event["type"] == "tool_call" {
+                    event["result_status"] = json!("withheld");
+                }
+            }
+            event
+        });
+        Ok(event)
+    }
+
+    async fn match_tool_start(&mut self, row: &EventRow, data: &mut Value) -> anyhow::Result<()> {
+        if data["tool_name"] != "unknown_tool"
+            && (!data["arguments"].is_null() || data["result"].is_null())
+        {
+            return Ok(());
+        }
+        let Some(id) = data["tool_call_id"].as_str() else {
+            return Ok(());
+        };
+        let previous: Option<(Option<String>, Option<sqlx::types::Json<Value>>)> = sqlx::query_as(
+            "SELECT json_extract(event_envelope,'$.payload.data.tool_name'),
+                    event_envelope -> '$.payload.data.arguments'
+             FROM agent_events WHERE run_attempt_id=? AND agent_run_id=? AND session_id=? AND sequence<?
+               AND schema_version=1 AND payload_version=1
+               AND json_extract(event_envelope,'$.payload.type')='tool_call'
+               AND json_extract(event_envelope,'$.payload.data.tool_call_id')=?
+               AND json_extract(event_envelope,'$.payload.data.tool_name')!='unknown_tool'
+             ORDER BY CASE WHEN json_type(event_envelope,'$.payload.data.arguments') NOT IN ('null')
+                           THEN 0 ELSE 1 END, sequence DESC LIMIT 1",
+        )
+        .bind(row.run_attempt_id).bind(self.run_id).bind(self.session_id).bind(row.sequence).bind(id)
+        .fetch_optional(&mut *self.db).await?;
+        if let Some((name, arguments)) = previous {
+            if data["tool_name"] == "unknown_tool"
+                && let Some(name) = name
+            {
+                data["tool_name"] = json!(name);
+            }
+            if data["arguments"].is_null()
+                && let Some(arguments) = arguments
+            {
+                data["arguments"] = arguments.0;
+            }
+        }
+        Ok(())
     }
 
     async fn claude_attempt(&mut self, id: Uuid) -> anyhow::Result<&ClaudeAttempt> {
@@ -357,7 +432,21 @@ impl EventReader<'_> {
                         page.has_more = !latest;
                         break 'scan;
                     }
-                    let item = row.item(payload);
+                    let mut item = row.item(payload);
+                    if item["event"]["type"] == "commentary" {
+                        if let Some(content) = item["event"]["content"].as_str()
+                            && content.len() > MAX_COMMENTARY_BYTES
+                        {
+                            let end = content.floor_char_boundary(MAX_COMMENTARY_BYTES);
+                            item["event"]["content_original_bytes"] = json!(content.len());
+                            item["event"]["content"] =
+                                json!(&item["event"]["content"].as_str().unwrap()[..end]);
+                            item["event"]["content_truncated"] = json!(true);
+                            item["event"]["evidence_ref"] = json!(row.event_id);
+                        }
+                    } else if json_size(&item)? > PAGE_BYTES {
+                        preview(&mut item, row.event_id)?;
+                    }
                     let size = json_size(&item)?;
                     if !page.items.is_empty() && item_bytes + size > PAGE_BYTES {
                         page.has_more = !latest;
@@ -417,19 +506,71 @@ fn json_size(value: &impl Serialize) -> serde_json::Result<usize> {
     Ok(count.0)
 }
 
+/// Keep short entries structured. For an oversized entry, fit its display body
+/// into the existing serialized page budget and keep the original event reference.
+fn preview(item: &mut Value, id: Uuid) -> anyhow::Result<()> {
+    let event = &mut item["event"];
+    let body = event.to_string();
+    for field in ["arguments", "result", "content"] {
+        event.as_object_mut().unwrap().remove(field);
+    }
+    event["content_truncated"] = json!(true);
+    event["evidence_ref"] = json!(id);
+    event["content_preview"] = json!("");
+    let mut size = json_size(item)?;
+    // Display identifiers can themselves be long. Their full values are
+    // available through the same evidence reference.
+    if size > PAGE_BYTES {
+        for field in ["tool_name", "agent_path", "thread_id", "parent_thread_id"] {
+            item["event"].as_object_mut().unwrap().remove(field);
+        }
+        size = json_size(item)?;
+    }
+    let mut remaining = PAGE_BYTES.saturating_sub(size);
+    let mut end = 0;
+    for ch in body.chars() {
+        let encoded = match ch {
+            '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+            ch if ch < ' ' => 6,
+            ch => ch.len_utf8(),
+        };
+        if encoded > remaining {
+            break;
+        }
+        remaining -= encoded;
+        end += ch.len_utf8();
+    }
+    item["event"]["content_preview"] = json!(&body[..end]);
+    Ok(())
+}
+
 fn commentary(content: &str) -> Value {
     let safe = safe_commentary(content);
-    let truncated = safe.is_some_and(|text| text.len() > MAX_COMMENTARY_BYTES);
-    let preview =
-        safe.map(|text| &text[..text.floor_char_boundary(MAX_COMMENTARY_BYTES.min(text.len()))]);
-    let mut event = json!({
-        "type": "commentary", "content": preview,
-        "content_withheld": safe.is_none(), "content_truncated": truncated
-    });
-    if truncated {
-        event["content_original_bytes"] = content.len().into();
-    }
-    event
+    json!({"type":"commentary","content":safe,"content_withheld":safe.is_none(),"content_truncated":false})
+}
+
+pub(super) async fn evidence(
+    db: &mut SqliteConnection,
+    run: Uuid,
+    session: Uuid,
+    provider: &str,
+    id: Uuid,
+) -> anyhow::Result<Option<Value>> {
+    let mut reader = EventReader {
+        db,
+        run_id: run,
+        session_id: session,
+        claude: provider == "claude_code",
+        codex: provider == "codex",
+        claude_attempt: None,
+    };
+    let Some(row) = reader.find_event(id).await? else {
+        return Ok(None);
+    };
+    let event = reader.project(&row).await?;
+    Ok(Some(row.item(
+        event.unwrap_or_else(|| json!({"content_withheld":true})),
+    )))
 }
 
 fn project(payload: &Value) -> Option<Value> {
@@ -446,19 +587,37 @@ fn project(payload: &Value) -> Option<Value> {
         "tool_call" => {
             let status: executors::runtime::AgentRuntimeToolStatus =
                 serde_json::from_value(data["status"].clone()).ok()?;
-            // Provider/tool names are arbitrary text too; only known UI labels
-            // leave the server. Arguments, results and call IDs never do.
-            let name = match data["tool_name"].as_str()? {
-                name @ ("Shell" | "File changes" | "MCP tool" | "Dynamic tool"
-                | "Collaboration" | "Sub-agent activity" | "Web search" | "View image"
-                | "Wait" | "Generate image" | "Enter review mode" | "Exit review mode"
-                | "Context compaction") => name,
-                _ => "Tool",
+            let name = data["tool_name"]
+                .as_str()
+                .filter(|name| *name != "unknown_tool")
+                .unwrap_or("Tool");
+            let result = &data["result"];
+            let shell =
+                matches!(name, "Shell" | "Bash") && data["arguments"]["command"].is_string();
+            let result_status = if result.is_null() {
+                match data["status"].as_str() {
+                    Some("created" | "running" | "waiting_approval" | "approved") => "pending",
+                    _ => "not_recorded",
+                }
+            } else if result.as_str() == Some("")
+                || result.as_array().is_some_and(Vec::is_empty)
+                || result.as_object().is_some_and(serde_json::Map::is_empty)
+                || (shell && result["aggregatedOutput"].as_str() == Some(""))
+            {
+                "empty"
+            } else {
+                "available"
             };
-            Some(json!({"type":"tool_call","tool_name":name,"status":status}))
+            Some(json!({
+                "type":"tool_call", "tool_name":name, "status":status,
+                "arguments":data["arguments"], "result":result, "result_status":result_status,
+                "output_format":if shell { "combined" } else { "as_saved" },
+                "exit_code":if shell { result["exitCode"].as_i64() } else { None }
+            }))
         }
         "agent_activity" => {
-            let kind = data["activity"]["kind"]
+            let activity = &data["activity"];
+            let kind = activity["kind"]
                 .as_str()
                 .filter(|kind| {
                     matches!(
@@ -471,10 +630,25 @@ fn project(payload: &Value) -> Option<Value> {
                             | "answer"
                             | "commentary"
                             | "tool"
+                            | "pendingInit"
+                            | "shutdown"
+                            | "observed"
+                            | "interrupt_requested"
                     )
                 })
                 .unwrap_or("unknown");
-            Some(json!({"type":"agent_activity","kind":kind,"detail_withheld":true}))
+            let content = activity["content"].as_str();
+            let public = if kind == "commentary" {
+                content.and_then(safe_commentary)
+            } else {
+                content
+            };
+            Some(json!({
+                "type":"agent_activity","kind":kind,
+                "agent_path":activity["agent_path"].as_str().or_else(|| activity["thread_id"].as_str()),
+                "thread_id":activity["thread_id"].as_str(),"parent_thread_id":activity["parent_thread_id"].as_str(),
+                "content":public,"content_withheld":content.is_some() && public.is_none()
+            }))
         }
         "goal_updated" => {
             let status: executors::runtime::AgentGoalStatus =
@@ -642,12 +816,13 @@ mod tests {
         }
         for (kind, expected) in [("started", "started"), ("secret-value", "unknown")] {
             let activity = project(&json!({"type":"agent_activity","data":{"activity":{
-                "kind":kind,"content":"never-export","thread_id":"never-export","agent_path":"/private"
+                "kind":kind,"content":"Observed child","thread_id":"child","agent_path":"/root/child",
+                "provider_payload":"never-export"
             }}})).unwrap();
-            assert_eq!(
-                activity,
-                json!({"type":"agent_activity","kind":expected,"detail_withheld":true})
-            );
+            assert_eq!(activity["kind"], expected);
+            assert_eq!(activity["agent_path"], "/root/child");
+            assert_eq!(activity["content"], "Observed child");
+            assert!(!activity.to_string().contains("never-export"));
         }
         for role in ["user", "system"] {
             let mut p = message("never-export");
@@ -657,11 +832,14 @@ mod tests {
         let mut final_message = message("final-only");
         final_message["data"]["final_output"] = json!(true);
         assert!(project(&final_message).is_none());
-        let p = project(&json!({"type":"tool_call","data":{"tool_name":"secret/path","status":"running","arguments":{"password":"never-export"},"result":"never-export","tool_call_id":"never-export"}})).unwrap();
-        assert_eq!(
-            p,
-            json!({"type":"tool_call","tool_name":"Tool","status":"running"})
-        );
+        let p = project(&json!({"type":"tool_call","data":{"tool_name":"sample/read","status":"failed",
+            "arguments":{"path":"test.txt"},"result":"Permission denied","tool_call_id":"never-export",
+            "raw_provider_payload":"never-export"}})).unwrap();
+        assert_eq!(p["tool_name"], "sample/read");
+        assert_eq!(p["arguments"]["path"], "test.txt");
+        assert_eq!(p["result"], "Permission denied");
+        assert_eq!(p["status"], "failed");
+        assert!(!p.to_string().contains("never-export"));
         assert!(project(&json!({"type":"lifecycle_changed","data":{"status":"secret"}})).is_none());
     }
 
@@ -1105,6 +1283,138 @@ mod tests {
             assert_eq!(page["next_cursor"], json!(tail));
             assert_eq!(page["has_more"], false);
         }
+    }
+
+    #[tokio::test]
+    async fn saved_claude_tool_result_uses_start_and_pages_large_unicode_evidence() {
+        let (remote, _, _, target, _) = fixture().await;
+        emit_questions(&remote.pool, &target).await;
+        sqlx::query("UPDATE agent_runs SET provider_id='claude_code' WHERE id=?")
+            .bind(target.agent_run_id)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+        let start = append(&remote, &target, 4, json!({"type":"tool_call","data":{
+            "tool_name":"Bash","tool_call_id":"bash","status":"running","arguments":{"command":"printf test"}
+        }})).await;
+        let mut input = input(&target);
+        let first = call(&remote, input.clone()).await.unwrap();
+        assert_eq!(first["items"][0]["event"]["result_status"], "pending");
+        assert_eq!(first["next_cursor"], json!(start));
+        let output = "日本語😀".repeat(12000);
+        let evidence_id = append(
+            &remote,
+            &target,
+            5,
+            json!({"type":"tool_call","data":{
+                "tool_name":"unknown_tool","tool_call_id":"bash","status":"failed","result":output
+            }}),
+        )
+        .await;
+        input["cursor"] = first["next_cursor"].clone();
+        let page = call(&remote, input.clone()).await.unwrap();
+        let item = &page["items"][0];
+        assert!(json_size(item).unwrap() <= PAGE_BYTES);
+        assert_eq!(item["event"]["tool_name"], "Bash");
+        assert_eq!(item["event"]["status"], "failed");
+        assert_eq!(item["event"]["content_truncated"], true);
+        assert_eq!(item["event"]["evidence_ref"], json!(evidence_id));
+
+        let mut request = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,
+            "agent_run_id":target.agent_run_id,"section":"evidence","evidence_ref":evidence_id,"limit":1500});
+        let mut text = String::new();
+        loop {
+            let response = super::super::runtime_read::call(&remote, "get_run", request.clone())
+                .await
+                .unwrap();
+            assert_eq!(response["output_format"], "combined");
+            text.push_str(response["content"].as_str().unwrap());
+            if response["has_more"] == false {
+                break;
+            }
+            if request["offset"].is_null() {
+                append(&remote, &target, 6, message("unrelated arrival")).await;
+            }
+            request["offset"] = response["next_offset"].clone();
+            request["expected_revision"] = response["revision"].clone();
+        }
+        let event: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(event["arguments"]["command"], "printf test");
+        assert_eq!(event["result"], output);
+        let (_, _, _, other, _) = fixture().await;
+        let foreign = json!({"project_id":other.project_id,"workspace_id":other.workspace_id,
+            "agent_run_id":other.agent_run_id,"section":"evidence","evidence_ref":evidence_id});
+        assert!(
+            super::super::runtime_read::call(&remote, "get_run", foreign)
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn saved_codex_evidence_preserves_short_results_and_filters_native_fallbacks() {
+        let (remote, _, _, target, _) = fixture().await;
+        emit_questions(&remote.pool, &target).await;
+        sqlx::query("UPDATE agent_runs SET provider_id='codex' WHERE id=?")
+            .bind(target.agent_run_id)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+        let cases = [
+            json!({"tool_name":"Shell","status":"succeeded","arguments":{"command":"echo demo"},"result":{"aggregatedOutput":"demo","exitCode":0}}),
+            json!({"tool_name":"File changes","status":"succeeded","arguments":{"changes":[{"path":"demo.txt"}]},"result":{"status":"completed"}}),
+            json!({"tool_name":"sample/read","status":"failed","arguments":{"arguments":{"path":"demo.txt"}},"result":{"error":"File missing"}}),
+            json!({"tool_name":"Codex futureItem","status":"failed","result":{"provider_payload":"never-export"}}),
+        ];
+        for (index, data) in cases.into_iter().enumerate() {
+            append(
+                &remote,
+                &target,
+                4 + index as i64,
+                json!({"type":"tool_call","data":data}),
+            )
+            .await;
+        }
+        append(
+            &remote,
+            &target,
+            8,
+            json!({"type":"agent_activity","data":{"activity":{
+                "thread_id":"child","parent_thread_id":"parent","agent_path":"/root/read",
+                "kind":"answer","content":"Child answer"
+            }}}),
+        )
+        .await;
+        let hidden = append(
+            &remote,
+            &target,
+            9,
+            json!({"type":"thinking","data":{"content":"never-export"}}),
+        )
+        .await;
+        let mut args = input(&target);
+        args["limit"] = json!(10);
+        let reply = call(&remote, args).await.unwrap();
+        let items = reply["items"].as_array().unwrap();
+        assert_eq!(items[0]["event"]["arguments"]["command"], "echo demo");
+        assert_eq!(items[0]["event"]["result"]["aggregatedOutput"], "demo");
+        assert_eq!(items[0]["event"]["exit_code"], 0);
+        assert_eq!(
+            items[1]["event"]["arguments"]["changes"][0]["path"],
+            "demo.txt"
+        );
+        assert_eq!(items[2]["event"]["result"]["error"], "File missing");
+        assert_eq!(items[3]["event"]["result_status"], "withheld");
+        assert_eq!(items[4]["event"]["agent_path"], "/root/read");
+        assert_eq!(items[4]["event"]["content"], "Child answer");
+        assert!(!reply.to_string().contains("never-export"));
+        let request = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,
+            "agent_run_id":target.agent_run_id,"section":"evidence","evidence_ref":hidden});
+        let detail = super::super::runtime_read::call(&remote, "get_run", request)
+            .await
+            .unwrap();
+        assert_eq!(detail["content_status"], "withheld");
+        assert_eq!(detail["content"], "");
     }
 
     #[tokio::test]
