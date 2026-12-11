@@ -223,14 +223,3 @@ pub fn normalize_unified_diff(file_path: &str, unified_diff: &str) -> String {
     let hunks = extract_unified_diff_hunks(unified_diff);
     concatenate_diff_hunks(file_path, &hunks)
 }
-
-/// Compare the original text, including empty files and the final line ending.
-pub fn unified_text_diff(path: &str, old: &str, new: &str) -> String {
-    TextDiff::configure()
-        .algorithm(similar::Algorithm::Patience)
-        .diff_lines(old, new)
-        .unified_diff()
-        .context_radius(3)
-        .header(&format!("a/{path}"), &format!("b/{path}"))
-        .to_string()
-}
