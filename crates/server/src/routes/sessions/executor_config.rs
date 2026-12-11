@@ -212,26 +212,49 @@ pub(crate) async fn next_run_capabilities(
             }
             return result;
         }
-        CodingAgent::ClaudeCode(claude) if include_models => {
-            match claude
-                .discover_model_choices(workdir, model_id.as_deref().as_slice())
-                .await
-            {
-                Ok(selection) => {
-                    model_id = selection
-                        .resolved_model(model_id.as_deref())
-                        .map(str::to_owned);
-                    result.effective_model_id = model_id.clone();
-                    Ok(selection.models)
+        CodingAgent::ClaudeCode(claude) => {
+            let legacy_models = claude_model_options(true);
+            // Preserve the cheap path for known aliases. Resolved IDs need the
+            // same unselected CLI catalog used when offering those IDs over MCP.
+            let read_catalog = include_models
+                || model_id
+                    .as_ref()
+                    .is_some_and(|id| !legacy_models.iter().any(|model| &model.id == id));
+            let models = if read_catalog {
+                match claude
+                    .discover_model_choices(workdir, model_id.as_deref().as_slice())
+                    .await
+                {
+                    Ok(selection) => {
+                        model_id = selection
+                            .resolved_model(model_id.as_deref())
+                            .map(str::to_owned);
+                        result.effective_model_id = model_id.clone();
+                        selection.models
+                    }
+                    Err(_) => {
+                        result.unavailable_reason =
+                            Some("Unable to verify Claude Code model discovery".into());
+                        return result;
+                    }
                 }
-                Err(_) => Err("Unable to verify Claude Code model discovery".into()),
+            } else {
+                legacy_models
+            };
+            if !include_models
+                && models.iter().any(|model| {
+                    Some(&model.id) == model_id.as_ref() && !model.reasoning_options.is_empty()
+                })
+            {
+                match claude.supports_effort_flag().await {
+                    Ok(true) => Ok(models),
+                    Ok(false) => Err("Installed Claude Code CLI does not support --effort".into()),
+                    Err(_) => Err("Unable to verify Claude Code CLI --effort support".into()),
+                }
+            } else {
+                Ok(models)
             }
         }
-        CodingAgent::ClaudeCode(claude) => match claude.supports_effort_flag().await {
-            Ok(true) => Ok(claude_model_options(true)),
-            Ok(false) => Err("Installed Claude Code CLI does not support --effort".into()),
-            Err(_) => Err("Unable to verify Claude Code CLI --effort support".into()),
-        },
         #[cfg(feature = "qa-mode")]
         CodingAgent::QaMock(_) => {
             Err("Reasoning overrides are not supported by this provider".into())

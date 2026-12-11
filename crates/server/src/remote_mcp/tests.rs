@@ -3019,6 +3019,22 @@ fn model_tools_share_catalog_and_session_choices() {
         .unwrap();
     let schema = serde_json::to_string(&continuation.input_schema).unwrap();
     assert!(schema.contains("get_settings(scope=") && schema.contains("include_capabilities=true"));
+    let overrides = &continuation.input_schema["properties"]["overrides"];
+    let reasoning =
+        &continuation.input_schema["$defs"]["NextRunOverrides"]["properties"]["reasoning_id"];
+    let description = overrides["description"].as_str().unwrap();
+    assert!(
+        description.contains("omitted reasoning_id is cleared when the effective model changes")
+    );
+    let description = reasoning["description"].as_str().unwrap();
+    for expected in [
+        "model stays the same",
+        "effective model changes",
+        "Null clears",
+        "validated against the next Run's model",
+    ] {
+        assert!(description.contains(expected), "{description}");
+    }
 }
 
 #[test]

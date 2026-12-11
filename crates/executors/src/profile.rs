@@ -56,7 +56,8 @@ impl ExecutionMode {
     }
 }
 
-/// Next-run settings: omitted keeps the saved override; null clears it.
+/// Next-run settings. Null clears a saved override. Omitted fields inherit saved values,
+/// except reasoning_id is cleared when the effective model changes.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NextRunOverrides {
@@ -78,6 +79,9 @@ pub struct NextRunOverrides {
     )]
     #[schemars(with = "Option<ExecutionMode>")]
     pub execution_mode: Option<Option<ExecutionMode>>,
+    /// Reasoning depth for the next Run. Omit to keep the saved value when the effective
+    /// model stays the same, or to clear it when the effective model changes. Null clears
+    /// the saved value. An explicit value is validated against the next Run's model.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

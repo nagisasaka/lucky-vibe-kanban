@@ -62,7 +62,9 @@ struct ContinueArgs {
     request_id: Uuid,
     #[schemars(length(min = 1, max = 32000))]
     prompt: String,
-    /// Next-run settings. Omit a field to keep its saved value or pass null to clear it.
+    /// Next-run settings. Null clears an override. Omitted fields keep their saved values,
+    /// except omitted reasoning_id is cleared when the effective model changes. Explicit
+    /// reasoning_id values are validated against the next Run's model.
     #[serde(default)]
     overrides: NextRunOverrides,
 }

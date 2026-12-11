@@ -7,7 +7,9 @@ use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 use workspace_utils::command_ext::GroupSpawnNoWindowExt;
 
-use super::{ClaudeCode, command_adapter::ClaudeCodeCommandAdapter, protocol::ProtocolPeer};
+use super::{
+    ClaudeCode, ClaudeEffort, command_adapter::ClaudeCodeCommandAdapter, protocol::ProtocolPeer,
+};
 use crate::{
     env::{ExecutionEnv, RepoContext},
     executors::ExecutorError,
@@ -241,6 +243,10 @@ impl ClaudeCode {
         for model in &mut selection.models {
             if selection.unsupported.contains(&model.id) {
                 model.reasoning_options.clear();
+            } else {
+                model
+                    .reasoning_options
+                    .retain(|option| option.id.parse::<ClaudeEffort>().is_ok());
             }
         }
         Ok(selection)

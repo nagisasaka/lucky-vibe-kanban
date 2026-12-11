@@ -400,6 +400,34 @@ fn goal_resume_keeps_saved_configuration_and_does_not_auto_approve() {
     assert!(resume_config(config).is_err());
 }
 
+#[test]
+fn real_follow_up_rejects_stale_model_continuation_before_creating_a_run() -> anyhow::Result<()> {
+    let instance = tempfile::Builder::new()
+        .prefix("goal-mcp-fixture-")
+        .tempdir()?;
+    let output = std::process::Command::new(std::env::current_exe()?)
+        .args([
+            "--ignored",
+            "--exact",
+            "remote_mcp::goals::tests::goal_real_dispatch_releases_lock_and_rejects_missing_provider_binding",
+        ])
+        .env("LVK_INSTANCE_DIR", instance.path())
+        .env(
+            "DATABASE_URL",
+            format!("sqlite://{}/data/db.v2.sqlite", instance.path().display()),
+        )
+        .env("LVK_GOAL_TEST_CODEX_DISABLED", "1")
+        .output()?;
+    assert!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "{}
+{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
+}
+
 /// Uses the actual Deployment/Session services, not FixtureRuntime::goal.
 /// Run alone: Deployment owns instance-global paths and background services.
 #[tokio::test]
@@ -435,6 +463,13 @@ async fn goal_real_dispatch_releases_lock_and_rejects_missing_provider_binding()
     std::fs::write(
         instance.join("data/config.json"),
         serde_json::to_vec(&config)?,
+    )?;
+    std::fs::write(
+        instance.join("data/profiles.json"),
+        json!({"executors":{"CODEX":{"DEFAULT":{"CODEX":{
+            "base_command_override": instance.join("no-provider-in-this-fixture")
+        }}}}})
+        .to_string(),
     )?;
     let shutdown = tokio_util::sync::CancellationToken::new();
     let deployment = DeploymentImpl::new(shutdown.clone()).await?;
@@ -487,11 +522,94 @@ async fn goal_real_dispatch_releases_lock_and_rejects_missing_provider_binding()
     )
     .await?;
     drop(guard);
-    // A queue appearing after settings preparation still blocks admission.
     use db::models::scratch::DraftFollowUpData;
+    use executors::runtime::{PROVIDER_SESSION_REFERENCE_SCHEMA_VERSION, ProviderSessionReference};
 
     use crate::remote_mcp::runtime_write::{Change, ExistingRuntime, RuntimeActions};
     let executor_config = ExecutorConfig::new(BaseCodingAgent::Codex);
+    let runtime = ExistingRuntime(deployment.clone());
+    let other_folder = instance.join("other-direct-folder");
+    std::fs::create_dir(&other_folder)?;
+    let original = ProviderSessionReference {
+        schema_version: PROVIDER_SESSION_REFERENCE_SCHEMA_VERSION,
+        provider_id: "codex".into(),
+        runtime_profile_id: "CODEX".into(),
+        provider_session_id: "original-native".into(),
+        observed_at: chrono::Utc::now(),
+        metadata: None,
+    };
+
+    // Prepare against the original state, then change it while the follow-up
+    // waits on the same Session lock used for acceptance.
+    for changed_cwd in [false, true] {
+        sqlx::query("INSERT INTO agent_provider_sessions(id,session_id,schema_version,provider_id,runtime_profile_id,provider_session_id,session_reference,observed_at) VALUES(?,?,1,'codex','CODEX',?,?,?)")
+            .bind(Uuid::new_v4()).bind(target.session_id).bind(&original.provider_session_id)
+            .bind(sqlx::types::Json(&original)).bind(original.observed_at)
+            .execute(pool).await?;
+        let prepared =
+            sessions::ModelContinuation::check(pool, target.session_id, &executor_config, &folder)
+                .await?;
+        let guard = deployment
+            .queued_message_service()
+            .lock_session(target.session_id)
+            .await;
+        let change = runtime.change(
+            target.clone(),
+            Uuid::new_v4(),
+            "Do not launch a new Run".into(),
+            Change::PreparedContinue(executor_config.clone(), Some(prepared)),
+        );
+        tokio::pin!(change);
+        tokio::select! {
+            biased;
+            result = &mut change => panic!("Follow-up bypassed the Session lock: {result:?}"),
+            () = std::future::ready(()) => {}
+        }
+        if changed_cwd {
+            sqlx::query("UPDATE workspaces SET container_ref=? WHERE id=?")
+                .bind(other_folder.to_string_lossy().as_ref())
+                .bind(target.workspace_id)
+                .execute(pool)
+                .await?;
+        } else {
+            let mut replacement = original.clone();
+            replacement.provider_session_id = "different-native".into();
+            sqlx::query("UPDATE agent_provider_sessions SET provider_session_id=?,session_reference=? WHERE session_id=?")
+                .bind(&replacement.provider_session_id).bind(sqlx::types::Json(&replacement))
+                .bind(target.session_id).execute(pool).await?;
+        }
+        drop(guard);
+        let rejected = tokio::time::timeout(Duration::from_secs(10), change).await?;
+        assert!(
+            matches!(
+                rejected,
+                Err(ApiError::FollowUpRejected(
+                    "Workspace path or native conversation changed; inspect the Session before continuing"
+                ))
+            ),
+            "changed_cwd={changed_cwd}: {rejected:?}"
+        );
+        let run_count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM agent_runs WHERE session_id=?")
+                .bind(target.session_id)
+                .fetch_one(pool)
+                .await?;
+        assert_eq!(
+            run_count, 1,
+            "changed_cwd={changed_cwd}: a new Run was created"
+        );
+        sqlx::query("DELETE FROM agent_provider_sessions WHERE session_id=?")
+            .bind(target.session_id)
+            .execute(pool)
+            .await?;
+        sqlx::query("UPDATE workspaces SET container_ref=? WHERE id=?")
+            .bind(folder.to_string_lossy().as_ref())
+            .bind(target.workspace_id)
+            .execute(pool)
+            .await?;
+    }
+
+    // A queue appearing after settings preparation still blocks admission.
     deployment.queued_message_service().queue_message(
         target.session_id,
         DraftFollowUpData {
@@ -500,7 +618,6 @@ async fn goal_real_dispatch_releases_lock_and_rejects_missing_provider_binding()
             selected_skills: None,
         },
     );
-    let runtime = ExistingRuntime(deployment.clone());
     let rejected = runtime
         .change(
             target.clone(),
