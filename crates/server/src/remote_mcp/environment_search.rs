@@ -182,14 +182,16 @@ mod linux {
         start: &'a Path,
         start_fs: libc::c_long,
         filter: PathMatcher<'a>,
+        ignore_invalid_directories: bool,
     }
 
     impl Walk<'_> {
         fn inspect(&self, parent: &File, name: &OsStr, path: &Path) -> Result<Option<Entry>> {
-            // Only the filter sees the lossy spelling. Open and report the actual entry.
             let text = path.to_string_lossy();
-            let visit_directory = self.filter.may_descend(&text);
-            let match_file = self.filter.matches(&text);
+            let invalid_name = matches!(text, std::borrow::Cow::Owned(_));
+            let visit_directory = self.filter.may_descend(&text)
+                && !(invalid_name && self.ignore_invalid_directories);
+            let match_file = self.filter.matches(path);
             if !visit_directory && !match_file {
                 return Ok(None);
             }
@@ -202,7 +204,6 @@ mod linux {
             }) {
                 return Ok(None);
             }
-            let invalid_name = matches!(text, std::borrow::Cow::Owned(_));
             if !kind.is_dir() && !kind.is_file() {
                 let status = if invalid_name {
                     "non_utf8_name"
@@ -349,6 +350,13 @@ mod linux {
             start: &start,
             start_fs,
             filter,
+            ignore_invalid_directories: options.filter.glob.as_deref().is_some_and(|glob| {
+                // Literals cannot contain an invalid component. Simple single-component
+                // globs cannot match descendants. Leave other patterns conservative.
+                !glob.contains(['[', '{'])
+                    && !glob.contains("**")
+                    && (!glob.contains('/') || !glob.contains(['*', '?']))
+            }),
         };
         let mut next_cursor = None;
         while let Some((path, entry)) = walk.next(resume.as_ref().map(|(_, path)| path.as_path())) {
@@ -887,6 +895,51 @@ mod tests {
                     .iter()
                     .any(|value| value == &json!({"path":"unreadable","status":"unreadable"}))
             );
+        }
+    }
+
+    #[test]
+    fn glob_only_filters_keep_non_utf8_exclusions_in_scope() {
+        use std::ffi::OsStr;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let invalid_dir = root.join(OsStr::from_bytes(b"irrelevant\xff"));
+        fs::create_dir(&invalid_dir).unwrap();
+        fs::write(invalid_dir.join("nested.log"), "hit").unwrap();
+        for name in [b"keep.log".as_slice(), b"rawA.txt", b"raw\xff.txt"] {
+            fs::write(root.join(OsStr::from_bytes(name)), "hit").unwrap();
+        }
+
+        for (is_grep, mut args) in [(false, json!({})), (true, grep("hit", "files"))] {
+            args["limit"] = json!(1);
+            for pattern in ["keep.log", "*.log"] {
+                args["filter"] = json!({"glob":pattern});
+                let page = search(root, "", is_grep, args.clone()).unwrap();
+                assert_eq!(page["items"][0]["path"], "keep.log");
+                assert_eq!(page["exclusions"], json!([]), "{page}");
+                assert_eq!(page["search_complete"], true);
+                assert!(page["next_cursor"].is_null());
+            }
+
+            args["filter"] = json!({"glob":"raw?.txt"});
+            let page = search(root, "", is_grep, args.clone()).unwrap();
+            assert_eq!(page["items"][0]["path"], "rawA.txt");
+            assert_eq!(page["exclusions_total"], 1);
+            assert_eq!(page["exclusions"][0]["status"], "non_utf8_name");
+            assert!(
+                page["exclusions"][0]["path"]
+                    .as_str()
+                    .unwrap()
+                    .contains("raw\\xFF.txt")
+            );
+            assert_eq!(page["complete"], true);
+            assert_eq!(page["search_complete"], false);
+
+            args["filter"] = json!({"glob":"**/*.log"});
+            let page = search(root, "", is_grep, args).unwrap();
+            assert_eq!(page["exclusions_total"], 1);
+            assert_eq!(page["exclusions"][0]["status"], "non_utf8_name");
         }
     }
 

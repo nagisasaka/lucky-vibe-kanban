@@ -286,12 +286,14 @@ fn inside(path: &str, directory: &str) -> bool {
 }
 
 impl PathMatcher<'_> {
-    pub fn matches(&self, path: &str) -> bool {
+    pub fn matches(&self, path: impl AsRef<Path>) -> bool {
+        let path = path.as_ref();
+        let text = path.to_string_lossy();
         self.directory
-            .is_none_or(|directory| inside(path, directory))
+            .is_none_or(|directory| inside(&text, directory))
             && self
                 .filename
-                .is_none_or(|name| path.rsplit('/').next().unwrap_or(path).contains(name))
+                .is_none_or(|name| text.rsplit('/').next().unwrap_or(&text).contains(name))
             && self.glob.as_ref().is_none_or(|glob| glob.is_match(path))
     }
 
