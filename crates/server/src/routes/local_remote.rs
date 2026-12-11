@@ -2703,10 +2703,11 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        // Moving the Issue with an identical description preserves the specification revision.
         let sorted_body = super::update_local_issue_checked(
             &pool,
             second.id,
-            update(serde_json::json!({"description":"saved during explicit sort","expected_version_id":version,"expected_version_revision":2})),
+            update(serde_json::json!({"description":"saved during explicit sort","expected_version_id":version,"expected_version_revision":1})),
             Some(manual.updated_at),
         )
         .await
@@ -3386,7 +3387,7 @@ mod tests {
 
     #[tokio::test]
     async fn project_keys_normalize_reject_duplicates_reuse_and_remain_immutable() {
-        let pool = setup_pool().await;
+        let pool = migrated_status_test_pool().await;
         let project = super::create_local_project(&pool, project_request(" lvk "))
             .await
             .unwrap();
