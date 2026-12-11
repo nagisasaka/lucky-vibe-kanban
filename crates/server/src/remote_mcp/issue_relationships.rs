@@ -756,7 +756,7 @@ mod http_tests {
             tests::settled_operation(&remote, &principal, project, request).await["status"],
             "succeeded"
         );
-        for issue in [json!(a), b] {
+        for issue in [json!(a), b.clone()] {
             let page = invoke(
                 &client,
                 &base,
@@ -767,6 +767,59 @@ mod http_tests {
             assert_eq!(page["items"], json!([]));
             assert_eq!(page["has_more"], false);
         }
+        let request = Uuid::new_v4();
+        let batch = json!({
+            "project_id":project, "status_id":status, "title":"HTTP batch",
+            "related_issue_ids":[json!(a), b.clone(), json!(a)], "request_id":request
+        });
+        invoke(&client, &base, "create_issue", batch).await;
+        let receipt = tests::settled_operation(&remote, &principal, project, request).await;
+        assert_eq!(receipt["status"], "succeeded", "{receipt}");
+        let links = invoke(
+            &client,
+            &base,
+            "list_issue_relationships",
+            json!({"project_id":project,"issue_id":receipt["result"]["issue_id"]}),
+        )
+        .await;
+        assert_eq!(links["items"].as_array().unwrap().len(), 2);
+        assert!(
+            links["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|item| item["relationship_type"] == "related")
+        );
+        let issue = serde_json::from_value(receipt["result"]["issue_id"].clone()).unwrap();
+        use crate::routes::local_remote::issue_versions as versions;
+        let from = versions::list(&remote.pool, issue)
+            .await
+            .unwrap()
+            .current_version_id;
+        let to = Uuid::new_v4();
+        versions::clone_version(&remote.pool, project, issue, from, to)
+            .await
+            .unwrap();
+        versions::edit(
+            &remote.pool,
+            issue,
+            to,
+            versions::EditVersion {
+                description: Some(Some("HTTPの仕様\n".into())),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let diff = invoke(&client, &base, "diff_issue_versions",
+            json!({"project_id":project,"issue_id":issue,"from_version_id":from,"to_version_id":to}),
+        ).await;
+        assert_eq!(diff["diff_format"], "issue-diff-jsonl-v1");
+        let record: Value = serde_json::from_str(diff["diff_page"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            record["parts"],
+            json!([{"before":"","after":"HTTPの仕様\n"}])
+        );
         server.abort();
         server.await.unwrap_err();
         provider.abort();
