@@ -8,7 +8,7 @@ use tokio::{
     task::JoinSet,
 };
 use tokio_util::codec::{FramedRead, LinesCodec};
-use utils::mcp_connection::{BACKEND_URL_ENV, TOKEN_FILE_ENV};
+use utils::mcp_connection::{BACKEND_URL_ENV, STDIO_RESPONSE_LIMIT, TOKEN_FILE_ENV};
 
 #[derive(Clone)]
 struct Connection {
@@ -147,7 +147,7 @@ impl Connection {
             .context("Incomplete LVK MCP response")?
         {
             ensure!(
-                body.len() + chunk.len() <= 16 * 1024 * 1024,
+                body.len() + chunk.len() <= STDIO_RESPONSE_LIMIT,
                 "LVK MCP response exceeds transport budget"
             );
             body.extend_from_slice(&chunk);

@@ -412,9 +412,14 @@ async fn require_operation_scope(
     next: axum::middleware::Next,
 ) -> axum::response::Response {
     use axum::{
-        body::{Body, to_bytes},
+        body::{Body, HttpBody, to_bytes},
         http::{HeaderValue, Method, StatusCode, header},
     };
+    use utils::{
+        mcp_connection::STDIO_RESPONSE_LIMIT,
+        mcp_error::{Category, Diagnostic, Outcome},
+    };
+
     let Some(principal) = request.extensions().get::<Principal>().cloned() else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
@@ -427,19 +432,24 @@ async fn require_operation_scope(
         Ok(bytes) => bytes,
         Err(_) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
     };
-    if let Ok(value) = serde_json::from_slice::<Value>(&bytes)
-        && value["method"] == "tools/call"
-        && let Some(scopes) = value["params"]["name"].as_str().and_then(|name| {
-            if name == "get_settings"
-                && value["params"]["arguments"]["scope"] == "runtime"
-                && !principal.allows("lvk:runtime:read")
-            {
-                Some("lvk:read lvk:runtime:read".to_owned())
-            } else {
-                scope_challenge(name, &principal)
-            }
-        })
-    {
+    let call = serde_json::from_slice::<Value>(&bytes)
+        .ok()
+        .filter(|value| value["method"] == "tools/call");
+    let name = call
+        .as_ref()
+        .and_then(|value| value["params"]["name"].as_str());
+    if let Some(scopes) = name.and_then(|name| {
+        if name == "get_settings"
+            && call
+                .as_ref()
+                .is_some_and(|value| value["params"]["arguments"]["scope"] == "runtime")
+            && !principal.allows("lvk:runtime:read")
+        {
+            Some("lvk:read lvk:runtime:read".to_owned())
+        } else {
+            scope_challenge(name, &principal)
+        }
+    }) {
         let challenge = format!(
             "Bearer resource_metadata=\"{metadata_url}\", error=\"insufficient_scope\", scope=\"{scopes}\""
         );
@@ -453,8 +463,66 @@ async fn require_operation_scope(
         )
             .into_response();
     }
-    next.run(axum::extract::Request::from_parts(parts, Body::from(bytes)))
-        .await
+    let stdio_attachment =
+        name == Some(attachments::GET) && parts.extensions.get::<native_issue::Native>().is_some();
+    let response = next
+        .run(axum::extract::Request::from_parts(parts, Body::from(bytes)))
+        .await;
+    // Direct JSON responses from rmcp use a full body. Measure the serialized
+    // envelope before sending it and only inspect metadata on the oversized path.
+    let Some(required) = response
+        .body()
+        .size_hint()
+        .exact()
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|&n| stdio_attachment && n > STDIO_RESPONSE_LIMIT)
+    else {
+        return response;
+    };
+
+    #[derive(Deserialize)]
+    struct AttachmentResult {
+        #[serde(rename = "structuredContent")]
+        content: AttachmentDownload,
+    }
+
+    #[derive(Deserialize)]
+    struct AttachmentDownload {
+        download_path: String,
+        attachment: crate::routes::attachments::AttachmentResponse,
+    }
+
+    let Ok(body) = to_bytes(response.into_body(), required).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let Ok(reply) = serde_json::from_slice::<JsonRpcResponse<AttachmentResult>>(&body) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let AttachmentDownload {
+        download_path,
+        attachment,
+    } = reply.result.content;
+    let message = "The serialized MCP response exceeds the stdio response limit.";
+    let mut result = CallToolResult::error(vec![Content::text(format!(
+        "{message} Response size: {required} bytes. Limit: {STDIO_RESPONSE_LIMIT} bytes. Download the original from the LVK Issue attachments UI or its authenticated endpoint: {download_path}"
+    ))]);
+    result.structured_content = Some(json!({
+        "error": Diagnostic {
+            message,
+            recovery: "download_original",
+            ..Diagnostic::new(Category::Unavailable, Outcome::Failed)
+        },
+        "size_bytes": attachment.size_bytes,
+        "response_bytes": required,
+        "limit_bytes": STDIO_RESPONSE_LIMIT,
+        "download_path": download_path,
+    }));
+    axum::Json(JsonRpcResponse {
+        jsonrpc: reply.jsonrpc,
+        id: reply.id,
+        result,
+    })
+    .into_response()
 }
 
 #[cfg(test)]
