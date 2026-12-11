@@ -833,7 +833,7 @@ impl Remote {
             let board_result = |mut result: CallToolResult| {
                 if let Some(receipt) = &result.structured_content {
                     let operation = receipt["operation"].as_str().unwrap_or_default();
-                    if operation == "run_process" && request.name == "run_process" {
+                    if request.name == "run_process" {
                         result.is_error = Some(receipt["status"] != "succeeded");
                     } else if operations::state_tool(operation).is_some()
                         || (receipt.get("operation_id").is_some() && native_tool(operation))

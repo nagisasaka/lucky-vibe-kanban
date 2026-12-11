@@ -1,7 +1,7 @@
 //! Linux runtime processes. No AgentRun is created; receipts are owned by the MCP layer.
 //! Stop and timeout target exactly one PID through a pidfd, never a process group.
 use std::{
-    collections::{BTreeMap, HashMap, VecDeque},
+    collections::{HashMap, VecDeque},
     ffi::OsString,
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
     path::{Path, PathBuf},
@@ -27,24 +27,15 @@ pub struct ProcessRegistry {
 #[derive(Default)]
 struct Records {
     by_id: HashMap<String, Arc<Mutex<Record>>>,
-    by_identity: HashMap<String, String>,
-    next_exit_order: u64,
-    exited: BTreeMap<u64, (String, String)>,
+    exited: VecDeque<String>,
 }
 impl Records {
-    fn remember_exit(
-        &mut self,
-        order: u64,
-        id: String,
-        identity: String,
-    ) -> Option<Arc<Mutex<Record>>> {
-        self.exited.insert(order, (id, identity));
+    fn remember_exit(&mut self, id: String) -> Option<Arc<Mutex<Record>>> {
+        self.exited.push_back(id);
         if self.exited.len() <= MAX_EXIT_RESULTS {
             return None;
         }
-        let (_, (id, identity)) = self.exited.pop_first().unwrap();
-        self.by_identity.remove(&identity);
-        self.by_id.remove(&id)
+        self.by_id.remove(&self.exited.pop_front().unwrap())
     }
 }
 struct Record {
@@ -288,37 +279,21 @@ async fn capture<R: AsyncRead + Unpin>(mut reader: R, record: Arc<Mutex<Record>>
         }
     }
 }
-fn lifetime_deadline(seconds: u64) -> Result<Instant> {
-    let invalid = || {
-        super::errors::rejection_with_message(
-            utils::mcp_error::Category::Validation,
-            "Runtime lifetime cannot be represented by the timer",
-        )
-    };
+fn invalid_lifetime() -> anyhow::Error {
+    super::errors::rejection_with_message(
+        utils::mcp_error::Category::Validation,
+        "Runtime lifetime must be positive and representable by the timer",
+    )
+}
+
+fn lifetime_duration(seconds: u64) -> Result<Duration> {
     let duration = Duration::from_secs(seconds);
-    let now = Instant::now();
-    let deadline = now.checked_add(duration).ok_or_else(invalid)?;
-    // Tokio rounds up and internally uses u64 milliseconds since its runtime
-    // started, reserving the last two values. The Linux monotonic clock bounds
-    // that elapsed time regardless of when the runtime was constructed.
-    let mut time = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) } != 0 {
-        return Err(super::environment::preflight_error(
-            std::io::Error::last_os_error().into(),
-        ));
+    // Tokio's timer ticks are u64 milliseconds since runtime start. Leave half
+    // of that range for elapsed ticks and millisecond rounding.
+    if seconds == 0 || duration.as_millis() > (u64::MAX / 2) as u128 {
+        return Err(invalid_lifetime());
     }
-    let tick =
-        (time.tv_sec as u128 + seconds as u128) * 1000 + (time.tv_nsec as u128).div_ceil(1_000_000);
-    if seconds == 0
-        || tick > (u64::MAX - 2) as u128
-        || deadline.checked_add(Duration::from_millis(1)).is_none()
-    {
-        return Err(invalid());
-    }
-    Ok(deadline)
+    Ok(duration)
 }
 
 #[derive(Debug)]
@@ -349,7 +324,7 @@ fn spawn_process(
     lifetime_seconds: Option<u64>,
     workspaces: Vec<PathBuf>,
 ) -> Result<StartedProcess> {
-    lifetime_seconds.map(lifetime_deadline).transpose()?;
+    let lifetime = lifetime_seconds.map(lifetime_duration).transpose()?;
     let executable = if executable.is_absolute() {
         let executable = executable
             .canonicalize()
@@ -366,7 +341,6 @@ fn spawn_process(
     let cwd = cwd
         .canonicalize()
         .map_err(|error| super::environment::preflight_error(error.into()))?;
-    super::environment::protect_workspace(&cwd, &workspaces, false)?;
     let relative = cwd.strip_prefix("/").map_err(|_| {
         super::errors::rejection_with_message(
             utils::mcp_error::Category::Validation,
@@ -426,7 +400,13 @@ fn spawn_process(
         .id()
         .ok_or_else(|| anyhow!("process_pid_unavailable"))?;
     let startup = (|| {
-        let deadline = lifetime_seconds.map(lifetime_deadline).transpose()?;
+        let deadline = lifetime
+            .map(|duration| {
+                Instant::now()
+                    .checked_add(duration)
+                    .ok_or_else(invalid_lifetime)
+            })
+            .transpose()?;
         let (_, ticks, _) = stat(pid)?;
         let boot_id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
         Ok((deadline, format!("{}:{pid}:{ticks}", boot_id.trim())))
@@ -506,11 +486,11 @@ impl ProcessRegistry {
             exit_code: None,
             signal: None,
         }));
-        {
-            let mut records = self.records.lock().unwrap();
-            records.by_id.insert(id.clone(), record.clone());
-            records.by_identity.insert(identity.clone(), id.clone());
-        }
+        self.records
+            .lock()
+            .unwrap()
+            .by_id
+            .insert(id.clone(), record.clone());
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
         let out = tokio::spawn(capture(stdout, record.clone(), false));
@@ -545,12 +525,7 @@ impl ProcessRegistry {
                     }
                 }
             };
-            let exit_order = status.is_ok().then(|| {
-                let mut records = records.lock().unwrap();
-                let order = records.next_exit_order;
-                records.next_exit_order += 1;
-                order
-            });
+            let exit_confirmed = status.is_ok();
             let outcome = {
                 let mut r = record.lock().unwrap();
                 match status {
@@ -585,12 +560,8 @@ impl ProcessRegistry {
                 r.stdout.capture_state.get_or_insert("drain_deadline");
                 r.stderr.capture_state.get_or_insert("drain_deadline");
             }
-            if let Some(order) = exit_order {
-                let evicted =
-                    records
-                        .lock()
-                        .unwrap()
-                        .remember_exit(order, monitor_id, monitor_identity);
+            if exit_confirmed {
+                let evicted = records.lock().unwrap().remember_exit(monitor_id);
                 drop(evicted);
             }
             finished.send_replace(true);
@@ -668,11 +639,16 @@ impl ProcessRegistry {
         };
         let record = {
             let records = self.records.lock().unwrap();
-            let id = records
-                .by_identity
+            records
+                .by_id
                 .get(identity)
-                .map_or(identity, String::as_str);
-            records.by_id.get(id).cloned()
+                .or_else(|| {
+                    records
+                        .by_id
+                        .values()
+                        .find(|record| record.lock().unwrap().identity == identity)
+                })
+                .cloned()
         };
         if let Some(record) = record {
             let r = record.lock().unwrap();
@@ -1097,8 +1073,10 @@ mod tests {
         assert!(!timed_out);
         assert_eq!(output["exit_code"], 0);
         assert_eq!(output["stdout"]["text"], "done\n");
-        for seconds in [0, u64::MAX / 1000 + 1, u64::MAX] {
-            assert!(lifetime_deadline(seconds).is_err());
+        let last_representable = u64::MAX / 2 / 1000;
+        assert!(lifetime_duration(last_representable).is_ok());
+        for seconds in [0, last_representable + 1, u64::MAX] {
+            assert!(lifetime_duration(seconds).is_err());
         }
     }
 
@@ -1152,74 +1130,70 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn exit_retention_preserves_exit_order_and_pinned_observation() {
+    async fn exit_retention_follows_finalization_and_preserves_pinned_observation() {
         let registry = ProcessRegistry::default();
-        let insert = |order: usize| {
-            let id = order.to_string();
+        let insert = |id: &str, state: &str| {
             let (sender, receiver) = tokio::sync::watch::channel(false);
-            let mut records = registry.records.lock().unwrap();
-            records.by_id.insert(
-                id.clone(),
-                Arc::new(Mutex::new(Record {
-                    finished: receiver,
-                    owner: "alice".into(),
-                    identity: format!("identity-{id}"),
-                    stdout: Buffer::default(),
-                    stderr: Buffer::default(),
-                    state: "running".into(),
-                    exit_code: None,
-                    signal: None,
-                })),
-            );
-            records.by_identity.insert(format!("identity-{id}"), id);
+            let mut record = Record {
+                finished: receiver,
+                owner: "alice".into(),
+                identity: format!("identity-{id}"),
+                stdout: Buffer::default(),
+                stderr: Buffer::default(),
+                state: state.into(),
+                exit_code: (state == "exited").then_some(42),
+                signal: None,
+            };
+            record.stdout.append(b"out");
+            record.stderr.append(b"err");
+            registry
+                .records
+                .lock()
+                .unwrap()
+                .by_id
+                .insert(id.into(), Arc::new(Mutex::new(record)));
             sender
         };
-        let finish = |order: usize| {
-            let mut records = registry.records.lock().unwrap();
-            records.remember_exit(order as u64, order.to_string(), format!("identity-{order}"));
+        let finish = |id: &str| {
+            registry.records.lock().unwrap().remember_exit(id.into());
         };
 
-        let exited_first = insert(0);
-        let _running = insert(MAX_EXIT_RESULTS + 1);
-        // Hold the same record across completion and immediate eviction. The
-        // earlier exit's pipes finish draining after all the other exits.
-        let observation =
-            registry.wait_output("alice", "0", Instant::now() + Duration::from_secs(2));
+        let _draining = insert("draining", "exited");
+        let _running = insert("running", "running");
+        let _unknown = insert("unknown", "unknown");
+        let finished = insert("first-finalized", "exited");
+        let observation = registry.wait_output(
+            "alice",
+            "first-finalized",
+            Instant::now() + Duration::from_secs(2),
+        );
         let mut observation = std::pin::pin!(observation);
+        // Pin the record before it completes so the waiter can still read it after eviction.
         std::future::poll_fn(|cx| {
             assert!(std::future::Future::poll(observation.as_mut(), cx).is_pending());
             std::task::Poll::Ready(())
         })
         .await;
-        for order in 1..=MAX_EXIT_RESULTS {
-            let _completion = insert(order);
-            finish(order);
+        finish("first-finalized");
+        finished.send_replace(true);
+        for index in 1..MAX_EXIT_RESULTS {
+            let id = index.to_string();
+            let _completion = insert(&id, "exited");
+            finish(&id);
         }
-        let record = registry.record("0").unwrap();
-        {
-            let mut record = record.lock().unwrap();
-            record.state = "exited".into();
-            record.exit_code = Some(42);
-            record.stdout.append(b"out");
-            record.stderr.append(b"err");
-        }
-        finish(0);
-        exited_first.send_replace(true);
+        assert!(registry.record("first-finalized").is_some());
+        finish("draining");
+        assert!(registry.record("first-finalized").is_none());
         let (output, timed_out) = observation.await.unwrap();
         assert!(!timed_out);
         assert_eq!(output["exit_code"], 42);
         assert_eq!(output["stdout"]["text"], "out");
         assert_eq!(output["stderr"]["text"], "err");
-        assert!(registry.record("0").is_none());
         let records = registry.records.lock().unwrap();
-        assert!(!records.by_identity.contains_key("identity-0"));
-        assert_eq!(records.by_id.len(), MAX_EXIT_RESULTS + 1);
-        assert!(
-            records
-                .by_id
-                .contains_key(&(MAX_EXIT_RESULTS + 1).to_string())
-        );
-        assert_eq!(records.exited.first_key_value().unwrap().0, &1);
+        assert_eq!(records.by_id.len(), MAX_EXIT_RESULTS + 2);
+        assert!(records.by_id.contains_key("running"));
+        assert!(records.by_id.contains_key("unknown"));
+        assert_eq!(records.exited.back().unwrap(), "draining");
     }
 
     #[test]

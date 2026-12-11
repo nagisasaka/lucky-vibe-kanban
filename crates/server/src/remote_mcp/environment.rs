@@ -170,7 +170,7 @@ pub(super) fn tools() -> Vec<Tool> {
                 "project_id":uuid,"request_id":uuid,"purpose":text,
                 "executable":{"type":"string","description":"Absolute executable path or bare command name resolved using the inherited server PATH and standard OS lookup."},
                 "args":{"type":"array","items":{"type":"string"},"description":"Arguments passed directly to the executable. Omit for no arguments."},
-                "cwd":{"type":"string","default":"/","description":"Absolute working directory. Defaults to /."},
+                "cwd":{"type":["string","null"],"default":"/","description":"Absolute working directory. Omit or use null for /."},
                 "wait":{"type":"boolean","default":true,"description":"True (default) waits up to 30 seconds total for startup, exit and output. False returns after startup confirmation."},
                 "lifetime_seconds":{"type":["integer","null"],"minimum":1,"default":null,"description":"Positive lifetime in seconds, independent of the response deadline. Omit or use null for unlimited lifetime. Expiry and stop_process target only the one PID started here. Descendants started through a wrapper may remain running."}
             }),
@@ -265,16 +265,10 @@ struct Run {
     executable: String,
     #[serde(default)]
     args: Vec<String>,
-    #[serde(default, deserialize_with = "optional_cwd")]
     cwd: Option<PathBuf>,
     #[serde(default = "wait_by_default")]
     wait: bool,
     lifetime_seconds: Option<u64>,
-}
-fn optional_cwd<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<PathBuf>, D::Error> {
-    PathBuf::deserialize(deserializer).map(Some)
 }
 fn wait_by_default() -> bool {
     true
@@ -569,11 +563,6 @@ pub(super) async fn call(
                         && !cwd.components().any(|c| c == Component::ParentDir)),
                     "cwd must be absolute without traversal"
                 );
-                preflight!(
-                    Category::Validation,
-                    a.lifetime_seconds != Some(0),
-                    "Runtime lifetime must be positive"
-                );
                 (
                     a.request_id,
                     a.purpose,
@@ -750,19 +739,17 @@ pub(super) async fn call(
                 .await?;
             return Ok(remote.receipt_value(receipt));
         }
-        // Read the running receipt as soon as admission settles. If startup
-        // outlasts the response deadline, this is the last available evidence.
-        let submit = operations.submit(
-            principal_key.clone(),
-            request,
-            project,
-            name.to_owned(),
-            original,
-            targets,
-            move |id| execute(id, deadline),
-        );
         let (receipt, timed_out) = operations
-            .wait_for_settlement(&principal_key, request, deadline, submit)
+            .submit_and_wait_until(
+                &principal_key,
+                request,
+                project,
+                name,
+                original,
+                targets,
+                deadline,
+                execute,
+            )
             .await?;
         let mut response = receipt.map_or_else(
             || json!({"request_id":request,"operation":name}),
@@ -835,6 +822,10 @@ mod error_contract_tests {
             json!(["request_id", "purpose", "executable"])
         );
         assert_eq!(schema["properties"]["cwd"]["default"], "/");
+        assert_eq!(
+            schema["properties"]["cwd"]["type"],
+            json!(["string", "null"])
+        );
         assert_eq!(schema["properties"]["wait"]["default"], true);
         let lifetime = &schema["properties"]["lifetime_seconds"];
         assert_eq!(lifetime["type"], json!(["integer", "null"]));

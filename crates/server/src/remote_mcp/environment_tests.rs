@@ -674,7 +674,7 @@ async fn projectless_process_wait_observes_one_child_and_recovers_receipt() {
     remote.environment = Some(Arc::new(Environment::new(settings(dir.path())).unwrap()));
     let http = serve(remote, auth).await;
     let request = Uuid::new_v4();
-    let input = json!({"request_id":request,"executable":"/bin/pwd","purpose":"test"});
+    let input = json!({"request_id":request,"executable":"pwd","purpose":"test"});
     let first = http.value("run_process", input.clone()).await;
     assert_eq!(first["wait_status"], "completed");
     assert_eq!(first["process"]["exit_code"], 0, "{first}");
@@ -694,6 +694,134 @@ async fn projectless_process_wait_observes_one_child_and_recovers_receipt() {
         .await;
     assert_eq!(first["operation_id"], saved["operation_id"]);
     assert!(saved.get("process").is_none());
+    provider.abort();
+}
+
+#[tokio::test]
+async fn run_process_reports_search_path_and_accepts_null_cwd_and_large_args() {
+    let (mut remote, auth, provider) = runtime_fixture().await;
+    let dir = tempfile::tempdir().unwrap();
+    remote.environment = Some(Arc::new(Environment::new(settings(dir.path())).unwrap()));
+    let http = serve(remote, auth).await;
+    let failure = http
+        .call(
+            "runtime",
+            "run_process",
+            json!({
+                "request_id":Uuid::new_v4(),"executable":format!("lvk-missing-{}", Uuid::new_v4()),
+                "purpose":"Check bare command discovery failure"
+            }),
+        )
+        .await;
+    let diagnostic = &failure["structuredContent"];
+    assert_eq!(failure["isError"], true);
+    assert_eq!(diagnostic["status"], "failed");
+    assert_eq!(diagnostic["error"]["category"], "not_found");
+    let path = match std::env::var_os("PATH") {
+        Some(path) => format!("PATH={path:?}"),
+        None => "PATH is unset".into(),
+    };
+    assert_eq!(
+        diagnostic["result"]["message"],
+        format!("Process could not be started ({path})")
+    );
+
+    let args = vec!["x".repeat(256); 300];
+    let result = http
+        .value(
+            "run_process",
+            json!({
+                "request_id":Uuid::new_v4(),"executable":"/bin/true","args":args,
+                "purpose":"Check OS argument handling and nullable cwd","cwd":null
+            }),
+        )
+        .await;
+    assert_eq!(result["result"]["cwd"], "/");
+    assert_eq!(result["targets"]["target"]["argument_count"], 300);
+    assert_eq!(result["process"]["exit_code"], 0);
+    provider.abort();
+}
+
+#[tokio::test]
+async fn run_process_deadline_before_startup_recovers_by_request_id() {
+    let (mut remote, auth, provider) = runtime_fixture().await;
+    let dir = tempfile::tempdir().unwrap();
+    remote.environment = Some(Arc::new(Environment::new(settings(dir.path())).unwrap()));
+    let connection = remote.pool.acquire().await.unwrap();
+    let request_id = Uuid::new_v4();
+    let input = json!({"request_id":request_id,"executable":"/bin/sh","args":[
+        "-c","printf 'launch\n' >> launches; printf done"
+    ],"purpose":"Verify startup after the response deadline","cwd":dir.path()});
+
+    // Use the real MCP transport and dispatcher with an elapsed request timestamp
+    // and a held DB connection, without a 30-second wall-clock sleep or a spawn hook.
+    let svc_remote = remote.clone();
+    let service: StreamableHttpService<Remote, LocalSessionManager> = StreamableHttpService::new(
+        move || Ok(svc_remote.clone()),
+        Default::default(),
+        StreamableHttpServerConfig::default()
+            .with_stateful_mode(false)
+            .with_json_response(true),
+    );
+    let mut request = http::Request::post("/mcp")
+        .header("host", "localhost")
+        .header("accept", "application/json, text/event-stream")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(
+            json!({
+                "jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"run_process","arguments":input}
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    request.extensions_mut().insert(Principal {
+        subject: remote.config.owner_subject.clone(),
+        scopes: ["lvk:read", "lvk:runtime:read", "lvk:runtime:execute"]
+            .map(str::to_owned)
+            .into(),
+    });
+    request
+        .extensions_mut()
+        .insert(tokio::time::Instant::now() - Duration::from_secs(30));
+    let response = service.handle(request).await;
+    assert_eq!(response.status(), 200);
+    let bytes = axum::body::to_bytes(axum::body::Body::new(response.into_body()), 65536)
+        .await
+        .unwrap();
+    let reply: Value = serde_json::from_slice(&bytes).unwrap();
+    let result = &reply["result"];
+    let timeout = &result["structuredContent"];
+    assert_eq!(result["isError"], true, "{reply}");
+    assert_eq!(timeout["wait_status"], "timed_out");
+    assert_eq!(timeout["error"]["outcome"], "unknown");
+    assert_eq!(timeout["request_id"], json!(request_id));
+    assert_eq!(timeout["recovery"], "get_operation");
+    assert!(timeout.get("operation_id").is_none());
+    drop(connection);
+
+    let http = serve(remote, auth).await;
+    let saved = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let result = http
+                .call("runtime", "get_operation", json!({"request_id":request_id}))
+                .await;
+            if result["structuredContent"]["status"] == "succeeded" {
+                break result["structuredContent"].clone();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let replay = http.value("run_process", input).await;
+    assert_eq!(replay["operation_id"], saved["operation_id"]);
+    assert_eq!(replay["result"]["run_id"], saved["result"]["run_id"]);
+    assert_eq!(replay["process"]["stdout"]["text"], "done");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("launches")).unwrap(),
+        "launch\n"
+    );
     provider.abort();
 }
 

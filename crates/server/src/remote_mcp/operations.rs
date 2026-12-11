@@ -231,7 +231,7 @@ impl Operations {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn submit_and_wait_until<F, Fut>(
+    pub(super) async fn submit_and_wait_until<F, Fut>(
         &self,
         principal: &str,
         request: Uuid,
@@ -255,17 +255,6 @@ impl Operations {
             targets,
             move |id| execute(id, deadline),
         );
-        self.wait_for_settlement(principal, request, deadline, submit)
-            .await
-    }
-
-    pub(super) async fn wait_for_settlement(
-        &self,
-        principal: &str,
-        request: Uuid,
-        deadline: Instant,
-        submit: impl Future<Output = anyhow::Result<Receipt>>,
-    ) -> anyhow::Result<(Option<Receipt>, bool)> {
         let Some(receipt) = wait_before_deadline(deadline, submit).await else {
             return Ok((None, true));
         };
