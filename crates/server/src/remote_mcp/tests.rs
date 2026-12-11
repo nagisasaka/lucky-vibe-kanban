@@ -365,8 +365,8 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
                 .filter(|name| {
                     !matches!(
                         *name,
-                        "read_runtime_path"
-                            | "change_runtime_path"
+                        "query_filesystem"
+                            | "change_filesystem"
                             | "observe_process"
                             | "run_process"
                             | "stop_process"
@@ -1953,6 +1953,25 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             "{face}"
         );
         assert_eq!(publishes("run_process"), has_host);
+        for tool in ["query_filesystem", "change_filesystem"] {
+            assert_eq!(publishes(tool), has_host, "{face}: {tool}");
+            if matches!(face, "member-stdio" | "native-stdio") {
+                let response = tool_request()
+                    .json(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":tool,"arguments":{}}}))
+                    .send()
+                    .await
+                    .unwrap();
+                match response.status() {
+                    StatusCode::OK => {
+                        let body: Value = response.json().await.unwrap();
+                        assert_eq!(body["error"]["message"], "Unknown tool", "{face}: {body}");
+                    }
+                    StatusCode::FORBIDDEN if face == "native-stdio" => {}
+                    status => panic!("{face}: {tool} returned {status}"),
+                }
+            }
+        }
+        assert!(!publishes("read_runtime_path") && !publishes("change_runtime_path"));
         assert_eq!(publishes("self_restart"), has_restart);
         assert!(publishes("decide_approval") && !publishes("auto_merge_action"));
         assert!(publishes("query_repository"));
@@ -2337,7 +2356,7 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     );
     // Production Access middleware must require runtime scopes in addition to lvk:read.
     for tool in [
-        "read_runtime_path",
+        "query_filesystem",
         "run_process",
         "stop_process",
         "self_restart",
@@ -3077,7 +3096,7 @@ fn issue_discovery_schemas_describe_paging_and_separate_search() {
 }
 #[test]
 fn merged_runtime_file_write_and_conversation_integration_scopes() {
-    assert_eq!(operation_scope("change_runtime_path"), Some("lvk:write"));
+    assert_eq!(operation_scope("change_filesystem"), Some("lvk:write"));
     assert_eq!(operation_scope("start_auto_merge"), Some("lvk:merge"));
     assert_eq!(operation_scope("cancel_auto_merge"), Some("lvk:merge"));
     assert_eq!(operation_scope("approve_integration"), None);

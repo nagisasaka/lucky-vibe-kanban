@@ -62,7 +62,7 @@ fn accepts_request_key(name: &str) -> bool {
     super::board_operation(name)
         || matches!(
             name,
-            "change_runtime_path"
+            "change_filesystem"
                 | "run_process"
                 | "stop_process"
                 | "update_settings"

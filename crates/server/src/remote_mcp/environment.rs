@@ -131,17 +131,47 @@ pub(super) fn tools() -> Vec<Tool> {
             "lvk:runtime:execute",
         ),
         tool(
-            "read_runtime_path",
-            "List a directory (action=list) or read regular file bytes (action=read) at an absolute path in a file root. Workspace reads allowed. Symlinks, special files and proc/sys refused; hard links/bind mounts are administrator scope. Default 16 KiB, max 512 KiB content; encoded responses can be much larger. Prefer small chunks. Cursor detects rotation/truncation/changes, not an atomic snapshot.",
-            json!({"project_id":uuid,"action":{"enum":["list","read"]},"path":text,"max_bytes":{"type":"integer","minimum":1,"maximum":524288,"default":16384},"binary":{"type":"boolean"},"tail":{"type":"boolean"},"offset":{"type":"integer","minimum":0},"cursor":{"type":"object"},"limit":{"type":"integer","minimum":1,"maximum":500},"snapshot":{"type":"object"}}),
+            "query_filesystem",
+            "LVKサーバー上のファイルシステムを参照する。ディレクトリ一覧、ファイル内容の取得、globによるファイル探索、grepによる内容検索に対応する。\n\nWorkspace内のファイルも参照できる。バイナリファイル、大きなファイルの分割読み取り、末尾の取得にも対応する。\n\nRepositoryのソースコード探索、コミットの参照、Git履歴や差分の取得には `query_repository` を利用できる。",
+            json!({
+                "project_id":uuid,
+                "action":{"enum":["list","read","glob","grep"],"description":"list returns immediate directory entries in name order. read opens a regular file. glob finds files under a directory, and grep searches their contents. Recursive search from ordinary directory roots skips procfs and sysfs. Explicit virtual filesystem directories support list and glob, and individual regular virtual files support read. Traversal accepts regular files and directories and does not follow symlinks."},
+                "path":{"type":"string","description":"Absolute file or directory path within a configured file root."},
+                "max_bytes":{"type":"integer","minimum":1,"maximum":524288,"default":16384,"description":"read only. Maximum source bytes to return. Virtual files support a bounded read from the beginning and report whether EOF was reached."},
+                "binary":{"type":"boolean","description":"read only. Return base64 even for UTF-8 text."},
+                "tail":{"type":"boolean","description":"read only. Start near the observed end of a regular file. Omit offset and cursor. Virtual files do not support tail."},
+                "offset":{"type":"integer","minimum":0,"description":"list: pass next_offset with snapshot. read: byte offset, mutually exclusive with tail and cursor. Virtual files do not support offset."},
+                "cursor":{"oneOf":[{"type":"object"},{"type":"string"}],"description":"read: pass the cursor object; virtual files do not support cursors. glob/grep: pass next_cursor with the original Project, path and search options. Directory traversal observes live contents. grep fixes each file's initial byte range and permits appends; simultaneous rewrites outside the checked ranges may go undetected."},
+                "limit":{"type":"integer","minimum":1,"maximum":500,"description":"list: 1–500 entries (default 100). glob/grep: 1–50 items (default 20), with items and exclusions also paged around 64 KiB. Inspect complete, search_complete, exclusions, and stop_reason."},
+                "snapshot":{"type":"object","description":"list only. Pass the previous snapshot with next_offset; restart when the directory changes."},
+                "filter":{"type":"object","additionalProperties":false,"description":"glob/grep only. Filters are relative to the directory in path.","properties":{
+                    "glob":{"type":"string","description":"Case-sensitive glob. * stays within a path component; ** can cross directory separators."},
+                    "directory_prefix":{"type":"string","description":"Restrict the search to files within this relative directory."},
+                    "filename_contains":{"type":"string","description":"Case-sensitive substring of the filename."}
+                }},
+                "query":{"type":"string","description":"Required for grep. Literal text or regular expression, 1–1024 UTF-8 bytes without a line break. NUL excludes the file as binary. Invalid UTF-8 is replaced with U+FFFD and reported as invalid_utf8."},
+                "syntax":{"enum":["literal","regex"],"description":"Required for grep. Treat query as literal text or a regular expression."},
+                "case_sensitive":{"type":"boolean","description":"Required for grep. Whether to match case."},
+                "output":{"enum":["content","files","count"],"description":"Required for grep. content returns each match with one-based lines and Unicode scalar columns (exclusive end column); files returns matching paths; count returns non-overlapping match counts per matching file."},
+                "context_lines":{"type":"integer","minimum":0,"maximum":2,"default":0,"description":"grep only. Number of preceding and following lines to include for each content match."}
+            }),
             &["action", "path"],
             false,
             "lvk:runtime:read",
         ),
         tool(
-            "change_runtime_path",
-            "Direct write/delete at an absolute path in file roots, independently of execution permission. In ordinary managed Workspaces, use the Workspace agent for worktree changes. Direct changes outside worktrees follow file roots. External, direct-folder and execution-only Workspace roots remain protected. Deletion of an ancestor of a protected root is refused. write: UTF-8 content, max 512 KiB, atomic replacement, existing parent required; optional expected identity from read snapshot prevents stale overwrite (best effort). delete: regular file or empty directory; recursive=true explicitly deletes a directory tree. No symlink following. Partial recursive failure is reported and may have deleted entries. request_id is durable: reuse same input/key after lost response; never blindly replay an uncertain operation. Not a sandbox or complete hard-link/bind-mount isolation.",
-            json!({"project_id":uuid,"request_id":uuid,"purpose":text,"action":{"enum":["write","delete"]},"path":text,"content":text,"expected":{"type":"object"},"recursive":{"type":"boolean","default":false}}),
+            "change_filesystem",
+            "LVKサーバー上の指定したファイルに直接書き込む、またはファイル・ディレクトリを削除する。ディレクトリの再帰的な削除にも対応する。\n\nWorkspace内のGit worktreeは直接変更できない。変更にはWorkspaceエージェントを利用する。WorkspaceルートのAGENTS.mdや `.lvk/local/` 内の作業用ファイルは直接変更できる。",
+            json!({
+                "project_id":uuid,
+                "request_id":{"type":"string","format":"uuid","description":"Reuse the same request ID and input after a lost response. Consult get_operation for the durable receipt before deciding how to proceed."},
+                "purpose":text,
+                "action":{"enum":["write","delete"],"description":"write creates or atomically replaces a UTF-8 regular file within an existing parent directory. delete removes a regular file or empty directory. Both follow file roots, OS permissions, and Workspace protections."},
+                "path":{"type":"string","description":"Absolute path within a configured file root. Symlinks are not followed. External, direct-folder and execution-only Workspace roots are protected. Deleting an ancestor of a protected path is refused."},
+                "content":{"type":"string","description":"Required for write. The shared HTTP request limit is 4 MiB, including the JSON envelope."},
+                "expected":{"type":"object","description":"Optional existing target identity from a previous snapshot for a best-effort conflict check."},
+                "recursive":{"type":"boolean","default":false,"description":"delete only. Recursively remove a directory within the explicitly selected starting mount. Mounted descendants and branches whose mount boundary cannot be verified are preserved and reported as partial failures. Other branches can still be deleted."}
+            }),
             &["request_id", "purpose", "action", "path"],
             true,
             "lvk:write",
@@ -354,7 +384,7 @@ pub(super) async fn call(
     if let Some(id) = project {
         remote.require_project(id).await?;
     }
-    let files = matches!(name, "read_runtime_path" | "change_runtime_path");
+    let files = matches!(name, "query_filesystem" | "change_filesystem");
     preflight!(
         Category::Permission,
         if files {
@@ -370,7 +400,7 @@ pub(super) async fn call(
     );
     let mutation = matches!(
         name,
-        "change_runtime_path" | "run_process" | "stop_process" | "self_restart"
+        "change_filesystem" | "run_process" | "stop_process" | "self_restart"
     );
     if mutation {
         preflight!(
@@ -395,7 +425,7 @@ pub(super) async fn call(
         }
         let owner = remote.principal_key(principal);
         let process_owner = json!([owner, project]).to_string();
-        if name == "read_runtime_path" {
+        if name == "query_filesystem" {
             let action = input
                 .as_object_mut()
                 .and_then(|v| v.remove("action"))
@@ -413,13 +443,27 @@ pub(super) async fn call(
                 )
             })?;
             let (root, relative) = fs::resolve(&settings.file_roots, Path::new(path))?;
-            input["path"] = json!(relative);
             let absolute = root.join(&relative);
+            if matches!(action.as_str(), "glob" | "grep") {
+                input
+                    .as_object_mut()
+                    .expect("validated object")
+                    .remove("path");
+            } else {
+                input["path"] = json!(relative);
+            }
             return tokio::task::spawn_blocking(move || {
                 let mut result = match action.as_str() {
                     "list" => fs::list(&root, input)?,
                     "read" => fs::read(&root, input)?,
-                    _ => anyhow::bail!("Unknown file read action"),
+                    "glob" | "grep" => super::environment_search::search(
+                        &root,
+                        &relative,
+                        action == "grep",
+                        project,
+                        input,
+                    )?,
+                    _ => anyhow::bail!("Unknown file query action"),
                 };
                 result["path"] = json!(absolute);
                 Ok(result)
@@ -501,7 +545,7 @@ pub(super) async fn call(
         preflight!(Category::Validation, mutation, "Unknown runtime operation");
         let mut wait = false;
         let (request, purpose, target, stop_target) = match name {
-            "change_runtime_path" => {
+            "change_filesystem" => {
                 let a: Change = arguments(input.clone())?;
                 preflight!(
                     Category::Validation,
@@ -522,11 +566,6 @@ pub(super) async fn call(
                     Category::Validation,
                     a.action != "write" || !a.recursive,
                     "Write cannot be recursive"
-                );
-                preflight!(
-                    Category::Validation,
-                    a.content.as_ref().is_none_or(|s| s.len() <= 524288),
-                    "Write exceeds 512 KiB"
                 );
                 fs::resolve(&settings.file_roots, &a.path)?;
                 (
@@ -618,7 +657,7 @@ pub(super) async fn call(
                     .map_err(preflight_error)?;
                 preflight!(
                     Category::Permission,
-                    if operation == "change_runtime_path" {
+                    if operation == "change_filesystem" {
                         current.files_enabled && current.file_roots == settings.file_roots
                     } else {
                         current.execution_enabled
@@ -626,7 +665,7 @@ pub(super) async fn call(
                     "Runtime permission changed; submit a new deliberate request"
                 );
                 match operation.as_str() {
-                    "change_runtime_path" => {
+                    "change_filesystem" => {
                         let a: Change = arguments(input)?;
                         let paths = file_change_protected_paths(&owned)
                             .await
@@ -781,7 +820,7 @@ mod error_contract_tests {
         assert!(description.contains("NOT sandboxed"));
         assert!(description.contains("use their agents"));
         assert!(!description.contains("resource coordination"));
-        assert!(tools.iter().any(|tool| tool.name == "read_runtime_path"));
+        assert!(tools.iter().any(|tool| tool.name == "query_filesystem"));
     }
 
     #[test]

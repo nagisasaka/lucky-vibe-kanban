@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::reference::{Content, MAX_REFERENCE_BYTES, allowed_path};
 
-const OUTPUT: usize = 64 * 1024;
+pub const OUTPUT: usize = 64 * 1024;
 const PAGE_BYTES: usize = OUTPUT - 4 * 1024;
 const TEXT_BUFFER: usize = 4 * 1024 * 1024;
 // A patch or line count can hold two inputs and Git's edit script at once.
@@ -225,10 +225,18 @@ pub struct Filter {
 }
 impl Filter {
     fn matcher(&self) -> Result<PathMatcher<'_>, Diagnostic> {
+        self.matcher_with_directory(allowed_path)
+    }
+
+    /// Compile the common search filter using the caller's directory policy.
+    pub fn matcher_with_directory(
+        &self,
+        allowed_directory: impl Fn(&str) -> bool,
+    ) -> Result<PathMatcher<'_>, Diagnostic> {
         if self
             .directory_prefix
             .as_ref()
-            .is_some_and(|p| !allowed_path(p))
+            .is_some_and(|path| !allowed_directory(path))
         {
             return Err(validation(
                 "filter.directory_prefix must be a safe repository-relative directory",
@@ -266,7 +274,7 @@ impl Filter {
     }
 }
 
-struct PathMatcher<'a> {
+pub struct PathMatcher<'a> {
     directory: Option<&'a str>,
     filename: Option<&'a str>,
     glob: Option<globset::GlobMatcher>,
@@ -278,7 +286,7 @@ fn inside(path: &str, directory: &str) -> bool {
 }
 
 impl PathMatcher<'_> {
-    fn matches(&self, path: &str) -> bool {
+    pub fn matches(&self, path: &str) -> bool {
         self.directory
             .is_none_or(|directory| inside(path, directory))
             && self
@@ -287,7 +295,7 @@ impl PathMatcher<'_> {
             && self.glob.as_ref().is_none_or(|glob| glob.is_match(path))
     }
 
-    fn may_descend(&self, path: &str) -> bool {
+    pub fn may_descend(&self, path: &str) -> bool {
         self.directory.is_none_or(|directory| {
             directory == path || inside(path, directory) || inside(directory, path)
         })
@@ -300,7 +308,7 @@ fn validation(message: &'static str) -> Diagnostic {
     diagnostic
 }
 
-fn grep_regex(
+pub fn grep_regex(
     query: &str,
     syntax: &Syntax,
     case_sensitive: bool,
@@ -801,6 +809,42 @@ fn advance_scalar(line: &str, byte: usize) -> usize {
         .next()
         .map_or(line.len() + 1, |c| byte + c.len_utf8())
 }
+/// Iterate non-overlapping matches with the whole line available to anchors and
+/// word boundaries. A continuation starts at the first unreturned match.
+pub fn grep_matches_from<'a>(
+    regex: &'a regex::Regex,
+    line: &'a str,
+    mut offset: usize,
+) -> impl Iterator<Item = regex::Match<'a>> {
+    let mut skip_empty = false;
+    std::iter::from_fn(move || {
+        while offset <= line.len() {
+            let found = regex.find_at(line, offset)?;
+            if skip_empty && found.is_empty() && found.start() == offset {
+                offset = advance_scalar(line, offset);
+                skip_empty = false;
+                continue;
+            }
+            skip_empty = !found.is_empty();
+            offset = if found.is_empty() {
+                advance_scalar(line, found.end())
+            } else {
+                found.end()
+            };
+            return Some(found);
+        }
+        None
+    })
+}
+
+/// Truncate the display by Unicode scalars without changing match coordinates.
+pub fn grep_excerpt(text: &str, limit: usize) -> (&str, bool) {
+    match text.char_indices().nth(limit) {
+        Some((end, _)) => (&text[..end], true),
+        None => (text, false),
+    }
+}
+
 fn body(c: &Content) -> Option<&str> {
     match c {
         Content::Text(t) => Some(t),
@@ -869,13 +913,13 @@ impl DiffTotals {
     }
 }
 
-#[derive(Default)]
-struct Page {
+#[derive(Clone, Default)]
+pub struct Page {
     used: usize,
 }
 
 impl Page {
-    fn push(&mut self, item: Value, items: &mut Vec<Value>) -> bool {
+    pub fn push(&mut self, item: Value, items: &mut Vec<Value>) -> bool {
         let bytes = item.to_string().len() + 1;
         if self.used > 0 && self.used + bytes > PAGE_BYTES {
             return false;
@@ -1628,17 +1672,8 @@ fn read_scoped(
                                     t[offset..].find('\n').map_or(t.len() - offset, |i| i + 1);
                                 let before = previous;
                                 previous = [previous[1], line];
-                                let mut local = cursor.item.saturating_sub(line_start);
-                                let mut skip_empty = false;
-                                while local <= line.len() {
-                                    let Some(m) = re.find_at(line, local) else {
-                                        break;
-                                    };
-                                    if skip_empty && m.is_empty() && m.start() == local {
-                                        local = advance_scalar(line, local);
-                                        skip_empty = false;
-                                        continue;
-                                    }
+                                let local = cursor.item.saturating_sub(line_start);
+                                for m in grep_matches_from(re, line, local) {
                                     matches_visited += 1;
                                     // Save the first unreturned match, so no partial scan state is needed.
                                     cursor.item = line_start + m.start();
@@ -1657,23 +1692,21 @@ fn read_scoped(
                                                 .take(*context_lines)
                                                 .map(|(_, line)| line),
                                         );
-                                    let context_truncated = context_lines
-                                        .clone()
-                                        .any(|line| line.chars().count() > 512);
-                                    let context: Vec<_> = context_lines
-                                        .map(|line| line.chars().take(512).collect::<String>())
-                                        .collect();
-                                    let item = json!({"revision":revision.get_or_init(|| hash(t.as_bytes())),"path":p,"line":n+1,"column":line[..m.start()].chars().count()+1,"end_column_exclusive":line[..m.end()].chars().count()+1,"matched":m.as_str().chars().take(1024).collect::<String>(),"matched_truncated":m.as_str().chars().count()>1024,"context_start_line":n-before_len+1,"context":context,"context_truncated":context_truncated});
+                                    let (context, context_truncated) =
+                                        context_lines.map(|line| grep_excerpt(line, 512)).fold(
+                                            (Vec::new(), false),
+                                            |(mut lines, truncated), (line, cut)| {
+                                                lines.push(line);
+                                                (lines, truncated || cut)
+                                            },
+                                        );
+                                    let (matched, matched_truncated) =
+                                        grep_excerpt(m.as_str(), 1024);
+                                    let item = json!({"revision":revision.get_or_init(|| hash(t.as_bytes())),"path":p,"line":n+1,"column":line[..m.start()].chars().count()+1,"end_column_exclusive":line[..m.end()].chars().count()+1,"matched":matched,"matched_truncated":matched_truncated,"context_start_line":n-before_len+1,"context":context,"context_truncated":context_truncated});
                                     if !page.push(item, &mut items) {
                                         stop = Some("output_byte_limit");
                                         break 'files;
                                     }
-                                    skip_empty = !m.is_empty();
-                                    local = if m.is_empty() {
-                                        advance_scalar(line, m.end())
-                                    } else {
-                                        m.end()
-                                    };
                                 }
                             }
                         }

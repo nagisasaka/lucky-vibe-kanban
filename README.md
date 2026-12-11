@@ -41,6 +41,8 @@ If your shell exports `DO_NOT_TRACK`, the Compose examples pass it to LVK and th
 
 The Help UI handles conversational questions. For source investigation through remote
 or stdio MCP, use `query_repository` with `source: "lvk"`.
+For server paths, remote MCP offers `query_filesystem` (list, read, glob, grep)
+and `change_filesystem` (write, delete).
 
 ## Claude Web plugin
 

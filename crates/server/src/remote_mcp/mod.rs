@@ -17,6 +17,8 @@ pub mod environment;
 mod environment_files;
 #[cfg(target_os = "linux")]
 mod environment_process;
+#[cfg(target_os = "linux")]
+mod environment_search;
 pub mod environment_settings;
 mod errors;
 mod execution_approvals;
@@ -644,8 +646,8 @@ fn native_context(
 fn visible_tool(name: &str, native: bool, principal: &Principal) -> bool {
     if matches!(
         name,
-        "read_runtime_path"
-            | "change_runtime_path"
+        "query_filesystem"
+            | "change_filesystem"
             | "observe_process"
             | "run_process"
             | "stop_process"
