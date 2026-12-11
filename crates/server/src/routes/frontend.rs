@@ -12,8 +12,32 @@ use reqwest::{StatusCode, header};
 #[cfg(any(not(debug_assertions), feature = "developer-runtime"))]
 use rust_embed::RustEmbed;
 
-pub(crate) const DEBUG_FRONTEND_DIST: &str =
+#[cfg(all(debug_assertions, not(feature = "developer-runtime")))]
+const DEBUG_FRONTEND_DIST: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../packages/local-web/dist");
+
+pub(super) fn check_debug_frontend_dist(
+    _workspace_path: Option<&str>,
+) -> Result<(), crate::error::ApiError> {
+    #[cfg(all(debug_assertions, not(feature = "developer-runtime")))]
+    if let Some(workspace_path) = _workspace_path {
+        return check_frontend_dist(Path::new(workspace_path), Path::new(DEBUG_FRONTEND_DIST));
+    }
+    Ok(())
+}
+
+#[cfg(all(debug_assertions, not(feature = "developer-runtime")))]
+fn check_frontend_dist(root: &Path, dist: &Path) -> Result<(), crate::error::ApiError> {
+    // Debug requests read dist directly from the checkout.
+    if let (Ok(root), Ok(dist)) = (root.canonicalize(), dist.canonicalize())
+        && dist.starts_with(root)
+    {
+        return Err(crate::error::ApiError::Conflict(
+            "このサーバーが配信中のフロントエンドを含むWorkspaceは削除できません。".into(),
+        ));
+    }
+    Ok(())
+}
 
 #[cfg(any(not(debug_assertions), feature = "developer-runtime"))]
 #[derive(RustEmbed)]
@@ -130,6 +154,23 @@ async fn serve_file(path: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(debug_assertions, not(feature = "developer-runtime")))]
+    #[test]
+    fn debug_frontend_dist_protects_checkout_and_allows_sibling() {
+        let directory = tempfile::tempdir().unwrap();
+        let checkout = directory.path().join("checkout");
+        let dist = checkout.join("packages/local-web/dist");
+        let sibling = directory.path().join("checkout-other");
+        std::fs::create_dir_all(&dist).unwrap();
+        std::fs::create_dir(&sibling).unwrap();
+
+        assert!(matches!(
+            check_frontend_dist(&checkout, &dist),
+            Err(crate::error::ApiError::Conflict(_))
+        ));
+        assert!(check_frontend_dist(&sibling, &dist).is_ok());
+    }
 
     #[cfg(all(debug_assertions, not(feature = "developer-runtime")))]
     #[test]

@@ -30,11 +30,14 @@ use crate::{
     DeploymentImpl,
     error::ApiError,
     remote_mcp::operations::Receipt,
-    routes::workspaces::{
-        archive, archive_processes,
-        core::{
-            BranchDeletionTarget, MANAGED_FILES_WARNING, delete_workspace_branches,
-            workspace_has_open_pr,
+    routes::{
+        frontend::check_debug_frontend_dist,
+        workspaces::{
+            archive,
+            core::{
+                BranchDeletionTarget, MANAGED_FILES_WARNING, delete_workspace_branches,
+                workspace_has_open_pr,
+            },
         },
     },
 };
@@ -403,7 +406,7 @@ async fn deletion_contexts(
             )));
         }
         archive::check_idle(&mut *conn, target.workspace_id).await?;
-        archive_processes::check(target.path.as_deref()).await?;
+        check_debug_frontend_dist(target.path.as_deref())?;
         let id = target.workspace_id;
         contexts.push(WorkspaceDeletionContext {
             workspace_id: id,
