@@ -251,6 +251,50 @@ pub(super) mod tests {
                 .any(|tool| tool["name"] == "query_repository")
         );
 
+        let mut request = json!({
+            "project_id":ids["project_id"],"repository_id":ids["repository_id"],
+            "target":{"mode":"commit","ref":"main"},"limit":1,
+            "operation":{"kind":"grep","query":"e","syntax":"literal","case_sensitive":true,
+                "output":"content","filter":{"glob":"src/000.txt"}},
+        });
+        let first = external
+            .call("valid", "query_repository", request.clone())
+            .await;
+        assert_eq!(first["isError"], false, "{first}");
+        let continuation = first["structuredContent"]["next_cursor"].as_str().unwrap();
+        let mut legacy: Value = serde_json::from_str(continuation).unwrap();
+        assert_eq!(legacy["version"], 5);
+        assert_eq!(legacy["item"], 0);
+        assert_eq!(legacy["match_byte"], 5);
+        // Version 4 stored the absolute byte offset of the match in item.
+        legacy["version"] = json!(4);
+        legacy["item"] = legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("match_byte")
+            .unwrap();
+        legacy["content_revision"] = Value::Null;
+        request["cursor"] = json!(legacy.to_string());
+        let rejected = external
+            .call("valid", "query_repository", request.clone())
+            .await;
+        assert_eq!(rejected["isError"], true, "{rejected}");
+        assert_eq!(
+            rejected["structuredContent"]["error"]["category"],
+            "validation"
+        );
+        assert!(
+            rejected
+                .to_string()
+                .contains("Foreign cursor or query mismatch")
+        );
+
+        request["cursor"] = json!(continuation);
+        let resumed = external.call("valid", "query_repository", request).await;
+        assert_eq!(resumed["isError"], false, "{resumed}");
+        assert_eq!(resumed["structuredContent"]["items"][0]["column"], 6);
+        assert_eq!(resumed["structuredContent"]["complete"], true);
+
         let filesystem = external
             .value(
                 "query_filesystem",

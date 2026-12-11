@@ -22,7 +22,7 @@ pub const OUTPUT: usize = 64 * 1024;
 const PAGE_BYTES: usize = OUTPUT - 4 * 1024;
 // A patch or line count can hold two inputs and Git's edit script at once.
 const DIFF_BUFFER: usize = MAX_REFERENCE_BYTES;
-const CURSOR_VERSION: u8 = 4;
+const CURSOR_VERSION: u8 = 5;
 
 mod text;
 use text::{GrepScan, ReadScan, Scan, TextInput};
