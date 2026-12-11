@@ -5,7 +5,7 @@ description: 旧実行基盤の追加 migration、切替条件、通常の実行
 tags: [migration, sqlite, workflow-retirement]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-11T22:03:40.894Z
 sources:
   - id: openwiki-source-10d17e1bff4912c80336fdf4
     resource: repo://crates/db/migrations/20261126010000_retire_upstream_schema.sql

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:834ccfc117a848607c9b73cc40c7d03e3c7dbd36ff675b7710276fdefa6f6643",
+  "pageVersion": "sha256:43191ae6971d68ceea5e097103958a02b28d2533b269bf38a9e4129b508e41af",
   "claims": [
     {
       "id": "claim_5514f54452a0429f9e640381c6b453e3",
@@ -8,7 +8,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/remote_mcp/mod.rs",
-          "version": "repo-file-v1:sha256:43629105566fafb1ca88d54fe87dfc4dedc3984f09237075f9ac11b80eb59d02"
+          "version": "repo-file-v1:sha256:1a40240c911c60c1c56131d0855600495682ac469c82c10fcda5d44c44aa5c54"
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/read.rs#L54-L68",
@@ -179,8 +179,8 @@
       "statement": "旧 fastembed 推論経路は実モデル比較用の開発依存に残る。",
       "evidence": [
         {
-          "resource": "repo://crates/server/Cargo.toml#L79-L80",
-          "version": "repo-lines-v1:sha256:e3f81c0aa963a0152279829175db8af567cd43ff8d8a173b587dcff6e92df718:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzMyYTQwYjE2ZTczZDlhNjcwYjYxYTNhYzA4Mjg1MmJmM2Y3M2QwNmVmYjlmZGEwYzYyOTVmYzNjZGYxOWEwYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2VhZDI0MDU2MWMxMjZmNmE1NDRiZWJkOTQ3MDY0ODhiMjU5MjI5OTliM2E0ZDcxYjQwNWU3OWUyOGMxYTAzYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjhjYjY5MzkxZTFhMzhlNDMyNGMyYTNhMzlkM2I1YzQxZTFkNzU0NzI1Yjg4NjkxOTBhMDZkNjU3ZGZmZTU1MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDVjMWUyNGJkYWEyYzY2YmI0MmE4MmMyMjc0YTFiZDc2YTNlM2E5ZDY2MTBiOTk5Njc3MzVlZmI5YTQ2MDEyMSJ9"
+          "resource": "repo://crates/server/Cargo.toml#L79-L83",
+          "version": "repo-lines-v1:sha256:d2dcb674e08b727d1cea518f7ebb5dd972ed39319379ba8f95b7b67f000bc82c:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzMyYTQwYjE2ZTczZDlhNjcwYjYxYTNhYzA4Mjg1MmJmM2Y3M2QwNmVmYjlmZGEwYzYyOTVmYzNjZGYxOWEwYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTE2OTg3NDVmNzg1YTBhOTcxYjc0YTNlYWU1MTY2ODcwN2M4YjJiMjM1ZDBlZTE5MTZkNjEwMzdhZmYxMDdjMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjhjYjY5MzkxZTFhMzhlNDMyNGMyYTNhMzlkM2I1YzQxZTFkNzU0NzI1Yjg4NjkxOTBhMDZkNjU3ZGZmZTU1MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjIsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMGE4Njg3Y2M1ZGM2OWMxZDNiMzEzN2IwN2U1ZjdhNDg5NGNjNGZmYWQ2ZjEwN2ExMDgzMGZjZDVmNjVkMmM4OCJ9"
         },
         {
           "resource": "repo://crates/server/src/issue_embedding/model.rs#L469-L491",
@@ -231,6 +231,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T17:08:26.153Z"
+    "at": "2026-12-11T22:03:40.894Z"
   }
 }

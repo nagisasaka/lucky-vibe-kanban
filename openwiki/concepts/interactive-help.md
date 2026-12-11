@@ -5,8 +5,10 @@ description: 稼働版の公開 source に基づく質問と版固定読取。
 tags: [help, source, mcp, distribution]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-11T22:03:40.894Z
 sources:
+  - id: openwiki-source-71f837a8aa36443ad9688945
+    resource: repo://crates/server/src/remote_mcp/mod.rs
   - id: openwiki-source-2ac65265d4518e3d0e1d338e
     resource: repo://crates/server/src/remote_mcp/repository_read.rs
   - id: openwiki-source-4936f3b3e77c32b1d6e30fb0
@@ -15,7 +17,7 @@ sources:
     resource: repo://crates/server/src/routes/help.rs
   - id: openwiki-source-2a0e145e456438352b2e8e59
     resource: repo://packages/web-core/src/shared/components/InteractiveHelp.tsx
-generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
+generated: { by: "codex", at: "2026-12-11T22:03:40.894Z" }
 ---
 
 # 稼働版に基づく対話ヘルプ
@@ -32,7 +34,9 @@ REVIEW は強制 read-only sandbox ではない。ヘルプの目的は公開資
 
 ## 質問せずに source を確認する
 
-稼働版のソースを直接調べるには、remote または stdio MCP の `query_repository` に `source: "lvk"` を指定する。Project ID は不要で、target を省略すると配布 commit を読む。履歴を調べるときは commit を明示する。読取範囲は同梱リポジトリの Git オブジェクトに限られる。[repository reader](../../crates/server/src/repository_read.rs)・[外部 MCP の公開範囲](../integrations/remote-access.md#対話ヘルプと通常-run-の入口)
+稼働版のソースを直接調べるには、remote MCP の `query_repository` に `source: "lvk"` を指定する。Project ID は不要で、target を省略すると配布 commit を読む。履歴を調べるときは commit を明示する。読取範囲は同梱リポジトリの Git オブジェクトに限られる。[repository reader](../../crates/server/src/repository_read.rs)・[外部 MCP の公開範囲](../integrations/remote-access.md#対話ヘルプと通常-run-の入口)
+
+Workspace の stdio 接続では、同梱 Git を調べるときに確認済みの配布 commit を指定した `git show` や `git log` を使う。[実行ガイド](../../crates/utils/src/agent_guides.rs)
 
 ## 版と配布の検証
 

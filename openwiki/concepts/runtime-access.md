@@ -5,7 +5,7 @@ description: 外部 MCP の直接 file・process 操作と権限境界。
 tags: [runtime, mcp, authorization, processes, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T17:08:26.153Z
+    at: 2026-12-11T22:03:40.894Z
 sources:
   - id: openwiki-source-8ab39f439cdb152ec09eb06c
     resource: repo://crates/server/src/remote_mcp/environment_files.rs

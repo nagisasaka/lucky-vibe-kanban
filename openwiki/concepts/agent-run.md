@@ -5,7 +5,7 @@ description: Session 内の実行依頼と試行、状態の関係。
 tags: [agent-run, session, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T17:08:26.153Z
+    at: 2026-12-11T22:03:40.894Z
 sources:
   - id: openwiki-source-5c693a62e6ccf09ccb60592f
     resource: repo://crates/db/src/models/agent_runtime_kanban.rs
@@ -25,6 +25,8 @@ sources:
     resource: repo://crates/executors/src/instruction_delivery.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
+  - id: openwiki-source-8a84890d0ca9e2d7a26015b7
+    resource: repo://crates/server/src/remote_mcp/run_evidence.rs
   - id: openwiki-source-3651b7ce4535b584634e8bc8
     resource: repo://crates/server/src/remote_mcp/runtime_read.rs
   - id: openwiki-source-b8d968c49ef2f35fc1a18cce
@@ -57,7 +59,7 @@ sources:
     resource: repo://tests/review-mode/review.spec.ts
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-11T17:08:26.153Z" }
+generated: { by: "codex", at: "2026-12-11T22:03:40.894Z" }
 ---
 
 # Agent Run
@@ -118,6 +120,12 @@ Codex の GOAL では、合意済みの Issue 仕様が作業範囲を、Objecti
 | Maximum（正の整数） | メインを除くネイティブ subagent の同時実行数を指定する |
 
 `goal_max_concurrent_agents` はネイティブ subagent に適用される。許可済みの別 Workspace 委任には LVK の実行枠と委任先の設定が適用される。並列作業全般や別 Workspace 起動を制限する明示指示は、どの方式を選ぶ場合も守る。MCP の Session 設定は保存値を返す。対象 Workspace の対応能力まで調べる場合は `include_capabilities: true` を指定する。provider が採用した実効値は実行時の観測で確認する。[並列設定](../../crates/executors/src/executors/codex.rs)・[Objective への制約付加](../../crates/executors/src/goal.rs)・[remote MCP の設定読取](../../crates/server/src/remote_mcp/runtime_read.rs)
+
+## 保存済みの成果と子の観測
+
+Run の保存成果は実行モードに対応する。MCP の `get_run` は PLAN の計画と REVIEW・CODE・GOAL の最終応答をそれぞれ既定で読み、本文が空、記録待ち、未記録のいずれかを示す。詳細な取得手順は [外部アクセス・MCP](../integrations/remote-access.md#codex-plan-の計画を取得する) を参照する。[成果の解決](../../crates/server/src/remote_mcp/runtime_read.rs)
+
+Codex の子の要約は、最新 Attempt に保存された活動から子の数と観測時刻を集計する。全観測子の最新の明示状態が終端で、終端時刻がそろう場合に終了時刻を返す。観測の欠落や不完全な記録があり得るため、現在動作中かどうかを判断するときは実行状態を別途確認する。[子の集計](../../crates/server/src/remote_mcp/run_evidence.rs)
 
 ## 実行中の Run への追加入力
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:96c789b650c6e256f0b9019afae1c100d8561e89f69a838a1ee000c48366a9b4",
+  "pageVersion": "sha256:d93cf98621ccc8aa638281ebbedf2f5a21726798f88a2e7459f3fd2abc017033",
   "claims": [
     {
       "id": "claim_8591a6756bec409586fb81ccc3044a30",
@@ -50,7 +50,7 @@
         },
         {
           "resource": "repo://crates/utils/src/agent_guides.rs",
-          "version": "repo-file-v1:sha256:9e4687115696e842d8fdf8498272dbf2ab8a524011a647100285c4b5deb2c2da"
+          "version": "repo-file-v1:sha256:ab3d5b8a21468b87de753799fe8ef062feffa4b3de1746b278af9d77eeff8840"
         }
       ]
     },
@@ -71,6 +71,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T17:08:26.153Z"
+    "at": "2026-12-11T22:03:40.894Z"
   }
 }

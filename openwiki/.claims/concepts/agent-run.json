@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:411cacbc806fcdf43e8fcbc968d754ce5bf94881babacd3d1385ff00cae73c73",
+  "pageVersion": "sha256:f9c9a6e0f0e2a3abcd83bbcda2a5792822a209bdc268ae3364d11085b6845551",
   "claims": [
     {
       "id": "claim_1edd5ed31a114174a87e7f7cc83aeddd",
@@ -227,8 +227,8 @@
       "statement": "Codex PLANは計画で完了し、質問への回答は同じRunを続ける。保存された計画はUIとget_runのplan sectionで取得できる。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L333-L357",
-          "version": "repo-lines-v1:sha256:500d82f9024ebc97b1ec67b571564bf2f7d1a1b4854cfd9cb897bd6815c2593e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjllNzM0ZGJmN2RlMmRjNDMzOGNiNTJkNDBlM2E4YWE5Y2JlNGFjYzdhNTliNjIwYzJkNTBiMjA4ODhhNmJmMGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1Y2RlZjgwODVhZTc0YWI2MzZkNjQ1OWY1YzZkNWZiZmIwZGIyNjRmMWIwZDc1YmFjNTE5YzliM2Y2NzE3YWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM1OGMwMzVlMTRiZGM3MjAzYzAyYjI0OWEyNmM4YzhiMDljZDlhNjNkMzRkNzhjMGQ5ZmRhZTY5MzBiOTk2NmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAzM2ZlOGM1MDI4MmI4N2U4ZDE2ODgyYzEzODM2NGQzMDdmZjdmNGJiM2RjY2E0YmRjNjgzNWQ5MWVmNjUwMzAifQ"
+          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L83-L103",
+          "version": "repo-lines-v1:sha256:95aa854008566e1ac241a485fdb13441c058c0c52e792e7d68c62dade4f2d1a8:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRhMzdiNDVhODBhZDk1YzU0MWEwMWMxMGI0NWI4YzM5N2Y2ODkwYzk0YmMxMzVkNWY4ZTIxMjUzZGYwOWIxZWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjN2MxZTMyYjhjMThlYWQwY2JjYzY3ZGM4MWI0MmNjOGE0M2U2OTUxMjJiYTUyZWQ1YzU3N2E3Nzk1MTAxYjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU2NDM3NTY4Y2EwZWU5ZjgwNjUwY2JlNDQ5N2U1NmQyNDhmOTAxYmZjNTYxZGZiZjNhNjk0NTc3OGViMzZkMDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYyYzkwYTkzNjBjNzk5NjUxZmNiZWFmODkzNDMwMTFiOWY3ZTA0OWRlYTYwNDE3NWQyNDI5M2FiYzhkOGRkN2UifQ"
         },
         {
           "resource": "repo://tests/review-mode/review.spec.ts",
@@ -315,7 +315,7 @@
       "statement": "MCP の Session 設定は保存値を返し、include_capabilities が true のときだけ対象 Workspace の次回対応能力を照会する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L139-L159",
+          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L166-L186",
           "version": "repo-lines-v1:sha256:91a78591678238390ae2e813d8eeabab5d3923583ee498a518d516d1896775b0:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzOGExYjQ3NzQwOTVlNzBmNDgzZGE2YmNlNWMyMTA4YTZiOGI0ZTE3ODllMDk1MjUzZjFlMzk3N2EyMmIwNGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0MDUzYTBhNDBhMDU3N2UwN2NjNmNjZTc5NzYxNDUwYWQ3MmUxYTljMmIxMjZiNmI3OGZiMjIxODhhMWZjMzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUzMzA5ODAxNTI5NWJlZWJjNGZhMGMwMmUwMzQ3MDBiZjVkNGEwYjYzMzIzZTY4MzE5ZDM5YjNjMWU1NWIzOTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYxZDcwOWQyZjk5YjljYmU2NzI3NTc5ZTYyMTE0MzIzMzE5NTBhMjExYWQ2OWU5NTA0N2NhMjUxYWIyYzY4MWEifQ"
         },
         {
@@ -337,10 +337,34 @@
           "version": "repo-lines-v1:sha256:539a4de2f033e4c2cc286e18d9858be37e434cf759a9d799f56ff1ef90da2581:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3MmVmNjUyZjM1YjI2YWRiOTg4YmZiNDNkNGVkMTYyNjFhZjc2NGIxZjNmNDcxN2I0MjU1ZmYxYmVhY2YxMWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUxZThlMDEwYzM0NzlhOTE4NjBlZWE5Y2JkYjQ5NWRhYzFkNzE1ZmRmOTM3OTJmNDEyOWJhZWFiOGIwNWY4NDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM2MzEwNWQxNzAzNjY4YWRhNjkyYTI0MWU0ZTNiYjJiMjBmYmI3ZTRlNWFkZGJiZTk5NWZkYjliNTIwNjA1Y2UifQ"
         }
       ]
+    },
+    {
+      "id": "claim_4294c30182df4f3fb37e3044a5a6ef62",
+      "statement": "get_run の既定成果は PLAN の計画または REVIEW・CODE・GOAL の最終応答で、本文の保存状態を返す。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L493-L527",
+          "version": "repo-lines-v1:sha256:58e92ce57890c728013a79b1f5cb729565b8a5e2daf32d38e8d2bb816ba0a820:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1YzQyNDgzM2ZiMTEyODAzMWE0MjFhNWY5Y2Q2OTU4ZDYzMzczZGIyODVmMmU0YTRkNDQ0MTAyOTlmMzcxZjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM0NWRiNmU3Mzg5YWMzM2IyMjU3MmIxY2IyMWQ1YmJjZGYzYmMwOTQ2ZGY0MzdhZDMyODYyMjAwNjk0YTMzNzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYzZTQ0MDNiMWJiNDE3Y2ZkOGM4NTVhZWMzY2NlNmVlZDU5ZTc1YTRiMTdkNjIwODk5NWIxMzhmZThlMWFiZTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRhODQzMWVkZWU5OTM5MDhkZjQ3MDdkOTcwMWI4ZTZlZDZlMmZlMDY4OGZhY2ZiNTBkMTEzNTQ2ZWQxOGM3MWIifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L83-L105",
+          "version": "repo-lines-v1:sha256:9b825005a69c13311a05e386f0516b51a03112919932db1bfe70bc56a7e0a4d9:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRhMzdiNDVhODBhZDk1YzU0MWEwMWMxMGI0NWI4YzM5N2Y2ODkwYzk0YmMxMzVkNWY4ZTIxMjUzZGYwOWIxZWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlmMGI4NTkwM2RlODMzYTU1NDdjN2M4NmJmMjJmN2E5YTFhYWFlYjhkMzNmMDliNWI3YWI4NGEyNTY3OGQ5NjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU2NDM3NTY4Y2EwZWU5ZjgwNjUwY2JlNDQ5N2U1NmQyNDhmOTAxYmZjNTYxZGZiZjNhNjk0NTc3OGViMzZkMDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhhYjUwYzBiZDZkMGY1Yjg0ZGFmZGIwMWYzYmRjMDBjZDEzMDRjMjkzNGQ0NzE3ZTYwOTJlMWVmM2U3Y2U1MGMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a5a756a7a7c342418ee64e9050a3250b",
+      "statement": "Codex の子の要約は最新 Attempt の保存イベントを集計し、終了時刻は観測した全ての子に明示終端状態とその時刻がそろう場合に返す。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/run_evidence.rs#L352-L455",
+          "version": "repo-lines-v1:sha256:d9bec92a984dac39c84cff30c6afd3c902ea86b9a6cca618b38df7fe567783a6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJkZTJhYTZlMTJmNTA0MzVlOTY0MzY0Yjk4OGM3NmQ2NDRkMWM1MWM3MTIxODlmMDE4NDdjN2Q5MGFkMzVjY2VmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJjNjE3OTM0NGE4ZmEyYWI0NTQyZjEyZDNlZjQ2YTk4ZjhmYmQ3NDc1NzZmNzg4YzFhMmVjNjFmNTgzNTY4NzYwIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlMTNmNjZmNjIwZGQ2MmM5Mzc3ZjllYzY0ZTIyODlmODIwOTQzOTk2ZjEyNTE5N2M2OWMxYjUxZmRiZjMwOWIxIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI2ZmM4ZWNjOTdmYjA5OGE1MTdlNTc3NTBiYWE1NmQ3NjEwMTIxM2JmZDBlZjYwYzI5Y2E1YmM0NWNlZWJiN2ZhIn0"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T17:08:26.153Z"
+    "at": "2026-12-11T22:03:40.894Z"
   }
 }

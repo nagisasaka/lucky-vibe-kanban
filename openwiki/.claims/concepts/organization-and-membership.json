@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:c254e850660eb76493c70548fc88b9bf0ebb5a12cb9ea5ea1d9e6eb9899450e4",
+  "pageVersion": "sha256:288916d0b6c2a4c740e1d39639ad37bd34216041a6334d2ab7b5f91233af01f4",
   "claims": [
     {
       "id": "claim_d88d2a4c445a4f5a8e6a4237d6e46824",
@@ -72,17 +72,17 @@
       "evidence": [
         {
           "resource": "repo://crates/mcp/src/bin/lvk_mcp.rs",
-          "version": "repo-file-v1:sha256:24dc6f2c0c2eff59b472fb70c2a873ee55b8e8f5709c8064bec889676dd78be1"
+          "version": "repo-file-v1:sha256:165bf4e1ba20d9d5eb4e09d1e876f02aded24125557cc4cee87fe9b33c257cd9"
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/mod.rs",
-          "version": "repo-file-v1:sha256:43629105566fafb1ca88d54fe87dfc4dedc3984f09237075f9ac11b80eb59d02"
+          "version": "repo-file-v1:sha256:1a40240c911c60c1c56131d0855600495682ac469c82c10fcda5d44c44aa5c54"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T17:08:26.153Z"
+    "at": "2026-12-11T22:03:40.894Z"
   }
 }

@@ -5,7 +5,7 @@ description: 仕事の識別、本文版、Board 状態と archive。
 tags: [project, issue, kanban, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T17:08:26.153Z
+    at: 2026-12-11T22:03:40.894Z
 sources:
   - id: openwiki-source-11356f66af906ebb06f3ef2e
     resource: repo://crates/api-types/src/issue.rs
@@ -31,6 +31,10 @@ sources:
     resource: repo://crates/server/src/remote_mcp/issue_tags.rs
   - id: openwiki-source-1ffb01d1ba3953937e0771bf
     resource: repo://crates/server/src/routes/local_remote.rs
+  - id: openwiki-source-24838d7108e2888a7fdc2714
+    resource: repo://crates/server/src/routes/local_remote/issue_archive.rs
+  - id: openwiki-source-d83950a9a869ea7c9c41259c
+    resource: repo://crates/server/src/routes/local_remote/issue_delete.rs
   - id: openwiki-source-db663c02905b9785eff4f4af
     resource: repo://crates/server/src/routes/local_remote/issue_versions.rs
   - id: openwiki-source-36bc16e51274306c238a63a2
@@ -41,7 +45,7 @@ sources:
     resource: repo://packages/web-core/src/shared/hooks/useBoardProjects.ts
   - id: openwiki-source-d7fe437fc18ac571f2423f37
     resource: repo://shared/remote-types.ts
-generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
+generated: { by: "codex", at: "2026-12-11T22:03:40.894Z" }
 ---
 
 # Issue の識別・本文・状態
@@ -110,9 +114,9 @@ Team / Personal は同じ Issue 集合に対する表示 preset であり、権�
 
 Issue の `archived` は通常表示から外す属性で、status や Workspace archive と独立する。既存の関連実行は続けられるが、新規 Workspace・候補と新しい link は拒否される。解除後は再び可能になる。[archive schema](../../crates/db/migrations/20261025150000_issue_archive.sql)
 
-Archive の確認は Issue とリンク集合、各 Workspace と任意の Workspace archive 指定を固定する。対象 Workspace を含める場合は実 process と idle を再確認し、履歴と Git branch を保ちながら worktree を削除対象にする。確認 token は caller と対象に束縛され10分で失効する。物理変更後の DB 失敗は rollback だけでファイル復元を証明できず、結果不明として receipt と実状態を調べる。[archive](../../crates/server/src/routes/local_remote/issue_archive.rs)・[Workspace archive](workspace.md)
+Archive の確認は Issue とリンク集合、各 Workspace と任意の Workspace archive 指定を固定する。対象 Workspace を含める場合は、LVK が管理する実行・書き込み処理の収束と [配信中の開発用フロントエンドの保護](workspace.md#共有領域と寿命) を確認する。履歴と Git branch を保ちながら worktree を削除対象にする。確認 token は caller と対象に束縛され10分で失効する。物理変更後の DB 失敗は rollback だけでファイル復元を証明できず、結果不明として receipt と実状態を調べる。[archive](../../crates/server/src/routes/local_remote/issue_archive.rs)・[Workspace archive](workspace.md)
 
-Issue の物理削除は archive と異なり復元操作ではない。単一 Issue の UI では直接リンクした Workspace の削除を任意に選べ、既定は OFF である。選択時は保護条件を検査し DB commit 後に物理 cleanup を記録する。外部 Workspace は除外し、失敗や結果不明を成功と扱わない。MCP は `prepare_issue_delete` で直接リンクした管理 Workspace を含む対象を確認できる。表示された対象を人が確認した後に `confirm_issue_delete` を使う。[削除](../../crates/server/src/routes/local_remote/issue_delete.rs)
+Issue の物理削除は archive と異なり復元操作ではない。単一 Issue の UI では直接リンクした Workspace の削除を任意に選べ、既定は OFF である。選択時は同じ稼働・配信保護を確認し、DB commit 後に物理 cleanup を記録する。外部 Workspace は除外し、失敗や結果不明を成功と扱わない。MCP は `prepare_issue_delete` で直接リンクした管理 Workspace を含む対象を確認できる。表示された対象を人が確認した後に `confirm_issue_delete` を使う。[削除](../../crates/server/src/routes/local_remote/issue_delete.rs)
 
 通常の link は孤立した interactive Workspace を対象とし、既存 link を暗黙に付け替えない。unlink は関連の削除であって作業ファイルの削除ではない。実施から検証・統合までの順序は[作業フロー](../workflows/task-to-integration.md)に置く。[link](../../crates/server/src/routes/workspaces/links.rs)
 

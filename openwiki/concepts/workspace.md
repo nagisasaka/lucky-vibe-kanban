@@ -5,8 +5,10 @@ description: 作業場所、Repository、所有権と履歴の寿命。
 tags: [workspace, repository, worktree]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T17:08:26.153Z
+    at: 2026-12-11T22:03:40.894Z
 sources:
+  - id: openwiki-source-8037e2358a2c4f9b2c722a11
+    resource: repo://AGENTS.md
   - id: openwiki-source-ae01a42a343574c064bd9ecf
     resource: repo://crates/db/migrations/20261206000001_workspace_diff_stats.sql
   - id: openwiki-source-ccd357b1781e6e90e56fd858
@@ -21,6 +23,8 @@ sources:
     resource: repo://crates/local-deployment/src/workspace_diff_stats.rs
   - id: openwiki-source-498da2dbf76bb4301140bd25
     resource: repo://crates/server/src/remote_mcp/usage_read/workspace.rs
+  - id: openwiki-source-4f90d37fb90b7f5198b7b293
+    resource: repo://crates/server/src/routes/frontend.rs
   - id: openwiki-source-15fe6957ffd50a6292794c19
     resource: repo://crates/server/src/routes/workspaces/archive.rs
   - id: openwiki-source-42c7cffe07ec2d2c0ed4cc9d
@@ -39,7 +43,7 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.test.tsx
   - id: openwiki-source-3f4f76b473cff31732d54424
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.tsx
-generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
+generated: { by: "codex", at: "2026-12-11T22:03:40.894Z" }
 ---
 
 # Workspace と Repository
@@ -85,6 +89,8 @@ Git author／committer は LVK の actor や provider の identity と別であ�
 
 archive は明示操作で、忙しい処理や所有中の環境を確認する。archive 状態と worktree 物理削除は別の結果であり、削除失敗や filesystem 操作後の DB 失敗では実状態と receipt を確認する。履歴閲覧は worktree を再生成せず、未 commit 内容が削除後に復元される保証はない。明示削除は process や監査ログも削除対象になり得る。[archive](../../crates/server/src/routes/workspaces/archive.rs)・[削除](../../crates/workspace-manager/src/workspace_manager.rs)・[確認手順](../operations/workspace-inspection.md)
 
+管理 Workspace の archive と削除は LVK が管理する Run、実行プロセス、統合や Wiki の書き込みの収束を確認する。管理外のプロセスが worktree を参照していても、それだけでは拒否しない。developer-runtime を使わない debug server では、実際に配信している `dist` が対象の配下にある場合は削除を拒否する。[稼働判定](../../crates/services/src/services/workspace_lifecycle.rs)・[archive の確認](../../crates/server/src/routes/workspaces/archive.rs)・[配信元の保護](../../crates/server/src/routes/frontend.rs)
+
 ### 物理削除の再試行
 
 単体 archive は `archived=true` かつ `worktree_deleted=false` の管理 Workspace を、新たな確認で再試行できる。prepare と confirm は管理 root 内の配置、他の登録との重なり、残存 checkout の Git 所有証明を検査する。確認は対象の状態と root の存在・device・inode に結び付き、対象が変われば再確認を求める。既削除済み、External、DirectFolder は再試行の対象外。実体がすでに消失した管理 root も、所有境界を満たせば標準 cleanup で整合できる。[再試行の条件](../../crates/server/src/routes/workspaces/archive.rs)・[所有確認](../../crates/server/src/routes/local_remote/issue_delete.rs)
@@ -95,7 +101,7 @@ Linux の標準 cleanup は Git 操作の前に現在の mount namespace を読�
 
 LVK は管理共通 root に生成 AGENTS v2 を置き、local・Project共有の条件付き案内と、実際の子Repository一覧をまとめる。既存のv1または既知の旧生成形式は更新するが、利用者独自のroot指示書、symlink、Repository内の指示書は上書きしない。子のAGENTSがある場合はその読み込み参照を生成し、Repositoryごとの指示スコープを維持する。[生成と保護](../../crates/local-deployment/src/container.rs)
 
-Codex/Claudeの起動・再開では共通rootの案内と重複しないように指示を合成する。案内は書込権限を与えず、readonly実行は既に許可された一時領域を使う。詳細は[起動ガイドの境界](card-context-and-llm-wiki.md#現在の-identity-とガイド)を参照する。
+Codex/Claudeの起動・再開では共通rootの案内と重複しないように指示を合成する。案内は書込権限を与えず、readonly実行は既に許可された一時領域を使う。詳細は[起動ガイドの境界](card-context-and-llm-wiki.md#現在の-identity-とガイド)を参照する。このリポジトリで別の Workspace のファイルを直接読み書きしたりコマンドを実行したりするときは、ユーザーの明示指示が必要である。[リポジトリの作業規則](../../AGENTS.md)
 
 ## Workspace 累積トークン
 

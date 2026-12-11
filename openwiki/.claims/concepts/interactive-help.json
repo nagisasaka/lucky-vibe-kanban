@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1fbe37e6a9cdbbaaf43e3cab2daa8e2c24f6864d03133f721cca9b3601d84081",
+  "pageVersion": "sha256:e2ea7841d795fcd0d603dba03e2dd94526b5184c377118f55c285195fee96243",
   "claims": [
     {
       "id": "claim_b4f7067ec5264cd29ae7514dc58b09eb",
@@ -42,21 +42,25 @@
     },
     {
       "id": "claim_0ebb8275299c4479bde2d07933dc6e6d",
-      "statement": "remote／stdio MCP の query_repository で source: \"lvk\" を選ぶと、Project ID なしで同梱ソースの Git オブジェクトを読み、target の省略時には配布 commit を使う。",
+      "statement": "remote MCP の query_repository で source: \"lvk\" を選ぶと、Project ID なしで同梱ソースの Git オブジェクトを読み、target の省略時には配布 commit を使う。Workspace の stdio 公開面にはこのツールがない。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/repository_read.rs",
-          "version": "repo-file-v1:sha256:613b5b655c5755f4993f583df6e42143130778bddf7b6b23905ae35f5e069010"
+          "resource": "repo://crates/server/src/remote_mcp/mod.rs#L699-L727",
+          "version": "repo-lines-v1:sha256:85b96a82b0b198dbf2efd5a8c9d2e66fc4435a34e5f0b59ea00f50be2479933e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjZDZmMmViYmYwZDc4YmNmYjEzNzFiM2RkODQzZDcxYjQ3MTVlNGZiNGM2ODQ2ZThlMmI3OTBlMzJlOWVlNjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU4OTUzZDdmOWM0MWY4MjcyNzhiNDMwOTdmYTQ4MmQwMmFlY2U2YjZiNTc0NGQ1MDZlMDcwNTJmY2VmMDU1ODciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJlYTFmNDVhYTRkMzM0NDRmZDBkYjkyNDQyMjhiOWNmN2RmMzU4MGM0MmI3Y2YyYjVhOWJiM2I4OWE1YWZmZjUifQ"
         },
         {
-          "resource": "repo://crates/server/src/repository_read.rs#L64-L113",
-          "version": "repo-lines-v1:sha256:5d8b27fa3be4f9173f00a526d864fb5c883770d60b52e7d81194b450c13c09b5:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2OTQ0MTYwNWRmZTVlZjViNmUyY2I5ZjM5YTkyNTFhMWMzOWY0MzVjYjk0ODEwMDcyYTFkODdmNzY0OTFlNDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZTQyMDhjZDZmZmI4YzRhMzU0N2IyZjU0YWRhMTk5NzhjM2YzNjVlNzhmOTUwMmVmNTE0NWNkZDJhYTg1NDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwNGI2MmQ3MDNiMzUxOGFhNTY2MjMzMzM3OTM1M2IxYWE3MjRlMjk3YjRjYmQ3MjJlYTZkNzJhYjRjOTNjZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc4YjhlZWQwMmE4NWE1ODA3OWE5MDZlMzk4NDMyYjc0MGU0YmZkYzNkNzA2OGZiMzNjYjQ5ODIyMDI1NDlkYTEifQ"
+          "resource": "repo://crates/server/src/remote_mcp/repository_read.rs#L9-L28",
+          "version": "repo-lines-v1:sha256:6aa97627f46a9074749ba21e99e7a9b199f83b0cc2f94a9d5895d65b6d0d4d6f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlmNWZkZTRiYmZhMGFiZTAxYTFjNmY4Mjg2MjBhZDEwNDNjYjM3NDZmNzZiNzBlNWVlMzc3ZWEwNDYwNmEwZmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhMGEzYjE4MTc3YWZhMDU5ZjU0MzQzZWEyYzQ1NTBiMTBmODE0NDBlNTk0MmUyN2UyNDdiMmFlYzBmYmFiNTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMxOTRkMTI2YjdlZThkY2E0ZDhhZDlmNDIzNTkwMTk3M2EyMDQzN2I2YjBkOGZhZDExYzgwNmM0ZWIwZTBiZWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI1NGJhNjc0NjcyZDlkMmI3M2FjOWMwZTE0NGRlNzcwMjcxMWZhYmQyZGYxODg5OGJhMDYzZWUwNWY2NDAwNzQifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/repository_read.rs#L99-L123",
+          "version": "repo-lines-v1:sha256:67e990b31ff3367a6e7389408cd7cd7ae08ff1fd4eeba25cb16e23c81f456bb8:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc4NjdmZGI3OGJiMzA0ZjYzYmViNmNmZDBmYmFmODVkYzI1ZTdkNmRiZGNhY2I2NWUwMmQ5MzM0ODIxZGJhM2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0NzVlOTRhOTA0YWM0OWIzMTU0ZDQ2NzJhNjZlODYyOWI4NmRhYzc0ZTNlMjkzN2JlNjkyN2FlM2RhMTFjNTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE0YWMzMzVkNTU3M2IzY2RkMTU2ZjRiMDRjZjgxODY1ZmNiNTdjMDBlMzQ5NDk5MTAwODVkNmMwYzc4MzAwZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1MjE2MDRiMzVmYzQwYWYwMGNiYTRlZWEyZmQ1ZTJjM2FmMTg2M2IzOTExODVkN2JmNGJiMDllNzJkMGM4YjMifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T03:46:23.378Z"
+    "at": "2026-12-11T22:03:40.894Z"
   }
 }

@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T17:08:26.153Z
+    at: 2026-12-11T22:03:40.894Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -23,6 +23,8 @@ sources:
     resource: repo://crates/server/src/remote_mcp/attachments.rs
   - id: openwiki-source-19967234b114611effc8ff35
     resource: repo://crates/server/src/remote_mcp/board_input.rs
+  - id: openwiki-source-3ec71fa8cd8936e31e523736
+    resource: repo://crates/server/src/remote_mcp/integration_read.rs
   - id: openwiki-source-ed82d25dbaeecf748c6e55ab
     resource: repo://crates/server/src/remote_mcp/issue_relationships.rs
   - id: openwiki-source-ecab3f77a6fc6483a134391f
@@ -49,6 +51,8 @@ sources:
     resource: repo://crates/server/src/remote_mcp/repository_wiki.rs
   - id: openwiki-source-0987a696c656ec0d4f318f44
     resource: repo://crates/server/src/remote_mcp/run_events.rs
+  - id: openwiki-source-8a84890d0ca9e2d7a26015b7
+    resource: repo://crates/server/src/remote_mcp/run_evidence.rs
   - id: openwiki-source-3651b7ce4535b584634e8bc8
     resource: repo://crates/server/src/remote_mcp/runtime_read.rs
   - id: openwiki-source-b8d968c49ef2f35fc1a18cce
@@ -91,13 +95,15 @@ sources:
     resource: repo://crates/services/src/services/file.rs
   - id: openwiki-source-31516790bb49d935f6bafb42
     resource: repo://crates/utils/src/issue_diff.rs
+  - id: openwiki-source-f9d76b6a1d15108c0c57f3ad
+    resource: repo://crates/utils/src/mcp_connection.rs
   - id: openwiki-source-8f307fefcb1cd141edaaa349
     resource: repo://docs/changes/2026-12-11-LOCAL-648-26613678.md
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
   - id: openwiki-source-f17e2acfff254661c2f44b19
     resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-11T17:08:26.153Z" }
+generated: { by: "codex", at: "2026-12-11T22:03:40.894Z" }
 ---
 
 # 外部アクセス・MCP
@@ -118,7 +124,7 @@ remote と stdio の公開カタログでは、ツールの説明に操作の目
 
 LOCAL-692 で、remote と stdio の公開 MCP から Help の `ask_help`、`get_help_conversation`、`cancel_help_conversation`、`delete_help_conversation` と固定 preset 用の `workflow` を撤去した。旧名は `tools/list` に現れず、`tools/call` で指定すると `Unknown tool` を返す。[共通カタログと dispatch](../../crates/server/src/remote_mcp/mod.rs)・[公開契約の回帰テスト](../../crates/server/src/remote_mcp/tests.rs)
 
-製品に関する質問や会話の操作には Help UI を使う。稼働版のソース調査には MCP の `query_repository` に `source: "lvk"` を指定する。上位AIは通常の Issue、Workspace、Session、Run、Goal の操作を組み合わせて手順を決める。旧固定 preset の UI と専用実行基盤は退役した。[対話ヘルプ](../concepts/interactive-help.md)・[上位AI](../concepts/coordinating-ai.md)・[固定 Workflow の退役](../architecture/workflow-runtime.md)
+製品に関する質問や会話の操作には Help UI を使う。稼働版のソース調査には remote MCP の `query_repository` に `source: "lvk"` を指定する。上位AIは通常の Issue、Workspace、Session、Run、Goal の操作を組み合わせて手順を決める。旧固定 preset の UI と専用実行基盤は退役した。[対話ヘルプ](../concepts/interactive-help.md)・[上位AI](../concepts/coordinating-ai.md)・[固定 Workflow の退役](../architecture/workflow-runtime.md)
 
 公開契約の回帰テストはテスト環境の remote と stdio の一覧・旧名の直接呼び出しを扱う。配布済み環境の実 OAuth 接続は対象外である。
 
@@ -182,7 +188,7 @@ Codex は作業ディレクトリに対応する設定とモデル一覧から�
 
 ### Codex PLAN の計画を取得する
 
-remote MCP の `get_run` に Project、Workspace、Run の ID と `section: "plan"` を渡す。直近 Attempt に保存された最新の Codex 計画本文を返す。進捗の計画更新は本文の対象外で、計画が保存されていない場合は空である。次ページには応答の revision を `expected_revision` として渡す。計画を受け取った後で実装に進む場合は `continue_session` で CODE または GOAL と今回の実装指示を明示する。[計画の読取](../../crates/server/src/remote_mcp/runtime_read.rs)・[後続 Run](../../crates/server/src/remote_mcp/runtime_write.rs)
+`get_run` に Project、Workspace、Run の ID を渡す。`section` を省略すると、PLAN は直近 Attempt の保存済み計画、REVIEW・CODE・GOAL は最終応答を返す。特定の成果を読むには `section: "plan"` または `"final_response"` を明示する。応答の `section` と `content_status` を確認し、続きには解決した section、`next_offset` と revision を `expected_revision` として渡す。進捗の計画更新は保存済み計画の本文には含まれない。計画を受け取った後で実装に進む場合は `continue_session` で CODE または GOAL と今回の実装指示を明示する。[計画の読取](../../crates/server/src/remote_mcp/runtime_read.rs)・[後続 Run](../../crates/server/src/remote_mcp/runtime_write.rs)
 
 `start_session` は新しい Session と、その初回 Run の受付に使う。既存 Session の続行は `continue_session` の `overrides` で次回のモードと設定を選ぶ。新しい Run を開始する場合は TODO 由来の REVIEW 限定が適用される。[新規](../../crates/server/src/remote_mcp/launch.rs)・[継続](../../crates/server/src/remote_mcp/runtime_write.rs)
 
@@ -212,7 +218,9 @@ Host File は許可された HTTPS ホストから取得する。サーバーは
 
 `request_id` は対象 Project・Issue、元ファイル名、内容の SHA-256 と結び付く。応答を失った場合は `get_operation` で元の receipt を確認する。これにより期限が切れた Host File URL の再取得を避けられる。[保存 receipt](../../crates/server/src/remote_mcp/attachments.rs)
 
-`list_issue_attachments` は原本のメタデータと削除状態を作成順に返す。既定 25 件、最大 50 件で、`next_cursor` から続きを取得できる。`get_issue_attachment` は所属を照合し、原本を検証して返す。PNG・JPEG・GIF・WebP は 4 MiB までを MCP の画像 content、PDF は 2 MiB までを埋め込み resource、UTF-8 の `text/plain` は 2 MiB までを text content で返す。未対応形式と上限超過には認可付きの Issue 添付取得先を案内する。原本が欠損、破損、削除済み、削除処理中の場合は取得が失敗する。[一覧・取得](../../crates/server/src/remote_mcp/attachments.rs)
+`list_issue_attachments` は原本のメタデータと削除状態を作成順に返す。既定 25 件、最大 50 件で、`next_cursor` から続きを取得できる。`get_issue_attachment` は所属を照合し、原本を検証して返す。原本バイトのシグネチャで PNG・JPEG・GIF・WebP を画像、PDF を埋め込み resource として返す。残りは NUL のない厳密な UTF-8 なら text、それ以外なら埋め込みのバイナリ resource になる。保存 MIME はメタデータとして残す。原本が欠損、破損、削除済み、削除処理中の場合は取得が失敗する。[一覧・取得](../../crates/server/src/remote_mcp/attachments.rs)
+
+stdio で添付取得の JSON-RPC 応答全体が 16 MiB を超える場合は、必要な応答サイズと上限、認可付き原本取得先 `download_path` が返る。サイズにはエンベロープ、メタデータ、Base64 や JSON エスケープを含む。remote にこの stdio 用上限は適用されない。原本の保存上限は 20 MiB であり、実際の閲覧可否にはクライアント側の対応も関わる。[stdio 応答判定](../../crates/server/src/remote_mcp/mod.rs)・[上限の共通定義](../../crates/utils/src/mcp_connection.rs)・[原本の保存](../../crates/services/src/services/file.rs)
 
 旧 `upload_attachment`、`place_attachments`、`get_attachment_operation` は廃止した。起動・継続・steer で旧 `attachment_ids` を送ると未知フィールドとして拒否する。[カタログ・旧入力の試験](../../crates/server/src/remote_mcp/attachment_tests.rs)
 
@@ -258,7 +266,15 @@ remote・stdio の Issue、コメント、タグ、関係、Notes などの短�
 
 `list_runs` は保存済みの実効モード、初回 Attempt の要求モデルと推論設定、実際の開始証拠の最初の時刻、終端 Run の最後の Attempt の終了時刻を返す。観測や明示設定がない欄は null になる。要求モデルは provider の採用を証明しない。[Run の一覧](../../crates/server/src/remote_mcp/runtime_read.rs)
 
-`list_run_events` は Codex または Claude Code の保存済み進捗のうち、公開対象の commentary とメタデータを返す。最初の要求は冒頭または `start: "latest"` で最新側を選ぶ。続きは UUID の `next_cursor` を使い、`has_more: false` の後に追加されたイベントも取得できる。ページは公開イベントの件数と返却量で区切る。1 MiB を超える commentary は切り詰めを示す `content_truncated` と元のバイト数を返す。最終応答は `get_run` で読む。[保存済みイベント](../../crates/server/src/remote_mcp/run_events.rs)
+`list_run_events` は Codex と Claude Code の保存済み公開イベントから commentary、ツール入力と結果、子の活動を返す。最初の要求は冒頭または `start: "latest"` で最新側を選ぶ。続きは UUID の `next_cursor` を使い、`has_more: false` の後に追加されたイベントも取得できる。ページは件数と返却量で区切る。長いイベントに `evidence_ref` がある場合は詳細を取得できる。commentary が 1 MiB を超える場合は、一覧が切り詰めと元のバイト数を示す。最終応答は `get_run` で読む。[保存済みイベント](../../crates/server/src/remote_mcp/run_events.rs)
+
+### 保存済み証跡を読む
+
+1. 公開イベントの詳細は、一覧で得たイベント UUID を `evidence_ref` にして `get_run(section: "evidence")` で読む。同じ Run に属する公開投影が返る。続きには `next_offset` と `expected_revision` を使い、revision が変わったら先頭から取り直す。
+2. ホストの setup は `get_run` の `setup_process_id` を使う。Auto-merge の検証は `get_auto_merge` の validation 結果か `pending_validation` の `agent_run_id` と `process_id` を使う。該当 Run を選び、process ID を `evidence_ref` に渡す。
+3. ホストログは保存済み stdout と stderr のレコードを返す。`next_cursor` を使い、現在の保存末尾に着いた後も同じカーソルで追記を取得できる。`limit` はページ全体の Unicode 文字数で、空・非テキストのレコードも最低1文字分を消費する。
+
+保存末尾への到達、process の終了、元出力全体の完全性はそれぞれ確認する。内部イベントや未保存の出力は公開投影の対象外である。[証跡読取](../../crates/server/src/remote_mcp/run_evidence.rs)・[Auto-merge 検証の照会](../../crates/server/src/remote_mcp/integration_read.rs)・[Run と子の観測](../concepts/agent-run.md#保存済みの成果と子の観測)
 
 <a id="codex-の使用量を読む"></a>
 

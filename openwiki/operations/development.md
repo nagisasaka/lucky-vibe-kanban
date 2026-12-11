@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:54:58.640Z
+    at: 2026-12-11T22:03:40.894Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
@@ -53,12 +53,18 @@ sources:
     resource: repo://crates/server/build_metadata.rs
   - id: openwiki-source-f72d699e94c301e4e47d097c
     resource: repo://crates/server/build.rs
+  - id: openwiki-source-7b198a3d484dee341fe67f44
+    resource: repo://crates/server/Cargo.toml
+  - id: openwiki-source-5b20a61dbf36c0c143a466eb
+    resource: repo://crates/server/src/lib.rs
   - id: openwiki-source-f0d8bda1798aaa4d71919d5a
     resource: repo://crates/server/src/remote_mcp/self_restart.rs
   - id: openwiki-source-1da98d53f13225e176263ea5
     resource: repo://crates/services/src/services/events/commit_tests.rs
   - id: openwiki-source-a53e873add0c351084f14f9e
     resource: repo://crates/services/src/services/events/sse_tests.rs
+  - id: openwiki-source-04193b9256d313950f1b6be0
+    resource: repo://crates/sqlite-test-init/src/lib.rs
   - id: openwiki-source-7d788a7c8b1c5bf5122bab53
     resource: repo://crates/utils/src/assets.rs
   - id: openwiki-source-06fe728b6644f76e4e63a8f4
@@ -109,7 +115,7 @@ sources:
     resource: repo://tests/schema-retirement/verify_snapshot.py
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-12-11T03:54:58.640Z" }
+generated: { by: "codex", at: "2026-12-11T22:03:40.894Z" }
 ---
 
 # 開発と検証
@@ -152,6 +158,8 @@ Cargoの `[env] force=true` も上書きできるよう、同じ値をコマン�
 注意: cleanupはディレクトリのdevice/inode・実体パスが一致する場合だけ行い、差替えや削除失敗は警告して残す。強制終了などでcleanupできない場合は、所有者とprocess終了を確認してから対象だけを整理する。test入口の隔離はOS sandboxではなく、raw Cargoや直接のtest binary実行に同じ環境を自動設定するものではない。
 
 [小規模回帰](../../scripts/dev-cargo.test.mjs)は親fixture不変、forced Cargo設定、成功/失敗cleanupとsignal伝達を扱う。[実DBService fixture](../../crates/db/tests/test_instance.rs)は `LVK_TEST_PARENT_INSTANCE` が指定された使い捨て親fixtureで実DBパスと親DB不変を照合する。変数未指定の標準suiteではこの追加照合を行わない。稼働DBを親fixtureとして使わない。
+
+SQLite を使うテストハーネスは開発依存の `sqlite-test-init` をリンクする。起動時の処理は SQLite の初期化前にプロセス共通のメモリ使用量集計を無効にし、設定に失敗したら診断を出して停止する。集計用の共通ロックで並列テストが待つ時間を減らすための設定である。通常の製品バイナリにはこの初期化を組み込まない。SQLite を直接使う統合テストを追加するときは、既存のハーネスに合わせてリンクし、初期化と並行実行の前提を維持する。[テスト用初期化](../../crates/sqlite-test-init/src/lib.rs)・[回帰テスト](../../crates/db/tests/sqlite_runtime.rs)
 
 ### 未使用翻訳キーの検査
 

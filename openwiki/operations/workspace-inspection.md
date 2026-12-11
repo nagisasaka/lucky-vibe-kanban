@@ -5,16 +5,22 @@ description: Workspace の状態、ファイル、差分と実行を確認する
 tags: [workspace, files, inspection]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T17:08:26.153Z
+    at: 2026-12-11T22:03:40.894Z
 sources:
   - id: openwiki-source-a72a7581cf97c90cae7862d3
     resource: repo://crates/db/src/models/file.rs
   - id: openwiki-source-b688f8904e0728c38535a521
     resource: repo://crates/git/src/repository_read.rs
+  - id: openwiki-source-383cd2db9955b0f1e462bbf4
+    resource: repo://crates/git/src/repository_read/text.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-b5d7c5a5b00efaa28b3e1777
     resource: repo://crates/server/src/remote_mcp/attachments.rs
+  - id: openwiki-source-0801a7e5bbcc064c12effc80
+    resource: repo://crates/server/src/remote_mcp/environment.rs
+  - id: openwiki-source-71f837a8aa36443ad9688945
+    resource: repo://crates/server/src/remote_mcp/mod.rs
   - id: openwiki-source-2ac65265d4518e3d0e1d338e
     resource: repo://crates/server/src/remote_mcp/repository_read.rs
   - id: openwiki-source-3651b7ce4535b584634e8bc8
@@ -41,7 +47,7 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-files/ui/viewers/MarkdownFileViewer.tsx
   - id: openwiki-source-ece894e6e087af564c07e38d
     resource: repo://packages/web-core/src/features/workspace-files/ui/WorkspaceFilePreviewPanel.tsx
-generated: { by: "codex", at: "2026-12-10T17:39:59.454Z" }
+generated: { by: "codex", at: "2026-12-11T22:03:40.894Z" }
 ---
 
 # Workspace の閲覧と操作
@@ -60,6 +66,12 @@ generated: { by: "codex", at: "2026-12-10T17:39:59.454Z" }
 
 MCP の `get_workspace` ではアーカイブ状態、worktree の削除状態、Session と Run の件数を確認できる。個別の実行 ID と状態は `list_runs` で確認する。[Workspace と Run の読取](../../crates/server/src/remote_mcp/runtime_read.rs)
 
+## MCP で共通ルートを調べる
+
+`get_workspace` の通常応答にある `workspace_root` は、アーカイブされていない管理下の対話用 worktree Workspace で、共通ディレクトリの実体を確認できるときに絶対パスを返す。複数リポジトリの場合も共通ルートを返す。アーカイブ済み、worktree 削除済み、External、DirectFolder、実行専用、パス未確定または欠損の場合は `null` になる。[対象の解決](../../crates/server/src/remote_mcp/runtime_read.rs)
+
+Workspace 内の作業資料を扱うときは、そのパスを起点に `.lvk/local/` を指定する。外部 MCP の `query_filesystem` と `change_filesystem` はそれぞれの scope、許可ルート、OS 権限に従う。各 worktree は直接書き込みから保護される。[ファイル操作権限](../concepts/runtime-access.md#ファイルと管理-workspace)
+
 ## 物理削除に失敗したとき
 
 1. 対象 Workspace の ID、管理種別、receipt、`archived`、`worktree_deleted`、`deletion_error` を照合する。 `archived=true` かつ `worktree_deleted=false` なら、Git checkout が消えていても共通 root に実体が残り得る。サーバーログの削除段階、対象パス、OS エラーから原因を確認する。[削除結果](../../crates/server/src/routes/workspaces/archive.rs)・[remote receipt](../integrations/remote-access.md#受付と-receipt)
@@ -74,7 +86,11 @@ Wiki panel は現在選択した Workspace の worktree を表示するため、
 
 ### MCP でリポジトリを調べる
 
-`query_repository` の行取得は1始まりで、1範囲または順序付きの `ranges` を指定する。行数や範囲数に旧来の固定上限はなく、続きは返却量に応じて `next_cursor` で取得する。応答の `actual_start_line` と `actual_end_line` で取得範囲を確認する。終了行が EOF を越えた場合は実際の末尾まで返す。空ファイル、開始行の範囲外、revision 不一致は個別に示す。長大行は切り詰めと元のバイト数を示し、次の行へ進む。[行範囲と継続](../../crates/git/src/repository_read.rs)
+remote MCP の `query_repository` は、作業木の通常ファイルを開いたまま逐次読み取り、Git revision の場合は libgit2 の blob バッファを借用する。read と grep はファイル全体に適用していた旧 4 MiB 上限を廃止した。連続して指定した同一パスの行範囲は、同じ読み取りで処理する。バイト列に NUL があればバイナリとして除外し、不正 UTF-8 は行単位で置換して `invalid_utf8` を示す。Git blob は libgit2 が全体をメモリに展開するため、大きな作業木ファイルとメモリ特性が異なる。[入力](../../crates/git/src/repository_read.rs)・[逐次処理](../../crates/git/src/repository_read/text.rs)
+
+Workspace の stdio では現在の作業木をネイティブのファイル読取・`rg`・Git で調べる。`query_repository` では、`next_cursor` を元と同じ入力で使う。旧版のカーソルが拒否された場合は先頭から読み直す。[remote の登録](../../crates/server/src/remote_mcp/mod.rs)・[カーソルの検証](../../crates/git/src/repository_read.rs)
+
+行取得は1始まりで、1範囲または順序付きの `ranges` を指定する。行数や範囲数に旧来の固定上限はなく、続きは返却量に応じて `next_cursor` で取得する。応答の `actual_start_line` と `actual_end_line` で取得範囲を確認する。終了行が EOF を越えた場合は実際の末尾まで返す。空ファイル、開始行の範囲外、revision 不一致は個別に示す。長大行は切り詰めと元のバイト数を示し、次の行へ進む。[行範囲と継続](../../crates/git/src/repository_read.rs)
 
 grep のページは返却する結果と除外記録の量で区切る。固定の走査ファイル数や合計走査バイト数で中断する仕組みは廃止した。認可・パスの除外と単一ソースの読み取り制約は適用される。grep の診断は `context_lines` の範囲（0〜2）、query の UTF-8 バイト長や改行、正規表現、glob 構文を分ける。[対象解決](../../crates/server/src/remote_mcp/repository_read.rs)・[探索と診断](../../crates/git/src/repository_read.rs)
 
