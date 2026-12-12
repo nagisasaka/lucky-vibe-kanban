@@ -1,9 +1,5 @@
 use anyhow::ensure;
-use chrono::{DateTime, Utc};
-use executors::runtime::{
-    AgentEventEnvelope, AgentEventPayload, AgentLiveEvent, AgentLiveEventPayload,
-};
-use futures_util::TryStreamExt;
+use executors::runtime::{AgentLiveEvent, AgentLiveEventPayload};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -547,7 +543,6 @@ async fn token_usage_observation(
     session: Uuid,
     attempt: Uuid,
 ) -> anyhow::Result<Value> {
-    let mut db = pool.begin().await?;
     let snapshot = sqlx::query_scalar::<_, Json<AgentLiveEvent>>(
         "SELECT event_json FROM agent_run_usage_snapshots
          WHERE run_attempt_id=? AND agent_run_id=? AND session_id=?",
@@ -555,134 +550,53 @@ async fn token_usage_observation(
     .bind(attempt)
     .bind(run)
     .bind(session)
-    .fetch_optional(&mut *db)
-    .await?
-    .map(|event| event.0);
-    let legacy = sqlx::query_scalar::<_, Json<AgentEventEnvelope>>(
-        "SELECT event_envelope FROM agent_events
-         WHERE run_attempt_id=? AND agent_run_id=? AND session_id=?
-           AND json_extract(event_envelope, '$.payload.type')='token_usage'
-         ORDER BY sequence DESC LIMIT 1",
-    )
-    .bind(attempt)
-    .bind(run)
-    .bind(session)
-    .fetch_optional(&mut *db)
-    .await?
-    .map(|event| event.0);
-
-    // The UI places a snapshot after its last durable predecessor. If any
-    // predecessor lies at or after the final legacy usage row, the snapshot wins.
-    // Canonical and native sequence counters are independent.
-    let use_snapshot = match (&snapshot, &legacy) {
-        (Some(snapshot), Some(legacy)) => {
-            let mut suffix = sqlx::query_as::<_, (Option<i64>, DateTime<Utc>)>(
-                "SELECT json_extract(event_envelope, '$.native_refs[#-1].sequence'),
-                        json_extract(event_envelope, '$.timestamp')
-                 FROM agent_events
-                 WHERE run_attempt_id=? AND agent_run_id=? AND session_id=? AND sequence>=?",
-            )
-            .bind(attempt)
-            .bind(run)
-            .bind(session)
-            .bind(i64::try_from(legacy.sequence)?)
-            .fetch(&mut *db);
-            let mut found = false;
-            while let Some((native_sequence, timestamp)) = suffix.try_next().await? {
-                let precedes = match native_sequence {
-                    Some(sequence) => u64::try_from(sequence)? <= snapshot.native_sequence,
-                    None => timestamp.timestamp_millis() <= snapshot.timestamp.timestamp_millis(),
-                };
-                if precedes {
-                    found = true;
-                    break;
-                }
-            }
-            found
-        }
-        (Some(_), None) => true,
-        _ => false,
+    .fetch_optional(pool)
+    .await?;
+    let Some(Json(AgentLiveEvent {
+        timestamp,
+        run_attempt_number,
+        payload:
+            AgentLiveEventPayload::TokenUsageSnapshot {
+                input_tokens,
+                output_tokens,
+                context_tokens,
+                model_context_window,
+                cumulative_usage,
+                ..
+            },
+        ..
+    })) = snapshot
+    else {
+        return Ok(Value::Null);
     };
 
-    let (observed_at, attempt_number, input, output, context, window, scope) = if use_snapshot {
-        let Some(AgentLiveEvent {
-            timestamp,
-            run_attempt_number,
-            payload:
-                AgentLiveEventPayload::TokenUsageSnapshot {
-                    input_tokens,
-                    output_tokens,
-                    context_tokens,
-                    model_context_window,
-                    cumulative_usage,
-                    ..
-                },
-            ..
-        }) = snapshot
-        else {
-            return Ok(Value::Null);
-        };
-        let scope = if cumulative_usage.is_some_and(|usage| {
-            usage.provider_id == "codex"
-                && !usage.provider_session_id.is_empty()
-                && input_tokens.checked_add(output_tokens) == Some(usage.total_tokens)
-        }) {
-            "parent_provider_thread"
-        } else {
-            "unknown"
-        };
-        (
-            timestamp,
-            run_attempt_number,
-            input_tokens,
-            output_tokens,
-            context_tokens,
-            model_context_window,
-            scope,
-        )
+    let cumulative_tokens = input_tokens.checked_add(output_tokens);
+    let scope = if cumulative_usage.is_some_and(|usage| {
+        usage.provider_id == "codex"
+            && !usage.provider_session_id.is_empty()
+            && cumulative_tokens == Some(usage.total_tokens)
+    }) {
+        "parent_provider_thread"
     } else {
-        let Some(AgentEventEnvelope {
-            timestamp,
-            run_attempt_number,
-            payload:
-                AgentEventPayload::TokenUsage {
-                    input_tokens,
-                    output_tokens,
-                    context_tokens,
-                    model_context_window,
-                    ..
-                },
-            ..
-        }) = legacy
-        else {
-            return Ok(Value::Null);
-        };
-        (
-            timestamp,
-            run_attempt_number,
-            input_tokens,
-            output_tokens,
-            context_tokens,
-            model_context_window,
-            "unknown",
-        )
+        "unknown"
     };
 
     // Match the UI's safe integer range and report unknowns as null.
     let safe_count = |count: &u64| *count <= (1_u64 << 53) - 1;
-    let context_tokens = context.filter(safe_count);
-    let model_context_window = window.filter(|window| *window > 0 && safe_count(window));
+    let context_tokens = context_tokens.filter(safe_count);
+    let model_context_window =
+        model_context_window.filter(|window| *window > 0 && safe_count(window));
     let context_usage_percent = context_tokens
         .zip(model_context_window)
         .map(|(context, window)| ((context as f64 / window as f64) * 100.0).min(100.0));
     Ok(json!({
-        "observed_at": observed_at,
+        "observed_at": timestamp,
         "attempt_id": attempt,
-        "attempt_number": attempt_number,
+        "attempt_number": run_attempt_number,
         "context_tokens": context_tokens,
         "model_context_window": model_context_window,
         "context_usage_percent": context_usage_percent,
-        "cumulative_tokens": input.checked_add(output).filter(safe_count),
+        "cumulative_tokens": cumulative_tokens.filter(safe_count),
         "cumulative_scope": scope
     }))
 }
@@ -696,7 +610,7 @@ mod tests {
     };
 
     #[tokio::test]
-    async fn execution_observes_latest_saved_usage_with_ui_ordering() {
+    async fn execution_observes_only_latest_attempt_usage_snapshot() {
         use crate::remote_mcp::runtime_write_tests::emit_questions;
 
         let (remote, _, _, target, _) = fixture().await;
@@ -734,6 +648,25 @@ mod tests {
         let at = "2026-12-12T13:38:43.205979Z";
         let run = target.agent_run_id;
         let session = target.session_id;
+        let legacy_id = Uuid::new_v4();
+        let legacy = json!({
+            "schema_version":1,"payload_version":1,"event_id":legacy_id,"session_id":session,
+            "agent_run_id":run,"turn_id":turn,"run_attempt_id":attempt,"run_attempt_number":1,
+            "sequence":4,"correlation_id":legacy_id,"timestamp":"2026-12-12T13:38:45Z",
+            "native_refs":[{"stream_id":Uuid::new_v4(),"sequence":466}],
+            "payload":{"type":"token_usage","data":{"input_tokens":10,"output_tokens":2,
+                "context_tokens":0,"model_context_window":null}}
+        });
+        sqlx::query("INSERT INTO agent_events(event_id,session_id,agent_run_id,turn_id,run_attempt_id,
+            run_attempt_number,sequence,correlation_id,schema_version,payload_version,event_envelope)
+            VALUES(?,?,?,?,?,1,4,?,1,1,?)")
+            .bind(legacy_id).bind(session).bind(run).bind(turn).bind(attempt).bind(legacy_id)
+            .bind(legacy.to_string()).execute(&remote.pool).await.unwrap();
+        assert_eq!(
+            read_run().await.unwrap()["token_usage_observation"],
+            Value::Null
+        );
+
         let snapshot = json!({
             "schema_version":1,"event_id":Uuid::new_v4(),"session_id":session,"agent_run_id":run,
             "turn_id":turn,"run_attempt_id":attempt,"run_attempt_number":1,"native_sequence":464,
@@ -772,69 +705,18 @@ mod tests {
         assert_eq!(observation["cumulative_scope"], "parent_provider_thread");
         assert!(!first.to_string().contains("private-thread-id"));
 
-        let legacy_id = Uuid::new_v4();
-        let legacy = json!({
-            "schema_version":1,"payload_version":1,"event_id":legacy_id,"session_id":session,
-            "agent_run_id":run,"turn_id":turn,"run_attempt_id":attempt,"run_attempt_number":1,
-            "sequence":4,"correlation_id":legacy_id,"timestamp":at,
-            "native_refs":[{"stream_id":Uuid::new_v4(),"sequence":465}],
-            "payload":{"type":"token_usage","data":{"input_tokens":10,"output_tokens":2,
-                "context_tokens":0,"model_context_window":null}}
-        });
-        sqlx::query("INSERT INTO agent_events(event_id,session_id,agent_run_id,turn_id,run_attempt_id,
-            run_attempt_number,sequence,correlation_id,schema_version,payload_version,event_envelope)
-            VALUES(?,?,?,?,?,1,4,?,1,1,?)")
-            .bind(legacy_id).bind(session).bind(run).bind(turn).bind(attempt).bind(legacy_id)
-            .bind(legacy.to_string()).execute(&remote.pool).await.unwrap();
-        let legacy_observation = read_run().await.unwrap()["token_usage_observation"].clone();
-        assert_eq!(legacy_observation["cumulative_tokens"], 12);
-        assert_eq!(legacy_observation["cumulative_scope"], "unknown");
-        assert_eq!(legacy_observation["context_tokens"], 0);
-        assert_eq!(legacy_observation["context_usage_percent"], Value::Null);
-
-        // A new snapshot can report lower context occupancy on the same thread.
-        sqlx::query("UPDATE agent_run_usage_snapshots SET native_sequence=465,
-            event_json=json_set(event_json,'$.native_sequence',465,'$.payload.data.context_tokens',200)
-            WHERE run_attempt_id=?")
-            .bind(attempt).execute(&remote.pool).await.unwrap();
-        assert_eq!(
-            read_run().await.unwrap()["token_usage_observation"]["context_tokens"],
-            200
-        );
-        sqlx::query(
-            "UPDATE agent_events SET event_envelope=json_set(event_envelope,
-            '$.native_refs',json('[]'),'$.timestamp','2026-12-12T13:38:43.206Z') WHERE event_id=?",
-        )
-        .bind(legacy_id)
-        .execute(&remote.pool)
-        .await
-        .unwrap();
-        assert_eq!(
-            read_run().await.unwrap()["token_usage_observation"]["cumulative_tokens"],
-            12
-        );
-        sqlx::query(
-            "UPDATE agent_events SET event_envelope=json_set(event_envelope,
-            '$.timestamp','2026-12-12T13:38:43.205999Z') WHERE event_id=?",
-        )
-        .bind(legacy_id)
-        .execute(&remote.pool)
-        .await
-        .unwrap();
-        assert_eq!(
-            read_run().await.unwrap()["token_usage_observation"]["context_tokens"],
-            200
-        );
-
-        sqlx::query("DELETE FROM agent_run_usage_snapshots WHERE run_attempt_id=?")
-            .bind(attempt)
-            .execute(&remote.pool)
-            .await
-            .unwrap();
-        assert_eq!(
-            read_run().await.unwrap()["token_usage_observation"]["cumulative_tokens"],
-            12
-        );
+        // A later snapshot can report lower occupancy on the same thread after compaction.
+        let after_compaction = "2026-12-12T13:38:44Z";
+        sqlx::query("UPDATE agent_run_usage_snapshots SET native_sequence=465, updated_at=?1,
+            event_json=json_set(event_json,'$.native_sequence',465,'$.timestamp',?1,'$.payload.data.context_tokens',0)
+            WHERE run_attempt_id=?2")
+            .bind(after_compaction).bind(attempt).execute(&remote.pool).await.unwrap();
+        let compacted = read_run().await.unwrap();
+        let observation = &compacted["token_usage_observation"];
+        assert_eq!(observation["observed_at"], after_compaction);
+        assert_eq!(observation["context_tokens"], 0);
+        assert_eq!(observation["context_usage_percent"], 0.0);
+        assert_eq!(observation["cumulative_tokens"], 13_437_939);
 
         let mut continued = args.clone();
         continued["offset"] = first["next_offset"].clone();
