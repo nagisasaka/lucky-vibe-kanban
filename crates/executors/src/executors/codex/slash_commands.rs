@@ -472,7 +472,7 @@ impl Codex {
         env: &ExecutionEnv,
     ) -> Result<SpawnedChild, ExecutorError> {
         if let Some(command) = CodexSlashCommand::parse(prompt) {
-            if self.effective_execution_mode() == crate::profile::ExecutionMode::Review
+            if self.execution_mode == crate::profile::ExecutionMode::Review
                 && matches!(
                     command,
                     CodexSlashCommand::Init | CodexSlashCommand::Goal(_)
@@ -483,7 +483,7 @@ impl Codex {
                 ));
             }
             if command.activates_goal()
-                && self.effective_execution_mode() != crate::profile::ExecutionMode::Goal
+                && self.execution_mode != crate::profile::ExecutionMode::Goal
             {
                 return Err(ExecutorError::InvalidInput(
                     "Select GOAL mode to start or resume a Goal.".into(),

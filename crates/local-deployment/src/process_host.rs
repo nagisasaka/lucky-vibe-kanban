@@ -184,10 +184,6 @@ pub(crate) enum HostEventPayload {
         canonical_input_ref: NativeAuditReference,
         audit_manifest: NativeAuditManifest,
     },
-    Mapped {
-        event: AgentEventEnvelope,
-        native_ref: NativeAuditReference,
-    },
     /// Provider-neutral projection of one already-audited native frame. Empty
     /// vectors are meaningful: the frame was intentionally audit-only.
     Projected {
@@ -1377,6 +1373,14 @@ async fn send_host_command_with_timeout(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn rejects_obsolete_mapped_payload() {
+        let err =
+            serde_json::from_str::<HostEventPayload>(r#"{"type":"mapped","data":{}}"#).unwrap_err();
+        assert!(err.to_string().contains("unknown variant"));
+    }
+
     async fn test_host(path: &std::path::Path) -> Arc<SharedHost> {
         let attempt = Uuid::new_v4();
         let instance = Uuid::new_v4();

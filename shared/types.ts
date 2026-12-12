@@ -1029,8 +1029,7 @@ reasoning_id?: string | null,
  */
 permission_policy?: PermissionPolicy | null,
 /**
- * Execution mode. Missing values preserve the historic Code behavior,
- * except that a legacy PLAN permission is interpreted as Plan by Codex.
+ * Run mode override, independent of the permission policy.
  */
 execution_mode?: ExecutionMode | null,
 /**
@@ -1114,7 +1113,7 @@ export type AgentProviderDiagnostic = { kind: AgentProviderDiagnosticKind, messa
 
 export enum AgentProviderDiagnosticKind { MISSING_EXECUTABLE = "MISSING_EXECUTABLE", AUTH_REQUIRED = "AUTH_REQUIRED", CONFIG_MISSING = "CONFIG_MISSING", UNSUPPORTED_PLATFORM = "UNSUPPORTED_PLATFORM", DISABLED_BY_POLICY = "DISABLED_BY_POLICY", LEGACY_LIMITED = "LEGACY_LIMITED", UNKNOWN = "UNKNOWN" }
 
-export type AgentProviderPolicy = { executor: BaseCodingAgent, readiness: AgentProviderReadiness, capabilities: Array<AgentProviderCapability>, legacy: boolean, disabled: boolean, diagnostics: Array<AgentProviderDiagnostic>, };
+export type AgentProviderPolicy = { executor: BaseCodingAgent, readiness: AgentProviderReadiness, capabilities: Array<AgentProviderCapability>, disabled: boolean, diagnostics: Array<AgentProviderDiagnostic>, };
 
 export enum AgentProviderReadiness { UNKNOWN = "UNKNOWN", READY = "READY", INSTALLED = "INSTALLED", MISSING_EXECUTABLE = "MISSING_EXECUTABLE", AUTH_REQUIRED = "AUTH_REQUIRED", MISCONFIGURED = "MISCONFIGURED", UNSUPPORTED = "UNSUPPORTED", DISABLED = "DISABLED", DEGRADED = "DEGRADED" }
 
@@ -1126,7 +1125,7 @@ export type ClaudeCode = { append_prompt: AppendPrompt, claude_code_router?: boo
  */
 require_subscription_login?: boolean | null, base_command_override?: string | null, additional_params?: Array<string> | null, env?: { [key in string]?: string } | null, };
 
-export type Codex = { append_prompt: AppendPrompt, sandbox?: SandboxMode | null, ask_for_approval?: AskForApproval | null, oss?: boolean | null, model?: string | null, model_reasoning_effort?: ReasoningEffort | null, model_reasoning_summary?: ReasoningSummary | null, model_reasoning_summary_format?: ReasoningSummaryFormat | null, profile?: string | null, base_instructions?: string | null, include_apply_patch_tool?: boolean | null, model_provider?: string | null, compact_prompt?: string | null, developer_instructions?: string | null, plan: boolean, execution_mode: ExecutionMode, goal_token_budget?: number | null, goal_max_concurrent_agents?: number | null, base_command_override?: string | null, additional_params?: Array<string> | null, env?: { [key in string]?: string } | null, };
+export type Codex = { append_prompt: AppendPrompt, sandbox?: SandboxMode | null, ask_for_approval?: AskForApproval | null, oss?: boolean | null, model?: string | null, model_reasoning_effort?: ReasoningEffort | null, model_reasoning_summary?: ReasoningSummary | null, model_reasoning_summary_format?: ReasoningSummaryFormat | null, profile?: string | null, base_instructions?: string | null, include_apply_patch_tool?: boolean | null, model_provider?: string | null, compact_prompt?: string | null, developer_instructions?: string | null, execution_mode: ExecutionMode, goal_token_budget?: number | null, goal_max_concurrent_agents?: number | null, base_command_override?: string | null, additional_params?: Array<string> | null, env?: { [key in string]?: string } | null, };
 
 export type SandboxMode = "auto" | "read-only" | "workspace-write" | "danger-full-access";
 
@@ -1150,9 +1149,7 @@ export type CommandCategory = "read" | "search" | "edit" | "fetch" | "other";
 
 export type NormalizedEntry = { timestamp: string | null, entry_type: NormalizedEntryType, content: string, };
 
-export type NormalizedEntryType = { "type": "user_message" } | { "type": "user_feedback", denied_tool: string, } | { "type": "assistant_message" } | { "type": "tool_use", tool_name: string, action_type: ActionType, status: ToolStatus, } | { "type": "system_message" } | { "type": "error_message", error_type: NormalizedEntryError, } | { "type": "thinking" } | { "type": "loading" } | { "type": "next_action", failed: boolean, execution_processes: number, needs_setup: boolean, } | { "type": "token_usage_info" } & TokenUsageInfo | { "type": "user_answered_questions", answers: Array<AnsweredQuestion>, };
-
-export type TokenUsageInfo = { total_tokens: number, model_context_window: number, cumulative_tokens?: number | null, };
+export type NormalizedEntryType = { "type": "user_message" } | { "type": "user_feedback", denied_tool: string, } | { "type": "assistant_message" } | { "type": "tool_use", tool_name: string, action_type: ActionType, status: ToolStatus, } | { "type": "system_message" } | { "type": "error_message", error_type: NormalizedEntryError, } | { "type": "thinking" } | { "type": "loading" } | { "type": "next_action", failed: boolean, execution_processes: number, needs_setup: boolean, } | { "type": "user_answered_questions", answers: Array<AnsweredQuestion>, };
 
 export type FileChange = { "action": "write", content: string, } | { "action": "delete" } | { "action": "rename", new_path: string, } | { "action": "edit",
 /**
@@ -1318,11 +1315,7 @@ export type AgentEventPayload = { "type": "agent_activity", "data": { activity: 
 /**
  * Original provider request identity and structured question fields.
  */
-provider_metadata?: JsonValue, } } | { "type": "input_resolved", "data": { input_id: string, answered: boolean, } } | { "type": "token_usage", "data": { input_tokens: bigint, output_tokens: bigint, cached_input_tokens?: bigint | null,
-/**
- * Latest context occupancy, distinct from cumulative billing usage.
- */
-context_tokens?: bigint | null, model_context_window?: bigint | null, } } | { "type": "goal_updated", "data": { goal: AgentGoalState, } } | { "type": "goal_cleared" } | { "type": "error", "data": { error: AgentRuntimeError, } } | { "type": "projection_degraded", "data": { reason: string, } } | { "type": "provider_extension", "data": { provider_namespace: string, provider_event: string, payload: JsonValue, } } | { "type": "unknown", "data": { event_type: string, payload: JsonValue, } };
+provider_metadata?: JsonValue, } } | { "type": "input_resolved", "data": { input_id: string, answered: boolean, } } | { "type": "goal_updated", "data": { goal: AgentGoalState, } } | { "type": "goal_cleared" } | { "type": "error", "data": { error: AgentRuntimeError, } } | { "type": "projection_degraded", "data": { reason: string, } } | { "type": "provider_extension", "data": { provider_namespace: string, provider_event: string, payload: JsonValue, } } | { "type": "unknown", "data": { event_type: string, payload: JsonValue, } };
 
 export type AgentActivity = { thread_id: string, parent_thread_id: string | null, agent_path: string | null, kind: string, content: string | null, };
 
@@ -1363,8 +1356,6 @@ execution_mode?: ExecutionMode,
 completed_at?: string, created_at: string, updated_at: string, };
 
 export type AgentRunHistoryPage = { agent_run_id: string, state: RunState, events: Array<AgentEventEnvelope>, next_cursor: AgentEventCursor | null, has_more: boolean, };
-
-export type AgentRunStats = { event_count: bigint, message_count: bigint, thinking_count: bigint, tool_call_count: bigint, approval_request_count: bigint, approval_resolution_count: bigint, input_request_count: bigint, input_resolution_count: bigint, error_count: bigint, provider_extension_count: bigint, unknown_event_count: bigint, input_tokens: bigint, output_tokens: bigint, cached_input_tokens: bigint, first_event_at: string | null, last_event_at: string | null, status: AgentRunStatus, projection_status: ProjectionStatus, };
 
 export type AgentRunControlIdentity = { command_id: string, idempotency_key: string, correlation_id: string, created_at: string, };
 

@@ -18,7 +18,6 @@ const readyPolicy: AgentProviderPolicy = {
     AgentProviderCapability.FOLLOW_UP,
     AgentProviderCapability.SESSION_RESUME,
   ],
-  legacy: false,
   disabled: false,
   diagnostics: [],
 };

@@ -211,9 +211,9 @@ async fn observation_indexes_apply_on_fresh_database() {
     db::run_migrations(&pool).await.unwrap();
     db::run_migrations(&pool).await.unwrap();
     let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM sqlite_master WHERE type='index' AND name IN ('idx_agent_events_observation_metadata','idx_agent_events_observation_legacy_answers')"
+        "SELECT count(*) FROM sqlite_master WHERE type='index' AND name='idx_agent_events_observation_metadata'"
     ).fetch_one(&pool).await.unwrap();
-    assert_eq!(count, 2);
+    assert_eq!(count, 1);
     // Also prepare the real query against the complete fresh schema, including
     // its explicit dependency on the pre-existing Session lookup index.
     assert!(

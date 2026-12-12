@@ -145,6 +145,7 @@ export function useAgentRunCanonicalStream(
             let next = current;
             switch (parsed.type) {
               case 'live':
+                if (parsed.data.event.agent_run_id !== agentRunId) return;
                 next = mergeAgentLiveEvent(current, parsed.data.event);
                 break;
               case 'ready':

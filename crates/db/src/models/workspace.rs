@@ -542,7 +542,7 @@ impl Workspace {
     ) -> Result<Option<String>, sqlx::Error> {
         let input = sqlx::query_scalar::<_, Json<CanonicalMessage>>(
             r#"
-            SELECT turn.input_message
+            SELECT json_extract(run.request_envelope, '$.input')
             FROM agent_runs run
             JOIN agent_turns turn ON turn.agent_run_id = run.id
             WHERE run.workspace_id = ?
@@ -911,6 +911,7 @@ mod tests {
             CREATE TABLE agent_runs (
                 id BLOB PRIMARY KEY,
                 workspace_id BLOB NOT NULL,
+                request_envelope TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
             "#,
@@ -922,7 +923,6 @@ mod tests {
             r#"
             CREATE TABLE agent_turns (
                 agent_run_id BLOB NOT NULL,
-                input_message TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
             "#,
@@ -937,17 +937,12 @@ mod tests {
             ("2026-08-14T01:00:00Z", "first prompt"),
         ] {
             let agent_run_id = Uuid::new_v4();
-            sqlx::query("INSERT INTO agent_runs (id, workspace_id, created_at) VALUES (?, ?, ?)")
-                .bind(agent_run_id)
-                .bind(workspace_id)
-                .bind(created_at)
-                .execute(&pool)
-                .await
-                .expect("insert AgentRun");
             sqlx::query(
-                "INSERT INTO agent_turns (agent_run_id, input_message, created_at) VALUES (?, ?, ?)",
+                "INSERT INTO agent_runs (id, workspace_id, request_envelope, created_at)
+                 VALUES (?, ?, json_object('input',json(?)), ?)",
             )
             .bind(agent_run_id)
+            .bind(workspace_id)
             .bind(Json(CanonicalMessage {
                 message_id: Uuid::new_v4(),
                 role: AgentRuntimeMessageRole::User,
@@ -956,7 +951,13 @@ mod tests {
             .bind(created_at)
             .execute(&pool)
             .await
-            .expect("insert AgentTurn");
+            .expect("insert AgentRun");
+            sqlx::query("INSERT INTO agent_turns (agent_run_id, created_at) VALUES (?, ?)")
+                .bind(agent_run_id)
+                .bind(created_at)
+                .execute(&pool)
+                .await
+                .expect("insert AgentTurn");
         }
 
         let message = Workspace::get_first_user_message(&pool, workspace_id)

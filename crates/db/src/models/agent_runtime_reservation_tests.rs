@@ -147,7 +147,8 @@ async fn reservation_terminal_projection_releases_only_proven_unstarted_attempts
                     attempt.run_attempt_id,
                     "fixture",
                     "fixture",
-                    Uuid::new_v4()
+                    Uuid::new_v4(),
+                    2,
                 )
                 .await
                 .is_err()

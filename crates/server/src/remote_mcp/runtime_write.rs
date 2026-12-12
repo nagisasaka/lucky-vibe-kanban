@@ -173,13 +173,21 @@ pub(super) async fn accepted_question_command(
     target: &Target,
     question: &str,
 ) -> Result<Uuid, ApiError> {
-    let legacy_key = format!("question:{question}");
-    let prefix = format!("{legacy_key}:");
-    Ok(sqlx::query_scalar::<_, Uuid>(
-        "SELECT COALESCE((SELECT command_id FROM agent_run_commands WHERE agent_run_id=? AND delivery_status='delivered' AND (idempotency_key=? OR substr(idempotency_key,1,length(?))=?) ORDER BY created_at DESC, rowid DESC LIMIT 1), request_id) FROM agent_question_answers WHERE question_id=? AND session_id=?",
-    )
-    .bind(target.agent_run_id).bind(legacy_key).bind(&prefix).bind(&prefix)
-    .bind(question).bind(target.session_id).fetch_one(pool).await?)
+    Ok(sqlx::query_scalar(concat!(
+        include_str!("../routes/sessions/question_commands.sql"),
+        "SELECT COALESCE((
+            SELECT c.command_id FROM question_commands c
+            WHERE c.session_id=a.session_id AND c.agent_run_id=? AND c.question_id=a.question_id
+              AND c.delivery_status='delivered'
+            ORDER BY c.created_at DESC, c.command_row DESC LIMIT 1
+         ), a.request_id)
+         FROM agent_question_answers a WHERE a.question_id=? AND a.session_id=?",
+    ))
+    .bind(target.agent_run_id)
+    .bind(question)
+    .bind(target.session_id)
+    .fetch_one(pool)
+    .await?)
 }
 
 pub(super) fn identity(operation: Uuid, key: String) -> agent_runs::AgentRunControlIdentity {

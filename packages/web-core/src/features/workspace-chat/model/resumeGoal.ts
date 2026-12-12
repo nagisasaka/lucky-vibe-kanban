@@ -1,8 +1,4 @@
-import {
-  ExecutionMode,
-  PermissionPolicy,
-  type ExecutorConfig,
-} from 'shared/types';
+import { ExecutionMode, type ExecutorConfig } from 'shared/types';
 
 /** Resume changes execution mode, never supplies a replacement objective/budget. */
 export function resumeGoalRequest(config: ExecutorConfig) {
@@ -13,9 +9,6 @@ export function resumeGoalRequest(config: ExecutorConfig) {
     executorConfig: {
       ...config,
       execution_mode: ExecutionMode.goal,
-      ...(config.permission_policy === PermissionPolicy.PLAN
-        ? { permission_policy: PermissionPolicy.SUPERVISED }
-        : {}),
     },
   };
 }

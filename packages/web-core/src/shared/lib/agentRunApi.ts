@@ -1,4 +1,6 @@
 import type {
+  AgentEventCursor,
+  AgentRunHistoryPage,
   AgentRunSummary,
   AgentGoalStatus,
   CancelAgentRunRequest,
@@ -10,38 +12,8 @@ import type {
   SteerAgentRunRequest,
   UpdateAgentRunGoalRequest,
 } from 'shared/types';
-import type { AgentEventCursor } from '@/features/agent-runtime/model/canonicalAgentTimeline';
 import { handleApiResponse } from './api';
 import { makeLocalApiRequest } from './localApiTransport';
-
-export interface AgentRunHistoryPage {
-  agent_run_id: string;
-  state: RunState;
-  events: import('shared/types').AgentEventEnvelope[];
-  next_cursor: AgentEventCursor | null;
-  has_more: boolean;
-}
-
-export interface AgentRunStats {
-  event_count: number;
-  message_count: number;
-  thinking_count: number;
-  tool_call_count: number;
-  approval_request_count: number;
-  approval_resolution_count: number;
-  input_request_count: number;
-  input_resolution_count: number;
-  error_count: number;
-  provider_extension_count: number;
-  unknown_event_count: number;
-  input_tokens: number | bigint;
-  output_tokens: number | bigint;
-  cached_input_tokens: number | bigint;
-  first_event_at: string | null;
-  last_event_at: string | null;
-  status: RunState['status'];
-  projection_status: RunState['projection_status'];
-}
 
 function cursorParams(cursor: AgentEventCursor | null | undefined): string {
   if (!cursor) return '';
@@ -123,12 +95,6 @@ export const agentRunsApi = {
       await makeLocalApiRequest(
         `/api/agent-runs/${agentRunId}/events${suffix}${separator}limit=${Math.min(1000, Math.max(1, limit))}`
       )
-    );
-  },
-
-  async getStats(agentRunId: string): Promise<AgentRunStats> {
-    return handleApiResponse<AgentRunStats>(
-      await makeLocalApiRequest(`/api/agent-runs/${agentRunId}/stats`)
     );
   },
 

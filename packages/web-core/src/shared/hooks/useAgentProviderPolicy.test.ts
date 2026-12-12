@@ -55,7 +55,6 @@ describe('selected profile readiness', () => {
       executor: BaseCodingAgent.CLAUDE_CODE,
       readiness: AgentProviderReadiness.AUTH_REQUIRED,
       capabilities: [],
-      legacy: false,
       disabled: false,
       diagnostics: [],
     };

@@ -8,8 +8,7 @@ test("conversation preserves prepend anchor and isolates workspace/session layou
   const mocks = {
     DisplayConversationEntry: `export default ({entry}) => <div style={{height: entry.content === "stream-long" ? 700 : entry.content === "terminal" ? 48 : 120}}>{entry.content}</div>;`,
     ApprovalForm: `export const ApprovalFormProvider = ({children}) => children;`,
-    EntriesContext: `const reset = () => {}; const setEntries = () => {}; const setUsage = () => {}; export const useEntriesActions = () => ({reset, setEntries}); export const useSetTokenUsageInfo = () => setUsage;`,
-    useResetProcess: `export const useResetProcess = () => ({});`,
+    EntriesContext: `const reset = () => {}; const setEntries = () => {}; export const useEntriesActions = () => ({reset, setEntries});`,
     useConversationHistory: `import {useEffect} from "react"; export const useConversationHistory = ({onTimelineUpdated}) => { useEffect(()=>{window.publish = onTimelineUpdated},[onTimelineUpdated]); return {isFirstTurn: false, isLoadingHistory: false}; };`,
     WorkspaceTokenSummary: `export const WorkspaceTokenSummary = () => <div style={{height:24}}>Workspace tokens</div>;`,
     ScriptFixerDialog: `export const ScriptFixerDialog = {};`,
@@ -41,7 +40,7 @@ test("conversation preserves prepend anchor and isolates workspace/session layou
           builder.onResolve(
             {
               filter:
-                /DisplayConversationEntry$|ApprovalForm$|EntriesContext$|useResetProcess$|hooks\/useConversationHistory$|ScriptFixerDialog$|WorkspaceTokenSummary$/,
+                /DisplayConversationEntry$|ApprovalForm$|EntriesContext$|hooks\/useConversationHistory$|ScriptFixerDialog$|WorkspaceTokenSummary$/,
             },
             (args) => ({
               path: args.path.split("/").at(-1),

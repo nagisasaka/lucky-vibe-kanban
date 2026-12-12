@@ -237,7 +237,7 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
         sqlx::query("INSERT INTO sessions(id,workspace_id) VALUES(?,?)").bind(session).bind(workspace).execute(pool).await?;
         super::runtime_write_tests::insert_run(pool,session,workspace,run).await;
         let turn=Uuid::new_v4();
-        sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(?,?,?,'initial','{}')").bind(turn).bind(run).bind(Uuid::new_v4()).execute(pool).await?;
+        sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent) VALUES(?,?,?,'initial')").bind(turn).bind(run).bind(Uuid::new_v4()).execute(pool).await?;
         sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope,status) VALUES(?,?,?,?,?,1,'launch','stdio_rpc',1,1,'{}','{}','running')").bind(attempt).bind(run).bind(turn).bind(Uuid::new_v4()).bind(attempt.to_string()).execute(pool).await?;
         sqlx::query("INSERT INTO agent_run_state(agent_run_id,state_schema_version,reducer_version,last_run_attempt_number,last_event_sequence,state_json,last_run_attempt_id) VALUES(?,1,1,1,1,'{}',?)").bind(run).bind(attempt).execute(pool).await?;
         let app = access.layer(configured_router(deployment.clone(),access.clone())?.merge(Router::new().nest("/api", Router::new()

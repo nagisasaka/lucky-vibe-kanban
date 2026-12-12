@@ -21,7 +21,7 @@ function Composer() {
     profiles: {
       CODEX: {
         DEFAULT: {
-          CODEX: { append_prompt: null, plan: false, execution_mode: "code" },
+          CODEX: { append_prompt: null, execution_mode: "code" },
         },
       },
       CLAUDE_CODE: {

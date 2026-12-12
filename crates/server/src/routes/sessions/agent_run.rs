@@ -101,6 +101,9 @@ pub(super) async fn validate_session_executor(
 pub(super) fn direct_provider(
     executor_config: &ExecutorConfig,
 ) -> Result<DirectProvider, ApiError> {
+    executor_config
+        .validate_permission_policy()
+        .map_err(|message| ApiError::BadRequest(message.into()))?;
     DirectProvider::from_base_agent(executor_config.executor).ok_or_else(|| {
         ApiError::BadRequest(format!(
             "{} is not a V1 direct Agent Runtime provider",
@@ -620,6 +623,18 @@ mod tests {
         native_adoption_profile_context, native_adoption_profile_fingerprint,
         native_adoption_reference, validate_native_resume_identity,
     };
+
+    #[test]
+    fn plan_permission_is_not_a_codex_execution_mode() {
+        let mut config = ExecutorConfig::new(BaseCodingAgent::Codex);
+        config.permission_policy = Some(executors::model_selector::PermissionPolicy::Plan);
+        assert!(direct_provider(&config).is_err());
+        config.executor = BaseCodingAgent::ClaudeCode;
+        assert_eq!(
+            direct_provider(&config).unwrap(),
+            DirectProvider::ClaudeCode
+        );
+    }
 
     async fn active_run_test_pool() -> sqlx::SqlitePool {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()

@@ -294,6 +294,9 @@ pub(crate) async fn validate_initial_config(
     config: &ExecutorConfig,
     workdir: &std::path::Path,
 ) -> Result<(), ApiError> {
+    config
+        .validate_permission_policy()
+        .map_err(|message| ApiError::BadRequest(message.into()))?;
     if config.model_id.is_none() && config.reasoning_id.is_none() {
         return Ok(());
     }

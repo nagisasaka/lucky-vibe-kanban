@@ -122,15 +122,15 @@ async fn isolated_startup() {
             schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope,created_at,updated_at)
             SELECT randomblob(16),id,workspace_id,randomblob(16),lower(hex(randomblob(16))),randomblob(16),1,1,'fixture','codex',
             'isolated_worktree','/fixture','audit_failed','{}','2026-10-26','2026-10-26' FROM sessions CROSS JOIN (SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3);
-        INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message)
-            SELECT randomblob(16),id,randomblob(16),'initial','fixture' FROM agent_runs;
+        INSERT INTO agent_turns(id,agent_run_id,request_id,intent)
+            SELECT randomblob(16),id,randomblob(16),'initial' FROM agent_runs;
         INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,
             transport,schema_version,payload_version,capability_snapshot,request_envelope,status)
             SELECT randomblob(16),agent_run_id,id,randomblob(16),lower(hex(randomblob(16))),1,'launch','stdio_cli',1,1,'{}','{}','audit_failed' FROM agent_turns;
         INSERT INTO agent_process_registry(id,run_attempt_id,registry_status,created_at,updated_at)
             SELECT randomblob(16),id,'reserved','2026-10-26','2026-10-26' FROM agent_run_attempts;
     "#).execute(&db.pool).await.unwrap();
-    let reserved: i64 = sqlx::query_scalar("SELECT count(*) FROM agent_process_registry WHERE registry_status='reserved' AND host_pid IS NULL AND lease_owner IS NULL")
+    let reserved: i64 = sqlx::query_scalar("SELECT count(*) FROM agent_process_registry WHERE registry_status='reserved' AND host_pid IS NULL")
         .fetch_one(&db.pool).await.unwrap();
     assert_eq!(reserved, 3);
     assert!(

@@ -32,7 +32,7 @@ pub(super) struct FixtureRuntime {
 impl FixtureRuntime {
     async fn record(&self, run: Uuid, command: Uuid, payload: Value) -> Result<(), ApiError> {
         sqlx::query("INSERT INTO agent_run_commands(command_id,agent_run_id,idempotency_key,command_schema_version,command_envelope,delivery_status) VALUES(?,?,?,1,?,'delivered')")
-            .bind(command).bind(run).bind(command.to_string()).bind(json!({"command":payload}).to_string()).execute(&self.pool).await?;
+            .bind(command).bind(run).bind(command.to_string()).bind(json!({"command_id":command,"command":payload}).to_string()).execute(&self.pool).await?;
         self.calls
             .lock()
             .await
@@ -336,7 +336,15 @@ async fn settle(remote: &Remote, principal: &Principal, target: &Target, args: &
 pub(super) async fn emit_questions(pool: &SqlitePool, target: &Target) -> String {
     let turn = Uuid::new_v4();
     let attempt = Uuid::new_v4();
-    sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(?,?,?,'initial','{}')").bind(turn).bind(target.agent_run_id).bind(Uuid::new_v4()).execute(pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO agent_turns(id,agent_run_id,request_id,intent) VALUES(?,?,?,'initial')",
+    )
+    .bind(turn)
+    .bind(target.agent_run_id)
+    .bind(Uuid::new_v4())
+    .execute(pool)
+    .await
+    .unwrap();
     sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope,status) VALUES(?,?,?,?,?,1,'launch','stdio_rpc',1,1,'{}','{}','running')").bind(attempt).bind(target.agent_run_id).bind(turn).bind(Uuid::new_v4()).bind(attempt.to_string()).execute(pool).await.unwrap();
     sqlx::query("INSERT INTO agent_run_state(agent_run_id,state_schema_version,reducer_version,last_run_attempt_number,last_event_sequence,state_json) VALUES(?,1,1,1,3,'{}')").bind(target.agent_run_id).execute(pool).await.unwrap();
     let payloads = [

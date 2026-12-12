@@ -3174,9 +3174,6 @@
           "developer_instructions": {
             "title": "開発者の指示"
           },
-          "plan": {
-            "title": "計画モード"
-          },
           "execution_mode": {
             "description": "対話的なコーディング要求の実行方法です。\n\n権限ポリシーとは独立しています。計画と長時間のGoal実行は作業の進め方を定め、権限ポリシーは確認なしで許可する操作を定めます。",
             "title": "実行モード",
@@ -3652,9 +3649,7 @@
           "viewApproval": "表示",
           "clearReviewComments": "レビューコメントをクリア",
           "edit": "メッセージを編集",
-          "scrollToPreviousMessage": "前のメッセージへ移動",
-          "reset": "リセット",
-          "resetTooltip": "この時点にリセット"
+          "scrollToPreviousMessage": "前のメッセージへ移動"
         },
         "approval": {
           "conflictWarning": "競合するファイルは手動で解決する必要があります",

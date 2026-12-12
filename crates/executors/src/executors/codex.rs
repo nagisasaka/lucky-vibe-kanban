@@ -32,7 +32,6 @@ pub mod agent_scope;
 mod goal_lifecycle;
 
 pub mod jsonrpc;
-pub mod normalize_logs;
 pub mod review;
 pub mod slash_commands;
 use std::{
@@ -107,12 +106,11 @@ use serde_json::Value;
 use strum_macros::AsRefStr;
 use tokio::process::Command;
 use ts_rs::TS;
-use workspace_utils::{command_ext::GroupSpawnNoWindowExt, msg_store::MsgStore};
+use workspace_utils::command_ext::GroupSpawnNoWindowExt;
 
 use self::{
     client::{AppServerClient, LogWriter},
     jsonrpc::{ExitSignalSender, JsonRpcPeer},
-    normalize_logs::{Error, normalize_logs},
 };
 
 pub mod command_adapter;
@@ -131,6 +129,25 @@ use crate::{
     profile::{ExecutionMode, ExecutorConfig},
     stdout_dup::create_stdout_pipe_writer,
 };
+
+#[derive(Serialize)]
+enum Error {
+    LaunchError { error: String },
+    AuthRequired { error: String },
+}
+
+impl Error {
+    fn launch_error(error: String) -> Self {
+        Self::LaunchError { error }
+    }
+    fn auth_required(error: String) -> Self {
+        Self::AuthRequired { error }
+    }
+
+    fn raw(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+}
 
 #[derive(Debug)]
 struct DeferredCodexControl {
@@ -317,8 +334,6 @@ pub struct Codex {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub developer_instructions: Option<String>,
     #[serde(default)]
-    pub plan: bool,
-    #[serde(default)]
     pub execution_mode: ExecutionMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal_token_budget: Option<u32>,
@@ -396,14 +411,6 @@ impl StandardCodingAgentExecutor for Codex {
         .await
     }
 
-    fn normalize_logs(
-        &self,
-        msg_store: Arc<MsgStore>,
-        worktree_path: &Path,
-    ) -> Vec<tokio::task::JoinHandle<()>> {
-        normalize_logs(msg_store, worktree_path)
-    }
-
     fn default_mcp_config_path(&self) -> Option<PathBuf> {
         codex_home().map(|home| home.join("config.toml"))
     }
@@ -448,13 +455,7 @@ impl StandardCodingAgentExecutor for Codex {
                 .as_ref()
                 .map(|e| e.as_str().to_string()),
             permission_policy,
-            execution_mode: Some(
-                if self.plan && self.execution_mode != ExecutionMode::Review {
-                    ExecutionMode::Plan
-                } else {
-                    self.execution_mode
-                },
-            ),
+            execution_mode: Some(self.execution_mode),
             goal_token_budget: self.goal_token_budget,
             goal_max_concurrent_agents: self.goal_max_concurrent_agents,
         }
@@ -475,7 +476,6 @@ impl StandardCodingAgentExecutor for Codex {
                     PermissionPolicy::Auto,
                     PermissionPolicy::OnRequest,
                     PermissionPolicy::Supervised,
-                    PermissionPolicy::Plan,
                 ],
                 ..Default::default()
             },
@@ -589,14 +589,6 @@ impl StandardCodingAgentExecutor for Codex {
 }
 
 impl Codex {
-    pub(crate) fn effective_execution_mode(&self) -> ExecutionMode {
-        if self.plan && self.execution_mode == ExecutionMode::Code {
-            ExecutionMode::Plan
-        } else {
-            self.execution_mode
-        }
-    }
-
     pub(crate) fn prepare_execution_prompt(&self, prompt: &str) -> String {
         crate::goal::compose_prompt(
             prompt,
@@ -626,13 +618,7 @@ impl Codex {
         Self::DIRECT_PROVIDER.decode_native_frame(frame)
     }
 
-    pub fn direct_mapper() -> super::provider_adapter::DirectProviderMapper {
-        Self::DIRECT_PROVIDER.mapper()
-    }
-
     pub(crate) fn apply_direct_overrides(&mut self, executor_config: &ExecutorConfig) {
-        // Preserve legacy Plan presets before applying independent permissions.
-        self.execution_mode = self.effective_execution_mode();
         if let Some(model_id) = &executor_config.model_id {
             if self.model.as_ref() != Some(model_id) && executor_config.reasoning_id.is_none() {
                 self.model_reasoning_effort = None;
@@ -648,27 +634,19 @@ impl Codex {
             match permission_policy {
                 crate::model_selector::PermissionPolicy::Auto => {
                     self.ask_for_approval = Some(AskForApproval::Never);
-                    self.plan = false;
                 }
                 crate::model_selector::PermissionPolicy::Supervised => {
                     self.ask_for_approval = Some(AskForApproval::UnlessTrusted);
-                    self.plan = false;
                 }
                 crate::model_selector::PermissionPolicy::OnRequest => {
                     self.ask_for_approval = Some(AskForApproval::OnRequest);
-                    self.plan = false;
                 }
-                crate::model_selector::PermissionPolicy::Plan => {
-                    self.plan = true;
-                    if executor_config.execution_mode.is_none() {
-                        self.execution_mode = ExecutionMode::Plan;
-                    }
-                }
+                // Rejected by validate_permission_policy before launch.
+                crate::model_selector::PermissionPolicy::Plan => {}
             }
         }
         if let Some(execution_mode) = executor_config.execution_mode {
             self.execution_mode = execution_mode;
-            self.plan = execution_mode == ExecutionMode::Plan;
         }
         self.goal_token_budget = executor_config.goal_token_budget;
         self.goal_max_concurrent_agents = executor_config.goal_max_concurrent_agents;
@@ -1073,7 +1051,7 @@ impl Codex {
         let mut params = self.build_thread_start_params(cwd);
         // A loaded thread may already own an active Goal. Keep it saved, but
         // prevent its native runtime from creating turns during other modes.
-        if self.effective_execution_mode() != ExecutionMode::Goal {
+        if self.execution_mode != ExecutionMode::Goal {
             params
                 .config
                 .get_or_insert_with(HashMap::new)
@@ -1232,9 +1210,7 @@ impl Codex {
                     .iter()
                     .cloned()
                     .chain(std::iter::once(
-                        crate::instruction_delivery::mode_instructions(
-                            self.effective_execution_mode(),
-                        ),
+                        crate::instruction_delivery::mode_instructions(self.execution_mode),
                     ))
                     .collect::<Vec<_>>()
                     .join("\n\n"),
@@ -1306,7 +1282,7 @@ impl Codex {
             self.developer_instructions.as_deref().unwrap_or(""),
             self.base_instructions.as_deref().unwrap_or(""),
         );
-        env.resume_instructions_for_mode(&profile_contract, self.effective_execution_mode())
+        env.resume_instructions_for_mode(&profile_contract, self.execution_mode)
             .map(|mut context| {
                 context.allow_reduction = self.cmd.base_command_override.is_none()
                     && self
@@ -1347,7 +1323,7 @@ impl Codex {
     ) -> Result<SpawnedChild, ExecutorError> {
         let extra_roots = crate::repo_skills::codex_roots(&env.repository_roots());
         let mut params = self.build_thread_start_params_with_resources(current_dir, env);
-        let mode = self.effective_execution_mode();
+        let mode = self.execution_mode;
         let mut resume_instructions = self.resume_instruction_context(env);
         if mode == ExecutionMode::Goal
             && let CodexSessionAction::Chat {
@@ -1527,7 +1503,7 @@ impl Codex {
         let cancel = tokio_util::sync::CancellationToken::new();
 
         let auto_approve = self.auto_approve_tool_requests();
-        let execution_mode = self.effective_execution_mode();
+        let execution_mode = self.execution_mode;
         let goal_token_budget = self.goal_token_budget.map(i64::from);
         let reasoning_effort = self
             .model_reasoning_effort
@@ -2480,21 +2456,21 @@ mod tests {
     }
 
     #[test]
-    fn legacy_plan_preset_survives_independent_permission_overrides() {
+    fn plan_mode_survives_independent_permission_overrides() {
         for policy in [
             crate::model_selector::PermissionPolicy::Auto,
             crate::model_selector::PermissionPolicy::Supervised,
         ] {
             let mut executor = test_executor();
-            executor.plan = true;
+            executor.execution_mode = ExecutionMode::Plan;
             let mut config = ExecutorConfig::new(BaseCodingAgent::Codex);
             config.permission_policy = Some(policy);
             executor.apply_direct_overrides(&config);
-            assert_eq!(executor.effective_execution_mode(), ExecutionMode::Plan);
-            // An explicit mode selection still wins over the legacy preset.
+            assert_eq!(executor.execution_mode, ExecutionMode::Plan);
+            // An explicit mode selection still wins over the preset.
             config.execution_mode = Some(ExecutionMode::Code);
             executor.apply_direct_overrides(&config);
-            assert_eq!(executor.effective_execution_mode(), ExecutionMode::Code);
+            assert_eq!(executor.execution_mode, ExecutionMode::Code);
         }
     }
 
@@ -2516,12 +2492,11 @@ mod tests {
                 executor.developer_instructions = Some("Existing project instructions".into());
                 let code = executor.build_thread_start_params(Path::new("/workspace"));
                 let auto_approve = executor.auto_approve_tool_requests();
-                // Explicit Review overrides a legacy Plan preset without changing permissions.
-                executor.plan = true;
+                // Explicit Review overrides a Plan preset without changing permissions.
+                executor.execution_mode = ExecutionMode::Plan;
                 let mut config = ExecutorConfig::new(BaseCodingAgent::Codex);
                 config.execution_mode = Some(ExecutionMode::Review);
                 executor.apply_direct_overrides(&config);
-                assert!(!executor.plan);
                 assert_eq!(
                     executor.get_preset_options().execution_mode,
                     Some(ExecutionMode::Review)
@@ -2589,7 +2564,7 @@ mod tests {
 
         executor.apply_direct_overrides(&config);
 
-        assert_eq!(executor.effective_execution_mode(), ExecutionMode::Goal);
+        assert_eq!(executor.execution_mode, ExecutionMode::Goal);
         assert_eq!(executor.goal_token_budget, Some(50_000));
         let overrides = executor.build_config_overrides().unwrap();
         assert_eq!(overrides.get("agents.enabled"), Some(&json!(true)));

@@ -52,7 +52,7 @@ if mode in ['awaiting_input', 'awaiting_approval', 'succeeded']:
                idempotency_key=run, correlation_id=blob(run), schema_version=1, payload_version=1,
                runtime_profile_id='CODEX:default', provider_id='codex', workspace_mode='shared_workspace',
                workspace_path=instance, status=status, request_envelope=json.dumps(request), created_at=start))
-        insert('agent_turns', dict(id=blob(turn), agent_run_id=blob(run), request_id=blob(req), intent='initial', input_message=json.dumps(request['input'])))
+        insert('agent_turns', dict(id=blob(turn), agent_run_id=blob(run), request_id=blob(req), intent='initial'))
         capabilities = dict(schema_version=1, runtime_profile_id='CODEX:default', provider_id='codex',
                             adapter_version='fixture', resolved_at=start, capabilities=[])
         attempt_request = dict(request, request_id=uid(), idempotency_key=attempt, run_attempt_id=attempt,

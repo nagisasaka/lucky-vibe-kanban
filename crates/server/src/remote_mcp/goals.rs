@@ -4,7 +4,6 @@ use db::models::session::Session;
 use deployment::Deployment;
 use executors::{
     executors::BaseCodingAgent,
-    model_selector::PermissionPolicy,
     profile::{ExecutionMode, ExecutorConfig},
     runtime::{AgentGoalStatus, AgentRunPortCommand},
 };
@@ -200,10 +199,10 @@ fn resume_config(mut config: ExecutorConfig) -> Result<ExecutorConfig, ApiError>
             "Saved Goal resume requires Codex".into(),
         ));
     }
+    config
+        .validate_permission_policy()
+        .map_err(|message| ApiError::Conflict(message.into()))?;
     config.execution_mode = Some(ExecutionMode::Goal);
-    if config.permission_policy == Some(PermissionPolicy::Plan) {
-        config.permission_policy = Some(PermissionPolicy::Supervised);
-    }
     Ok(config)
 }
 

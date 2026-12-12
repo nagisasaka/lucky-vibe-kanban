@@ -33,10 +33,6 @@ import DisplayConversationEntry from './DisplayConversationEntry';
 import { WorkspaceTokenSummary } from './WorkspaceTokenSummary';
 import { ApprovalFormProvider } from '@/shared/hooks/ApprovalForm';
 import { useEntriesActions } from '../model/contexts/EntriesContext';
-import {
-  useResetProcess,
-  type UseResetProcessResult,
-} from '../model/hooks/useResetProcess';
 import type {
   AddEntryType,
   ConversationTimelineSource,
@@ -49,7 +45,6 @@ import {
   isAggregatedThinkingGroup,
 } from '@/shared/hooks/useConversationHistory/types';
 import { useConversationHistory } from '../model/hooks/useConversationHistory';
-import { useSetTokenUsageInfo } from '../model/contexts/EntriesContext';
 import type { WorkspaceWithSession } from '@/shared/types/attempt';
 import type { RepoWithTargetBranch } from 'shared/types';
 import { ChatRunFooter } from '@vibe/ui/components/ChatRunFooter';
@@ -80,7 +75,6 @@ const STREAMING_UNVIRTUALIZED_BUFFER_ROWS = 24;
 function renderRowContent(
   entry: DisplayEntry,
   attempt: WorkspaceWithSession,
-  resetAction: UseResetProcessResult,
   repos: RepoWithTargetBranch[]
 ): React.ReactNode {
   if ('runTiming' in entry && entry.runTiming) {
@@ -101,7 +95,6 @@ function renderRowContent(
         entry={null}
         executionProcessId={entry.executionProcessId}
         workspaceWithSession={attempt}
-        resetAction={resetAction}
         repos={repos}
       />
     );
@@ -118,7 +111,6 @@ function renderRowContent(
         entry={null}
         executionProcessId={entry.executionProcessId}
         workspaceWithSession={attempt}
-        resetAction={resetAction}
         repos={repos}
       />
     );
@@ -135,7 +127,6 @@ function renderRowContent(
         entry={null}
         executionProcessId={entry.executionProcessId}
         workspaceWithSession={attempt}
-        resetAction={resetAction}
         repos={repos}
       />
     );
@@ -152,7 +143,6 @@ function renderRowContent(
         entry={null}
         executionProcessId={entry.executionProcessId}
         workspaceWithSession={attempt}
-        resetAction={resetAction}
         repos={repos}
       />
     );
@@ -186,7 +176,6 @@ function renderRowContent(
         instructionRecordMissing={entry.instructionRecordMissing}
         toolOutput={entry.toolOutput}
         workspaceWithSession={attempt}
-        resetAction={resetAction}
         repos={repos}
       />
     );
@@ -218,7 +207,6 @@ const ScopedConversationList = forwardRef<
     sessionScopeId ?? attempt.session?.id
   );
   const latestSourceRef = useRef<ConversationTimelineSource | null>(null);
-  const resetAction = useResetProcess(attempt.id, attempt.session?.id);
   const conversationScopeKey = `${attempt.id}:${sessionScopeId ?? attempt.session?.id ?? 'new'}`;
   const [filteredEntries, setFilteredEntries] = useState<DisplayEntry[]>([]);
   const [dataVersion, setDataVersion] = useState(0);
@@ -240,7 +228,6 @@ const ScopedConversationList = forwardRef<
     if (following) historyAnchorRef.current = null;
   }, []);
   const { setEntries, reset } = useEntriesActions();
-  const setTokenUsageInfo = useSetTokenUsageInfo();
   const scriptOutputCacheRef = useRef<
     Map<string, { count: number; output: string }>
   >(new Map());
@@ -433,7 +420,6 @@ const ScopedConversationList = forwardRef<
     setHasSetupScriptRun(derivedEntries.hasSetupScriptRun);
     setHasCleanupScriptRun(derivedEntries.hasCleanupScriptRun);
     setHasRunningProcess(derivedEntries.hasRunningProcess);
-    setTokenUsageInfo(derivedEntries.latestTokenUsageInfo);
 
     const derivedTimeline = deriveConversationTimeline(
       appendPendingMessages(
@@ -1199,7 +1185,7 @@ const ScopedConversationList = forwardRef<
                         transform: `translateY(${virtualItem.start}px)`,
                       }}
                     >
-                      {renderRowContent(row.entry, attempt, resetAction, repos)}
+                      {renderRowContent(row.entry, attempt, repos)}
                     </div>
                   );
                 })}
@@ -1214,7 +1200,7 @@ const ScopedConversationList = forwardRef<
                   data-row-index={rowIndex}
                   data-semantic-key={row.semanticKey}
                 >
-                  {renderRowContent(row.entry, attempt, resetAction, repos)}
+                  {renderRowContent(row.entry, attempt, repos)}
                 </div>
               );
             })}

@@ -1,12 +1,11 @@
 use std::{
     collections::HashMap,
     fs,
-    str::FromStr,
     sync::{LazyLock, RwLock},
 };
 
 use convert_case::{Case, Casing};
-use serde::{Deserialize, Deserializer, Serialize, de::Error as DeError};
+use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 use ts_rs::TS;
 
@@ -152,24 +151,10 @@ const DEFAULT_PROFILES_JSON: &str = include_str!("../default_profiles.json");
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS, Hash, Eq)]
 pub struct ExecutorProfileId {
     /// The executor type (e.g., "CLAUDE_CODE", "CODEX")
-    #[serde(alias = "profile", deserialize_with = "de_base_coding_agent_kebab")]
-    // Backwards compatibility with ProfileVariantIds, esp stored in DB under ExecutorAction
     pub executor: BaseCodingAgent,
     /// Optional variant name (e.g., "PLAN", "ROUTER")
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variant: Option<String>,
-}
-
-// Convert legacy profile/executor names from kebab-case to SCREAMING_SNAKE_CASE, can be deleted 14 days from 3/9/25
-fn de_base_coding_agent_kebab<'de, D>(de: D) -> Result<BaseCodingAgent, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let raw = String::deserialize(de)?;
-    // kebab-case -> SCREAMING_SNAKE_CASE
-    let norm = raw.replace('-', "_").to_ascii_uppercase();
-    BaseCodingAgent::from_str(&norm)
-        .map_err(|_| D::Error::custom(format!("unknown executor '{raw}' (normalized to '{norm}')")))
 }
 
 impl ExecutorProfileId {
@@ -214,7 +199,6 @@ impl std::fmt::Display for ExecutorProfileId {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
 pub struct ExecutorConfig {
     /// The executor type (e.g., CLAUDE_CODE, CODEX)
-    #[serde(alias = "profile", deserialize_with = "de_base_coding_agent_kebab")]
     pub executor: BaseCodingAgent,
     /// Optional variant/preset name (e.g., "PLAN", "ROUTER")
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -231,8 +215,7 @@ pub struct ExecutorConfig {
     /// Permission policy override
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_policy: Option<PermissionPolicy>,
-    /// Execution mode. Missing values preserve the historic Code behavior,
-    /// except that a legacy PLAN permission is interpreted as Plan by Codex.
+    /// Run mode override, independent of the permission policy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_mode: Option<ExecutionMode>,
     /// Optional native Codex Goal token budget. Must be positive when set.
@@ -258,6 +241,15 @@ impl ExecutorConfig {
             goal_token_budget: None,
             goal_max_concurrent_agents: None,
         }
+    }
+
+    pub fn validate_permission_policy(&self) -> Result<(), &'static str> {
+        if self.executor == BaseCodingAgent::Codex
+            && self.permission_policy == Some(PermissionPolicy::Plan)
+        {
+            return Err("Use execution_mode to select PLAN for Codex");
+        }
+        Ok(())
     }
 
     /// Extract the profile identity portion for profile lookup
@@ -706,10 +698,28 @@ impl ExecutorConfigs {
 }
 
 #[cfg(test)]
-mod next_run_override_tests {
+mod tests {
     use serde_json::json;
 
-    use super::NextRunOverrides;
+    use super::{ExecutorConfig, ExecutorProfileId, NextRunOverrides};
+
+    #[test]
+    fn executor_identity_requires_the_current_field_and_spelling() {
+        for value in [
+            json!({"profile": "CODEX"}),
+            json!({"executor": "codex"}),
+            json!({"executor": "claude-code"}),
+        ] {
+            assert!(serde_json::from_value::<ExecutorProfileId>(value.clone()).is_err());
+            assert!(serde_json::from_value::<ExecutorConfig>(value).is_err());
+        }
+        for name in ["CLAUDE_CODE", "CODEX"] {
+            let value = json!({"executor": name, "variant": "DEFAULT"});
+            let profile: ExecutorProfileId = serde_json::from_value(value.clone()).unwrap();
+            let config: ExecutorConfig = serde_json::from_value(value).unwrap();
+            assert_eq!(config.profile_id(), profile);
+        }
+    }
 
     #[test]
     fn omitted_values_preserve_and_null_clears() {

@@ -35,7 +35,6 @@ import { useMessageEditContext } from '../model/contexts/MessageEditContext';
 import {
   useCanonicalAgentSession,
   useEntries,
-  useTokenUsage,
 } from '../model/contexts/EntriesContext';
 import { useSessionExecutorConfig } from '@/shared/hooks/useSessionExecutorConfig';
 import { useReviewOptional } from '@/shared/hooks/useReview';
@@ -112,6 +111,7 @@ import { isChatBlockingScriptActive } from '@/shared/lib/executionProcessRuntime
 import {
   deriveCanonicalAgentRunActionPolicy,
   findNotifiedPendingControl,
+  latestTokenUsage,
 } from '@/features/agent-runtime';
 import { canonicalAgentControls } from '../model/canonicalAgentControls';
 import { GoalProgressCard } from './GoalProgressCard';
@@ -311,8 +311,8 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
 
   // Get entries early to extract pending approval for scratch key
   const { entries } = useEntries();
-  const tokenUsageInfo = useTokenUsage();
   const { timeline: canonicalTimeline } = useCanonicalAgentSession();
+  const tokenUsageInfo = latestTokenUsage(canonicalTimeline);
   const { data: pendingAsyncQuestions } = useQuery({
     queryKey: ['agent-questions', sessionId],
     queryFn: () => agentRunsApi.pendingQuestions(sessionId!),

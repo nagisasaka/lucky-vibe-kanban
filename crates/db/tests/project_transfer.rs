@@ -558,8 +558,26 @@ async fn record_run(
         .execute(pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'fixture','fixture','shared_workspace','/old/unavailable',?,'{\"auth\":\"fixture-auth-excluded\"}')").bind(r).bind(s).bind(w).bind(Uuid::new_v4()).bind(r.to_string()).bind(Uuid::new_v4()).bind(status).execute(pool).await.unwrap();
-    sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(?,?,?,'initial','fixture-injected-input-excluded')").bind(t).bind(r).bind(Uuid::new_v4()).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'fixture','fixture','shared_workspace','/old/unavailable',?,'{\"auth\":\"fixture-auth-excluded\",\"input\":{\"content\":\"fixture-injected-input-excluded\"}}')").bind(r).bind(s).bind(w).bind(Uuid::new_v4()).bind(r.to_string()).bind(Uuid::new_v4()).bind(status).execute(pool).await.unwrap();
+    // The workflow retirement test seeds a database before the runtime cutover.
+    let before_cutover: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('agent_turns') WHERE name='input_message')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::query(if before_cutover {
+        "INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message)
+         SELECT ?,id,?,'initial',json_extract(request_envelope,'$.input') FROM agent_runs WHERE id=?"
+    } else {
+        "INSERT INTO agent_turns(id,request_id,intent,agent_run_id) VALUES(?,?,'initial',?)"
+    })
+    .bind(t)
+    .bind(Uuid::new_v4())
+    .bind(r)
+    .execute(pool)
+    .await
+    .unwrap();
     sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope) VALUES(?,?,?,?,?,1,'launch','in_process',1,1,'{}','{}')").bind(a).bind(r).bind(t).bind(Uuid::new_v4()).bind(a.to_string()).execute(pool).await.unwrap();
     sqlx::query("UPDATE agent_run_attempts SET status=? WHERE id=?")
         .bind(status)

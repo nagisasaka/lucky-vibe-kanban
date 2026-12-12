@@ -45,7 +45,7 @@ async fn attempt(pool: &SqlitePool, workspace: Uuid) -> (Uuid, AgentRunTerminalE
         "INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,
            schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,request_envelope)
          VALUES (?,?,?,randomblob(16),hex(randomblob(16)),randomblob(16),1,1,
-           'fixture','fixture','shared_workspace','/fixture','{}')",
+           'fixture','fixture','shared_workspace','/fixture',json_object('input',json('{}')))",
     )
     .bind(run)
     .bind(session)
@@ -53,10 +53,20 @@ async fn attempt(pool: &SqlitePool, workspace: Uuid) -> (Uuid, AgentRunTerminalE
     .execute(pool)
     .await
     .unwrap();
-    sqlx::query(
-        "INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message)
-         VALUES (?,?,randomblob(16),'initial','{}')",
+    // Upgrade fixtures use the schema from before diff tracking was introduced.
+    let before_cutover: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('agent_turns') WHERE name='input_message')",
     )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::query(if before_cutover {
+        "INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message)
+         VALUES (?,?,randomblob(16),'initial','{}')"
+    } else {
+        "INSERT INTO agent_turns(id,agent_run_id,request_id,intent)
+         VALUES (?,?,randomblob(16),'initial')"
+    })
     .bind(turn)
     .bind(run)
     .execute(pool)
@@ -479,6 +489,14 @@ async fn workspace_diff_stats_upgrade_adopts_started_attempts_with_unsettled_sta
         let ws = workspace(&pool, temp.path()).await;
         let (id, _) = attempt(&pool, ws).await;
         if registry_status != "reserved" {
+            sqlx::query(
+                "UPDATE agent_process_registry SET host_protocol_version=? WHERE run_attempt_id=?",
+            )
+            .bind(crate::process_host::HOST_PROTOCOL_VERSION)
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
             start(&pool, id, (index + 1) as u32).await;
         }
         match registry_status {

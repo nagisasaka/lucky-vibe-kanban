@@ -67,7 +67,6 @@ export function useAgentProviderPolicy(
           executor,
           readiness: AgentProviderReadiness.UNKNOWN,
           capabilities: [],
-          legacy: false,
           disabled: false,
           diagnostics: [
             {

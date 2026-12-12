@@ -23,7 +23,6 @@ export type RowFamily =
   | 'error_message'
   | 'loading'
   | 'next_action'
-  | 'token_usage_info'
   | 'user_feedback'
   | 'user_answered_questions'
   // Tool-use sub-variants (dispatched by action_type.action)
@@ -135,8 +134,6 @@ export function classifyRowFamily(entry: DisplayEntry): RowFamily {
       return 'loading';
     case 'next_action':
       return 'next_action';
-    case 'token_usage_info':
-      return 'token_usage_info';
     case 'user_feedback':
       return 'user_feedback';
     case 'user_answered_questions':
@@ -263,7 +260,6 @@ export function estimationHintForFamily(family: RowFamily): SizeEstimationHint {
     // Compact: single-line or minimal-height rows
     case 'tool_summary':
     case 'loading':
-    case 'token_usage_info':
     case 'todo':
       return 'compact';
 

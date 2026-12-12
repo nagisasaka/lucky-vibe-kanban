@@ -214,8 +214,8 @@ pub(crate) async fn validate_queued_follow_up_profile(
     executor_config: &ExecutorConfig,
     selected_skills: Option<&Vec<SelectedSkill>>,
 ) -> Result<(), ApiError> {
-    agent_run::validate_session_executor(pool, session, executor_config).await?;
     let provider = agent_run::direct_provider(executor_config)?;
+    agent_run::validate_session_executor(pool, session, executor_config).await?;
     let runtime_profile_id = executor_config.profile_id().cache_key();
     agent_run::validate_session_provider_binding(
         pool,
@@ -423,13 +423,13 @@ async fn prepare_coding_agent_execution_for_session(
         ));
     }
 
+    let provider = agent_run::direct_provider(&executor_config)?;
     let workspace_path = deployment
         .container()
         .ensure_container_exists(&workspace)
         .await?;
 
     agent_run::validate_session_executor(pool, &session, &executor_config).await?;
-    let provider = agent_run::direct_provider(&executor_config)?;
     let runtime_profile_id = executor_config.profile_id().cache_key();
     let resume_scope_path = resume_scope_path
         .as_deref()

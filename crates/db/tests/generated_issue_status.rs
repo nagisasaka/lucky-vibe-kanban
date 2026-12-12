@@ -106,7 +106,7 @@ impl Fixture {
                 .bind(serde_json::to_string(&db::models::integration::IntegrationPayload { card_id: Some(f.issue), ..Default::default() }).unwrap()).execute(&f.pool).await.unwrap();
         } else if kind == "openwiki_sync" {
             if historical {
-                sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','running','{}')")
+                sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','running','{\"input\":{}}')")
                     .bind(f.run).bind(f.session).bind(f.workspace).bind(Uuid::new_v4()).bind(f.run.to_string())
                     .bind(f.run).execute(&f.pool).await.unwrap();
             } else {

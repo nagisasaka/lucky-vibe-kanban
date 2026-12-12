@@ -3,7 +3,11 @@ import {
   type AgentRunSummary,
   type RunState,
 } from 'shared/types';
-import type { CanonicalAgentTimeline } from './canonicalAgentTimeline';
+import type { ContextUsageInfo } from '@vibe/ui/components/ContextUsageGauge';
+import {
+  newestRunState,
+  type CanonicalAgentTimeline,
+} from './canonicalAgentTimeline';
 
 export interface CanonicalAgentSessionRun {
   readonly summary: AgentRunSummary;
@@ -94,5 +98,36 @@ export function buildCanonicalAgentSessionTimeline(
         (run.timeline?.state ?? run.summary.state).projection_status !==
         'current'
     ),
+  };
+}
+
+/** The latest attempt owns the gauge, including while its history is loading. */
+export function latestTokenUsage(
+  timeline: CanonicalAgentSessionTimeline | null
+): ContextUsageInfo | null {
+  const run = timeline?.latestRun;
+  const snapshot = run?.timeline?.usageSnapshot;
+  if (!run || !snapshot || snapshot.payload.type !== 'token_usage_snapshot')
+    return null;
+
+  const state = newestRunState(run.summary.state, run.timeline?.state ?? null);
+  if (
+    !state ||
+    snapshot.session_id !== run.summary.session_id ||
+    snapshot.agent_run_id !== run.summary.agent_run_id ||
+    snapshot.run_attempt_id !== state.last_run_attempt_id ||
+    snapshot.run_attempt_number !== state.last_run_attempt_number ||
+    (run.timeline?.events.at(-1)?.run_attempt_number ?? 0) >
+      snapshot.run_attempt_number
+  ) {
+    return null;
+  }
+
+  const data = snapshot.payload.data;
+  return {
+    total_tokens: Number(data.context_tokens ?? 0),
+    model_context_window:
+      data.context_tokens == null ? 0 : Number(data.model_context_window ?? 0),
+    cumulative_tokens: Number(data.input_tokens) + Number(data.output_tokens),
   };
 }

@@ -6,16 +6,12 @@ use std::{
 
 use base64::Engine;
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{
-    AGENT_EVENT_PAYLOAD_VERSION, AGENT_EVENT_SCHEMA_VERSION, AgentEventEnvelope, AgentEventPayload,
-    AgentRunStatus, CanonicalMessage, NativeAuditReference, ProjectionStatus,
-    RUN_STATE_REDUCER_VERSION, RUN_STATE_SCHEMA_VERSION, RunState,
-};
+use super::{CanonicalMessage, NativeAuditReference};
 
 pub const NATIVE_AUDIT_SCHEMA_VERSION: u16 = 1;
 pub use workspace_utils::native_audit::NATIVE_AUDIT_ROOT_RELATIVE;
@@ -419,7 +415,7 @@ pub enum NativeAuditError {
     PartialManifest,
     #[error("audit schema version {provided} is not supported (current {current})")]
     UnsupportedVersion { provided: u16, current: u16 },
-    #[error("audit replay mapper mismatch for {field}: expected {expected:?}, got {actual:?}")]
+    #[error("audit version mismatch for {field}: expected {expected:?}, got {actual:?}")]
     MapperMismatch {
         field: &'static str,
         expected: String,
@@ -429,8 +425,6 @@ pub enum NativeAuditError {
     MalformedFrame(u64),
     #[error("audit writer failed closed after a durable write error")]
     FailedClosed,
-    #[error("audit fixture {kind} does not match replay output")]
-    FixtureMismatch { kind: &'static str },
 }
 
 pub struct NativeAuditWriter {
@@ -445,9 +439,6 @@ pub struct NativeAuditWriter {
     failed: bool,
 }
 
-pub type NativeAuditStream = NativeAuditWriter;
-pub type NativeFrame = NativeAuditFrame;
-pub type AuditManifest = NativeAuditManifest;
 pub type NativeAuditReader = AuditBundle;
 
 impl NativeAuditWriter {
@@ -754,39 +745,8 @@ pub struct ProviderEvent {
     pub native_ref: NativeAuditReference,
 }
 
-pub type AgentEvent = AgentEventEnvelope;
-
-pub trait NativeAuditReplayMapper {
-    fn versions(&self) -> NativeAuditVersionSet;
-    fn decode(&self, frame: &NativeAuditFrame) -> Result<ProviderEvent, NativeAuditError>;
-    fn map(
-        &self,
-        event: &ProviderEvent,
-        manifest: &NativeAuditManifest,
-    ) -> Result<Vec<AgentEvent>, NativeAuditError>;
-}
-
-#[derive(Debug, Clone)]
-pub struct DefaultNativeAuditMapper {
-    versions: NativeAuditVersionSet,
-}
-
-impl DefaultNativeAuditMapper {
-    pub fn new(versions: NativeAuditVersionSet) -> Self {
-        Self { versions }
-    }
-
-    pub fn for_manifest(manifest: &NativeAuditManifest) -> Self {
-        Self::new(manifest.versions())
-    }
-}
-
-impl NativeAuditReplayMapper for DefaultNativeAuditMapper {
-    fn versions(&self) -> NativeAuditVersionSet {
-        self.versions.clone()
-    }
-
-    fn decode(&self, frame: &NativeAuditFrame) -> Result<ProviderEvent, NativeAuditError> {
+impl ProviderEvent {
+    pub(crate) fn decode(frame: &NativeAuditFrame) -> Result<Self, NativeAuditError> {
         let payload = frame.payload_bytes()?;
         let payload_json = if frame.content_type.contains("json") {
             serde_json::from_slice(&payload).ok()
@@ -809,47 +769,6 @@ impl NativeAuditReplayMapper for DefaultNativeAuditMapper {
             },
         })
     }
-
-    fn map(
-        &self,
-        event: &ProviderEvent,
-        manifest: &NativeAuditManifest,
-    ) -> Result<Vec<AgentEvent>, NativeAuditError> {
-        let payload = event.payload_json.clone().unwrap_or_else(|| {
-            Value::String(base64::engine::general_purpose::STANDARD.encode(&event.payload))
-        });
-        let event_id = deterministic_uuid(manifest.run_attempt_id, event.sequence);
-        Ok(vec![AgentEventEnvelope {
-            schema_version: AGENT_EVENT_SCHEMA_VERSION,
-            payload_version: AGENT_EVENT_PAYLOAD_VERSION,
-            event_id,
-            session_id: manifest.session_id,
-            agent_run_id: manifest.agent_run_id,
-            turn_id: manifest.turn_id,
-            run_attempt_id: manifest.run_attempt_id,
-            run_attempt_number: manifest.run_attempt_number,
-            sequence: event.sequence,
-            correlation_id: event.correlation_id,
-            timestamp: event.timestamp,
-            native_refs: vec![NativeAuditReference {
-                stream_id: manifest.run_attempt_id,
-                sequence: event.sequence,
-                checksum: Some(event.native_ref.checksum.clone().unwrap_or_default()),
-            }],
-            payload: AgentEventPayload::ProviderExtension {
-                provider_namespace: manifest.provider_id.clone(),
-                provider_event: event.channel.as_str().to_string(),
-                payload,
-            },
-        }])
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct AuditReplayResult {
-    pub provider_events: Vec<ProviderEvent>,
-    pub agent_events: Vec<AgentEvent>,
-    pub state: RunState,
 }
 
 pub struct AuditBundle {
@@ -972,15 +891,6 @@ impl AuditBundle {
             self.directory.join(NATIVE_AUDIT_FRAMES_FILE),
             destination.join(NATIVE_AUDIT_FRAMES_FILE),
         )?;
-        for name in [
-            "expected-provider-events.jsonl",
-            "expected-agent-events.jsonl",
-        ] {
-            let source = self.directory.join(name);
-            if source.exists() {
-                fs::copy(&source, destination.join(name))?;
-            }
-        }
         Ok(())
     }
 
@@ -990,94 +900,6 @@ impl AuditBundle {
     ) -> Result<(), NativeAuditError> {
         let actual = self.manifest.versions();
         compare_versions(expected, &actual)
-    }
-
-    pub fn replay<M: NativeAuditReplayMapper>(
-        &self,
-        mapper: &M,
-    ) -> Result<AuditReplayResult, NativeAuditError> {
-        self.validate_versions(&mapper.versions())?;
-        let mut provider_events = Vec::with_capacity(self.frames.len());
-        let mut agent_events = Vec::new();
-        for frame in &self.frames {
-            let mut provider_event = mapper.decode(frame)?;
-            provider_event.native_ref.stream_id = self.manifest.run_attempt_id;
-            let mapped = mapper.map(&provider_event, &self.manifest)?;
-            provider_events.push(provider_event);
-            agent_events.extend(mapped);
-        }
-        let mut state = RunState {
-            state_schema_version: RUN_STATE_SCHEMA_VERSION,
-            reducer_version: RUN_STATE_REDUCER_VERSION,
-            session_id: self.manifest.session_id,
-            agent_run_id: self.manifest.agent_run_id,
-            turn_id: self.manifest.turn_id,
-            status: AgentRunStatus::Pending,
-            projection_status: ProjectionStatus::Current,
-            last_run_attempt_id: None,
-            last_run_attempt_number: 0,
-            last_event_sequence: 0,
-            last_event_id: None,
-            provider_session: None,
-            terminal_output: None,
-            last_error: None,
-            goal: None,
-            unknown_event_count: 0,
-            updated_at: self.manifest.created_at,
-        };
-        for event in &agent_events {
-            super::reducer::reduce_agent_event(&mut state, event).map_err(|error| {
-                NativeAuditError::MalformedFrame(error.to_string().len() as u64)
-            })?;
-        }
-        Ok(AuditReplayResult {
-            provider_events,
-            agent_events,
-            state,
-        })
-    }
-
-    pub fn replay_default(&self) -> Result<AuditReplayResult, NativeAuditError> {
-        self.replay(&DefaultNativeAuditMapper::for_manifest(&self.manifest))
-    }
-
-    pub fn replay_fixture<M: NativeAuditReplayMapper>(
-        &self,
-        mapper: &M,
-    ) -> Result<AuditReplayResult, NativeAuditError> {
-        let result = self.replay(mapper)?;
-        if let Some(expected) =
-            self.read_expected::<ProviderEvent>("expected-provider-events.jsonl")?
-            && expected != result.provider_events
-        {
-            return Err(NativeAuditError::FixtureMismatch {
-                kind: "provider_events",
-            });
-        }
-        if let Some(expected) = self.read_expected::<AgentEvent>("expected-agent-events.jsonl")?
-            && expected != result.agent_events
-        {
-            return Err(NativeAuditError::FixtureMismatch {
-                kind: "agent_events",
-            });
-        }
-        Ok(result)
-    }
-
-    fn read_expected<T: DeserializeOwned>(
-        &self,
-        name: &str,
-    ) -> Result<Option<Vec<T>>, NativeAuditError> {
-        let path = self.directory.join(name);
-        if !path.exists() {
-            return Ok(None);
-        }
-        let content = fs::read_to_string(path)?;
-        let mut values = Vec::new();
-        for line in content.lines().filter(|line| !line.trim().is_empty()) {
-            values.push(serde_json::from_str(line)?);
-        }
-        Ok(Some(values))
     }
 }
 
@@ -1195,17 +1017,6 @@ fn sha256_hex(bytes: &[u8]) -> String {
 fn hex_digest(hasher: &Sha256) -> String {
     let digest = hasher.clone().finalize();
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn deterministic_uuid(run_attempt_id: Uuid, sequence: u64) -> Uuid {
-    let mut hasher = Sha256::new();
-    hasher.update(run_attempt_id.as_bytes());
-    hasher.update(sequence.to_be_bytes());
-    let mut bytes = [0u8; 16];
-    bytes.copy_from_slice(&hasher.finalize()[..16]);
-    bytes[6] = (bytes[6] & 0x0f) | 0x50;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    Uuid::from_bytes(bytes)
 }
 
 #[cfg(test)]
@@ -1360,7 +1171,7 @@ mod tests {
     }
 
     #[test]
-    fn writes_expected_layout_and_replays_deterministically() {
+    fn writes_expected_layout_and_preserves_frames_on_export() {
         let root = tempdir().unwrap();
         let metadata = metadata();
         let mut writer = NativeAuditWriter::create_in(root.path(), metadata.clone()).unwrap();
@@ -1390,11 +1201,20 @@ mod tests {
         assert!(directory.join("manifest.json").exists());
         assert!(directory.join("frames.jsonl").exists());
         let bundle = AuditBundle::read(&directory).unwrap();
-        let first = bundle.replay_default().unwrap();
-        let second = bundle.replay_default().unwrap();
-        assert_eq!(first.provider_events, second.provider_events);
-        assert_eq!(first.agent_events, second.agent_events);
-        assert_eq!(first.state, second.state);
+        let exported = tempdir().unwrap();
+        bundle.export_to(exported.path()).unwrap();
+        let copy = AuditBundle::read(exported.path()).unwrap();
+        assert_eq!(bundle.manifest(), copy.manifest());
+        assert_eq!(bundle.frames(), copy.frames());
+        for (frame, expected) in copy.frames().iter().zip([b"hello", b"world"]) {
+            let event = ProviderEvent::decode(frame).unwrap();
+            assert_eq!(event.payload.as_slice(), expected);
+            assert_eq!(event.native_ref.sequence, frame.sequence);
+            assert_eq!(
+                event.native_ref.checksum.as_ref(),
+                Some(&frame.payload_checksum)
+            );
+        }
     }
 
     #[test]
@@ -1449,7 +1269,7 @@ mod tests {
         let mut versions = manifest.versions();
         versions.mapper_version = "mapper-2".to_string();
         assert!(matches!(
-            bundle.replay(&DefaultNativeAuditMapper::new(versions)),
+            bundle.validate_versions(&versions),
             Err(NativeAuditError::MapperMismatch {
                 field: "mapper_version",
                 ..

@@ -77,7 +77,6 @@ pub struct AgentProviderPolicy {
     pub executor: BaseCodingAgent,
     pub readiness: AgentProviderReadiness,
     pub capabilities: Vec<AgentProviderCapability>,
-    pub legacy: bool,
     pub disabled: bool,
     #[serde(default)]
     pub diagnostics: Vec<AgentProviderDiagnostic>,
@@ -117,7 +116,6 @@ impl AgentProviderPolicy {
             executor,
             readiness,
             capabilities,
-            legacy: false,
             disabled: false,
             diagnostics: diagnostics_for_availability(executor, &availability),
         }

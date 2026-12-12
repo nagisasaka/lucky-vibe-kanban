@@ -83,7 +83,7 @@ async fn upgrade_removes_project_todos_and_receipts_but_preserves_other_data_aft
               payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,
               request_envelope,execution_mode)
              VALUES(x'06',x'05',x'04',x'07','run',x'08',1,1,'fixture','codex','shared_workspace',
-                    '/fixture','succeeded','{}','review');
+                    '/fixture','succeeded','{\"input\":{}}','review');
          INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message)
              VALUES(x'09',x'06',x'0a','review','{}');
          INSERT INTO project_todo_counters(project_id,last_number) VALUES(x'01',1);
@@ -150,7 +150,7 @@ async fn upgrade_removes_project_todos_and_receipts_but_preserves_other_data_aft
     assert_eq!(before_receipts.len(), 6);
 
     let linked_history = "SELECT p.name, i.simple_id, i.description, s.kind,
-                                r.status, r.execution_mode, t.input_message
+                                r.status, r.execution_mode, json_extract(r.request_envelope,'$.input')
                          FROM local_issues i
                          JOIN projects p ON p.id=i.project_id
                          JOIN local_project_statuses s ON s.id=i.status_id

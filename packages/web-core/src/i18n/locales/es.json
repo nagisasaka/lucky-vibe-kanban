@@ -1517,9 +1517,7 @@
           "viewApproval": "Ver",
           "clearReviewComments": "Limpiar comentarios de revisión",
           "edit": "Editar mensaje",
-          "scrollToPreviousMessage": "Go to previous message",
-          "reset": "Restablecer",
-          "resetTooltip": "Restablecer a este punto"
+          "scrollToPreviousMessage": "Go to previous message"
         },
         "approval": {
           "conflictWarning": "Los archivos en conflicto necesitan resolución manual",

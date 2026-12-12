@@ -9,7 +9,7 @@ mod reducer;
 
 pub use contracts::*;
 pub use error::{AgentRuntimeError, AgentRuntimeErrorKind};
-pub use event::{AgentRuntimeEvent, AgentRuntimeMessageRole, AgentRuntimeToolStatus};
+pub use event::{AgentRuntimeMessageRole, AgentRuntimeToolStatus};
 pub use launch_phase::AgentRuntimeLaunchPhase;
 pub use lifecycle::AgentRunLifecycle;
 pub use native_audit::*;

@@ -148,7 +148,6 @@ pub fn reduce_agent_event(
         | AgentEventPayload::ApprovalResolved { .. }
         | AgentEventPayload::InputRequested { .. }
         | AgentEventPayload::InputResolved { .. }
-        | AgentEventPayload::TokenUsage { .. }
         | AgentEventPayload::ProviderExtension { .. } => ReducerApply::Applied,
     };
 
@@ -285,8 +284,7 @@ mod tests {
             content: Some("child answer".into()),
         };
         let payload = AgentEventPayload::AgentActivity { activity };
-        let restored =
-            AgentEventPayload::upcast(1, serde_json::to_value(&payload).unwrap()).unwrap();
+        let restored = serde_json::from_value(serde_json::to_value(&payload).unwrap()).unwrap();
         assert_eq!(payload, restored);
         reduce_agent_event(&mut state, &event(&request, Uuid::new_v4(), 1, 1, restored)).unwrap();
         assert_eq!(state.status, AgentRunStatus::Pending);

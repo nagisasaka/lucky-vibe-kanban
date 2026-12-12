@@ -379,23 +379,19 @@ async fn goal_missing_degraded_archived_and_wrong_project_are_rejected() {
 
 #[test]
 fn goal_resume_keeps_saved_configuration_and_does_not_auto_approve() {
-    for permission in ["AUTO", "SUPERVISED", "PLAN"] {
+    for permission in ["AUTO", "SUPERVISED"] {
         let input = json!({"executor":"CODEX","execution_mode":"code","permission_policy":permission,"model_id":"saved-model","goal_token_budget":100});
         let config: ExecutorConfig = serde_json::from_value(input).unwrap();
         let original = config.clone();
         let resumed = resume_config(config).unwrap();
         assert_eq!(resumed.execution_mode, Some(ExecutionMode::Goal));
-        assert_eq!(
-            resumed.permission_policy,
-            Some(if permission == "PLAN" {
-                PermissionPolicy::Supervised
-            } else {
-                original.permission_policy.clone().unwrap()
-            })
-        );
+        assert_eq!(resumed.permission_policy, original.permission_policy);
         assert_eq!(resumed.model_id, original.model_id);
         assert_eq!(resumed.goal_token_budget, original.goal_token_budget);
     }
+    let plan =
+        serde_json::from_value(json!({"executor":"CODEX","permission_policy":"PLAN"})).unwrap();
+    assert!(resume_config(plan).is_err());
     let config: ExecutorConfig = serde_json::from_value(json!({"executor":"CLAUDE_CODE"})).unwrap();
     assert!(resume_config(config).is_err());
 }

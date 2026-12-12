@@ -29,7 +29,6 @@ import { useUserSystem } from '@/shared/hooks/useUserSystem';
 import { useTheme } from '@/shared/hooks/useTheme';
 import WYSIWYGEditor from '@/shared/components/WYSIWYGEditor';
 import { useMessageEditContext } from '../model/contexts/MessageEditContext';
-import type { UseResetProcessResult } from '../model/hooks/useResetProcess';
 import { useChangesViewActions } from '@/shared/hooks/useChangesView';
 import { useLogsPanelActions } from '@/shared/hooks/useLogsPanel';
 import {
@@ -99,7 +98,6 @@ type Props = {
   instructionRecordMissing?: boolean;
   toolOutput?: PatchTypeWithKey['toolOutput'];
   workspaceWithSession: WorkspaceWithSession;
-  resetAction: UseResetProcessResult;
   repos: RepoWithTargetBranch[];
   entry: NormalizedEntry | null;
   aggregatedGroup: AggregatedPatchGroup | null;
@@ -528,7 +526,6 @@ function DisplayConversationEntry(props: Props) {
     expansionKey,
     executionProcessId,
     workspaceWithSession,
-    resetAction,
   } = props;
   const executionProcess = executionProcessId
     ? (executionProcessesByIdVisible[executionProcessId] ??
@@ -656,7 +653,6 @@ function DisplayConversationEntry(props: Props) {
             executorCanFork={
               executorCanFork && workspaceWithSession?.usage === 'interactive'
             }
-            resetAction={resetAction}
           />
           {props.instructionRecordMissing && (
             <LvkInstructionsEntry runId={props.agentRunId} />
@@ -752,10 +748,6 @@ function DisplayConversationEntry(props: Props) {
 
     case 'next_action':
       // The new design doesn't need the next action bar
-      return null;
-
-    case 'token_usage_info':
-      // Displayed in the chat header as the context-usage gauge
       return null;
 
     case 'user_feedback':
@@ -1064,7 +1056,6 @@ function UserMessageEntry({
   sessionId,
   executionProcessId,
   executorCanFork,
-  resetAction,
 }: {
   content: string;
   pendingDelivery?: PatchTypeWithKey['pendingDelivery'];
@@ -1074,12 +1065,10 @@ function UserMessageEntry({
   sessionId: string | undefined;
   executionProcessId: string | undefined;
   executorCanFork: boolean;
-  resetAction: UseResetProcessResult;
 }) {
   const { t } = useTranslation('common');
   const [expanded, toggle] = usePersistedExpanded(`user:${expansionKey}`, true);
   const { startEdit, isEntryGreyed, isInEditMode } = useMessageEditContext();
-  const { resetProcess, canResetProcess, isResetPending } = resetAction;
 
   const isGreyed = isEntryGreyed(canonicalEntryKey);
 
@@ -1089,21 +1078,7 @@ function UserMessageEntry({
     }
   };
 
-  const handleReset = () => {
-    if (executionProcessId) {
-      resetProcess(executionProcessId);
-    }
-  };
-
-  // Only show actions when we have a process ID and not already in edit mode
-  const canShowActions =
-    !!executionProcessId && !isInEditMode && !isResetPending;
-  // Edit/retry/reset is not supported when the executor doesn't have the fork capability
-  const canEdit = canShowActions && executorCanFork;
-  // Only show reset if we have a process ID, not in edit mode, and not pending
-  const canReset = Boolean(
-    executionProcessId && canEdit && canResetProcess(executionProcessId)
-  );
+  const canEdit = !!executionProcessId && !isInEditMode && executorCanFork;
 
   return (
     <div data-pending-delivery={pendingDelivery?.state}>
@@ -1113,7 +1088,6 @@ function UserMessageEntry({
         onToggle={toggle}
         workspaceId={workspaceId}
         onEdit={canEdit ? handleEdit : undefined}
-        onReset={canReset ? handleReset : undefined}
         isGreyed={isGreyed}
         renderMarkdown={({ content, workspaceId }) => (
           <AppChatMarkdown

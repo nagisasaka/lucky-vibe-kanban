@@ -23,7 +23,6 @@ function Composer({ scope }: { scope: string }) {
         HIGH: {
           CODEX: {
             append_prompt: null,
-            plan: false,
             execution_mode: ExecutionMode.code,
             model_reasoning_effort: "high",
           },
@@ -31,7 +30,6 @@ function Composer({ scope }: { scope: string }) {
         DEFAULT: {
           CODEX: {
             append_prompt: null,
-            plan: false,
             execution_mode: ExecutionMode.code,
           },
         },

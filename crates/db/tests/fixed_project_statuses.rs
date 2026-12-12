@@ -189,7 +189,7 @@ async fn migration_recovers_run_modes_only_from_persisted_evidence() {
         let correlation = Uuid::new_v4();
         sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,request_envelope) VALUES(?,?,?,?,?,?,1,1,'fixture',?,'shared_workspace','/fixture',?)")
             .bind(run).bind(session).bind(workspace).bind(Uuid::new_v4()).bind(run.to_string())
-            .bind(correlation).bind(provider).bind(json!({"intent": intent}).to_string())
+            .bind(correlation).bind(provider).bind(json!({"intent": intent, "input": {}}).to_string())
             .execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(?,?,?,?,'{}')")
             .bind(turn).bind(run).bind(Uuid::new_v4()).bind(intent).execute(&pool).await.unwrap();

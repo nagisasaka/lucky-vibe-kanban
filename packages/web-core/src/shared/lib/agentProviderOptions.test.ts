@@ -19,7 +19,6 @@ function makePolicy(
     executor: BaseCodingAgent.CODEX,
     readiness: AgentProviderReadiness.READY,
     capabilities: [AgentProviderCapability.INITIAL_RUN],
-    legacy: false,
     disabled: false,
     diagnostics: [],
     ...overrides,

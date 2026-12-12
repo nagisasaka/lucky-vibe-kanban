@@ -24,6 +24,7 @@ export {
 } from './model/useAgentRunCanonicalStream';
 export {
   buildCanonicalAgentSessionTimeline,
+  latestTokenUsage,
   isCanonicalRunActive,
   isCanonicalRunTerminal,
   type CanonicalAgentSessionRun,

@@ -1,12 +1,24 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use workspace_utils::approvals::{ApprovalStatus, QuestionStatus};
 
-use crate::logs::utils::shell_command_parsing::CommandCategory;
-
-pub mod plain_text_processor;
-pub mod stderr_processor;
 pub mod utils;
+
+/// Simple categories for common bash commands
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CommandCategory {
+    /// File reading commands (cat, head, tail, sed without -i)
+    Read,
+    /// File/directory search commands (grep, rg, find, awk)
+    Search,
+    /// File editing commands (any command with >, sed -i, tee, chmod, rm, mv, cp)
+    Edit,
+    /// Network fetch commands (curl, wget)
+    Fetch,
+    /// Default category for everything else
+    #[default]
+    Other,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -22,22 +34,6 @@ pub struct ToolResult {
     pub value: serde_json::Value,
 }
 
-impl ToolResult {
-    pub fn markdown<S: Into<String>>(markdown: S) -> Self {
-        Self {
-            r#type: ToolResultValueType::Markdown,
-            value: serde_json::Value::String(markdown.into()),
-        }
-    }
-
-    pub fn json(value: serde_json::Value) -> Self {
-        Self {
-            r#type: ToolResultValueType::Json,
-            value,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum CommandExitStatus {
@@ -49,15 +45,6 @@ pub enum CommandExitStatus {
 pub struct CommandRunResult {
     pub exit_status: Option<CommandExitStatus>,
     pub output: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct NormalizedConversation {
-    pub entries: Vec<NormalizedEntry>,
-    pub session_id: Option<String>,
-    pub executor_type: String,
-    pub prompt: Option<String>,
-    pub summary: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
@@ -92,7 +79,6 @@ pub enum NormalizedEntryType {
         execution_processes: usize,
         needs_setup: bool,
     },
-    TokenUsageInfo(TokenUsageInfo),
     UserAnsweredQuestions {
         answers: Vec<AnsweredQuestion>,
     },
@@ -103,15 +89,6 @@ pub enum NormalizedEntryType {
 pub struct AnsweredQuestion {
     pub question: String,
     pub answer: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct TokenUsageInfo {
-    pub total_tokens: u32,
-    pub model_context_window: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(type = "number | null")]
-    pub cumulative_tokens: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -141,26 +118,6 @@ pub enum ToolStatus {
     Unknown,
     Approved,
     WaitingApproval,
-}
-
-impl ToolStatus {
-    pub fn from_approval_status(status: &ApprovalStatus) -> Option<Self> {
-        match status {
-            ApprovalStatus::Approved => Some(ToolStatus::Created),
-            ApprovalStatus::Denied { reason } => Some(ToolStatus::Denied {
-                reason: reason.clone(),
-            }),
-            ApprovalStatus::TimedOut => Some(ToolStatus::TimedOut),
-            ApprovalStatus::Pending => None,
-        }
-    }
-
-    pub fn from_question_status(status: &QuestionStatus) -> Self {
-        match status {
-            QuestionStatus::Answered { .. } => ToolStatus::Success,
-            QuestionStatus::TimedOut => ToolStatus::TimedOut,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

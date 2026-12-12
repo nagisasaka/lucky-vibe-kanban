@@ -229,12 +229,6 @@
       "title": "Developer Instructions",
       "x-lvk-i18n-title": "settings:executorSchemas.codex.developer_instructions.title"
     },
-    "plan": {
-      "type": "boolean",
-      "default": false,
-      "title": "Plan",
-      "x-lvk-i18n-title": "settings:executorSchemas.codex.plan.title"
-    },
     "execution_mode": {
       "description": "How an interactive coding request should be executed.\n\nThis is intentionally separate from [`PermissionPolicy`]: planning and\nlong-running goal execution describe execution intent, while permission policy\ndescribes what the provider may do without asking.",
       "type": "string",
