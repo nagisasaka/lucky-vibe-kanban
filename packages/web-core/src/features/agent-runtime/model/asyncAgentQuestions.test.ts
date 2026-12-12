@@ -1,10 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { AgentEventEnvelope, JsonValue } from 'shared/types';
-import {
-  collectAsyncAgentQuestions,
-  deliverAsyncQuestionAnswer,
-  formatAsyncQuestionAnswer,
-} from './asyncAgentQuestions';
+import { collectAsyncAgentQuestions } from './asyncAgentQuestions';
 
 function event(payload: JsonValue, attempt = 'attempt-1'): AgentEventEnvelope {
   return {
@@ -32,47 +28,6 @@ function event(payload: JsonValue, attempt = 'attempt-1'): AgentEventEnvelope {
 }
 
 describe('asynchronous questions', () => {
-  it('steers a running agent, follows up after completion, and never retries an ambiguous delivery', async () => {
-    const question = { id: 'q', title: 'Which colour?', options: [] };
-    const steer = vi.fn().mockResolvedValue({});
-    const followUp = vi.fn().mockResolvedValue({});
-    expect(
-      await deliverAsyncQuestionAnswer(question, 'Blue', {
-        activeRunId: 'running',
-        steer,
-        followUp,
-      })
-    ).toBe(true);
-    expect(steer).toHaveBeenCalledWith(
-      'running',
-      'Question: Which colour?\nAnswer: Blue'
-    );
-    expect(followUp).not.toHaveBeenCalled();
-    steer.mockRejectedValueOnce(new Error('connection lost'));
-    await expect(
-      deliverAsyncQuestionAnswer(question, 'Blue', {
-        activeRunId: 'running',
-        steer,
-        followUp,
-      })
-    ).rejects.toThrow('connection lost');
-    expect(followUp).not.toHaveBeenCalled();
-    expect(
-      await deliverAsyncQuestionAnswer(question, 'Green', {
-        activeRunId: null,
-        steer,
-        followUp,
-      })
-    ).toBe(true);
-    followUp.mockResolvedValueOnce(null);
-    expect(
-      await deliverAsyncQuestionAnswer(question, 'Green', {
-        activeRunId: null,
-        steer,
-        followUp,
-      })
-    ).toBe(false);
-  });
   it('retains multiple questions and free text across runs without merging distinct message identities', () => {
     const input = {
       schema_version: 1,
@@ -91,9 +46,6 @@ describe('asynchronous questions', () => {
     expect(questions).toHaveLength(4);
     expect(new Set(questions.map((q) => q.id)).size).toBe(4);
     expect(questions[1].options).toEqual([]);
-    expect(formatAsyncQuestionAnswer(questions[0], ' Green ')).toBe(
-      'Question: Which colour?\nAnswer: Green'
-    );
   });
 
   it('ignores unrelated and malformed optional metadata', () => {

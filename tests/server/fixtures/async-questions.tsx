@@ -2,10 +2,8 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AgentEventEnvelope } from "shared/types";
 import { AsyncAgentQuestions } from "@/features/agent-runtime/ui/AsyncAgentQuestions";
-import {
-  collectAsyncAgentQuestions,
-  deliverAsyncQuestionAnswer,
-} from "@/features/agent-runtime/model/asyncAgentQuestions";
+import { collectAsyncAgentQuestions } from "@/features/agent-runtime/model/asyncAgentQuestions";
+import { agentRunsApi } from "@/shared/lib/agentRunApi";
 
 const event: AgentEventEnvelope = {
   schema_version: 1,
@@ -38,18 +36,7 @@ const event: AgentEventEnvelope = {
 };
 const questions = collectAsyncAgentQuestions([event]);
 
-async function deliver(endpoint: string, content: string) {
-  const response = await fetch(`/__async-question-test/${endpoint}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content }),
-  });
-  if (!response.ok) throw new Error("Test delivery rejected");
-  return {};
-}
-
 function Harness() {
-  const [running, setRunning] = useState(true);
   const [progress, setProgress] = useState(0);
   const [session, setSession] = useState("a");
   return (
@@ -60,7 +47,6 @@ function Harness() {
       </label>
       <button onClick={() => setProgress(progress + 1)}>Continue work</button>
       <output aria-label="Work progress">{progress}</output>
-      <button onClick={() => setRunning(false)}>Finish run</button>
       <button onClick={() => setSession(session === "a" ? "b" : "a")}>
         Switch session
       </button>
@@ -69,13 +55,13 @@ function Harness() {
         scope={`regression:${session}`}
         questions={questions}
         disabled={false}
-        onAnswer={async (question, answer) => {
-          const accepted = await deliverAsyncQuestionAnswer(question, answer, {
-            activeRunId: running ? "running" : null,
-            steer: (_id, content) => deliver("steer", content),
-            followUp: (content) => deliver("follow-up", content),
-          });
-          if (!accepted) throw new Error("Test delivery rejected");
+        onAnswer={async (question, answer, retryUnconfirmed) => {
+          await agentRunsApi.answerQuestion(
+            session,
+            question.id,
+            answer,
+            retryUnconfirmed,
+          );
         }}
       />
     </section>

@@ -77,6 +77,12 @@ ALTER TABLE agent_run_usage_snapshots DROP COLUMN output_tokens;
 ALTER TABLE agent_run_usage_snapshots DROP COLUMN cached_input_tokens;
 
 DROP INDEX idx_agent_events_observation_legacy_answers;
+-- Limit each question’s search for later messages to user replies in its attempt.
+CREATE INDEX idx_agent_events_attempt_user_messages
+ON agent_events (run_attempt_id, sequence)
+WHERE json_extract(event_envelope, '$.payload.type') = 'message'
+  AND json_extract(event_envelope, '$.payload.data.message.role') = 'user';
+
 -- UNIQUE(agent_run_id,attempt_number) covers the same leading key.
 DROP INDEX idx_agent_run_attempts_agent_run_id;
 

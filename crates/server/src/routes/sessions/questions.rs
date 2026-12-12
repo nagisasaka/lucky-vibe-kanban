@@ -256,7 +256,7 @@ where
         Ok(result) => result,
         Err(error) => {
             // A validation/database failure before dispatch is safe to retry.
-            // Once a command exists, preserve the receipt: an error may
+            // Once a matching command exists, preserve the receipt: an error may
             // have happened after delivery. Only an explicit retry may duplicate it.
             if existing.is_none() {
                 release_unstarted_answer(pool, session_id, &request.question_id).await?;
@@ -278,10 +278,13 @@ async fn release_unstarted_answer(
     session: Uuid,
     question: &str,
 ) -> Result<(), ApiError> {
-    sqlx::query(
+    sqlx::query(concat!(
+        include_str!("question_commands.sql"),
         "DELETE FROM agent_question_answers WHERE session_id=? AND question_id=? AND result IS NULL
-         AND NOT EXISTS(SELECT 1 FROM agent_run_commands WHERE command_id=agent_question_answers.request_id)",
-    )
+         AND NOT EXISTS(SELECT 1 FROM question_commands c
+                        WHERE c.question_id=agent_question_answers.question_id
+                          AND c.session_id=agent_question_answers.session_id)",
+    ))
     .bind(session)
     .bind(question)
     .execute(pool)

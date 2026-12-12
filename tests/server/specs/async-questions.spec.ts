@@ -12,21 +12,28 @@ async function mount(page: Page) {
   return page.getByRole("region", { name: "Async question regression" });
 }
 
-test("asynchronous questions preserve drafts, deliver while running, and follow up after completion", async ({
+test("asynchronous questions keep drafts and submit answers by question ID", async ({
   page,
 }) => {
   test.skip(
     !process.env.LVK_E2E_SOURCE_ROOT,
     "Requires the development Vite server",
   );
-  const sent: Array<{ path: string; content: string }> = [];
-  let reject = true;
-  await page.route("**/__async-question-test/*", async (route) => {
-    sent.push({
-      path: new URL(route.request().url()).pathname,
-      content: route.request().postDataJSON().content,
-    });
-    await route.fulfill({ status: reject ? 409 : 200, json: {} });
+  const sent: Array<{
+    request_id: string;
+    question_id: string;
+    answer: string;
+    retry_unconfirmed: boolean;
+  }> = [];
+  let rejection = "Test delivery rejected";
+  await page.route("**/api/sessions/a/questions/answer", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    sent.push(route.request().postDataJSON());
+    await route.fulfill(
+      rejection
+        ? { status: 409, json: { message: rejection } }
+        : { json: { success: true, data: { accepted: true } } },
+    );
   });
   let panel = await mount(page);
   await panel.getByRole("button", { name: /unanswered|未回答/ }).click();
@@ -41,13 +48,20 @@ test("asynchronous questions preserve drafts, deliver while running, and follow 
     .getByRole("button", { name: /Send answer|回答を送信/ })
     .first()
     .click();
-  await expect(panel.getByRole("alert")).toHaveText("Test delivery rejected");
+  await expect(panel.getByRole("alert")).toContainText(
+    "Test delivery rejected",
+  );
   await expect(panel.getByLabel("Which colour?")).toHaveValue("Blue");
   await expect(panel.getByLabel("Normal message")).toHaveValue(
     "Unrelated draft",
   );
-  expect(sent[0].path).toContain("/steer");
-  reject = false;
+  expect(sent[0]).toEqual({
+    request_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    question_id: "test:test-message:0",
+    answer: "Blue",
+    retry_unconfirmed: false,
+  });
+  rejection = "";
   await panel
     .getByRole("button", { name: /Send answer|回答を送信/ })
     .first()
@@ -56,20 +70,26 @@ test("asynchronous questions preserve drafts, deliver while running, and follow 
   await expect(panel.getByLabel("Any constraints?")).toHaveValue(
     "Keep the existing layout",
   );
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual({ ...sent[0], request_id: expect.any(String) });
+  expect(sent[1].request_id).not.toBe(sent[0].request_id);
   panel = await mount(page); // Reload: retain answered state and the remaining draft.
   await panel.getByRole("button", { name: /unanswered|未回答/ }).click();
   await expect(panel.getByLabel("Which colour?")).toHaveCount(0);
   await expect(panel.getByLabel("Any constraints?")).toHaveValue(
     "Keep the existing layout",
   );
-  await panel.getByRole("button", { name: "Finish run" }).click();
+  rejection = "Question has expired";
   await panel.getByRole("button", { name: /Send answer|回答を送信/ }).click();
-  await expect(
-    panel.getByRole("button", { name: /unanswered|未回答/ }),
-  ).toHaveCount(0);
-  expect(sent.at(-1)).toEqual({
-    path: "/__async-question-test/follow-up",
-    content: "Question: Any constraints?\nAnswer: Keep the existing layout",
+  await expect(panel.getByRole("alert")).toContainText(rejection);
+  await expect(panel.getByLabel("Any constraints?")).toHaveValue(
+    "Keep the existing layout",
+  );
+  expect(sent).toHaveLength(3);
+  expect(sent[2]).toMatchObject({
+    question_id: "test:test-message:1",
+    answer: "Keep the existing layout",
+    retry_unconfirmed: false,
   });
   await panel.getByRole("button", { name: "Switch session" }).click();
   await panel.getByRole("button", { name: /unanswered|未回答/ }).click();
@@ -86,10 +106,14 @@ test("a delayed answer stays with its original session", async ({ page }) => {
     release = resolve;
   });
   let requests = 0;
-  await page.route("**/__async-question-test/*", async (route) => {
+  await page.route("**/api/sessions/a/questions/answer", async (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      question_id: "test:test-message:0",
+      answer: "Blue",
+    });
     requests += 1;
     await accepted;
-    await route.fulfill({ status: 200, json: {} });
+    await route.fulfill({ json: { success: true, data: { accepted: true } } });
   });
   const panel = await mount(page);
   await panel.getByRole("button", { name: /unanswered|未回答/ }).click();

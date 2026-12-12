@@ -956,6 +956,57 @@ async fn runtime_changes_pin_parent_ids_current_run_and_lifecycle() {
 }
 
 #[tokio::test]
+async fn unrelated_steer_uuid_collision_releases_question_for_a_fresh_request() {
+    let (remote, dispatch, _, target, _) = fixture().await;
+    let question = emit_questions(&remote.pool, &target).await;
+    let used = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO agent_run_commands(command_id,agent_run_id,idempotency_key,
+         command_schema_version,command_envelope,delivery_status) VALUES(?,?,?,1,?,'delivered')",
+    )
+    .bind(used)
+    .bind(target.agent_run_id)
+    .bind(format!("ordinary:{used}"))
+    .bind(
+        json!({"command_id":used,"command":{"type":"steer","data":{"content":"unrelated"}}})
+            .to_string(),
+    )
+    .execute(&remote.pool)
+    .await
+    .unwrap();
+    let answer = |id| {
+        dispatch.answer_impl(
+            target.clone(),
+            id,
+            question.clone(),
+            "Blue".into(),
+            Kind::AsyncSpecification,
+            "local-user".into(),
+            None,
+        )
+    };
+    assert!(matches!(answer(used).await, Err(ApiError::Database(error))
+        if error.as_database_error().is_some_and(|e| e.is_unique_violation())));
+    let reserved: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM agent_question_answers WHERE question_id=?)",
+    )
+    .bind(&question)
+    .fetch_one(&remote.pool)
+    .await
+    .unwrap();
+    assert!(!reserved);
+    let fresh = Uuid::new_v4();
+    answer(fresh).await.unwrap();
+    assert_eq!(
+        runtime_write::accepted_question_command(&remote.pool, &target, &question)
+            .await
+            .unwrap(),
+        fresh
+    );
+    assert_eq!(dispatch.calls.lock().await.len(), 1);
+}
+
+#[tokio::test]
 async fn question_answers_share_real_reservations_and_reject_direct_duplicates() {
     let (remote, dispatch, principal, target, _) = fixture().await;
     let question = emit_questions(&remote.pool, &target).await;
