@@ -798,7 +798,19 @@ impl AppServerClient {
             request_id: self.next_request_id(),
             params: ModelListParams::default(),
         };
-        self.send_request(request, "model/list").await
+        let mut result: Value = self.send_request(request, "model/list").await?;
+        if let Some(models) = result.get_mut("data").and_then(Value::as_array_mut) {
+            for model in models.iter_mut().filter_map(Value::as_object_mut) {
+                // LVK does not use modality metadata, which can include values
+                // unknown to the pinned protocol types.
+                model.remove("inputModalities");
+            }
+        }
+        serde_json::from_value(result).map_err(|err| {
+            ExecutorError::Io(io::Error::other(format!(
+                "failed to decode model/list response: {err}",
+            )))
+        })
     }
 
     pub async fn thread_compact_start(

@@ -3214,6 +3214,115 @@ mod next_run_defaults_tests {
     use super::*;
 
     #[tokio::test]
+    async fn captured_model_lists_preserve_models_efforts_and_configured_defaults() {
+        let root = tempfile::tempdir().unwrap();
+        let test_server =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/run-selection/fake-codex.py");
+        // Excerpts from the real app-server replies with an isolated Codex home.
+        for (capture, provider_default, has_astra) in [
+            (
+                include_str!("../../fixtures/codex-model-list-0.172.0.json"),
+                "gpt-6.2-sol",
+                false,
+            ),
+            (
+                include_str!("../../fixtures/codex-model-list-0.177.3.json"),
+                "gpt-6.3-astra",
+                true,
+            ),
+        ] {
+            let catalog = root.path().join("models.json");
+            std::fs::write(&catalog, capture).unwrap();
+            for configured in [false, true] {
+                let config = if configured {
+                    json!({"model":"gpt-6.2-sol","model_reasoning_effort":"medium"})
+                } else {
+                    json!({})
+                };
+                let agent: Codex = serde_json::from_value(json!({
+                    "base_command_override": format!("python3 '{}'", test_server.display()),
+                    "env": {
+                        "LVK480_RECORD": root.path().join("wire.jsonl"),
+                        "LVK_MODEL_LIST_FIXTURE": catalog,
+                        "LVK_CONFIG_READ": config.to_string()
+                    }
+                }))
+                .unwrap();
+                let saved = serde_json::to_value(&agent).unwrap();
+                let (models, model, effort) = agent
+                    .discover_initial_models(root.path().to_path_buf())
+                    .await
+                    .unwrap();
+                assert_eq!(models.len(), if has_astra { 3 } else { 2 });
+                for id in ["gpt-6.2-sol", "gpt-6.2-astra"] {
+                    assert!(models.iter().any(|model| model.id == id));
+                }
+                let astra = models.iter().find(|model| model.id == "gpt-6.3-astra");
+                assert_eq!(astra.is_some(), has_astra);
+                if let Some(astra) = astra {
+                    assert_eq!(astra.reasoning_options.len(), 7);
+                    for id in [
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                        "ultra",
+                        "persistent",
+                    ] {
+                        assert!(astra.reasoning_options.iter().any(|option| option.id == id));
+                    }
+                    let default = astra
+                        .reasoning_options
+                        .iter()
+                        .find(|option| option.is_default);
+                    assert_eq!(
+                        default.map(|option| option.id.as_str()),
+                        Some(if configured { "medium" } else { "low" })
+                    );
+                }
+                let (expected_model, expected_effort) = if configured {
+                    ("gpt-6.2-sol", "medium")
+                } else {
+                    (provider_default, "low")
+                };
+                assert_eq!(model.as_deref(), Some(expected_model));
+                assert_eq!(effort.as_deref(), Some(expected_effort));
+                assert_eq!(serde_json::to_value(&agent).unwrap(), saved);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn model_list_still_rejects_an_invalid_required_field() {
+        let root = tempfile::tempdir().unwrap();
+        let test_server =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/run-selection/fake-codex.py");
+        let catalog = root.path().join("models.json");
+        let mut result: Value =
+            serde_json::from_str(include_str!("../../fixtures/codex-model-list-0.177.3.json"))
+                .unwrap();
+        result["data"][0]["id"] = json!(123);
+        std::fs::write(&catalog, result.to_string()).unwrap();
+        let agent: Codex = serde_json::from_value(json!({
+            "base_command_override": format!("python3 '{}'", test_server.display()),
+            "env": {
+                "LVK480_RECORD": root.path().join("wire.jsonl"),
+                "LVK_MODEL_LIST_FIXTURE": catalog
+            }
+        }))
+        .unwrap();
+        let error = agent
+            .discover_models(root.path().to_path_buf())
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ExecutorError::Io(err)
+            if err.kind() == std::io::ErrorKind::Other
+                && err.to_string().starts_with("failed to decode model/list response: ")
+                && err.to_string().contains("expected a string")));
+    }
+
+    #[tokio::test]
     async fn model_changes_query_only_needed_defaults_and_reuse_launch_config() {
         let root = tempfile::tempdir().unwrap();
         let record = root.path().join("wire.jsonl");

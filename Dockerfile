@@ -174,7 +174,7 @@ COPY --from=builder /usr/local/bin/lvk-auto-merge-mcp /usr/local/bin/lvk-auto-me
 # unauthenticated local image and must not be published directly to the Internet.
 FROM runtime-base AS server-tools
 USER root
-ARG CODEX_VERSION=0.172.0
+ARG CODEX_VERSION=0.177.3
 ARG CARGO_WATCH_VERSION=8.5.3
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \

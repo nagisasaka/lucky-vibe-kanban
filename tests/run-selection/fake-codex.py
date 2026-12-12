@@ -19,11 +19,17 @@ for line in sys.stdin:
     if method == 'initialize':
         result = {'userAgent': 'fixture/1', 'codexHome': os.getcwd(), 'platformFamily': 'unix', 'platformOs': 'linux'}
     elif method == 'config/read':
-        result = {'config': {'model': 'astra', 'model_reasoning_effort': 'medium'} if mode != 'empty' else {}, 'origins': {}, 'layers': None}
+        config = {'model': 'astra', 'model_reasoning_effort': 'medium'} if mode != 'empty' else {}
+        if 'LVK_CONFIG_READ' in os.environ:
+            config = json.loads(os.environ['LVK_CONFIG_READ'])
+        result = {'config': config, 'origins': {}, 'layers': None}
     elif method == 'model/list':
         result = {'data': [{'id': 'astra', 'model': 'astra', 'displayName': 'Astra', 'description': 'fixture',
                             'hidden': False, 'isDefault': True, 'defaultReasoningEffort': 'medium',
                             'supportedReasoningEfforts': [{'reasoningEffort': 'medium', 'description': 'fixture'}]}], 'nextCursor': None}
+        if 'LVK_MODEL_LIST_FIXTURE' in os.environ:
+            with open(os.environ['LVK_MODEL_LIST_FIXTURE']) as captured:
+                result = json.load(captured)
     elif method == 'thread/resume':
         result = {'thread': {'id': params['threadId'], 'path': None},
                   'model': params.get('model') or 'previous-model',
