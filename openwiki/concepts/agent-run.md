@@ -5,7 +5,7 @@ description: Session 内の実行依頼と試行、状態の関係。
 tags: [agent-run, session, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T22:03:40.894Z
+    at: 2026-12-12T16:17:21.766Z
 sources:
   - id: openwiki-source-5c693a62e6ccf09ccb60592f
     resource: repo://crates/db/src/models/agent_runtime_kanban.rs
@@ -59,7 +59,7 @@ sources:
     resource: repo://tests/review-mode/review.spec.ts
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-11T22:03:40.894Z" }
+generated: { by: "codex", at: "2026-12-12T16:17:21.766Z" }
 ---
 
 # Agent Run
@@ -126,6 +126,8 @@ Codex の GOAL では、合意済みの Issue 仕様が作業範囲を、Objecti
 Run の保存成果は実行モードに対応する。MCP の `get_run` は PLAN の計画と REVIEW・CODE・GOAL の最終応答をそれぞれ既定で読み、本文が空、記録待ち、未記録のいずれかを示す。詳細な取得手順は [外部アクセス・MCP](../integrations/remote-access.md#codex-plan-の計画を取得する) を参照する。[成果の解決](../../crates/server/src/remote_mcp/runtime_read.rs)
 
 Codex の子の要約は、最新 Attempt に保存された活動から子の数と観測時刻を集計する。全観測子の最新の明示状態が終端で、終端時刻がそろう場合に終了時刻を返す。観測の欠落や不完全な記録があり得るため、現在動作中かどうかを判断するときは実行状態を別途確認する。[子の集計](../../crates/server/src/remote_mcp/run_evidence.rs)
+
+通常の `get_run` の初回応答では、最新 Attempt に保存されたトークン観測も確認できる。コンテキスト占有と累計の意味は [Run の使用量とプロバイダーの利用枠](../integrations/remote-access.md#run-の使用量とプロバイダーの利用枠)を参照する。
 
 ## 実行中の Run への追加入力
 

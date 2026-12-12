@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T22:03:40.894Z
+    at: 2026-12-12T16:17:21.766Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -13,6 +13,8 @@ sources:
     resource: repo://crates/db/src/models/board_tag.rs
   - id: openwiki-source-a3956271cbf62ae0786e7fc7
     resource: repo://crates/executors/src/env.rs
+  - id: openwiki-source-f4e0f9b2ce513d3f8b8b070e
+    resource: repo://crates/executors/src/executors/provider_adapter.rs
   - id: openwiki-source-01f541b4ef43a9a25097e1a3
     resource: repo://crates/mcp/src/bin/lvk_mcp.rs
   - id: openwiki-source-ccf7690609b45d9a3aae8cdf
@@ -103,7 +105,7 @@ sources:
     resource: repo://README.md
   - id: openwiki-source-f17e2acfff254661c2f44b19
     resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-11T22:03:40.894Z" }
+generated: { by: "codex", at: "2026-12-12T16:17:21.766Z" }
 ---
 
 # 外部アクセス・MCP
@@ -266,7 +268,11 @@ remote・stdio の Issue、コメント、タグ、関係、Notes などの短�
 
 `list_runs` は保存済みの実効モード、初回 Attempt の要求モデルと推論設定、実際の開始証拠の最初の時刻、終端 Run の最後の Attempt の終了時刻を返す。観測や明示設定がない欄は null になる。要求モデルは provider の採用を証明しない。[Run の一覧](../../crates/server/src/remote_mcp/runtime_read.rs)
 
-`list_run_events` は Codex と Claude Code の保存済み公開イベントから commentary、ツール入力と結果、子の活動を返す。最初の要求は冒頭または `start: "latest"` で最新側を選ぶ。続きは UUID の `next_cursor` を使い、`has_more: false` の後に追加されたイベントも取得できる。ページは件数と返却量で区切る。長いイベントに `evidence_ref` がある場合は詳細を取得できる。commentary が 1 MiB を超える場合は、一覧が切り詰めと元のバイト数を示す。最終応答は `get_run` で読む。[保存済みイベント](../../crates/server/src/remote_mcp/run_events.rs)
+`list_run_events` は Codex と Claude Code の保存済み公開イベントから commentary、System Message、安全な診断、ツール入力と結果、子の活動を返す。最初の要求は冒頭または `start: "latest"` で最新側を選ぶ。続きは UUID の `next_cursor` を使い、`has_more: false` の後に追加されたイベントも取得できる。ページは件数と返却量で区切る。長いイベントに `evidence_ref` がある場合は詳細を取得できる。commentary が 1 MiB を超える場合は、一覧が切り詰めと元のバイト数を示す。最終応答は `get_run` で読む。[保存済みイベント](../../crates/server/src/remote_mcp/run_events.rs)
+
+保存済みの System Message は `system_message` として返る。本文には commentary と同じ公開判定を適用し、公開できない本文は `content_withheld` で示す。再試行通知もこの経路で観測できる。Run の終端診断は `get_run` のエラー欄で確認する。[公開投影](../../crates/server/src/remote_mcp/run_events.rs)・[再試行通知の正規化](../../crates/executors/src/executors/provider_adapter.rs)
+
+`projection_degraded` には固定の理由コードと説明を返す。個別の `error` は定義済みのエラー種別、許可済みのプロバイダーコード、真偽値の再試行フラグに限る。不明な値は null になる。一覧とイベント詳細で同じ公開投影を使う。[イベントの一覧と詳細](../../crates/server/src/remote_mcp/run_events.rs)・[詳細のページング](../../crates/server/src/remote_mcp/run_evidence.rs)
 
 ### 保存済み証跡を読む
 
@@ -282,7 +288,11 @@ remote・stdio の Issue、コメント、タグ、関係、Notes などの短�
 
 ## Run の使用量とプロバイダーの利用枠
 
-`get_token_usage` は重複しない [Run](../concepts/session-and-agent-run.md) の UUID を `run_ids` で指定し、Run ごとに所属と認可を照合する。権限のある複数 Workspace の Run を一緒に比較できる。次ページは同じ ID 集合と数値の `next_cursor` を使う。返すのは Native Audit に基づく部分集計と欠損理由で、監査フレーム本文は公開しない。[入力と返却](../../crates/server/src/remote_mcp/usage_read.rs)・[対象解決と集計](../../crates/server/src/remote_mcp/usage_read/query.rs)
+実行中の観測は、`section` を省略した `get_run` の初回応答にある `token_usage_observation` で読む。対象 Run と Session に属する最新 Attempt の現行 usage snapshot だけを使い、観測時刻と Attempt を示す。該当 snapshot がなければ null になる。旧イベントだけが残っている場合も null になる。実測のゼロはゼロとして返る。[snapshot の取得](../../crates/server/src/remote_mcp/runtime_read.rs)
+
+コンテキスト使用率は、占有トークン数をモデルの上限で割って求め、100% を上限とする。累計はスナップショットの入力と出力の合計である。Codex で親スレッドの累計と確認できる場合は `cumulative_scope: "parent_provider_thread"` を返す。同じスレッドを再開した場合、その累計には以前の Run の使用量も含まれ得る。帰属を確認できない場合は `unknown` になる。[観測値と帰属](../../crates/server/src/remote_mcp/runtime_read.rs)
+
+`get_token_usage` は重複しない [Run](../concepts/session-and-agent-run.md) の UUID を `run_ids` で指定し、Run ごとに所属と認可を照合する。権限のある複数 Workspace の Run を一緒に比較できる。次ページは同じ ID 集合と数値の `next_cursor` を使う。返すのは Native Audit に基づく部分集計と欠損理由で、監査フレーム本文は公開しない。集計対象は監査が閉じて整合性を確認できた Attempt である。実行中の Run でも、先に閉じた Attempt の部分集計が得られることがある。[入力と返却](../../crates/server/src/remote_mcp/usage_read.rs)・[対象解決と集計](../../crates/server/src/remote_mcp/usage_read/query.rs)
 
 Codex は確認できた親・子スレッドとモデルの使用量を集計する。新規作成を確認できたスレッドは初回累計から数える。継続スレッドは同じ Session の履歴から直前の監査を求め、観測で裏付けられる増分を帰属させる。モデルを確定できない観測や、不正な使用量・子識別子、監査の欠損は理由を伴う。Claude Code は観測できた親ターンの使用量を返し、子やモデルの内訳は不明として扱う。別々の応答を合算する場合は対象 Run の重複を除く。[履歴と帰属](../../crates/server/src/remote_mcp/usage_read/query.rs)・[Claude Code](../../crates/server/src/remote_mcp/usage_read/query/claude.rs)
 
@@ -291,5 +301,7 @@ Codex は確認できた親・子スレッドとモデルの使用量を集計�
 `get_provider_usage` はサーバー管理アカウントの利用枠を公式 CLI で読む。引数は `engine`、任意の `include_usage` と `session_id` で、既存 Session を指定すると使用量取得も有効になる。利用枠と累積使用量の取得可否はプロバイダーに依存する。利用には管理者または認証済み内部の読取権限が必要である。[プロバイダー使用量](../../crates/server/src/remote_mcp/provider_usage.rs)
 
 [対象テスト](../../crates/server/src/remote_mcp/usage_read/query/tests.rs)は fixture で初回と継続 Run の境界、累計、重複、遅着、欠損と認可範囲を検証する。実運用の外部 MCP 接続と監査データは検証範囲外である。
+
+[保存済み通知・診断の試験](../../crates/server/src/remote_mcp/run_events.rs)と [snapshot の試験](../../crates/server/src/remote_mcp/runtime_read.rs)は、合成データで一覧と詳細の公開範囲、観測の欠落と実測値、継続ページを検証する。実運用の過去 Run を使う照合は検証範囲外である。
 
 [タグ定義の隔離試験](../../crates/server/src/remote_mcp/tests.rs)は Web、模擬認証付き remote、stdio の共通定義と再送を検証する。実アカウントと外部クライアントでの接続は別途確認する。
