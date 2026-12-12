@@ -2,6 +2,9 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::ensure;
+use executors::{
+    executors::provider_adapter::safe_codex_error_code, runtime::AgentRuntimeErrorKind,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -49,7 +52,7 @@ enum Start {
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![definition::<Args>(
         "list_run_events",
-        "Read saved progress from a workspace agent Run, from the beginning or the latest events. Use next_cursor to read later events, including after reaching the end. Returns saved commentary, child activity, tool inputs and results. Long evidence includes evidence_ref for get_run(section=evidence). Use get_run for the final response.",
+        "Read saved progress from a workspace agent Run, from the beginning or the latest events. Use next_cursor to read later events, including after reaching the end. Returns saved commentary, system notifications, safe diagnostics, child activity, tool inputs and results. Long evidence includes evidence_ref for get_run(section=evidence). Use get_run for the final response.",
     )]
 }
 
@@ -216,7 +219,13 @@ impl EventReader<'_> {
                 body_id
             }
             Some(
-                "message" | "lifecycle_changed" | "tool_call" | "agent_activity" | "goal_updated"
+                "message"
+                | "projection_degraded"
+                | "error"
+                | "lifecycle_changed"
+                | "tool_call"
+                | "agent_activity"
+                | "goal_updated"
                 | "goal_cleared",
             ) => row.event_id,
             _ => return Ok(None),
@@ -232,6 +241,7 @@ impl EventReader<'_> {
         };
         let mut payload = envelope["payload"].clone();
         if self.claude
+            && payload["data"]["message"]["role"] == "assistant"
             && row.kind.as_deref() == Some("message")
             && let Some(message_id) = payload["data"]["message"]["message_id"].as_str()
             && self
@@ -544,9 +554,9 @@ fn preview(item: &mut Value, id: Uuid) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn commentary(content: &str) -> Value {
+fn public_message(kind: &str, content: &str) -> Value {
     let safe = safe_commentary(content);
-    json!({"type":"commentary","content":safe,"content_withheld":safe.is_none(),"content_truncated":false})
+    json!({"type":kind,"content":safe,"content_withheld":safe.is_none(),"content_truncated":false})
 }
 
 pub(super) async fn evidence(
@@ -577,7 +587,41 @@ fn project(payload: &Value) -> Option<Value> {
     let data = &payload["data"];
     match payload["type"].as_str()? {
         "message" if data["message"]["role"] == "assistant" && data["final_output"] == false => {
-            Some(commentary(data["message"]["content"].as_str()?))
+            Some(public_message(
+                "commentary",
+                data["message"]["content"].as_str()?,
+            ))
+        }
+        "message" if data["message"]["role"] == "system" => Some(public_message(
+            "system_message",
+            data["message"]["content"].as_str()?,
+        )),
+        "projection_degraded" => {
+            let (reason_code, content) = match data["reason"].as_str()? {
+                "Legacy terminal projection has no verified Host terminal/Audit completion proof" => {
+                    (
+                        "legacy_terminal_unverified",
+                        "Legacy terminal projection lacks verified Host terminal or Audit completion evidence.",
+                    )
+                }
+                _ => ("projection_degraded", "Run projection degraded."),
+            };
+            Some(json!({"type":"projection_degraded","reason_code":reason_code,"content":content}))
+        }
+        "error" => {
+            let error = data["error"].as_object()?;
+            let kind = error.get("kind").and_then(|kind| {
+                serde_json::from_value::<AgentRuntimeErrorKind>(kind.clone()).ok()
+            });
+            let provider_code = error
+                .get("provider_code")
+                .and_then(Value::as_str)
+                .and_then(safe_codex_error_code);
+            let will_retry = error.get("will_retry").and_then(Value::as_bool);
+            Some(json!({
+                "type":"error", "error_kind":kind, "error_provider_code":provider_code,
+                "error_will_retry":will_retry
+            }))
         }
         "lifecycle_changed" => {
             let status: executors::runtime::AgentRunStatus =
@@ -809,8 +853,6 @@ mod tests {
             "provider_extension",
             "session_observed",
             "unknown",
-            "error",
-            "projection_degraded",
         ] {
             assert!(project(&json!({"type":kind,"data":{"content":"never-export"}})).is_none());
         }
@@ -824,11 +866,9 @@ mod tests {
             assert_eq!(activity["content"], "Observed child");
             assert!(!activity.to_string().contains("never-export"));
         }
-        for role in ["user", "system"] {
-            let mut p = message("never-export");
-            p["data"]["message"]["role"] = json!(role);
-            assert!(project(&p).is_none());
-        }
+        let mut user = message("never-export");
+        user["data"]["message"]["role"] = json!("user");
+        assert!(project(&user).is_none());
         let mut final_message = message("final-only");
         final_message["data"]["final_output"] = json!(true);
         assert!(project(&final_message).is_none());
@@ -841,6 +881,138 @@ mod tests {
         assert_eq!(p["status"], "failed");
         assert!(!p.to_string().contains("never-export"));
         assert!(project(&json!({"type":"lifecycle_changed","data":{"status":"secret"}})).is_none());
+    }
+
+    #[tokio::test]
+    async fn saved_system_notifications_and_diagnostics_share_list_and_evidence_projection() {
+        let (remote, _, _, target, _) = fixture().await;
+        emit_questions(&remote.pool, &target).await;
+        let list_args = input(&target);
+        let detail_args = json!({
+            "project_id":target.project_id, "workspace_id":target.workspace_id,
+            "agent_run_id":target.agent_run_id
+        });
+        let system = |text| {
+            json!({"type":"message","data":{
+                "message":{"role":"system","message_id":"same-message-id","content":text},"final_output":false
+            }})
+        };
+        for (provider, text) in [
+            ("codex", "Codex responseStreamDisconnected; retrying"),
+            (
+                "claude_code",
+                "Claude Code is retrying a temporary API failure: server_error (attempt 3/10, next in 4s)",
+            ),
+        ] {
+            sqlx::query("UPDATE agent_runs SET provider_id=? WHERE id=?")
+                .bind(provider)
+                .bind(target.agent_run_id)
+                .execute(&remote.pool)
+                .await
+                .unwrap();
+            let sequence = if provider == "codex" { 75 } else { 86 };
+            let id = append(&remote, &target, sequence, system(text)).await;
+            let mut args = list_args.clone();
+            args["start"] = json!("latest");
+            let page = call(&remote, args).await.unwrap();
+            assert_eq!(
+                page["items"].as_array().unwrap().last().unwrap()["event_id"],
+                json!(id)
+            );
+            assert_eq!(
+                page["items"].as_array().unwrap().last().unwrap()["event"]["content"],
+                text
+            );
+            let run = super::super::runtime_read::call(&remote, "get_run", detail_args.clone())
+                .await
+                .unwrap();
+            assert_eq!(run["status"], "running");
+            assert!(
+                run["error_code"].is_null()
+                    && run["error_kind"].is_null()
+                    && run["error_provider_code"].is_null()
+                    && run["error_will_retry"].is_null()
+            );
+        }
+        append(&remote, &target, 87, json!({"type":"provider_extension","data":{
+            "provider_namespace":"lvk","provider_event":"instruction_delivery","payload":{"content":"never-export"}
+        }})).await;
+        let mut latest = list_args.clone();
+        latest["start"] = json!("latest");
+        let page = call(&remote, latest).await.unwrap();
+        let mut args = list_args;
+        args["limit"] = json!(6);
+        args["cursor"] = page["next_cursor"].clone();
+        let cases = [
+            (
+                system("Provider ready"),
+                json!({"type":"system_message","content":"Provider ready","content_withheld":false,"content_truncated":false}),
+            ),
+            (
+                system("sk-012345678901234567890123"),
+                json!({"type":"system_message","content":null,"content_withheld":true,"content_truncated":false}),
+            ),
+            (
+                json!({"type":"projection_degraded","data":{"reason":"Legacy terminal projection has no verified Host terminal/Audit completion proof"}}),
+                json!({"type":"projection_degraded","reason_code":"legacy_terminal_unverified","content":"Legacy terminal projection lacks verified Host terminal or Audit completion evidence."}),
+            ),
+            (
+                json!({"type":"projection_degraded","data":{"reason":"never-export"}}),
+                json!({"type":"projection_degraded","reason_code":"projection_degraded","content":"Run projection degraded."}),
+            ),
+            (
+                json!({"type":"error","data":{"error":{"kind":"protocol_failed","provider_code":"responseStreamDisconnected","will_retry":false,"message":"never-export"}}}),
+                json!({"type":"error","error_kind":"protocol_failed","error_provider_code":"responseStreamDisconnected","error_will_retry":false}),
+            ),
+            (
+                json!({"type":"error","data":{"error":{"kind":"never-export","provider_code":"never-export","will_retry":"never-export","message":"never-export"}}}),
+                json!({"type":"error","error_kind":null,"error_provider_code":null,"error_will_retry":null}),
+            ),
+        ];
+        let mut expected = Vec::new();
+        for (index, (payload, projected)) in cases.into_iter().enumerate() {
+            let id = append(&remote, &target, 88 + index as i64, payload).await;
+            expected.push((id, projected));
+        }
+        let page = call(&remote, args).await.unwrap();
+        let items = page["items"].as_array().unwrap();
+        assert_eq!(items.len(), expected.len());
+        for (item, (id, projected)) in items.iter().zip(expected) {
+            assert_eq!(item["event_id"], json!(id));
+            assert_eq!(item["event"], projected);
+            let mut detail = detail_args.clone();
+            detail["section"] = json!("evidence");
+            detail["evidence_ref"] = json!(id);
+            let response = super::super::runtime_read::call(&remote, "get_run", detail.clone())
+                .await
+                .unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(response["content"].as_str().unwrap()).unwrap(),
+                projected
+            );
+            assert_eq!(
+                response["content_status"],
+                if projected["content_withheld"] == true {
+                    "withheld"
+                } else {
+                    "available"
+                }
+            );
+            let other_run = Uuid::new_v4();
+            insert_run(
+                &remote.pool,
+                target.session_id,
+                target.workspace_id,
+                other_run,
+            )
+            .await;
+            detail["agent_run_id"] = json!(other_run);
+            assert!(
+                super::super::runtime_read::call(&remote, "get_run", detail)
+                    .await
+                    .is_err()
+            );
+        }
     }
 
     #[test]
