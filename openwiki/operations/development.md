@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T22:03:40.894Z
+    at: 2026-12-12T14:40:51.515Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml

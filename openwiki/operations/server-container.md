@@ -5,7 +5,7 @@ description: HTTPS 配置、永続化、バックアップと復元。
 tags: [server, docker, backup, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-12T14:40:51.515Z
 sources:
   - id: openwiki-source-b28e4ff9d0efb53d7fe91df4
     resource: repo://.github/workflows/publish-server.yml
@@ -57,7 +57,7 @@ sources:
     resource: repo://Dockerfile
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-09T11:17:14.644Z" }
+generated: { by: "codex", at: "2026-12-12T14:40:51.515Z" }
 ---
 
 # サーバーコンテナー運用
@@ -124,9 +124,9 @@ server image は固定リビジョンの Granite 量子化 ONNX、Tokenizer、�
 
 ## Codex CLI の更新と復帰
 
-server image は `Dockerfile` の `CODEX_VERSION` で Codex CLI を指定し、現在の指定は `0.172.0` である。実行時に観測した版と配布 image の指定版は別であり、稼働中の共有 dev は launcher の PATH から CLI を選ぶため、image や LVK binary の更新だけでは更新されない。[Dockerfile](../../Dockerfile)・[開発版の実行環境](../../deploy/developer/switch/start.sh)
+server image の Codex CLI は `Dockerfile` の `CODEX_VERSION` で指定し、既定値は `0.177.3` である。共有 dev は launcher の PATH から CLI を選ぶ。適用後は LVK の実行アカウントと PATH で `codex --version` を確認する。[Dockerfile](../../Dockerfile)・[開発版の実行環境](../../deploy/developer/switch/start.sh)
 
-更新時は公式安定版を確定し、旧版と候補版それぞれで `codex app-server generate-json-schema --experimental --out <別々のディレクトリ>` を実行する。利用する要求・通知の差を確認し、必要な修正と対象テストの後、同じ候補版を含む image を隔離検証する。fixture は通信の回帰記録であり配布版との一致条件ではない。[配布テスト](../../deploy/server/release.test.mjs)・[実行基盤](../architecture/agent-runtime.md)
+更新時は公式安定版を確定し、旧版と候補版それぞれで `codex app-server generate-json-schema --experimental --out <別々のディレクトリ>` を実行する。利用する要求・通知の差を確認し、必要な修正と対象テストの後、同じ候補版を含む image を隔離検証する。fixture は通信の回帰記録であり配布版との一致条件ではない。[配布テスト](../../deploy/server/release.test.mjs)・[実行基盤](../architecture/agent-runtime.md)・[Codex のモデル一覧互換性](../integrations/agent-providers.md#discovery-と実行)
 
 復帰には検証済み旧 image の digest と対応する設定を選び、切替前に CODEX_HOME を含むデータのバックアップと復元条件を確認する。新版が共有データを変更した場合、image の復帰だけではデータの互換性や復元を保証しない。稼働環境の切替は別途承認と既存手順に従う。
 

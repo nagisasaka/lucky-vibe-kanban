@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:9d9ba114419e615dc2cbf11a50a9ad6ec97221470bec39151d9108832fd07c86",
+  "pageVersion": "sha256:f1c33757a3927e7e68d8f098700905d49bd900be94d024dd32532f6e73a428f5",
   "claims": [
     {
       "id": "claim_c5c1e50c0c2b48e8b89f3bd7d2afeabd",
@@ -72,7 +72,7 @@
       "evidence": [
         {
           "resource": "repo://crates/executors/src/executors/codex/client.rs",
-          "version": "repo-file-v1:sha256:73cc46474e118c8d6b0563143b7af56a5c3d59e0a7358ade2f1575dca253004e"
+          "version": "repo-file-v1:sha256:d525af73f5adbd88c17ad7e6417174b18924c2f9303c5509e04039291e8940ee"
         },
         {
           "resource": "repo://crates/executors/src/instruction_delivery.rs",
@@ -86,7 +86,7 @@
       "evidence": [
         {
           "resource": "repo://crates/executors/src/executors/codex/client.rs",
-          "version": "repo-file-v1:sha256:73cc46474e118c8d6b0563143b7af56a5c3d59e0a7358ade2f1575dca253004e"
+          "version": "repo-file-v1:sha256:d525af73f5adbd88c17ad7e6417174b18924c2f9303c5509e04039291e8940ee"
         },
         {
           "resource": "repo://crates/executors/src/executors/codex/normalize_logs.rs",
@@ -99,11 +99,11 @@
       "statement": "Codex の通常ターンでは、現在の親 thread と turn に対応する正式な完了通知の結果を採用し、子の活動や未確定通知で成功を覆すガードを設けない。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/codex/client.rs#L1956-L1978",
+          "resource": "repo://crates/executors/src/executors/codex/client.rs#L1968-L1990",
           "version": "repo-lines-v1:sha256:46a7aa806b9997013906cbf5a7376f4ea1a37cee0a6326b78767bcdba63f3c98:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcyYWI5MDAwODA2ZTBmZGFjYjRkZDc4ZDUxNTI3MDgwN2EzNzNkMTc0MWU0ZjYyNmQxZDc1MTM1NjdjZjNhZjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc1NTg4ZDZlNzY5M2IyYzViNjgxMTU2MWNiMzQ1NWE2NGNlZTgxMWE4N2E4NTFmYTBlMzhhMmMwNWM1OWZiMGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcxMWZlNTUzMGY5MDVkOGNmMzI4YTY2ZWQyNTE5YzAzOGEyOTVmNjYzNjBmNDVhNjlkMTBlMDY1ZWQ2ZmFmYjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJkMDE2NTdiZTY2MTRmNDk3OGFhYzQ4YzA3Mzk3MDcxMWYwODdhZWEzZDYzODk1OWNkYTE3MzAxMjBlNTZmMjcifQ"
         },
         {
-          "resource": "repo://crates/executors/src/executors/codex/client.rs#L2010-L2060",
+          "resource": "repo://crates/executors/src/executors/codex/client.rs#L2022-L2072",
           "version": "repo-lines-v1:sha256:513866399ec4941c2b34aebe46db5dbcfeff84487dcf4facf6913aa126fe15a9:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxNGMwNjUwMDE0ZDdjMDEzMGY2NTg0OWRmYzM2YzY2NDZlNWEzMTVlZThkNjMwODUyY2M5NmUyZmNhNTQyNWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMwZmNkY2IzMjZmZmZjODM5OTNkZTllNmQwM2U1NTk2NTNhODI1YWY5ZTc0YWEyMTQxZjRiZTU2OGMxYWFlMDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc5NzMyNWU0MGExM2U5MGExMzFlOTcxZjkyNjI0NjllNzkyMDRmZjc5NzdkZTcwMTg4MDI5MDY5YzYwMDFiZGUifQ"
         }
       ]
@@ -231,6 +231,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T17:08:26.153Z"
+    "at": "2026-12-12T14:40:51.515Z"
   }
 }

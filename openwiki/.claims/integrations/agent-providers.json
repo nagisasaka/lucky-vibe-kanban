@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:2b4b8ce0c5b7aad88812a28d002d942b7748943987c060b2b48ab00984475b44",
+  "pageVersion": "sha256:0c393a03cdecfed29d574478ac107bf67bba574475a0f80396801b0d905b3d38",
   "claims": [
     {
       "id": "claim_437d0468ecb443e4a2cf098fadcd1517",
@@ -201,7 +201,7 @@
           "version": "repo-lines-v1:sha256:49f1f44a688933e11d5ab9844e7acb4cb226c923a792633e069bec255e0d56a5:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFjZjg1MDE5Y2MwYWQ5YmI4YzJiZWY1YzQ4Y2QzNmJkNDlmMTRjOGQ3ZTA1OWMyNmE1MzkzZmRiMmUwZTU0ZDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRhY2FkMTA1MjE0ODgyZjI3NDJlMTZjNGQ2ZDY3NjExZmY0ZGYxZGE4OThjMTc3Yjk2ZDE0NGUxYmU4NjI1NjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAyNzEzNGU5ZTkyOGNmNzkzNjNkMmU0OTc2NWIyNmJhNTllMzExOTY5NTIxZGYzNzdiZTNiOTA1NzM4M2ZhNzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE3MjQwODM0ZDFkY2ViZjdmOTE3YzNhMTJjMzQ1ZjY0OGQ5YTJlZjA4NWI1NjdjNWJjZmFlZGIwZjhhZjM0ODYifQ"
         },
         {
-          "resource": "repo://crates/executors/src/executors/codex/client.rs#L867-L884",
+          "resource": "repo://crates/executors/src/executors/codex/client.rs#L879-L896",
           "version": "repo-lines-v1:sha256:5d8c650a68a74f15e6dec90a3ccd57edb5d77a6971085c7149d65a3d2e7ac8ca:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNiY2ZjNzUyZGY3NjRkYTQwZTRkNDNkNjk1YmRhNDVjOGM2NDlkMDUyN2Y5OWI3MjQxYzUxMGNjNzgyNzZkYzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwNzFjNmU5MjJkNjRlM2MyZDEyZDFiNDAwODRjMzFjYzRlNzgwN2ZiNDJlN2Y3MjI5Y2M4ODYwNWU3ZmM4YjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZkMDc2OGQ3MTM0YmY5YjcwNGQ3MDVjNGU3ZmU3ZGRiMTQ5ODM3ZDUwNTIwNTM2ZjNkMTUxYzJmZTY0YWM1ZGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU1NWYyMzdiZWZmYzdjN2VjNjgxZGJkZDZhN2ExODIyMjhjM2YzMGIzNzJiYzg1ZTdiZjlkZWNmMTVhM2I2MWIifQ"
         },
         {
@@ -226,17 +226,59 @@
       "evidence": [
         {
           "resource": "repo://crates/executors/src/executors/codex.rs",
-          "version": "repo-file-v1:sha256:1fe608a4321366e6ce4cb73c1fdeeb3040bc91952448316abb765c18e5fcab37"
+          "version": "repo-file-v1:sha256:813615325a90ebf1f45195d0886ddf38e2d96da590e7a5a66ff0b8ad6fdb2189"
         },
         {
           "resource": "repo://crates/server/src/routes/openwiki.rs#L579-L622",
           "version": "repo-lines-v1:sha256:1e20bb8d393e57ea21d1a4ff485cbe6bbeec6049fa337ae4103d872d445add02:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjljZDVkMDdlMTE4N2VkYTI3Zjc2MmI2NTBlN2FhYTVmYmM3Y2ZjMzVjZGMxNWJmMTg5ZmU4ODgxNzhkOGZjYTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkxMTI1MmM4M2YxYzE3NjllMDUyMGNhZDhiNWRiNGM0YTEyMzU1YzA0MGNiODAzYWFkYmExMGMxZjM0ZTdmMzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjNThiYzNiZTIyMzIyNjY5OGI3YjU2MTcxY2RiYWE5YTdiMTJiNzEwZTM1YmVlZTIyNWJhZTBjZThmNWNlNjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ0ZjcxMTZiNTBmOGE5M2RkZTNiNjcxODk1YmNiNTJhMDg5ZmFjMTZkZThjMWZhZGFiMGFmN2ZiYWUyNDNiMTkifQ"
         }
       ]
+    },
+    {
+      "id": "claim_0d97c11219b6440695563bceba63dd64",
+      "statement": "Codex の model/list は各モデルの未使用 inputModalities を除いてから公式 ModelListResponse でデコードするため、0.177.3 の audio を含む一覧を扱える。",
+      "evidence": [
+        {
+          "resource": "repo://crates/executors/Cargo.toml#L39-L40",
+          "version": "repo-lines-v1:sha256:c1647ed6e5bbee61245892db9038e8002a11dc08822dae1a02f825bb3a2576b0:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzg5NjdhMjkzMjRhY2Q0MTQ2OTg4MmM4OGU1ODhhNWQ5MWE5NWMyMDM0ZDJmYjgzOGQ3NDc5MjhmMjE2OWU5OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMWZkMjFlYjNjOTgxNDYyOGM2YzI5YzZiNzQzZjI0MmMzZjY1MTU4ZTE5ZDE2YmU4MTA3Y2MwZjhjMDQzMjA1OCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzZkYzAzNmM5N2I3Mzc1YWJmMWM5ZGY3MzU3YzFjMmE3OTZhN2JkZjg3YjY5MGM2NTAwNThjM2Y3ODQyNjIzNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2VmNzZlNzdhZGNjMzFhZWE3Y2VkMTFiODE5MDlhMjA1MTRkMmI0ZDJlMDA4NGFhMTcxM2Y3OGM1NGQzZTYwNSJ9"
+        },
+        {
+          "resource": "repo://crates/executors/fixtures/codex-model-list-0.177.3.json#L141-L166",
+          "version": "repo-lines-v1:sha256:b3fea2b0b101d782bd7a5d29d0d4b975e65d0ebe93c5dee6a9426c5f1931d0f1:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5M2ZjOTc4OTQxNDA2MjMwOTZjYTlkYjcxNTQ0MjJkNDA0NGNkZGJmYzk1YWQ0MGRhYTc4NWY5YjkzNDJjZmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE3Yzc1MDdmMWYwZGU2MTFmYWYyZDk3MmM1MjZkNGVjYzI2NWUxYjFlOTRkYWRmYTRiNmM2MmEyYzFmNGIwMDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ2YzJkYzczZDM5MmY5ZjBlZjZmNmY4NjA4NTY2Yjg3ZDMyYzk4Mjg3Y2M3ODFiZTIwMzNhZGJiOWI0Zjk2NmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkZGJlM2E4MDIzZWE3MDQ5YThjMmI4OWZjNmU1NjhhNjgwOTFlZTE5YmQ2ZDA1NzE4NmFmNDU0MDZhNmEwMWUifQ"
+        },
+        {
+          "resource": "repo://crates/executors/src/executors/codex/client.rs#L796-L813",
+          "version": "repo-lines-v1:sha256:6323c5cbd48b1586d5fa7efd47dcad6b1547fc67a6b5b91207906bba35ae5835:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhNjQ2MjUzNjZhOGNhOWQ2ZTcyODM5NmIyYTI3M2ZiNzllYTk3MTI1MTY0M2FmODYxZGI1Y2EzNDk5MjAyZWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5YjE5ODJlOGRkNzQ4MTE4MTQ2YjM5YTJkMDA2MmY0MDgxZTM0Nzc5Yjg2NzVjMjM0YzRmYjEyNGRjMzkzOTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjllMDg4YWU3NzBjZDZjODMzZDY1MDZkZGUzM2Y5NGI4YTRmZmIxZTMzMGQwNzhhMmFhNzBiMGJhMDkxZTcyYzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY3MzFkZTNkZDRjN2U3MmFiMmNkYzM1YjkyMTFjNTFiODg0YTk3ZDAzZjRhNzBhZDNjNzNjODA0NTA3MjZiNTcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_0abfb9e793c84f3e9810eb1c46da602a",
+      "statement": "model/list 応答の必須フィールドが不正な場合はデコードエラーが返る。",
+      "evidence": [
+        {
+          "resource": "repo://crates/executors/src/executors/codex.rs#L3296-L3323",
+          "version": "repo-lines-v1:sha256:136121a77ba61fc80c368ba4f257537b397a9133414cb166d85f4e9b67df88d7:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkxY2M0MDY4N2QyNDRlOWRhZjkxY2VkNDY1MjMyNjU2OWE0ZmI2ZGZjODFkMDNmYmU3MjNhNWVhM2NjYmU5ZGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRiZTQ4NWM4ZjI0YjQyMDMzZWY1ZTdhYThmOGE4NThmNGEyNjhjOTg5MGM5NDFlZmQ2NGRmOTVjYTM3YmY2ZWQifQ"
+        },
+        {
+          "resource": "repo://crates/executors/src/executors/codex/client.rs#L801-L813",
+          "version": "repo-lines-v1:sha256:43a064000dcb769e85b2c106cf3538ef8fe341ff94788e361f079b43935a7ff9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhlNTQxMWQyYzc1MDRjYmVjYTU3YTQ4YmI1NTViODgyOTQ3M2VlZTY3N2MzNzA2NWUwYjlkZWU4M2ZmODc5ZDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5YjE5ODJlOGRkNzQ4MTE4MTQ2YjM5YTJkMDA2MmY0MDgxZTM0Nzc5Yjg2NzVjMjM0YzRmYjEyNGRjMzkzOTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRjMjg3ZTI0YjAyMTE2MzkzNTYwOGQyNzhjOGRlNzVhNTQ0YTA1Yzg0OTcxOGRlOGUxY2VlNDBkN2ZiNDBjNzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY3MzFkZTNkZDRjN2U3MmFiMmNkYzM1YjkyMTFjNTFiODg0YTk3ZDAzZjRhNzBhZDNjNzNjODA0NTA3MjZiNTcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_de0158a7e2bb414e93093f34bc5868b6",
+      "statement": "Codex CLI 0.172.0 と 0.177.3 の応答 fixture は既存モデルと Astra の7段階の推論値、および明示的な既定モデル・推論値の優先を確認する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/executors/src/executors/codex.rs#L3216-L3294",
+          "version": "repo-lines-v1:sha256:2ce6eae813f7b0002efb31fc61dc30138adcc15ae4b226d324d4ec8fb1450a1a:eyJzZWxlY3RlZExpbmVDb3VudCI6NzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkxY2M0MDY4N2QyNDRlOWRhZjkxY2VkNDY1MjMyNjU2OWE0ZmI2ZGZjODFkMDNmYmU3MjNhNWVhM2NjYmU5ZGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgzNTY4ZDhkZTZkMTkwYWFmY2FkNjczOWY1NTdkNmM3MWQ2OGE0ODIzODhjNThkODAyYmQwMGI1NGEwOTUxYzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImExNGY0NGMzYTc3MGMwNTZmMzhhNTA3ZTI5YTFkYzdlOWIxYTdmMjQ1NWYzZGI3OTNlNmVkN2YxNGY1OGMyYTYifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T17:08:26.153Z"
+    "at": "2026-12-12T14:40:51.515Z"
   }
 }

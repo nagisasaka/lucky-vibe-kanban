@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:5ba06518d2db91383e4d821332d92266370d5293e1a3a1ea75279fe3bf04d63f",
+  "pageVersion": "sha256:d14b181e9beed9f8f3c190a9dda9744db8107aa2a84253aa921af943768f3bad",
   "claims": [
     {
       "id": "claim_e330f3e6b77843228bc2b3a6cdb327c5",
@@ -32,7 +32,7 @@
       "evidence": [
         {
           "resource": "repo://Dockerfile",
-          "version": "repo-file-v1:sha256:18ce55245e7b26c43e9ab649ceec3334f2b517bba09069bbaa107eafc3b6ab98"
+          "version": "repo-file-v1:sha256:dce3aee63c9e5a3545ec45806739042610f267c89df4df6456fe992d64e8f228"
         }
       ]
     },
@@ -85,7 +85,7 @@
       "statement": "隔離 WAL fixture は未 checkpoint のコミットを Python SQLite Backup API で単独 DELETE DB に取り込み、integrity と FK を検査する。開発版のバックアップと復元は operator が行う。",
       "evidence": [
         {
-          "resource": "repo://crates/db/tests/wal_recovery.rs#L161-L217",
+          "resource": "repo://crates/db/tests/wal_recovery.rs#L162-L218",
           "version": "repo-lines-v1:sha256:6368ef37c34804d939c70e3c29a04b46f58d3502ac5da5dc63f6182dd4147406:eyJzZWxlY3RlZExpbmVDb3VudCI6NTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxOTQ4NGVlZGYzNjRmYjhjMTJmMWViOThmYmY2YTliNGY2NTBmNDI3ODc0YThkNzM1OTAxMGFhZGU0MzFiYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgzZjI0MmU4NTgxNjMyODM2NmRmYzcxY2M1Y2I0YzdiMmMwOTU3NDczZTY0Nzc3YjA2NDMxYTFiZmYxZWQ3YTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIzOTU3M2U2N2JhZjA2MDEzZTdkY2NkNmI3OWVhZDYxYTA5MTZmYThmOTFhMjI1ZDY2OGE2MGE3M2FlOGQ0OTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc3NzJlOTI3NWNiNmEyNGZmYTg5NTJjY2E3N2U2YTRhNWEyYWRlNjNjZWQ0MzUxYzZiYzU4NjBhYWZlNTIyZDEifQ"
         },
         {
@@ -124,15 +124,15 @@
     },
     {
       "id": "claim_31d8fbb472c74aab8d4b48b21d256f87",
-      "statement": "server image の Codex CLI は Dockerfile の CODEX_VERSION で指定され、共有 dev launcher の PATH による CLI 選択とは別である。",
+      "statement": "server image の Codex CLI は Dockerfile の CODEX_VERSION で指定し、既定値は 0.177.3 である。共有 dev は launcher の PATH から CLI を選ぶ。",
       "evidence": [
         {
-          "resource": "repo://Dockerfile#L177-L186",
-          "version": "repo-lines-v1:sha256:6e5785d1ac99f5034d5f1529e983559f40112046280ca0a84149dea209ad3bbc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRiNWQ0MDA4NjFhYjVjOTM5Nzg5Y2MyOTU2MDE4ODBlNmRiMGE2ZmNiNWE4OWFlZGJmN2QzMThlMTc2NDVjYjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY2OTkzNDU0NjEwNjRlM2JiMWRhNjEwYmU1MTVlMzA1NTEwOTc4NDFkMmZmYmVhZjgwMzczNWVkOTk3MjNmZDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFiNDY0MmI2Y2U2MzAyYmI2ZjEyOWU3MzMzMmViMzY3MjI0MDQyZGVjMDNhMzMxMDE3MjMzMzJhZDIwYWYwN2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkyNGFhNjIxNzIyNzhmYThiNzU2YmFjZWU0NjFiM2EyNjM3NjViZWQ4OTczMzE1MTVlMTg5NTFiMDRhZDM0MzUifQ"
+          "resource": "repo://Dockerfile#L175-L186",
+          "version": "repo-lines-v1:sha256:59f58d92bab28ca20bfb5834a91dbcfed893b0c17d2f23270f96a963e9ce75ba:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdhYzc3YjkxMDhlMzlkNGI2ZTliMDAyNGRjOGM3MjJjNDlmZjNkZWI4ZDVjNTkxNTk0ZjA0YmZmYWQxNDk2OGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY2OTkzNDU0NjEwNjRlM2JiMWRhNjEwYmU1MTVlMzA1NTEwOTc4NDFkMmZmYmVhZjgwMzczNWVkOTk3MjNmZDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY2NjkxMzYwNzZkNDM5OTdmZjIxYjZhN2Y3ZTk2N2RkYWE4NDY4YWRmZWQ3NzM3ZmFkY2I5YWJjYTVmZjE2OTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkyNGFhNjIxNzIyNzhmYThiNzU2YmFjZWU0NjFiM2EyNjM3NjViZWQ4OTczMzE1MTVlMTg5NTFiMDRhZDM0MzUifQ"
         },
         {
-          "resource": "repo://deploy/developer/switch/start.sh#L68-L83",
-          "version": "repo-lines-v1:sha256:bb7fbc4a1b142e5ab48c5e7cd7f78ea4de8bed063781a9a9b54d1cc0e1676af5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwZWFlZGJlMmJhODJkYTVlYzkzMTI3YjQ5MTA3ZjYzOWJlNWQzYzBlNTVhMzk2MDc5MmM2YTA0MjZhYTBkZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkZWI3YzI4MmEzMzgwNmE4ZDc2ZGM0MGFiZmI3NzZlMWFkMGI4NTcwYWNlYjlmNjRiMjEyMzMxZGY1NWFmMGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3Y2NlNjNhZGVjMTczYTIzZTZmZmI4MmM1YmQ5ODg3MWQ3M2RlMDgxZmZhODg3ZTRlZTk0MzliNjNhMzIyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxYjlhNTM4MmQ0ZjM5YmRhNzNkZjgxNjBhMWZlMmExYTdlNTA0ODA2NDg5M2JjNGQxOTE3NzU5NDA3NzBiNWMifQ"
+          "resource": "repo://deploy/developer/switch/start.sh#L66-L81",
+          "version": "repo-lines-v1:sha256:08ea4ef2bc601b948c5eea1fa5f6ff4b1b0880ebd12687475f2f5827dabaddc2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1OGUxMTgwODBiMmFlMzA1OWU1NjU2NGI4N2M1MDhiMzRmNzcyY2ZmODE2MzU0ODRlNzAzZjZhYTdiYjE3MDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY2MDY5YmIwMmUxYjcwMzVlY2I2ZTQ5MDNiOGJhZTU4ZDA1NjVhZGYwODcxMWRlMmYxZGJmZjQ3NDU3OTc0MzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ2MDAyN2MwYzFhNjhkY2QxZDMyMDBhZjlhOGNiODZiZGU4YjgwMzJiZTU4ZjdjMjQzOWRjODY0YjljMzNmODEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ1ZjY1ZTY4YzlhODdlMTJhMGVmNTFlYWI5MjU1YzcyYjgyMzQ2OWY5OTVhNmVkMjk4ZDk5NWY1YjcxYTJjODMifQ"
         }
       ]
     },
@@ -218,7 +218,7 @@
       "evidence": [
         {
           "resource": "repo://Dockerfile",
-          "version": "repo-file-v1:sha256:18ce55245e7b26c43e9ab649ceec3334f2b517bba09069bbaa107eafc3b6ab98"
+          "version": "repo-file-v1:sha256:dce3aee63c9e5a3545ec45806739042610f267c89df4df6456fe992d64e8f228"
         },
         {
           "resource": "repo://deploy/server/FFMPEG.md#L1-L13",
@@ -268,7 +268,7 @@
       "evidence": [
         {
           "resource": "repo://Dockerfile",
-          "version": "repo-file-v1:sha256:18ce55245e7b26c43e9ab649ceec3334f2b517bba09069bbaa107eafc3b6ab98"
+          "version": "repo-file-v1:sha256:dce3aee63c9e5a3545ec45806739042610f267c89df4df6456fe992d64e8f228"
         },
         {
           "resource": "repo://README.md#L25-L27",
@@ -379,6 +379,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T03:46:23.378Z"
+    "at": "2026-12-12T14:40:51.515Z"
   }
 }

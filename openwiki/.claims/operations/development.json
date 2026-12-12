@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b59bde87e017555a1b1a92d4924e28848731be9b53037c4556f54af5a9d27779",
+  "pageVersion": "sha256:06b72e674544195d72b8ca7125d7428286c82fdaca535d22cd9a85b0704d88c7",
   "claims": [
     {
       "id": "claim_7eac3735d4c746579f04a0113623497e",
@@ -398,7 +398,7 @@
       "evidence": [
         {
           "resource": "repo://Dockerfile",
-          "version": "repo-file-v1:sha256:18ce55245e7b26c43e9ab649ceec3334f2b517bba09069bbaa107eafc3b6ab98"
+          "version": "repo-file-v1:sha256:dce3aee63c9e5a3545ec45806739042610f267c89df4df6456fe992d64e8f228"
         },
         {
           "resource": "repo://scripts/dev-cargo.mjs#L198-L221",
@@ -691,6 +691,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T22:03:40.894Z"
+    "at": "2026-12-12T14:40:51.515Z"
   }
 }

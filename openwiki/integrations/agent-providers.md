@@ -5,8 +5,12 @@ description: provider の認証、利用枠取得、profile、能力と MCP の�
 tags: [providers, codex, claude, mcp]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T17:08:26.153Z
+    at: 2026-12-12T14:40:51.515Z
 sources:
+  - id: openwiki-source-70da521f2a76cd78ae162a26
+    resource: repo://crates/executors/Cargo.toml
+  - id: openwiki-source-acc38119f01812905a9f6068
+    resource: repo://crates/executors/fixtures/codex-model-list-0.177.3.json
   - id: openwiki-source-a3956271cbf62ae0786e7fc7
     resource: repo://crates/executors/src/env.rs
   - id: openwiki-source-bfcf08b9feacd16360e862a4
@@ -35,7 +39,7 @@ sources:
     resource: repo://scripts/test-codex-app-server.py
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-11T17:08:26.153Z" }
+generated: { by: "codex", at: "2026-12-12T14:40:51.515Z" }
 ---
 
 # Agent provider・設定・MCP・Skill
@@ -73,6 +77,8 @@ Claude の利用枠取得は、通常の Run とは別の passive CLI 経路で�
 ## Discovery と実行
 
 選択 profile と Workspace／Session／Repo scope は discovery に渡される。候補の表示は一時 probe や cache の結果であり、実 launch の全環境や接続成功を保証しない。保存された明示 reasoning override を候補一覧が変わっただけで消さない。Codex の未指定 override と native thread が解決した effort は別に診断する。[discovery](../../crates/services/src/services/container.rs)・[selector](../../packages/web-core/src/shared/lib/modelSelector.ts)・[Codex client](../../crates/executors/src/executors/codex/client.rs)
+
+Codex CLI 0.177.3 の `model/list` 応答には、LVK が利用しない音声モダリティの `audio` が含まれる。LVK は一覧の各モデルから `inputModalities` を取り除き、残りを公式の `ModelListResponse`（`rust-v0.144.1`）でデコードする。モデル ID などの必須フィールドが不正なら、引き続きデコードエラーを返す。配布版と共有 dev で実際に起動する CLI の確認は [Codex CLI の更新と復帰](../operations/server-container.md#codex-cli-の更新と復帰)を参照する。[応答のデコード](../../crates/executors/src/executors/codex/client.rs)・[プロトコル依存](../../crates/executors/Cargo.toml)
 
 Claude の supervised 実行は対応する承認 service と直接 CLI の条件を満たす必要があり、未接続や矛盾した permission 設定を暗黙に AUTO へ変えない。capability と host の接続状態は区別する。REVIEW は調査結果を報告して停止する意図で、製品変更の採用や公開の許可ではない。[Claude guard](../../crates/executors/src/executors/claude.rs)・[host](../../crates/local-deployment/src/process_host.rs)
 
@@ -123,3 +129,5 @@ MCP の設定・資格情報は provider の実行環境と権限に依存する
 利用枠の受付・cleanup の Rust 回帰はローカルのゲートと所有プロセス処理を検証する。実認証、実アカウントの残量取得、稼働サーバーの停止ガード解除を証明するものではない。
 
 次 Run の表示・継続送信・選択時照会は [ブラウザ fixture](../../tests/run-selection/selection.spec.ts)、[遅延・逆順応答 fixture](../../tests/run-selection/demand.spec.ts)、provider の記録 stub 試験で検証する。[非推論 native probe](../../tests/run-selection/native-probe.py)は設定読取と新規 thread 応答を扱うが、実モデル応答後の会話継続 E2E は証明しない。
+
+Codex CLI 0.172.0 と 0.177.3 の応答を収録した [fixture の回帰試験](../../crates/executors/src/executors/codex.rs)は、既存モデル、GPT-6.3 Astra の `persistent` を含む7段階の推論値、設定済みの既定モデル・推論値の優先を確認する。認証付き Astra Run の起動・完了と運用環境での観測は実動作検証の範囲である。
