@@ -1,8 +1,9 @@
 use anyhow::ensure;
+use executors::runtime::{AgentLiveEvent, AgentLiveEventPayload};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::Row;
+use sqlx::{Row, SqlitePool, types::Json};
 use uuid::Uuid;
 
 use super::{
@@ -142,7 +143,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<ExecutionArgs>(
             "get_run",
-            "Read Run status, saved results and latest-attempt subagent observations. Observed children and their last explicit states do not establish actual live activity or total usage. Select evidence and pass evidence_ref to read a saved event or associated ExecutionProcess log. Event content is projected JSON text, using Unicode offsets and a revision; host logs use an append cursor and separate stdout/stderr. GOAL usage is cumulative.",
+            "Read Run status, saved results and latest-attempt subagent observations. Observed children and their last explicit states do not establish actual live activity or total usage. Omit section on the first page to get the latest saved token usage observation for this Run’s latest attempt. Context occupancy and cumulative usage are separate. A parent provider thread total can include earlier Runs on that thread. Select evidence and pass evidence_ref to read a saved event or associated ExecutionProcess log. Event content is projected JSON text, using Unicode offsets and a revision; host logs use an append cursor and separate stdout/stderr. GOAL usage is cumulative.",
         ),
     ]
 }
@@ -416,7 +417,7 @@ impl Remote {
         };
         // Only the closed enum selects a SQL expression; caller text is bound.
         let sql = format!(
-            "SELECT r.id,r.session_id,r.status,r.projection_status,r.created_at,r.updated_at,{RUN_STARTED_AT} AS started_at,r.provider_id,(SELECT json_object('model_id',json_extract(a.request_envelope,'$.executor_config.model_id'),'reasoning_id',json_extract(a.request_envelope,'$.executor_config.reasoning_id')) FROM agent_run_attempts a WHERE a.agent_run_id=r.id AND json_valid(a.request_envelope) ORDER BY a.attempt_number LIMIT 1) AS settings,s.last_event_sequence,CASE WHEN r.execution_mode IN ('code','review','plan','goal') THEN r.execution_mode END AS execution_mode,NOT EXISTS (SELECT 1 FROM agent_runs newer WHERE newer.session_id=r.session_id AND (newer.created_at>r.created_at OR (newer.created_at=r.created_at AND newer.rowid>r.rowid))) AS is_current_run,json_extract(s.state_json,'$.goal.status') AS goal_status,json_extract(s.state_json,'$.goal.token_budget') AS goal_token_budget,json_extract(s.state_json,'$.goal.tokens_used') AS goal_tokens_used,json_extract(s.state_json,'$.goal.time_used_seconds') AS goal_time_used_seconds,json_extract(s.state_json,'$.last_error.code') AS error_code,CASE WHEN json_type(s.state_json,'$.last_error.kind')='text' THEN json_extract(s.state_json,'$.last_error.kind') END AS error_kind,CASE WHEN json_type(s.state_json,'$.last_error.provider_code')='text' THEN json_extract(s.state_json,'$.last_error.provider_code') END AS error_provider_code,CASE WHEN json_type(s.state_json,'$.last_error.will_retry') IN ('true','false') THEN json_extract(s.state_json,'$.last_error.will_retry') END AS error_will_retry,substr({expression},?,?) AS content,length(coalesce({expression},'')) AS total FROM agent_runs r LEFT JOIN agent_run_state s ON s.agent_run_id=r.id WHERE r.id=? AND r.workspace_id=?"
+            "SELECT r.id,r.session_id,r.status,r.projection_status,r.created_at,r.updated_at,{RUN_STARTED_AT} AS started_at,r.provider_id,(SELECT json_object('model_id',json_extract(a.request_envelope,'$.executor_config.model_id'),'reasoning_id',json_extract(a.request_envelope,'$.executor_config.reasoning_id')) FROM agent_run_attempts a WHERE a.agent_run_id=r.id AND json_valid(a.request_envelope) ORDER BY a.attempt_number LIMIT 1) AS settings,s.last_event_sequence,s.last_run_attempt_id,CASE WHEN r.execution_mode IN ('code','review','plan','goal') THEN r.execution_mode END AS execution_mode,NOT EXISTS (SELECT 1 FROM agent_runs newer WHERE newer.session_id=r.session_id AND (newer.created_at>r.created_at OR (newer.created_at=r.created_at AND newer.rowid>r.rowid))) AS is_current_run,json_extract(s.state_json,'$.goal.status') AS goal_status,json_extract(s.state_json,'$.goal.token_budget') AS goal_token_budget,json_extract(s.state_json,'$.goal.tokens_used') AS goal_tokens_used,json_extract(s.state_json,'$.goal.time_used_seconds') AS goal_time_used_seconds,json_extract(s.state_json,'$.last_error.code') AS error_code,CASE WHEN json_type(s.state_json,'$.last_error.kind')='text' THEN json_extract(s.state_json,'$.last_error.kind') END AS error_kind,CASE WHEN json_type(s.state_json,'$.last_error.provider_code')='text' THEN json_extract(s.state_json,'$.last_error.provider_code') END AS error_provider_code,CASE WHEN json_type(s.state_json,'$.last_error.will_retry') IN ('true','false') THEN json_extract(s.state_json,'$.last_error.will_retry') END AS error_will_retry,substr({expression},?,?) AS content,length(coalesce({expression},'')) AS total FROM agent_runs r LEFT JOIN agent_run_state s ON s.agent_run_id=r.id WHERE r.id=? AND r.workspace_id=?"
         );
         let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(i64::from(args.offset) + 1)
@@ -523,10 +524,81 @@ impl Remote {
         } else {
             (None, None)
         };
-        Ok(
-            json!({"run_id":args.agent_run_id,"provider":row.try_get::<String,_>("provider_id")?,"created_at":row.try_get::<String,_>("created_at")?,"updated_at":row.try_get::<String,_>("updated_at")?,"requested_settings":row.try_get::<Option<sqlx::types::Json<Value>>,_>("settings")?,"goal":goal,"session_id":session,"workspace_id":args.workspace_id,"status":row.try_get::<String,_>("status")?,"projection_status":row.try_get::<String,_>("projection_status")?,"is_current_run":row.try_get::<bool,_>("is_current_run")?,"projection_available":sequence.is_some(),"execution_mode":row.try_get::<Option<String>,_>("execution_mode")?,"goal_status":row.try_get::<Option<String>,_>("goal_status")?,"goal_usage":{"token_budget":row.try_get::<Option<i64>,_>("goal_token_budget")?,"tokens_used":row.try_get::<Option<i64>,_>("goal_tokens_used")?,"time_used_seconds":row.try_get::<Option<i64>,_>("goal_time_used_seconds")?},"error_code":row.try_get::<Option<String>,_>("error_code")?,"error_kind":error_kind,"error_provider_code":error_provider_code,"error_will_retry":error_will_retry,"started_at":row.try_get::<Option<String>,_>("started_at")?,"section":section,"subagents":subagents,"auto_merge_id":auto_merge_id,"setup_process_id":setup_process_id,"revision":revision,"content_status":content_status,"content":content.unwrap_or_default(),"offset":args.offset,"total_characters":total,"has_more":next<total,"next_offset":if next<total {Some(next)} else {None},"url":self.workspace_link(project,issue,args.workspace_id)}),
-        )
+        let mut response = json!({"run_id":args.agent_run_id,"provider":row.try_get::<String,_>("provider_id")?,"created_at":row.try_get::<String,_>("created_at")?,"updated_at":row.try_get::<String,_>("updated_at")?,"requested_settings":row.try_get::<Option<sqlx::types::Json<Value>>,_>("settings")?,"goal":goal,"session_id":session,"workspace_id":args.workspace_id,"status":row.try_get::<String,_>("status")?,"projection_status":row.try_get::<String,_>("projection_status")?,"is_current_run":row.try_get::<bool,_>("is_current_run")?,"projection_available":sequence.is_some(),"execution_mode":row.try_get::<Option<String>,_>("execution_mode")?,"goal_status":row.try_get::<Option<String>,_>("goal_status")?,"goal_usage":{"token_budget":row.try_get::<Option<i64>,_>("goal_token_budget")?,"tokens_used":row.try_get::<Option<i64>,_>("goal_tokens_used")?,"time_used_seconds":row.try_get::<Option<i64>,_>("goal_time_used_seconds")?},"error_code":row.try_get::<Option<String>,_>("error_code")?,"error_kind":error_kind,"error_provider_code":error_provider_code,"error_will_retry":error_will_retry,"started_at":row.try_get::<Option<String>,_>("started_at")?,"section":section,"subagents":subagents,"auto_merge_id":auto_merge_id,"setup_process_id":setup_process_id,"revision":revision,"content_status":content_status,"content":content.unwrap_or_default(),"offset":args.offset,"total_characters":total,"has_more":next<total,"next_offset":if next<total {Some(next)} else {None},"url":self.workspace_link(project,issue,args.workspace_id)});
+        if args.section.is_none() && args.offset == 0 {
+            response["token_usage_observation"] = match row.try_get("last_run_attempt_id")? {
+                Some(attempt) => {
+                    token_usage_observation(&self.pool, args.agent_run_id, session, attempt).await?
+                }
+                None => Value::Null,
+            };
+        }
+        Ok(response)
     }
+}
+
+async fn token_usage_observation(
+    pool: &SqlitePool,
+    run: Uuid,
+    session: Uuid,
+    attempt: Uuid,
+) -> anyhow::Result<Value> {
+    let snapshot = sqlx::query_scalar::<_, Json<AgentLiveEvent>>(
+        "SELECT event_json FROM agent_run_usage_snapshots
+         WHERE run_attempt_id=? AND agent_run_id=? AND session_id=?",
+    )
+    .bind(attempt)
+    .bind(run)
+    .bind(session)
+    .fetch_optional(pool)
+    .await?;
+    let Some(Json(AgentLiveEvent {
+        timestamp,
+        run_attempt_number,
+        payload:
+            AgentLiveEventPayload::TokenUsageSnapshot {
+                input_tokens,
+                output_tokens,
+                context_tokens,
+                model_context_window,
+                cumulative_usage,
+                ..
+            },
+        ..
+    })) = snapshot
+    else {
+        return Ok(Value::Null);
+    };
+
+    let cumulative_tokens = input_tokens.checked_add(output_tokens);
+    let scope = if cumulative_usage.is_some_and(|usage| {
+        usage.provider_id == "codex"
+            && !usage.provider_session_id.is_empty()
+            && cumulative_tokens == Some(usage.total_tokens)
+    }) {
+        "parent_provider_thread"
+    } else {
+        "unknown"
+    };
+
+    // Match the UI's safe integer range and report unknowns as null.
+    let safe_count = |count: &u64| *count <= (1_u64 << 53) - 1;
+    let context_tokens = context_tokens.filter(safe_count);
+    let model_context_window =
+        model_context_window.filter(|window| *window > 0 && safe_count(window));
+    let context_usage_percent = context_tokens
+        .zip(model_context_window)
+        .map(|(context, window)| ((context as f64 / window as f64) * 100.0).min(100.0));
+    Ok(json!({
+        "observed_at": timestamp,
+        "attempt_id": attempt,
+        "attempt_number": run_attempt_number,
+        "context_tokens": context_tokens,
+        "model_context_window": model_context_window,
+        "context_usage_percent": context_usage_percent,
+        "cumulative_tokens": cumulative_tokens.filter(safe_count),
+        "cumulative_scope": scope
+    }))
 }
 
 #[cfg(test)]
@@ -536,6 +608,145 @@ mod tests {
         runtime_write,
         runtime_write_tests::{fixture, insert_run},
     };
+
+    #[tokio::test]
+    async fn execution_observes_only_latest_attempt_usage_snapshot() {
+        use crate::remote_mcp::runtime_write_tests::emit_questions;
+
+        let (remote, _, _, target, _) = fixture().await;
+        emit_questions(&remote.pool, &target).await;
+        let (attempt, turn): (Uuid, Uuid) =
+            sqlx::query_as("SELECT id,turn_id FROM agent_run_attempts WHERE agent_run_id=?")
+                .bind(target.agent_run_id)
+                .fetch_one(&remote.pool)
+                .await
+                .unwrap();
+        sqlx::query("UPDATE agent_runs SET execution_mode='code' WHERE id=?")
+            .bind(target.agent_run_id)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE agent_run_state SET last_run_attempt_id=?,
+            state_json=json_object('terminal_output',json_object('content','example output'))
+            WHERE agent_run_id=?",
+        )
+        .bind(attempt)
+        .bind(target.agent_run_id)
+        .execute(&remote.pool)
+        .await
+        .unwrap();
+        let args = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,
+            "agent_run_id":target.agent_run_id,"limit":4});
+        let read_run = || call(&remote, "get_run", args.clone());
+        assert_eq!(
+            read_run().await.unwrap()["token_usage_observation"],
+            Value::Null
+        );
+
+        // Saved input/output and context observed in LOCAL-734; identifiers here are synthetic.
+        let at = "2026-12-12T13:38:43.205979Z";
+        let run = target.agent_run_id;
+        let session = target.session_id;
+        let legacy_id = Uuid::new_v4();
+        let legacy = json!({
+            "schema_version":1,"payload_version":1,"event_id":legacy_id,"session_id":session,
+            "agent_run_id":run,"turn_id":turn,"run_attempt_id":attempt,"run_attempt_number":1,
+            "sequence":4,"correlation_id":legacy_id,"timestamp":"2026-12-12T13:38:45Z",
+            "native_refs":[{"stream_id":Uuid::new_v4(),"sequence":466}],
+            "payload":{"type":"token_usage","data":{"input_tokens":10,"output_tokens":2,
+                "context_tokens":0,"model_context_window":null}}
+        });
+        sqlx::query("INSERT INTO agent_events(event_id,session_id,agent_run_id,turn_id,run_attempt_id,
+            run_attempt_number,sequence,correlation_id,schema_version,payload_version,event_envelope)
+            VALUES(?,?,?,?,?,1,4,?,1,1,?)")
+            .bind(legacy_id).bind(session).bind(run).bind(turn).bind(attempt).bind(legacy_id)
+            .bind(legacy.to_string()).execute(&remote.pool).await.unwrap();
+        assert_eq!(
+            read_run().await.unwrap()["token_usage_observation"],
+            Value::Null
+        );
+
+        let snapshot = json!({
+            "schema_version":1,"event_id":Uuid::new_v4(),"session_id":session,"agent_run_id":run,
+            "turn_id":turn,"run_attempt_id":attempt,"run_attempt_number":1,"native_sequence":464,
+            "timestamp":at,"payload":{"type":"token_usage_snapshot","data":{
+                "input_tokens":13_388_616,"output_tokens":49_323,
+                "context_tokens":299_050,"model_context_window":475_000,
+                "cumulative_usage":{"provider_id":"codex","provider_session_id":"private-thread-id",
+                    "total_tokens":13_437_939,"reasoning_tokens":null}
+            }}
+        });
+        sqlx::query(
+            "INSERT INTO agent_run_usage_snapshots(run_attempt_id,agent_run_id,session_id,
+            run_attempt_number,native_sequence,input_tokens,output_tokens,event_json,updated_at)
+            VALUES(?,?,?,1,464,13388616,49323,?,?)",
+        )
+        .bind(attempt)
+        .bind(run)
+        .bind(session)
+        .bind(snapshot.to_string())
+        .bind(at)
+        .execute(&remote.pool)
+        .await
+        .unwrap();
+        let first = read_run().await.unwrap();
+        let observation = &first["token_usage_observation"];
+        assert_eq!(observation["observed_at"], at);
+        assert_eq!(observation["attempt_id"], json!(attempt));
+        assert_eq!(observation["attempt_number"], 1);
+        assert_eq!(observation["context_tokens"], 299_050);
+        assert_eq!(observation["model_context_window"], 475_000);
+        assert!(
+            (observation["context_usage_percent"].as_f64().unwrap() - 62.9578947368421).abs()
+                < 1e-9
+        );
+        assert_eq!(observation["cumulative_tokens"], 13_437_939);
+        assert_eq!(observation["cumulative_scope"], "parent_provider_thread");
+        assert!(!first.to_string().contains("private-thread-id"));
+
+        // A later snapshot can report lower occupancy on the same thread after compaction.
+        let after_compaction = "2026-12-12T13:38:44Z";
+        sqlx::query("UPDATE agent_run_usage_snapshots SET native_sequence=465, updated_at=?1,
+            event_json=json_set(event_json,'$.native_sequence',465,'$.timestamp',?1,'$.payload.data.context_tokens',0)
+            WHERE run_attempt_id=?2")
+            .bind(after_compaction).bind(attempt).execute(&remote.pool).await.unwrap();
+        let compacted = read_run().await.unwrap();
+        let observation = &compacted["token_usage_observation"];
+        assert_eq!(observation["observed_at"], after_compaction);
+        assert_eq!(observation["context_tokens"], 0);
+        assert_eq!(observation["context_usage_percent"], 0.0);
+        assert_eq!(observation["cumulative_tokens"], 13_437_939);
+
+        let mut continued = args.clone();
+        continued["offset"] = first["next_offset"].clone();
+        continued["expected_revision"] = first["revision"].clone();
+        continued["section"] = first["section"].clone();
+        let next = call(&remote, "get_run", continued).await.unwrap();
+        assert_eq!(next["content"], "ple ");
+        assert!(next.get("token_usage_observation").is_none());
+
+        let retry = Uuid::new_v4();
+        sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,
+            attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope)
+            SELECT ?,agent_run_id,turn_id,?,?,2,mode,transport,1,1,capability_snapshot,request_envelope
+            FROM agent_run_attempts WHERE id=?")
+            .bind(retry).bind(retry).bind(retry.to_string()).bind(attempt)
+            .execute(&remote.pool).await.unwrap();
+        sqlx::query(
+            "UPDATE agent_run_state SET last_run_attempt_id=?,last_run_attempt_number=2
+            WHERE agent_run_id=?",
+        )
+        .bind(retry)
+        .bind(run)
+        .execute(&remote.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            read_run().await.unwrap()["token_usage_observation"],
+            Value::Null
+        );
+    }
 
     #[tokio::test]
     async fn execution_diagnostics_are_additive_allowlisted_and_do_not_expose_messages() {

@@ -28,7 +28,7 @@ struct Args {
 pub(super) fn tool() -> rmcp::model::Tool {
     definition::<Args>(
         "get_token_usage",
-        "Compare recorded token usage by Run. Each row includes partial totals, parent, child and model usage where known, and missing reasons. Claude Code returns only parent-turn usage; model and child-agent usage are unknown. Use next_cursor with the same Run IDs for more Runs. Audit frame contents are never returned. For provider account quota, use get_provider_usage.",
+        "Compare recorded token usage by Run. Each row includes partial totals, parent, child and model usage where known, and missing reasons. Claude Code returns only parent-turn usage; model and child-agent usage are unknown. Use next_cursor with the same Run IDs for more Runs. An attempt is eligible after its audit closes and passes integrity checks. Use get_run for an active Run's latest saved usage observation. Audit frame contents are never returned. For provider account quota, use get_provider_usage.",
     )
 }
 

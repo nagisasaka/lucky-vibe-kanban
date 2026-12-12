@@ -2064,8 +2064,19 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
                 BTreeSet::from(["engine", "include_usage", "session_id"]),
             ),
         ] {
-            let schema = &tools.iter().find(|tool| tool["name"] == name).unwrap()["inputSchema"];
-            let properties = schema["properties"].as_object().unwrap();
+            let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+            if name == "get_token_usage" {
+                let description = tool["description"].as_str().unwrap();
+                assert!(
+                    description.contains("after its audit closes and passes integrity checks"),
+                    "{face}"
+                );
+                assert!(
+                    description.contains("Use get_run for an active Run"),
+                    "{face}"
+                );
+            }
+            let properties = tool["inputSchema"]["properties"].as_object().unwrap();
             assert_eq!(
                 properties
                     .keys()

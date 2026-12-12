@@ -126,6 +126,8 @@ fn event_page(mut item: Value, page: &EvidencePage<'_>) -> anyhow::Result<Value>
         "withheld"
     } else if event["type"] == "tool_call" {
         event["result_status"].as_str().unwrap_or("not_recorded")
+    } else if event["type"] == "error" {
+        "available"
     } else if event["content"].as_str() == Some("") {
         "empty"
     } else if event["content"].is_null() {
