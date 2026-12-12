@@ -582,7 +582,7 @@ async fn token_usage_observation(
     };
 
     // Match the UI's safe integer range and report unknowns as null.
-    let safe_count = |count: &u64| *count <= (1_u64 << 53) - 1;
+    let safe_count = |count: &u64| *count < (1_u64 << 53);
     let context_tokens = context_tokens.filter(safe_count);
     let model_context_window =
         model_context_window.filter(|window| *window > 0 && safe_count(window));
