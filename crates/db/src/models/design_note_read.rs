@@ -23,8 +23,9 @@ pub struct DesignNoteRead {
     pub revision: Option<i32>,
     #[serde(default)]
     pub offset: u32,
-    /// Unicode character count, 1..4000 (default 4000).
-    pub limit: Option<u32>,
+    /// Unicode characters per page (default 4000, capped at 4000).
+    #[schemars(range(min = 1))]
+    pub limit: Option<u64>,
     /// Metadata count, 1..20 (default 20).
     pub page_size: Option<u32>,
     /// UUID keyset cursor for note/addition listings.
@@ -39,9 +40,9 @@ pub async fn read(
     a: DesignNoteRead,
 ) -> Result<Value, DesignNoteError> {
     let size = a.page_size.unwrap_or(20);
-    let limit = a.limit.unwrap_or(4000);
+    let limit = a.limit.unwrap_or(4000).min(4000) as u32;
     if !(1..=20).contains(&size)
-        || !(1..=4000).contains(&limit)
+        || limit == 0
         || a.after_revision.is_some_and(|r| r < 0)
         || a.revision.is_some_and(|r| r < 1)
     {

@@ -18,9 +18,10 @@ struct SessionArgs {
     project_id: Option<Uuid>,
     workspace_id: Option<Uuid>,
     issue_id: Option<Uuid>,
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    #[schemars(range(min = 1, max = 50))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     cursor: Option<Uuid>,
     /// Include only Sessions with a non-terminal run when true.
     #[serde(default)]
@@ -65,13 +66,7 @@ impl Remote {
         if let Some(id) = args.project_id {
             self.require_project(id).await?;
         }
-        ensure!(
-            (1..=50).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "limit must be between 1 and 50"
-            )
-        );
+        let limit = super::read::page_limit(args.limit, 50)?;
         if let Some(cursor) = args.cursor {
             // SESSIONS is constant SQL; project, cursor and filtering values are bound.
             let sql = format!(
@@ -106,14 +101,14 @@ impl Remote {
             .bind(args.issue_id)
             .bind(args.active_only)
             .bind(args.cursor)
-            .bind(args.limit + 1)
+            .bind(limit + 1)
             .fetch_all(&self.pool)
             .await?;
         let mut items = Vec::new();
         for row in rows {
             items.push(self.session_summary(&row).await?);
         }
-        Ok(page(items, args.limit))
+        Ok(page(items, limit))
     }
 }
 
@@ -196,7 +191,13 @@ mod tests {
             assert!(call(&remote, tool, args).await.is_err());
             let mut too_large = project_args.clone();
             too_large["limit"] = json!(51);
-            assert!(call(&remote, tool, too_large).await.is_err());
+            assert_eq!(
+                call(&remote, tool, too_large).await.unwrap()["items"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                50
+            );
         }
         for table in ["remote_mcp_operations", "agent_run_commands"] {
             assert_eq!(

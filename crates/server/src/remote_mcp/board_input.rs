@@ -88,6 +88,8 @@ fn accepts_request_key(name: &str) -> bool {
         )
 }
 
+const REQUEST_ID: &str = "Use a stable UUID for new requests outside a managed Run. A bare Run-local key works only within a valid managed Run.";
+
 pub(super) fn describe(tool: &mut Tool) {
     if !accepts_keys(&tool.name) && !accepts_request_key(&tool.name) {
         return;
@@ -124,18 +126,22 @@ pub(super) fn describe(tool: &mut Tool) {
                 "request_id" if tool.name == "get_operation" => {
                     "A bare short key works only through a valid managed connection for the originating Run. For recovery from another connection, use the original UUID or origin-run-UUID/key. Reads the durable receipt for the authenticated operation owner."
                 }
-                "request_id" if super::operations::state_tool(&tool.name).is_some() => {
-                    "Stable UUID or Run-local key. Reuse it with identical input after a timeout or lost response. Use get_operation to read the durable receipt."
-                }
-                "request_id" => "Stable UUID or Run-local key.",
+                "request_id" => REQUEST_ID,
                 "issue_id" if tool.name == "set_issue_acceptance_result" => {
                     "Issue UUID or key. Required for the current version; may be omitted with an explicit version UUID."
                 }
                 _ => "Issue UUID or key.",
             };
-            prop["description"] = match (field, prop["description"].as_str()) {
-                ("request_id", Some(local)) => json!(format!("{description} {local}")),
-                _ => json!(description),
+            prop["description"] = if field == "request_id" {
+                let recovery = if super::operations::state_tool(&tool.name).is_some() {
+                    " Reuse it with identical input after a timeout or lost response. Use get_operation to read the durable receipt."
+                } else {
+                    ""
+                };
+                let local = prop["description"].as_str().unwrap_or_default();
+                json!(format!("{description}{recovery} {local}").trim_end())
+            } else {
+                json!(description)
             };
         }
     }
@@ -154,7 +160,9 @@ pub(super) fn describe(tool: &mut Tool) {
     .any(|key| props.contains_key(*key));
     if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
         required.retain(|field| {
-            !(infer_project && field == "project_id" || infer_issue && field == "issue_id")
+            !(infer_project && field == "project_id"
+                || infer_issue && field == "issue_id"
+                || tool.name == "create_issue_comment" && field == "request_id")
         });
     }
 }
@@ -229,6 +237,9 @@ pub(super) async fn request_key(
 ) -> anyhow::Result<Option<String>> {
     if !accepts_request_key(name) {
         return Ok(None);
+    }
+    if name == "create_issue_comment" && input.get("request_id").is_none() {
+        input["request_id"] = json!(Uuid::new_v4());
     }
     let mut key = None;
     if let Some(raw) = input.get("request_id").and_then(Value::as_str) {

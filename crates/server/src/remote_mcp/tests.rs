@@ -186,16 +186,25 @@ async fn paginates_only_authorized_projects_without_modifying_data() {
         cursor = Some(serde_json::from_value(page["next_cursor"].clone()).unwrap());
     }
     assert_eq!(total, 105);
-    for limit in [0, 51, u32::MAX] {
-        assert!(
-            remote
-                .projects(Page {
-                    limit,
-                    cursor: None
-                })
-                .await
-                .is_err()
-        );
+    assert!(
+        remote
+            .projects(Page {
+                limit: 0,
+                cursor: None
+            })
+            .await
+            .is_err()
+    );
+    for limit in [50, 100, 10000, u64::MAX] {
+        let result = remote
+            .projects(Page {
+                limit,
+                cursor: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(result["items"].as_array().unwrap().len(), 50);
+        assert_eq!(result["has_more"], true);
     }
     assert!(
         remote
@@ -886,6 +895,33 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
     );
     assert_eq!(first["next_offset"], 7);
     assert_eq!(first["total_characters"], 18000);
+    for limit in [16000, 16001, u64::MAX] {
+        let capped = read::call(
+            &remote,
+            "get_issue",
+            json!({"issue_id":issue,"project_id":project,"limit":limit}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(capped["next_offset"], 16000);
+        assert_eq!(
+            capped["description_page"].as_str().unwrap().chars().count()
+                + capped["acceptance_criteria_page"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .chars()
+                    .count(),
+            16000
+        );
+    }
+    let large_list = read::call(
+        &remote,
+        "list_issues",
+        json!({"project_id":project,"limit":10000}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(large_list["limit"], 200);
     assert!(
         read::call(
             &remote,
@@ -956,7 +992,7 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
         read::call(
             &remote,
             "get_issue",
-            json!({"project_id":project,"issue_id":issue,"limit":16001})
+            json!({"project_id":project,"issue_id":issue,"limit":0})
         )
         .await
         .is_err()
@@ -1647,6 +1683,66 @@ const REMOVED_HELP_AND_WORKFLOW_TOOLS: [&str; 5] = [
     "workflow",
 ];
 
+fn assert_page_and_request_contracts(tools: &[Value]) {
+    fn check_limits(schema: &Value, name: &str) {
+        match schema {
+            Value::Object(fields) => {
+                if let Some(limit) = schema["properties"].get("limit") {
+                    assert!(limit.get("maximum").is_none(), "{name}: {limit}");
+                    assert_eq!(limit["minimum"], 1, "{name}: {limit}");
+                    assert!(
+                        limit["description"].as_str().unwrap().contains("capped at"),
+                        "{name}: {limit}"
+                    );
+                }
+                for field in fields.values() {
+                    check_limits(field, name);
+                }
+            }
+            Value::Array(fields) => {
+                for field in fields {
+                    check_limits(field, name);
+                }
+            }
+            _ => {}
+        }
+    }
+    for tool in tools {
+        let name = tool["name"].as_str().unwrap();
+        let schema = &tool["inputSchema"];
+        check_limits(schema, name);
+        if name == "list_merge_statuses" {
+            let doc = schema["properties"]["archived"]["description"]
+                .as_str()
+                .unwrap();
+            for word in ["Workspace", "false", "true", "all"] {
+                assert!(doc.contains(word));
+            }
+        }
+        if let Some(key) = schema["properties"].get("request_id") {
+            let required = schema["required"]
+                .as_array()
+                .is_some_and(|fields| fields.iter().any(|k| k == "request_id"));
+            assert_eq!(required, name != "create_issue_comment", "{name}");
+            let doc = key["description"].as_str().unwrap();
+            if name == "get_operation" {
+                assert!(doc.contains("origin-run-UUID/key"));
+            } else {
+                assert!(
+                    doc.contains("outside a managed Run")
+                        && doc.contains("only within a valid managed Run"),
+                    "{name}: {doc}"
+                );
+            }
+            if name == "create_issue_comment" {
+                assert_eq!(key["type"], "string");
+                assert_eq!(tool["annotations"]["idempotentHint"], false);
+                assert!(doc.contains("list_issue_comments"));
+            }
+        }
+    }
+}
+
 /// Export the actual advertised schemas for the package validator. No server,
 /// database or provider is started. The output path is explicit and test-only.
 #[test]
@@ -2145,6 +2241,7 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             assert_eq!(body["error"]["message"], "Unknown tool", "{face}: {body}");
         }
         assert_workspace_branch_tool_schemas(tools);
+        assert_page_and_request_contracts(tools);
         if let Some(root) = std::env::var_os("LVK_MCP_FACE_CATALOG_DIR") {
             std::fs::write(
                 std::path::Path::new(&root).join(format!("{face}.json")),
@@ -3151,7 +3248,7 @@ fn issue_discovery_schemas_describe_paging_and_separate_search() {
             assert!(props.get(legacy).is_none());
         }
         assert_eq!(props["limit"]["default"], 50);
-        assert_eq!(props["limit"]["maximum"], 200);
+        assert!(props["limit"].get("maximum").is_none());
         let mut required = schema["inputSchema"]["required"]
             .as_array()
             .unwrap()

@@ -19,9 +19,10 @@ use super::{
 #[serde(deny_unknown_fields)]
 struct ListArgs {
     project_id: Uuid,
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    #[schemars(range(min = 1, max = 50))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     cursor: Option<Uuid>,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -99,17 +100,11 @@ pub(super) async fn call(
     if name == "list_tags" {
         let args: ListArgs = arguments(input)?;
         remote.require_project(args.project_id).await?;
-        ensure!(
-            (1..=50).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "Invalid tag page limit"
-            )
-        );
+        let limit = super::read::page_limit(args.limit, 50)?;
         let rows = sqlx::query("SELECT id,substr(name,1,500) AS name,length(name)>500 AS name_truncated,substr(color,1,100) AS color FROM local_tags WHERE project_id=? AND (? IS NULL OR id>?) ORDER BY id LIMIT ?")
-            .bind(args.project_id).bind(args.cursor).bind(args.cursor).bind(args.limit+1).fetch_all(&remote.pool).await?;
+            .bind(args.project_id).bind(args.cursor).bind(args.cursor).bind(limit+1).fetch_all(&remote.pool).await?;
         let items = rows.iter().map(|r| Ok(json!({"id":r.try_get::<Uuid,_>("id")?,"name":r.try_get::<String,_>("name")?,"name_truncated":r.try_get::<bool,_>("name_truncated")?,"color":r.try_get::<String,_>("color")?,"system":db::models::board_tag::is_system(&r.try_get::<String,_>("name")?)}))).collect::<anyhow::Result<Vec<_>>>()?;
-        return Ok(page(items, args.limit));
+        return Ok(page(items, limit));
     }
     ensure!(
         principal.allows("lvk:write"),

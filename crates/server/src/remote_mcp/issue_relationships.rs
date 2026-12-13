@@ -22,9 +22,10 @@ use crate::routes::local_remote::issue_relations::{self, Guard};
 struct ListArgs {
     project_id: Uuid,
     issue_id: Uuid,
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    #[schemars(range(min = 1, max = 50))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     /// Pass next_cursor with the same Issue until has_more is false. Returned relationship IDs can be used for deletion.
     cursor: Option<Uuid>,
 }
@@ -93,14 +94,11 @@ pub(super) async fn call(
     if name == "list_issue_relationships" {
         let args: ListArgs = arguments(input)?;
         remote.require_issue(args.project_id, args.issue_id).await?;
-        ensure!(
-            (1..=50).contains(&args.limit),
-            super::errors::rejection(Category::Validation)
-        );
+        let limit = super::read::page_limit(args.limit, 50)?;
         // LEFT JOIN prevents dangling/cross-Project endpoints from silently
         // disappearing. Such a page fails instead of claiming completeness.
         let rows=sqlx::query("SELECT r.*,a.project_id AS source_project,b.project_id AS target_project,a.simple_id AS source_simple_id,b.simple_id AS target_simple_id FROM local_issue_relationships r LEFT JOIN local_issues a ON a.id=r.issue_id LEFT JOIN local_issues b ON b.id=r.related_issue_id WHERE (r.issue_id=? OR r.related_issue_id=?) AND (? IS NULL OR r.id>?) ORDER BY r.id LIMIT ?")
-            .bind(args.issue_id).bind(args.issue_id).bind(args.cursor).bind(args.cursor).bind(args.limit+1).fetch_all(&remote.pool).await?;
+            .bind(args.issue_id).bind(args.issue_id).bind(args.cursor).bind(args.cursor).bind(limit+1).fetch_all(&remote.pool).await?;
         let mut items = Vec::new();
         for r in rows {
             ensure!(
@@ -118,7 +116,7 @@ pub(super) async fn call(
             );
             items.push(json!({"id":r.try_get::<Uuid,_>("id")?,"issue_id":source,"source_issue_id":source,"target_issue_id":target,"related_issue_id":if is_source {target} else {source},"related_simple_id":r.try_get::<String,_>(if is_source {"target_simple_id"} else {"source_simple_id"})?,"relationship_type":kind,"direction":if is_source {"source"} else {"target"}}));
         }
-        return Ok(page(items, args.limit));
+        return Ok(page(items, limit));
     }
     ensure!(
         principal.allows("lvk:write"),

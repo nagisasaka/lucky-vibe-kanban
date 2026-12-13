@@ -550,11 +550,12 @@ struct Remote {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Page {
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "default_limit")]
-    limit: u32,
+    limit: u64,
     cursor: Option<Uuid>,
 }
-fn default_limit() -> u32 {
+fn default_limit() -> u64 {
     20
 }
 
@@ -598,10 +599,7 @@ impl Remote {
     }
 
     async fn projects(&self, page: Page) -> anyhow::Result<Value> {
-        anyhow::ensure!(
-            (1..=50).contains(&page.limit),
-            "limit must be between 1 and 50"
-        );
+        let limit = read::page_limit(page.limit, 50)?;
         if let Some(cursor) = page.cursor {
             anyhow::ensure!(
                 self.config.project_ids.contains(&cursor),
@@ -624,10 +622,10 @@ impl Remote {
         if let Some(cursor) = page.cursor {
             query.push(" AND id>").push_bind(cursor);
         }
-        query.push(" ORDER BY id LIMIT ").push_bind(page.limit + 1);
+        query.push(" ORDER BY id LIMIT ").push_bind(limit + 1);
         let rows = query.build().fetch_all(&self.pool).await?;
-        let more = rows.len() > page.limit as usize;
-        let items = rows.iter().take(page.limit as usize).map(|row| -> anyhow::Result<Value> {
+        let more = rows.len() > limit as usize;
+        let items = rows.iter().take(limit as usize).map(|row| -> anyhow::Result<Value> {
             let id: Uuid = row.try_get("id")?;
             let name: String = row.try_get("name")?;
             Ok(json!({"id": id, "key": row.try_get::<String,_>("key")?, "name": name.chars().take(500).collect::<String>(), "name_truncated": name.chars().count() > 500, "updated_at": row.try_get::<String,_>("updated_at")?, "url": self.config.project_url(id)}))
@@ -646,7 +644,7 @@ impl Remote {
 fn tools() -> Vec<Tool> {
     let mut tools: Vec<Tool> = [
         json!({"name":"list_members", "description":"List users eligible for assignment to Issues.", "inputSchema":{"type":"object","properties":{},"additionalProperties":false}}),
-        json!({"name":"list_projects", "description":"List permitted local projects with canonical links. Follow next_cursor when has_more is true.", "inputSchema":{"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":50,"default":20},"cursor":{"type":"string","format":"uuid"}},"additionalProperties":false}}),
+        json!({"name":"list_projects", "description":"List permitted local projects with canonical links. Follow next_cursor when has_more is true.", "inputSchema":{"type":"object","properties":{"limit":{"type":"integer","minimum":1,"description":"Items per page (default 20, capped at 50).","default":20},"cursor":{"type":"string","format":"uuid"}},"additionalProperties":false}}),
     ].into_iter().map(|mut value| {
         value["annotations"] = json!({"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false});
         value["_meta"] = json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read"]}]});
@@ -1087,7 +1085,7 @@ impl Remote {
                         runtime_write::call(self, principal, name, args).await
                     }
                     "get_provider_usage" => provider_usage::call(self, args).await,
-                    "get_token_usage" => usage_read::call(self, args, &context.ct).await,
+                    "get_token_usage" => usage_read::call(self, args).await,
                     name if read::tools().iter().any(|tool| tool.name == name) => {
                         read::call_with_context(self, name, args, native.and_then(|n| n.0)).await
                     }

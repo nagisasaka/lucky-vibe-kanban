@@ -227,9 +227,10 @@ struct MergeArgs {
 #[serde(deny_unknown_fields)]
 struct RepositoriesArgs {
     project_id: Uuid,
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    #[schemars(range(min = 1, max = 50))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     /// Pass next_cursor from the previous page for the same Project. Host paths are omitted.
     cursor: Option<Uuid>,
 }
@@ -239,9 +240,10 @@ struct BranchArgs {
     project_id: Uuid,
     /// Repository ID from list_project_repositories. Branches are read locally without a remote fetch.
     repository_id: Uuid,
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    #[schemars(range(min = 1, max = 50))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     /// Pass next_cursor from the previous page for the same repository.
     cursor: Option<String>,
 }
@@ -649,13 +651,7 @@ async fn prepare_start(
 impl Remote {
     async fn repositories(&self, args: RepositoriesArgs) -> anyhow::Result<Value> {
         self.require_project(args.project_id).await?;
-        ensure!(
-            (1..=50).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "limit must be between 1 and 50"
-            )
-        );
+        let limit = super::read::page_limit(args.limit, 50)?;
         let mut ids =
             local_remote::project_associated_repository_ids(&self.pool, args.project_id).await?;
         ids.sort();
@@ -676,23 +672,17 @@ impl Remote {
         for id in ids
             .into_iter()
             .filter(|id| args.cursor.is_none_or(|cursor| *id > cursor))
-            .take(args.limit as usize + 1)
+            .take(limit as usize + 1)
         {
             if let Some(repo) = Repo::find_by_id(&self.pool, id).await? {
                 items.push(json!({"id":repo.id,"name":repo.display_name.chars().take(500).collect::<String>(),"name_truncated":repo.display_name.chars().count()>500,"default_target_branch":repo.default_target_branch,"integration_member":integration_ids.contains(&id),"creation_preset_member":preset_ids.contains(&id),"url":self.config.project_url(args.project_id)}));
             }
         }
-        Ok(page(items, args.limit))
+        Ok(page(items, limit))
     }
     async fn branches(&self, args: BranchArgs) -> anyhow::Result<Value> {
         self.require_project(args.project_id).await?;
-        ensure!(
-            (1..=50).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "limit must be between 1 and 50"
-            )
-        );
+        let limit = super::read::page_limit(args.limit, 50)?;
         ensure!(
             local_remote::project_associated_repository_ids(&self.pool, args.project_id)
                 .await?
@@ -721,12 +711,12 @@ impl Remote {
             let mut branches = git.get_all_branches(&repo.path).map_err(|_|super::errors::rejection(Category::Unavailable))?;
             branches.retain(|b| !b.is_remote); branches.sort_by(|a,b|a.name.cmp(&b.name));
             ensure!(after.as_ref().is_none_or(|name|branches.iter().any(|b| &b.name == name)), super::errors::rejection_with_message(utils::mcp_error::Category::Conflict, "Stale branch cursor; restart listing"));
-            branches.into_iter().filter(|b|after.as_ref().is_none_or(|after|b.name > *after)).take(args.limit as usize+1).map(|b| {
+            branches.into_iter().filter(|b|after.as_ref().is_none_or(|after|b.name > *after)).take(limit as usize+1).map(|b| {
                 let head=git.get_branch_oid(&repo.path,&b.name).map_err(|_|super::errors::rejection(Category::Conflict))?;
                 Ok(json!({"id":format!("{prefix}{}",b.name),"name":b.name,"commit":head,"is_current":b.is_current}))
             }).collect()
         }).await??;
-        Ok(page(items, args.limit))
+        Ok(page(items, limit))
     }
 }
 pub(super) fn goal_validation_failure(error: ApiError) -> (&'static str, Value) {

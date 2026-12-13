@@ -340,11 +340,8 @@ fn save_failure(category: Category, message: &'static str) -> (&'static str, Val
 }
 
 pub(super) async fn list(pool: &SqlitePool, args: List) -> Result<CallToolResult> {
-    let limit = args.limit.unwrap_or(25);
-    anyhow::ensure!(
-        (1..=50).contains(&limit),
-        invalid("limit must be between 1 and 50")
-    );
+    let limit = args.limit.unwrap_or(25).min(50) as i64;
+    anyhow::ensure!(limit > 0, invalid("limit must be positive"));
     let mut files =
         issue_attachments::files(pool, args.project_id, args.issue_id, args.cursor, limit + 1)
             .await

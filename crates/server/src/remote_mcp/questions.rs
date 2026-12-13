@@ -19,10 +19,11 @@ struct ListArgs {
     session_id: Option<Uuid>,
     run_id: Option<Uuid>,
     kind: Option<Kind>,
-    /// Maximum previews per page. Use get_question for complete content and options.
+    /// Use get_question for complete content and options.
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    #[schemars(range(min = 1, max = 50))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     /// Pass next_cursor with the same filters.
     cursor: Option<String>,
 }
@@ -49,9 +50,10 @@ struct DetailArgs {
     /// Zero-based character offset in the JSON text. Continue with next_offset.
     #[serde(default)]
     offset: u32,
+    /// Unicode characters per page (default 8000, capped at 16000).
     #[serde(default = "super::read::text_limit")]
-    #[schemars(range(min = 1, max = 16000))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     /// Required after offset zero. Pass revision from the previous page.
     expected_revision: Option<String>,
 }
@@ -182,13 +184,7 @@ impl Remote {
     }
 
     async fn questions(&self, args: ListArgs) -> anyhow::Result<Value> {
-        ensure!(
-            (1..=50).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "limit must be between 1 and 50"
-            )
-        );
+        let limit = super::read::page_limit(args.limit, 50)?;
         if let Some(p) = args.project_id {
             self.require_project(p).await?;
         }
@@ -224,7 +220,7 @@ impl Remote {
                     after = args.cursor.as_ref() == Some(&key);
                     continue;
                 }
-                if items.len() == args.limit as usize {
+                if items.len() == limit as usize {
                     return Ok(json!({"items":items,"has_more":true,"next_cursor":last}));
                 }
                 let title = question.content["title"]
@@ -244,13 +240,7 @@ impl Remote {
     }
 
     async fn question(&self, args: DetailArgs) -> anyhow::Result<Value> {
-        ensure!(
-            (1..=16000).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "limit must be between 1 and 16000 characters"
-            )
-        );
+        let limit = super::read::page_limit(args.limit, 16000)?;
         ensure!(
             args.offset == 0 || args.expected_revision.is_some(),
             super::errors::rejection_with_message(
@@ -291,9 +281,9 @@ impl Remote {
                 "Question page offset is outside the content"
             )
         );
-        let end = (args.offset as usize + args.limit as usize).min(total);
+        let end = (args.offset as usize + limit as usize).min(total);
         Ok(
-            json!({"approval_status":state,"question_id":question.id,"kind":question.kind,"run_id":question.run,"session_id":args.session_id,"workspace_id":args.workspace_id,"project_id":(!args.project_id.is_nil()).then_some(args.project_id),"revision":revision,"format":"json","content":text.chars().skip(args.offset as usize).take(args.limit as usize).collect::<String>(),"offset":args.offset,"has_more":end<total,"next_offset":if end<total {Some(end)} else {None},"requires_lvk":question.content["requires_lvk"]==true,"delivery_status":question.delivery_status,"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}),
+            json!({"approval_status":state,"question_id":question.id,"kind":question.kind,"run_id":question.run,"session_id":args.session_id,"workspace_id":args.workspace_id,"project_id":(!args.project_id.is_nil()).then_some(args.project_id),"revision":revision,"format":"json","content":text.chars().skip(args.offset as usize).take(limit as usize).collect::<String>(),"offset":args.offset,"has_more":end<total,"next_offset":if end<total {Some(end)} else {None},"requires_lvk":question.content["requires_lvk"]==true,"delivery_status":question.delivery_status,"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}),
         )
     }
 }

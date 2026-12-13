@@ -6,7 +6,6 @@ use executors::runtime::{
     NativeAuditReader,
 };
 use serde::Serialize;
-use tokio_util::sync::CancellationToken;
 use utils::mcp_error::Category;
 
 use super::{
@@ -25,13 +24,11 @@ use page::{PAGE_BYTES, PAGE_ENVELOPE_BYTES, RunUsage};
 pub(in crate::remote_mcp) async fn call(
     remote: &Remote,
     value: serde_json::Value,
-    request_cancel: &CancellationToken,
 ) -> anyhow::Result<serde_json::Value> {
     scan_runs(
         remote,
         value,
         utils::assets::asset_dir_path()?.into(),
-        request_cancel,
         PAGE_BYTES,
     )
     .await
@@ -43,21 +40,13 @@ pub(super) async fn call_in_root(
     value: serde_json::Value,
     root: impl Into<AuditRoot>,
 ) -> anyhow::Result<serde_json::Value> {
-    scan_runs(
-        remote,
-        value,
-        root.into(),
-        &CancellationToken::new(),
-        PAGE_BYTES,
-    )
-    .await
+    scan_runs(remote, value, root.into(), PAGE_BYTES).await
 }
 
 async fn scan_runs(
     remote: &Remote,
     value: serde_json::Value,
     root: AuditRoot,
-    request_cancel: &CancellationToken,
     page_bytes: usize,
 ) -> anyhow::Result<serde_json::Value> {
     let mut args: Args = arguments(value)?;
@@ -74,8 +63,6 @@ async fn scan_runs(
             "Usage cursor is outside the Run list"
         )
     );
-    let cancel = request_cancel.child_token();
-    let _cancel_on_drop = cancel.clone().drop_guard();
     let mut runs = resolve_runs(remote, args.run_ids).await?;
     // A stable order also keeps each Session's history together in memory.
     runs.sort_unstable_by_key(|run| (run.session_id, run.run_id));
@@ -92,7 +79,7 @@ async fn scan_runs(
                 ));
             }
             let (_, history) = history.as_ref().expect("history was just loaded");
-            collect_run(history, run, &cancel, &mut usage).await?;
+            collect_run(history, run, &mut usage).await?;
         } else {
             usage.missing("unsupported_provider");
         }
@@ -166,18 +153,16 @@ struct Bundle {
 impl Bundle {
     async fn scan<T: Send + 'static>(
         &self,
-        cancel: &CancellationToken,
         mut state: T,
         mut observe: impl FnMut(&mut T, NativeAuditFrame, &[u8]) + Send + 'static,
     ) -> anyhow::Result<Result<T, NativeAuditError>> {
         let bundle = self.clone();
-        let scan_cancel = cancel.clone();
         let result = tokio::task::spawn_blocking(move || {
             NativeAuditReader::visit_frames(
                 &bundle.dir,
                 &bundle.manifest,
                 NATIVE_AUDIT_FRAME_BYTES,
-                || check_cancel(&scan_cancel),
+                || Ok(()),
                 |frame, bytes| {
                     observe(&mut state, frame, bytes);
                     Ok(())
@@ -186,28 +171,17 @@ impl Bundle {
             Ok(state)
         })
         .await?;
-        check_cancel(cancel)?;
         Ok(result)
     }
 
-    async fn codex(
-        &self,
-        cancel: &CancellationToken,
-    ) -> anyhow::Result<Result<Stream, NativeAuditError>> {
+    async fn codex(&self) -> anyhow::Result<Result<Stream, NativeAuditError>> {
         Ok(self
-            .scan(cancel, CodexScan::default(), |scan, frame, bytes| {
+            .scan(CodexScan::default(), |scan, frame, bytes| {
                 scan.observe(&frame.channel, frame.timestamp, bytes);
             })
             .await?
             .map(|scan| scan.stream))
     }
-}
-
-fn check_cancel(cancel: &CancellationToken) -> io::Result<()> {
-    if cancel.is_cancelled() {
-        return Err(io::ErrorKind::Interrupted.into());
-    }
-    Ok(())
 }
 
 fn read_failure(error: &NativeAuditError, fallback: &'static str) -> &'static str {
@@ -218,12 +192,7 @@ fn read_failure(error: &NativeAuditError, fallback: &'static str) -> &'static st
     }
 }
 
-async fn collect_run(
-    history: &History,
-    run: &Run,
-    cancel: &CancellationToken,
-    usage: &mut RunUsage,
-) -> anyhow::Result<()> {
+async fn collect_run(history: &History, run: &Run, usage: &mut RunUsage) -> anyhow::Result<()> {
     let mut attempts = history.for_run(run.run_id).peekable();
     if attempts.peek().is_none() {
         usage.missing("no_attempt");
@@ -238,7 +207,7 @@ async fn collect_run(
         };
         if run.provider == "claude_code" {
             match bundle
-                .scan(cancel, ClaudeScan::default(), |scan, frame, bytes| {
+                .scan(ClaudeScan::default(), |scan, frame, bytes| {
                     scan.observe(&frame.channel, bytes);
                 })
                 .await?
@@ -256,7 +225,7 @@ async fn collect_run(
             }
         } else {
             match boundary {
-                Ok(prior) => collect_codex(bundle, prior, cancel, usage).await?,
+                Ok(prior) => collect_codex(bundle, prior, usage).await?,
                 Err(reason) => usage.missing(reason),
             }
         }
@@ -267,10 +236,9 @@ async fn collect_run(
 async fn collect_codex(
     bundle: &Bundle,
     prior: Option<&Bundle>,
-    cancel: &CancellationToken,
     usage: &mut RunUsage,
 ) -> anyhow::Result<()> {
-    let mut current = match bundle.codex(cancel).await? {
+    let mut current = match bundle.codex().await? {
         Ok(stream) => stream,
         Err(error) => {
             usage.missing(read_failure(&error, "audit_integrity_failed"));
@@ -278,7 +246,7 @@ async fn collect_codex(
         }
     };
     let prior = if let Some(prior) = prior {
-        match prior.codex(cancel).await? {
+        match prior.codex().await? {
             Ok(stream) => Some(stream),
             Err(error) => {
                 usage.missing(read_failure(&error, "prior_audit_integrity"));

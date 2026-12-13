@@ -477,9 +477,13 @@ async fn environment_http_listing_continues_beyond_one_hundred_thousand_entries(
     assert_eq!(last["entries"], json!([{"name":"100001","kind":"file"}]));
     assert!(last["next_offset"].is_null());
     args["limit"] = json!(501);
+    args["offset"] = json!(99_501);
     assert_eq!(
-        http.call("runtime", "query_filesystem", args).await["isError"],
-        true
+        http.value("query_filesystem", args).await["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        500
     );
     provider.abort();
 }
@@ -1100,8 +1104,11 @@ async fn environment_http_large_file_and_process_output_limits() {
     let mut args = args;
     args["limit"] = json!(65537);
     assert_eq!(
-        http.call("runtime", "observe_process", args).await["isError"],
-        true
+        http.value("observe_process", args).await["output"]["text"]
+            .as_str()
+            .unwrap()
+            .len(),
+        65536
     );
     provider.abort();
 }
