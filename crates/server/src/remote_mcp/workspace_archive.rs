@@ -44,11 +44,11 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     let mut tools = vec![
         definition::<Change>(
             "archive_workspace",
-            "Archive this Workspace and remove its managed worktree while retaining history and branch.",
+            "Archive this Workspace and delete only its LVK-managed working directory. Keep the Workspace record, Session and Run history, Git branches and attachment originals. Unarchiving cannot recover uncommitted changes or files stored only there.",
         ),
         definition::<Change>(
             "unarchive_workspace",
-            "Restore this Workspace and prepare its working location.",
+            "Reactivate this Workspace and rebuild its working environment as needed. This cannot restore uncommitted changes, files lost with the working directory or previously deleted attachment originals.",
         ),
         definition::<Patch>(
             "update_workspace",
