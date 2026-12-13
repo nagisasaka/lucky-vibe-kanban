@@ -1047,14 +1047,22 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
         .await
         .unwrap();
     assert_eq!(input["content"], "Direct instruction from LVK");
-    assert_eq!(input["is_current_run"], true);
+    let state = runtime_read::call(
+        &remote,
+        "get_run",
+        json!({"project_id":project,"workspace_id":workspaces[0],"agent_run_id":run}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(state["is_current_run"], true);
+    assert!(!state.to_string().contains("never-return"));
     assert_eq!(
-        input["goal_usage"],
+        state["goal_usage"],
         json!({"token_budget":12000,"tokens_used":321,"time_used_seconds":42})
     );
     assert!(!input.to_string().contains("never-return"));
     let output_args = json!({"project_id":project,"workspace_id":workspaces[0],"agent_run_id":run,"section":"final_response","limit":100});
-    let output = runtime_read::call(&remote, "get_run", output_args.clone())
+    let output = runtime_read::call(&remote, "get_run_result", output_args.clone())
         .await
         .unwrap();
     assert_eq!(output["content"].as_str().unwrap().chars().count(), 100);
@@ -1062,7 +1070,11 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
     assert_eq!(output["status"], "running");
     let mut other = output_args.clone();
     other["workspace_id"] = json!(workspaces[1]);
-    assert!(runtime_read::call(&remote, "get_run", other).await.is_err());
+    assert!(
+        runtime_read::call(&remote, "get_run_result", other)
+            .await
+            .is_err()
+    );
     sqlx::query(
         "UPDATE agent_runs SET status='failed',updated_at='2099-01-01T00:00:00Z' WHERE id=?",
     )
@@ -1073,11 +1085,16 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
     let mut stale = output_args.clone();
     stale["offset"] = json!(100);
     stale["expected_revision"] = output["revision"].clone();
-    assert!(runtime_read::call(&remote, "get_run", stale).await.is_err());
-    let latest = runtime_read::call(&remote, "get_run", output_args)
+    assert!(
+        runtime_read::call(&remote, "get_run_result", stale)
+            .await
+            .is_err()
+    );
+    let latest = runtime_read::call(&remote, "get_run_result", output_args)
         .await
         .unwrap();
     assert_eq!(latest["status"], "failed");
+    assert_eq!(latest["content"], output["content"]);
     assert_activity_reads(&remote, project, workspaces[0], run).await;
 }
 
@@ -1789,6 +1806,24 @@ fn plugin_tool_catalog() {
             tool.name
         );
     }
+    for name in ["get_run", "get_run_result"] {
+        let tool = tools.iter().find(|tool| tool.name == name).unwrap();
+        assert!(native_tool(name));
+        assert_eq!(tool.input_schema["required"], json!(["run_id"]));
+        let props = tool.input_schema["properties"].as_object().unwrap();
+        for key in [
+            "project_id",
+            "workspace_id",
+            "agent_run_id",
+            "session_id",
+            "issue_id",
+        ] {
+            assert!(!props.contains_key(key));
+        }
+        for key in ["cursor", "evidence_ref"] {
+            assert_eq!(props.contains_key(key), name == "get_run");
+        }
+    }
     let get_run = tools.iter().find(|tool| tool.name == "get_run").unwrap();
     let limit = get_run.input_schema["properties"]["limit"]["description"]
         .as_str()
@@ -2066,7 +2101,10 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             "{face} published a retired Workflow tool"
         );
         assert!(
-            publishes("get_wiki_status") && publishes("sync_wiki") && publishes("get_run"),
+            publishes("get_wiki_status")
+                && publishes("sync_wiki")
+                && publishes("get_run")
+                && publishes("get_run_result"),
             "{face}"
         );
         assert_eq!(publishes("run_process"), has_host);
@@ -2567,18 +2605,18 @@ async fn run_events_http_read_scope_and_reconnect() {
     let server =
         tokio::spawn(async move { axum::serve(listener, router(remote, auth)).await.unwrap() });
     let args = json!({"run_id":target.agent_run_id,"limit":2});
-    let request = |token: &str, args: Value| {
+    let request = |token: &str, name: &str, args: Value| {
         // A fresh HTTP client each time deliberately carries no MCP session state.
         reqwest::Client::new().post(format!("{base}/mcp"))
             .header("host", "lvk.example")
             .header("accept", "application/json, text/event-stream")
             .header("MCP-Protocol-Version", "2025-03-26")
             .bearer_auth(token)
-            .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_run_events","arguments":args}}))
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}}))
     };
     for (token, status) in [("revoked", 401), ("no-scope", 403)] {
         assert_eq!(
-            request(token, args.clone())
+            request(token, "list_run_events", args.clone())
                 .send()
                 .await
                 .unwrap()
@@ -2587,7 +2625,41 @@ async fn run_events_http_read_scope_and_reconnect() {
             status
         );
     }
-    let first: Value = request("read-only", args.clone())
+    for name in ["get_run", "get_run_result"] {
+        assert_eq!(
+            request("no-scope", name, args.clone())
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        let invalid_section = if name == "get_run" { "plan" } else { "input" };
+        for (key, value) in [
+            ("section", json!(invalid_section)),
+            ("workspace_id", json!(target.workspace_id)),
+            ("agent_run_id", json!(target.agent_run_id)),
+            ("project_id", json!(target.project_id)),
+            ("session_id", json!(target.session_id)),
+            ("limit", json!(0)),
+            ("limit", json!(-1)),
+            ("limit", json!(1.5)),
+            ("offset", json!(1)),
+            ("evidence_ref", json!(Uuid::new_v4())),
+        ] {
+            let mut bad = args.clone();
+            bad[key] = value;
+            let reply: Value = request("read-only", name, bad)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            assert_eq!(reply["result"]["isError"], true, "{name} {key}: {reply}");
+        }
+    }
+    let first: Value = request("read-only", "list_run_events", args.clone())
         .send()
         .await
         .unwrap()
@@ -2596,11 +2668,12 @@ async fn run_events_http_read_scope_and_reconnect() {
         .unwrap();
     assert_ne!(first["result"]["isError"], true, "{first}");
     let page = &first["result"]["structuredContent"];
+    assert_eq!(page["final_response_tool"], "get_run_result");
     assert_eq!(page["omitted_count"], 3);
     assert_eq!(page["has_more"], false);
     let mut next = args.clone();
     next["cursor"] = page["next_cursor"].clone();
-    let second: Value = request("read-only", next)
+    let second: Value = request("read-only", "list_run_events", next)
         .send()
         .await
         .unwrap()
@@ -2611,7 +2684,7 @@ async fn run_events_http_read_scope_and_reconnect() {
     assert_eq!(second["result"]["structuredContent"]["has_more"], false);
     let mut bad = args;
     bad["session_id"] = json!(Uuid::new_v4());
-    let result: Value = request("read-only", bad)
+    let result: Value = request("read-only", "list_run_events", bad)
         .send()
         .await
         .unwrap()
@@ -2641,6 +2714,13 @@ async fn run_events_remote_cursor_resumes_through_stdio_relay() -> anyhow::Resul
             .bind(Uuid::new_v4()).bind(sequence).bind(envelope.to_string()).bind(target.agent_run_id)
             .execute(&remote.pool).await?;
     }
+    let saved = "検証🌏".repeat(6000);
+    sqlx::query("UPDATE agent_runs SET status='failed',execution_mode='review' WHERE id=?")
+        .bind(target.agent_run_id)
+        .execute(&remote.pool)
+        .await?;
+    sqlx::query("UPDATE agent_run_state SET state_json=json_set(state_json,'$.terminal_output',json_object('content',?)) WHERE agent_run_id=?")
+        .bind(&saved).bind(target.agent_run_id).execute(&remote.pool).await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let base = format!("http://{}", listener.local_addr()?);
     Arc::make_mut(&mut remote.config).public_base_url = base.clone();
@@ -2701,16 +2781,43 @@ async fn run_events_remote_cursor_resumes_through_stdio_relay() -> anyhow::Resul
     let list = json!({"jsonrpc":"2.0","id":2,"method":"tools/list"});
     let http_tools = remote_request(list.clone()).await?;
     let stdio_tools = exchange(list, &mut input, &mut output).await?;
-    let find_tool = |reply: &Value| {
-        reply["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|tool| tool["name"] == "list_run_events")
-            .unwrap()
-            .clone()
-    };
-    assert_eq!(find_tool(&http_tools), find_tool(&stdio_tools));
+    for name in ["list_run_events", "get_run", "get_run_result"] {
+        let find_tool = |reply: &Value| {
+            reply["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|tool| tool["name"] == name)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(find_tool(&http_tools), find_tool(&stdio_tools));
+    }
+    let read = |name: &str, args: Value| json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":name,"arguments":args}});
+    let run = target.agent_run_id;
+    for (name, args) in [
+        ("get_run", json!({"run_id":run})),
+        ("get_run_result", json!({"run_id":run, "limit":16001})),
+    ] {
+        let request = read(name, args);
+        let http = remote_request(request.clone()).await?;
+        let stdio = exchange(request, &mut input, &mut output).await?;
+        for reply in [&http, &stdio] {
+            assert_ne!(reply["result"]["isError"], true);
+            let page = &reply["result"]["structuredContent"];
+            assert_eq!(page["status"], "failed");
+            if name == "get_run" {
+                assert!(page.get("content").is_none());
+                assert!(page.get("token_usage_observation").is_some());
+            } else {
+                assert_eq!(page["next_offset"], 16000);
+                assert_eq!(
+                    page["content"],
+                    saved.chars().take(16000).collect::<String>()
+                );
+            }
+        }
+    }
     let has_repository_query = |reply: &Value| {
         reply["result"]["tools"]
             .as_array()

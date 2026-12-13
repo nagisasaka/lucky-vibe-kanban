@@ -109,7 +109,15 @@
   {
     "tool": "get_run",
     "arguments": {
-      "section": "final_response",
+      "run_id": "00000000-0000-0000-0000-000000000006"
+    },
+    "scopes": [
+      "lvk:read"
+    ]
+  },
+  {
+    "tool": "get_run_result",
+    "arguments": {
       "run_id": "00000000-0000-0000-0000-000000000006"
     },
     "scopes": [

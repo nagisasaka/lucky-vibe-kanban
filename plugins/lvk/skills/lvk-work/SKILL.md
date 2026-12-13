@@ -63,7 +63,7 @@ within the permissions enforced by LVK and the conversation host.
   Do not silently create another attempt. Inspect `list_run_commands` and
   `get_run_command` when direct LVK/Codex instructions may supersede the chat.
 - Codex PLAN ends with a plan and restores the original column after any temporary move to In Progress. Read it with
-  `get_run(section="plan")`. When implementation is authorized, send
+  `get_run_result(section="plan")`. When implementation is authorized, send
   the current instruction in a separate CODE or GOAL Run.
 - After starting PLAN, share the Workspace link where the human can answer
   questions. Check pending questions when the human reports one or asks for
@@ -86,7 +86,7 @@ within the permissions enforced by LVK and the conversation host.
 - Return the acceptance IDs and LVK links, then end the request. Acceptance or
   command delivery does not mean implementation is complete. Retrieve progress
   when the user asks; do not start a polling loop or promise automatic notices.
-- For results, consult `get_run` and the selected code/diff or
+- For results, consult `get_run_result` and the selected code/diff or
   Auto-merge evidence described in [Result checks](references/result-checks.md).
   Distinguish agent completion, verification, publication and Wiki state.
 - Merge only when requested. Read current candidates with

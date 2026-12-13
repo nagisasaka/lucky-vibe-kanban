@@ -10,8 +10,9 @@ use super::{Remote, errors};
 fn run_key(name: &str) -> Option<&'static str> {
     match name {
         "continue_session" => Some("expected_run_id"),
-        "get_run" | "steer_run" | "list_run_events" | "list_run_commands" | "get_question"
-        | "answer_question" | "decide_approval" | "control_goal" | "cancel_run" => Some("run_id"),
+        "get_run" | "get_run_result" | "steer_run" | "list_run_events" | "list_run_commands"
+        | "get_question" | "answer_question" | "decide_approval" | "control_goal"
+        | "cancel_run" => Some("run_id"),
         _ => None,
     }
 }
@@ -96,7 +97,10 @@ pub(super) async fn resolve(remote: &Remote, name: &str, input: &mut Value) -> a
         {
             return Err(invalid());
         }
-        if !matches!(name, "get_run" | "list_run_commands" | "get_run_command") {
+        if !matches!(
+            name,
+            "get_run" | "get_run_result" | "list_run_commands" | "get_run_command"
+        ) {
             args.insert("session_id".into(), json!(session));
         }
         args.insert("agent_run_id".into(), json!(run));
@@ -111,7 +115,7 @@ pub(super) async fn resolve(remote: &Remote, name: &str, input: &mut Value) -> a
     if let Some(asserted) = args.get("project_id") {
         anyhow::ensure!(Some(id(asserted)?) == project, missing());
     }
-    let value = if matches!(name, "get_run" | "start_session") {
+    let value = if matches!(name, "get_run" | "get_run_result" | "start_session") {
         json!(project)
     } else {
         json!(project.unwrap_or_default())

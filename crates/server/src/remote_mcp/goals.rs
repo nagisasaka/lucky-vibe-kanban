@@ -51,7 +51,7 @@ struct WriteArgs {
     #[serde(flatten)]
     target: Target,
     request_id: Uuid,
-    /// Copy revision from get_run; refresh after any concurrent Goal change.
+    /// Copy goal.revision from get_run; refresh after any concurrent Goal change.
     expected_revision: String,
 }
 #[derive(Clone, Copy, Debug)]

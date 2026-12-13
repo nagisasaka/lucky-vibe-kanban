@@ -327,6 +327,7 @@ fn native_tool(name: &str) -> bool {
                 | "list_sessions"
                 | "list_runs"
                 | "get_run"
+                | "get_run_result"
                 | "list_run_commands"
                 | "get_run_command"
                 | "list_run_events"

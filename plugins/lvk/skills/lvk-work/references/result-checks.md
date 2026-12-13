@@ -1,7 +1,8 @@
 # Check results when asked
 
-Use `list_runs` to select a Run, then read its `get_run` result;
-choose `input`, `goal` or `final_response` and follow its revision pages. A finished turn is not proof that
+Use `get_run_result` with the Run ID for the saved plan or final response.
+Use `list_runs` if you need to find the ID. Use `get_run` for status, `input` or `goal`.
+For text pages, pass `next_offset` as `offset` and `revision` as `expected_revision`. A finished turn is not proof that
 all requirements or tests passed.
 
 For an independent re-review over remote MCP, use `query_repository` with explicit reviewed/new

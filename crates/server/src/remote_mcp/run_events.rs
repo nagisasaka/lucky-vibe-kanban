@@ -53,7 +53,7 @@ enum Start {
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![definition::<Args>(
         "list_run_events",
-        "Read saved progress from a workspace agent Run, from the beginning or the latest events. Use next_cursor to read later events, including after reaching the end. Returns saved commentary, system notifications, safe diagnostics, child activity, tool inputs and results. Long evidence includes evidence_ref for get_run(section=evidence). Use get_run for the final response.",
+        "Read saved progress from a workspace agent Run, from the beginning or the latest events. Use next_cursor to read later events, including after reaching the end. Returns saved commentary, system notifications, safe diagnostics, child activity, tool inputs and results. Long evidence includes evidence_ref for get_run(section=evidence). Use get_run_result for the final response.",
     )]
 }
 
@@ -92,7 +92,7 @@ pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> 
         "projection_status": run.try_get::<String, _>("projection_status")?,
         "observed_at": chrono::Utc::now(),
         "visibility": "saved public event data; excludes internal and unsaved events",
-        "final_response_tool": "get_run"
+        "final_response_tool": "get_run_result"
     });
     let mut reader = EventReader {
         db: &mut transaction,

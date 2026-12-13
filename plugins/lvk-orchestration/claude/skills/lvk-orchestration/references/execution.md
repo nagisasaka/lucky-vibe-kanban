@@ -91,13 +91,13 @@ REVIEW uses the existing Code execution path for bounded investigation, reportin
 and stopping. Switching Review to Code is not authorization to adopt product
 changes, merge, publish or alter permissions; retain the user's authorization scope.
 
-For verification reports, use `list_runs` then `get_run(section="final_response")` and ordinary conversation reads. Run reports are agent reports, not independent Auto-merge validation evidence. Do not create Workspace Memory or dedicated no-change verification records.
+For verification reports, use `list_runs` then `get_run_result(section="final_response")` and ordinary conversation reads. Run reports are agent reports, not independent Auto-merge validation evidence. Do not create Workspace Memory or dedicated no-change verification records.
 
 ## Run Codex PLAN
 
 Use PLAN to prepare or revise an implementation plan. The Run ends with the
 plan and restores the original column when it temporarily moved the Issue to In Progress. TODO admits only REVIEW.
-Read the plan with `get_run(section="plan")`. When implementation is
+Read the plan with `get_run_result(section="plan")`. When implementation is
 authorized, send the current instruction with an explicit CODE or GOAL
 selection in the existing Session, or hand it off to a new Session.
 
