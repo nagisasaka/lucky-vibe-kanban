@@ -210,9 +210,9 @@ async fn instance_upgrade_removes_only_retired_runtime_files() {
     let attempt = uuid::Uuid::new_v4();
     let event_id = uuid::Uuid::new_v4();
     let repository_id = uuid::Uuid::new_v4();
-    sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','shared_workspace','/fixture','succeeded','{\"normal\":true}')")
+    sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','shared_workspace','/fixture','succeeded','{\"normal\":true,\"input\":{\"content\":\"keep turn\"}}')")
         .bind(run).bind(normal_session).bind(normal_ws).bind(uuid::Uuid::new_v4()).bind("normal-run").bind(uuid::Uuid::new_v4()).execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(?,?,?,'initial','keep turn')")
+    sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(?,?,?,'initial','{\"content\":\"keep turn\"}')")
         .bind(turn).bind(run).bind(uuid::Uuid::new_v4()).execute(&pool).await.unwrap();
     sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope,status) VALUES(?,?,?,?,?,1,'launch','stdio_cli',1,1,'{}','{}','succeeded')")
         .bind(attempt).bind(run).bind(turn).bind(uuid::Uuid::new_v4()).bind("normal-attempt").execute(&pool).await.unwrap();

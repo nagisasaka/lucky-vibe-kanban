@@ -70,9 +70,6 @@ pub(crate) fn identity(event: &HostEvent, attempt: Uuid) -> bool {
         HostEventPayload::Terminal { audit_manifest, .. } => {
             audit_manifest.run_attempt_id == attempt
         }
-        HostEventPayload::Mapped { event, native_ref } => {
-            event.run_attempt_id == attempt && native_ref.stream_id == attempt
-        }
         HostEventPayload::Projected {
             durable_events,
             live_events,
@@ -331,8 +328,7 @@ impl HostJournalReplay {
                         }
                         Some(canonical_input_ref)
                     }
-                    HostEventPayload::Mapped { native_ref, .. }
-                    | HostEventPayload::Projected { native_ref, .. } => Some(native_ref),
+                    HostEventPayload::Projected { native_ref, .. } => Some(native_ref),
                     HostEventPayload::Terminal {
                         audit_manifest,
                         status,

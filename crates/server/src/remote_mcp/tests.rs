@@ -1055,12 +1055,22 @@ async fn question_reads_preserve_options_distinguish_approvals_and_observe_direc
         target.agent_run_id,
     );
     let pool = remote.pool.clone();
-    runtime_write_tests::emit_questions(&pool, &target).await;
+    let first = runtime_write_tests::emit_questions(&pool, &target).await;
+    // Two choices with the same title are independent even within one batch.
+    sqlx::query(
+        "UPDATE agent_events SET event_envelope=json_insert(event_envelope,
+         '$.payload.data.payload.questions[1]', json_extract(event_envelope,
+         '$.payload.data.payload.questions[0]')) WHERE agent_run_id=? AND sequence=1",
+    )
+    .bind(run)
+    .execute(&pool)
+    .await
+    .unwrap();
     let args = json!({"project_id":project,"workspace_id":workspace,"session_id":session});
     let listed = questions::call(&remote, "list_questions", args.clone())
         .await
         .unwrap();
-    assert_eq!(listed["items"].as_array().unwrap().len(), 3);
+    assert_eq!(listed["items"].as_array().unwrap().len(), 4);
     let mut specification = None;
     for item in listed["items"].as_array().unwrap() {
         let mut detail = args.clone();
@@ -1075,7 +1085,9 @@ async fn question_reads_preserve_options_distinguish_approvals_and_observe_direc
         if item["kind"] == "async_specification" {
             assert_eq!(content["options"], json!(["Blue", "Green"]));
             assert_eq!(content["free_text_allowed"], true);
-            specification = Some(detail);
+            if item["question_id"] == first {
+                specification = Some(detail);
+            }
         }
         assert_eq!(response["requires_lvk"], item["kind"] == "approval");
         assert!(
@@ -1101,7 +1113,10 @@ async fn question_reads_preserve_options_distinguish_approvals_and_observe_direc
     let fresh = questions::call(&remote, "list_questions", args.clone())
         .await
         .unwrap();
-    assert_eq!(fresh["items"].as_array().unwrap().len(), 2);
+    let fresh_items = fresh["items"].as_array().unwrap();
+    assert_eq!(fresh_items.len(), 3);
+    let second = format!("{}:1", first.strip_suffix(":0").unwrap());
+    assert!(fresh_items.iter().any(|item| item["question_id"] == second));
     // A retry invalidates old blocking questions even while the read projection
     // still reports the previous attempt number.
     sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope,status) SELECT ?1,agent_run_id,turn_id,?1,hex(?1),2,mode,transport,1,1,capability_snapshot,request_envelope,'starting' FROM agent_run_attempts WHERE agent_run_id=?2 AND attempt_number=1")

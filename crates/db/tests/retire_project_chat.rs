@@ -25,8 +25,8 @@ async fn retires_populated_chat_without_removing_board_or_question_state() {
         "INSERT INTO projects(id,name) VALUES (X'01','Retained project');
          INSERT INTO workspaces(id,branch) VALUES (X'02','retained');
          INSERT INTO sessions(id,workspace_id) VALUES (X'03',X'02');
-         INSERT INTO agent_question_answers(question_id,session_id,request_id,actor,answer)
-           VALUES ('question',X'03',X'04','workspace','Keep this answer');
+         INSERT INTO agent_question_answers(question_id,session_id,request_id,actor,answer,result)
+           VALUES ('question',X'03',X'04','workspace','Keep this answer','{}');
          INSERT INTO local_project_statuses(id,project_id,name,color,sort_order)
            VALUES (X'05',X'01','Todo','blue',0);
          INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order)

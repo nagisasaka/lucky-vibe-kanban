@@ -1309,9 +1309,7 @@
           "viewApproval": "Voir",
           "clearReviewComments": "Effacer les commentaires de révision",
           "edit": "Modifier le message",
-          "scrollToPreviousMessage": "Go to previous message",
-          "reset": "Réinitialiser",
-          "resetTooltip": "Réinitialiser à ce point"
+          "scrollToPreviousMessage": "Go to previous message"
         },
         "approval": {
           "conflictWarning": "Les fichiers en conflit nécessitent une résolution manuelle",

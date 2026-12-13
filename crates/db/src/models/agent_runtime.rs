@@ -77,18 +77,6 @@ pub struct AgentRunWorkspaceSummaryRecord {
 }
 
 #[derive(Debug, Clone, FromRow)]
-pub struct AgentTurnRecord {
-    pub id: Uuid,
-    pub agent_run_id: Uuid,
-    pub request_id: Uuid,
-    pub turn_number: i64,
-    pub intent: String,
-    pub input_message: Json<executors::runtime::CanonicalMessage>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, FromRow)]
 pub struct AgentRunAttemptRecord {
     pub id: Uuid,
     pub agent_run_id: Uuid,
@@ -120,16 +108,12 @@ pub struct AgentProcessRegistryRecord {
     pub host_instance_id: Option<String>,
     pub host_pid: Option<i64>,
     pub last_host_event_sequence: i64,
-    pub supervisor_instance_id: Option<String>,
     pub pid: Option<i64>,
     pub process_group_id: Option<i64>,
     pub process_started_at: Option<DateTime<Utc>>,
     pub executable: Option<String>,
-    pub command_fingerprint: Option<String>,
     pub exit_code: Option<i64>,
     pub observed_exited_at: Option<DateTime<Utc>>,
-    pub lease_owner: Option<String>,
-    pub lease_expires_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -974,13 +958,14 @@ impl AgentRunRecord {
         endpoint: &str,
         token: &str,
         host_instance_id: Uuid,
+        protocol_version: u16,
     ) -> Result<(), AgentRuntimePersistenceError> {
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         Self::check_pending_launch_issue(&mut tx, run_attempt_id).await?;
         let result = sqlx::query(
             r#"
             UPDATE agent_process_registry
-            SET host_endpoint = ?, host_token = ?, host_instance_id = ?, updated_at = ?
+            SET host_endpoint = ?, host_token = ?, host_instance_id = ?, host_protocol_version = ?, updated_at = ?
             WHERE run_attempt_id = ? AND registry_status = 'reserved'
               AND starting_failure_pending=0
               AND host_endpoint IS NULL AND host_token IS NULL
@@ -995,6 +980,7 @@ impl AgentRunRecord {
         .bind(endpoint)
         .bind(token)
         .bind(host_instance_id.to_string())
+        .bind(i64::from(protocol_version))
         .bind(Utc::now())
         .bind(run_attempt_id)
         .execute(&mut *tx)
@@ -1053,32 +1039,6 @@ impl AgentRunRecord {
             WHERE run_attempt_id = ? AND registry_status = 'reserved'
             "#,
         )
-        .bind(Utc::now())
-        .bind(run_attempt_id)
-        .execute(pool)
-        .await?;
-        Ok(())
-    }
-
-    pub async fn advance_process_host_cursor(
-        pool: &SqlitePool,
-        run_attempt_id: Uuid,
-        sequence: u64,
-    ) -> Result<(), AgentRuntimePersistenceError> {
-        let sequence = i64::try_from(sequence).map_err(|error| {
-            AgentRuntimePersistenceError::Serialization(serde_json::Error::io(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                error,
-            )))
-        })?;
-        sqlx::query(
-            r#"
-            UPDATE agent_process_registry
-            SET last_host_event_sequence = MAX(last_host_event_sequence, ?), updated_at = ?
-            WHERE run_attempt_id = ?
-            "#,
-        )
-        .bind(sequence)
         .bind(Utc::now())
         .bind(run_attempt_id)
         .execute(pool)
@@ -1182,7 +1142,6 @@ impl AgentRunRecord {
         let attempt_mode = enum_string("run_attempt_mode", attempt.mode)?;
         let transport = enum_string("agent_transport_kind", attempt.transport)?;
         let request_json = serde_json::to_string(request)?;
-        let input_json = serde_json::to_string(&request.input)?;
         let attempt_json = serde_json::to_string(attempt)?;
         let capabilities_json = serde_json::to_string(&attempt.capability_snapshot)?;
         let state = RunState::pending(request);
@@ -1221,15 +1180,14 @@ impl AgentRunRecord {
         sqlx::query(
             r#"
             INSERT INTO agent_turns (
-                id, agent_run_id, request_id, turn_number, intent, input_message
-            ) VALUES (?, ?, ?, 1, ?, ?)
+                id, agent_run_id, request_id, turn_number, intent
+            ) VALUES (?, ?, ?, 1, ?)
             "#,
         )
         .bind(request.turn_id)
         .bind(request.agent_run_id)
         .bind(request.request_id)
         .bind(intent)
-        .bind(input_json)
         .execute(&mut *transaction)
         .await?;
 
@@ -1482,93 +1440,6 @@ impl AgentRunRecord {
         .bind(run_attempt_id)
         .execute(pool)
         .await?;
-        Ok(())
-    }
-
-    /// Rebuild, never simply clear, a terminal projection after the caller has
-    /// verified the closed host journal + Native Audit and appended its missing
-    /// Started facts. Historical quarantine rows and all audit facts remain.
-    pub async fn rebuild_verified_start_projection(
-        pool: &SqlitePool,
-        request: &AgentRunRequestEnvelope,
-        attempt: &RunAttemptRequest,
-        recovered: &[AgentEventEnvelope; 2],
-    ) -> Result<(), AgentRuntimePersistenceError> {
-        let reject = || AgentRuntimePersistenceError::IdentityConflict {
-            entity: "verified startup projection recovery",
-            key: attempt.run_attempt_id.to_string(),
-        };
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-        let current: Json<RunState> =
-            sqlx::query_scalar("SELECT state_json FROM agent_run_state WHERE agent_run_id=?")
-                .bind(request.agent_run_id)
-                .fetch_one(&mut *tx)
-                .await?;
-        if !current.status.is_terminal()
-            || current.last_run_attempt_id != Some(attempt.run_attempt_id)
-        {
-            return Err(reject());
-        }
-        let failures: Vec<(Uuid, i64, String, String)> = sqlx::query_as(
-            "SELECT run_attempt_id,host_event_sequence,error_kind,reason FROM agent_projection_failures WHERE agent_run_id=?",
-        ).bind(request.agent_run_id).fetch_all(&mut *tx).await?;
-        let reason = format!(
-            "idempotency key \"{}\" was reused with different agent event identity or payload",
-            request.input.message_id
-        );
-        if failures
-            != vec![(
-                attempt.run_attempt_id,
-                1,
-                "non_retryable_projection".into(),
-                reason,
-            )]
-        {
-            return Err(reject());
-        }
-        for expected in recovered {
-            let saved: Json<AgentEventEnvelope> =
-                sqlx::query_scalar("SELECT event_envelope FROM agent_events WHERE event_id=?")
-                    .bind(expected.event_id)
-                    .fetch_one(&mut *tx)
-                    .await?;
-            let mut comparable = expected.clone();
-            comparable.sequence = saved.sequence;
-            if saved.0 != comparable {
-                return Err(reject());
-            }
-        }
-        let events: Vec<Json<AgentEventEnvelope>> = sqlx::query_scalar(
-            "SELECT event_envelope FROM agent_events WHERE agent_run_id=? ORDER BY run_attempt_number,sequence",
-        ).bind(request.agent_run_id).fetch_all(&mut *tx).await?;
-        let mut rebuilt = RunState::pending(request);
-        for event in events {
-            reduce_agent_event(&mut rebuilt, &event)?;
-        }
-        let mut comparable = current.0.clone();
-        comparable.projection_status = ProjectionStatus::Current;
-        comparable.updated_at = rebuilt.updated_at;
-        if rebuilt.projection_status != ProjectionStatus::Current || rebuilt != comparable {
-            return Err(reject());
-        }
-        rebuilt.updated_at = Utc::now();
-        sqlx::query("UPDATE agent_run_state SET projection_status=?,state_json=?,updated_at=? WHERE agent_run_id=?")
-            .bind(rebuilt.projection_status).bind(Json(&rebuilt)).bind(rebuilt.updated_at)
-            .bind(request.agent_run_id).execute(&mut *tx).await?;
-        sqlx::query("UPDATE agent_runs SET projection_status=?,updated_at=? WHERE id=?")
-            .bind(rebuilt.projection_status)
-            .bind(rebuilt.updated_at)
-            .bind(request.agent_run_id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("UPDATE agent_run_attempts SET projection_status=?,updated_at=? WHERE id=?")
-            .bind(rebuilt.projection_status)
-            .bind(rebuilt.updated_at)
-            .bind(attempt.run_attempt_id)
-            .execute(&mut *tx)
-            .await?;
-        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
-        notify_agent_event_change(request.agent_run_id);
         Ok(())
     }
 
@@ -2136,14 +2007,10 @@ impl AgentEventRecord {
                 r#"
                 INSERT INTO agent_run_usage_snapshots (
                     run_attempt_id, agent_run_id, session_id, run_attempt_number,
-                    native_sequence, input_tokens, output_tokens,
-                    cached_input_tokens, event_json, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    native_sequence, event_json, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(run_attempt_id) DO UPDATE SET
                     native_sequence = excluded.native_sequence,
-                    input_tokens = excluded.input_tokens,
-                    output_tokens = excluded.output_tokens,
-                    cached_input_tokens = excluded.cached_input_tokens,
                     event_json = excluded.event_json,
                     updated_at = excluded.updated_at
                 WHERE excluded.native_sequence > agent_run_usage_snapshots.native_sequence
@@ -2154,9 +2021,6 @@ impl AgentEventRecord {
             .bind(snapshot.session_id)
             .bind(i64::from(snapshot.run_attempt_number))
             .bind(native_sequence)
-            .bind(input_tokens)
-            .bind(output_tokens)
-            .bind(cached_input_tokens)
             .bind(event_json)
             .bind(snapshot.timestamp)
             .execute(&mut *transaction)
@@ -2500,11 +2364,6 @@ mod tests {
     }
 
     async fn setup_schema(pool: &SqlitePool) {
-        setup_schema_before_kanban_start_guard(pool).await;
-        migrate_kanban_start_guard(pool).await;
-    }
-
-    async fn setup_schema_before_kanban_start_guard(pool: &SqlitePool) {
         sqlx::query("PRAGMA foreign_keys = ON")
             .execute(pool)
             .await
@@ -2560,6 +2419,10 @@ mod tests {
         .await
         .unwrap();
         sqlx::raw_sql(r#"
+            ALTER TABLE agent_turns DROP COLUMN input_message;
+            ALTER TABLE agent_run_usage_snapshots DROP COLUMN input_tokens;
+            ALTER TABLE agent_run_usage_snapshots DROP COLUMN output_tokens;
+            ALTER TABLE agent_run_usage_snapshots DROP COLUMN cached_input_tokens;
             CREATE TABLE scratch (id BLOB, scratch_type TEXT, payload TEXT);
             CREATE TABLE local_project_statuses (id BLOB PRIMARY KEY, project_id BLOB, name TEXT, color TEXT, sort_order INTEGER, hidden INTEGER, kind TEXT);
             CREATE TABLE local_issues (id BLOB PRIMARY KEY, project_id BLOB, status_id BLOB, updated_at TEXT NOT NULL DEFAULT (datetime('now','subsec')), sort_order REAL NOT NULL DEFAULT 0);
@@ -2582,15 +2445,6 @@ mod tests {
         .unwrap();
         sqlx::raw_sql(include_str!(
             "../../migrations/20261202020000_kanban_run_lifecycle.sql"
-        ))
-        .execute(pool)
-        .await
-        .unwrap();
-    }
-
-    async fn migrate_kanban_start_guard(pool: &SqlitePool) {
-        sqlx::raw_sql(include_str!(
-            "../../migrations/20261203041000_guard_unprojected_kanban_starts.sql"
         ))
         .execute(pool)
         .await
@@ -2882,7 +2736,8 @@ mod tests {
                 attempt.run_attempt_id,
                 "127.0.0.1:1",
                 "fixture",
-                Uuid::new_v4()
+                Uuid::new_v4(),
+                2,
             )
             .await
             .is_err(),

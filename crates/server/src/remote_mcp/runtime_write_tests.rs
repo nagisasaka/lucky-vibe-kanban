@@ -32,7 +32,7 @@ pub(super) struct FixtureRuntime {
 impl FixtureRuntime {
     async fn record(&self, run: Uuid, command: Uuid, payload: Value) -> Result<(), ApiError> {
         sqlx::query("INSERT INTO agent_run_commands(command_id,agent_run_id,idempotency_key,command_schema_version,command_envelope,delivery_status) VALUES(?,?,?,1,?,'delivered')")
-            .bind(command).bind(run).bind(command.to_string()).bind(json!({"command":payload}).to_string()).execute(&self.pool).await?;
+            .bind(command).bind(run).bind(command.to_string()).bind(json!({"command_id":command,"command":payload}).to_string()).execute(&self.pool).await?;
         self.calls
             .lock()
             .await
@@ -336,7 +336,15 @@ async fn settle(remote: &Remote, principal: &Principal, target: &Target, args: &
 pub(super) async fn emit_questions(pool: &SqlitePool, target: &Target) -> String {
     let turn = Uuid::new_v4();
     let attempt = Uuid::new_v4();
-    sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(?,?,?,'initial','{}')").bind(turn).bind(target.agent_run_id).bind(Uuid::new_v4()).execute(pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO agent_turns(id,agent_run_id,request_id,intent) VALUES(?,?,?,'initial')",
+    )
+    .bind(turn)
+    .bind(target.agent_run_id)
+    .bind(Uuid::new_v4())
+    .execute(pool)
+    .await
+    .unwrap();
     sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope,status) VALUES(?,?,?,?,?,1,'launch','stdio_rpc',1,1,'{}','{}','running')").bind(attempt).bind(target.agent_run_id).bind(turn).bind(Uuid::new_v4()).bind(attempt.to_string()).execute(pool).await.unwrap();
     sqlx::query("INSERT INTO agent_run_state(agent_run_id,state_schema_version,reducer_version,last_run_attempt_number,last_event_sequence,state_json) VALUES(?,1,1,1,3,'{}')").bind(target.agent_run_id).execute(pool).await.unwrap();
     let payloads = [
@@ -828,7 +836,7 @@ async fn stranded_delivering_question_can_only_be_retried_explicitly() {
     let initial = service::AnswerAgentQuestion {
         request_id: Uuid::new_v4(),
         question_id: question.clone(),
-        answer: "Blue".into(),
+        answer: "Blue\0test".into(),
         retry_unconfirmed: false,
     };
     let first = initial.request_id;
@@ -852,7 +860,7 @@ async fn stranded_delivering_question_can_only_be_retried_explicitly() {
     let retry = service::AnswerAgentQuestion {
         request_id: Uuid::new_v4(),
         question_id: question,
-        answer: "Blue".into(),
+        answer: "Blue\0test".into(),
         retry_unconfirmed: true,
     };
     service::answer_with_dispatch(pool, &fixture.queue, session, retry, "fixture", &deliver)
@@ -945,6 +953,57 @@ async fn runtime_changes_pin_parent_ids_current_run_and_lifecycle() {
         .await
         .unwrap();
     assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn unrelated_steer_uuid_collision_releases_question_for_a_fresh_request() {
+    let (remote, dispatch, _, target, _) = fixture().await;
+    let question = emit_questions(&remote.pool, &target).await;
+    let used = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO agent_run_commands(command_id,agent_run_id,idempotency_key,
+         command_schema_version,command_envelope,delivery_status) VALUES(?,?,?,1,?,'delivered')",
+    )
+    .bind(used)
+    .bind(target.agent_run_id)
+    .bind(format!("ordinary:{used}"))
+    .bind(
+        json!({"command_id":used,"command":{"type":"steer","data":{"content":"unrelated"}}})
+            .to_string(),
+    )
+    .execute(&remote.pool)
+    .await
+    .unwrap();
+    let answer = |id| {
+        dispatch.answer_impl(
+            target.clone(),
+            id,
+            question.clone(),
+            "Blue".into(),
+            Kind::AsyncSpecification,
+            "local-user".into(),
+            None,
+        )
+    };
+    assert!(matches!(answer(used).await, Err(ApiError::Database(error))
+        if error.as_database_error().is_some_and(|e| e.is_unique_violation())));
+    let reserved: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM agent_question_answers WHERE question_id=?)",
+    )
+    .bind(&question)
+    .fetch_one(&remote.pool)
+    .await
+    .unwrap();
+    assert!(!reserved);
+    let fresh = Uuid::new_v4();
+    answer(fresh).await.unwrap();
+    assert_eq!(
+        runtime_write::accepted_question_command(&remote.pool, &target, &question)
+            .await
+            .unwrap(),
+        fresh
+    );
+    assert_eq!(dispatch.calls.lock().await.len(), 1);
 }
 
 #[tokio::test]

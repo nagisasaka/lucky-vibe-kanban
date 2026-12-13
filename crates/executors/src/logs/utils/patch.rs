@@ -1,25 +1,20 @@
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::collections::HashMap;
 
 use json_patch::Patch;
 use serde::{Deserialize, Serialize};
-use serde_json::{from_value, json, to_value};
+use serde_json::{from_value, json};
 use ts_rs::TS;
-use workspace_utils::{diff::Diff, msg_store::MsgStore};
+use workspace_utils::diff::Diff;
 
 use crate::{
-    executor_discovery::ExecutorDiscoveredOptions,
-    executors::SlashCommandDescription,
-    logs::{NormalizedEntry, utils::EntryIndexProvider},
+    executor_discovery::ExecutorDiscoveredOptions, executors::SlashCommandDescription,
+    logs::NormalizedEntry,
 };
 
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq, Eq, TS)]
 #[serde(rename_all = "lowercase")]
 enum PatchOperation {
     Add,
-    Replace,
     Remove,
 }
 
@@ -48,17 +43,6 @@ pub fn escape_json_pointer_segment(s: &str) -> String {
 pub struct ConversationPatch;
 
 impl ConversationPatch {
-    /// Create an ADD patch for a new conversation entry at the given index
-    pub fn add_normalized_entry(entry_index: usize, entry: NormalizedEntry) -> Patch {
-        let patch_entry = PatchEntry {
-            op: PatchOperation::Add,
-            path: format!("/entries/{entry_index}"),
-            value: PatchType::NormalizedEntry(entry),
-        };
-
-        from_value(json!([patch_entry])).unwrap()
-    }
-
     /// Create an ADD patch for a new string at the given index
     pub fn add_stdout(entry_index: usize, entry: String) -> Patch {
         let patch_entry = PatchEntry {
@@ -130,112 +114,6 @@ impl ConversationPatch {
         }]))
         .unwrap()
     }
-
-    /// Create a REPLACE patch for updating an existing conversation entry at the given index
-    pub fn replace(entry_index: usize, entry: NormalizedEntry) -> Patch {
-        let patch_entry = PatchEntry {
-            op: PatchOperation::Replace,
-            path: format!("/entries/{entry_index}"),
-            value: PatchType::NormalizedEntry(entry),
-        };
-
-        from_value(json!([patch_entry])).unwrap()
-    }
-
-    pub fn remove(entry_index: usize) -> Patch {
-        from_value(json!([{
-            "op": PatchOperation::Remove,
-            "path": format!("/entries/{entry_index}"),
-        }]))
-        .unwrap()
-    }
-}
-
-/// Extract the entry index and `NormalizedEntry` from a JsonPatch if it contains one
-pub fn extract_normalized_entry_from_patch(patch: &Patch) -> Option<(usize, NormalizedEntry)> {
-    let value = to_value(patch).ok()?;
-    let ops = value.as_array()?;
-    ops.iter().rev().find_map(|op| {
-        let path = op.get("path")?.as_str()?;
-        let entry_index = path.strip_prefix("/entries/")?.parse::<usize>().ok()?;
-
-        let value = op.get("value")?;
-        (value.get("type")?.as_str()? == "NORMALIZED_ENTRY")
-            .then(|| value.get("content"))
-            .flatten()
-            .and_then(|c| from_value::<NormalizedEntry>(c.clone()).ok())
-            .map(|entry| (entry_index, entry))
-    })
-}
-
-pub fn upsert_normalized_entry(
-    msg_store: &Arc<MsgStore>,
-    index: usize,
-    normalized_entry: NormalizedEntry,
-    is_new: bool,
-) {
-    if is_new {
-        msg_store.push_patch(ConversationPatch::add_normalized_entry(
-            index,
-            normalized_entry,
-        ));
-    } else {
-        msg_store.push_patch(ConversationPatch::replace(index, normalized_entry));
-    }
-}
-
-pub fn add_normalized_entry(
-    msg_store: &Arc<MsgStore>,
-    index_provider: &EntryIndexProvider,
-    normalized_entry: NormalizedEntry,
-) -> usize {
-    let index = index_provider.next();
-    upsert_normalized_entry(msg_store, index, normalized_entry, true);
-    index
-}
-
-pub fn replace_normalized_entry(
-    msg_store: &Arc<MsgStore>,
-    index: usize,
-    normalized_entry: NormalizedEntry,
-) {
-    upsert_normalized_entry(msg_store, index, normalized_entry, false);
-}
-
-/// Extract the path string from a Patch (assumes single-operation patches).
-pub fn patch_entry_path(patch: &Patch) -> Option<String> {
-    patch.0.first().map(|op| op.path().to_string())
-}
-
-pub fn is_add_or_replace(patch: &Patch) -> bool {
-    use json_patch::PatchOperation::*;
-    patch.0.iter().all(|op| matches!(op, Add(..) | Replace(..)))
-}
-
-// Use the "replace" op for sent paths and "add" for new paths
-pub fn fix_patch_ops(mut patch: Patch, sent_paths: &mut HashSet<String>) -> Patch {
-    for op in &mut patch.0 {
-        let path_sent = sent_paths.contains(op.path().as_str());
-        match op {
-            json_patch::PatchOperation::Add(add) if path_sent => {
-                *op = json_patch::PatchOperation::Replace(json_patch::ReplaceOperation {
-                    path: add.path.clone(),
-                    value: add.value.clone(),
-                });
-            }
-            json_patch::PatchOperation::Replace(replace) if !path_sent => {
-                *op = json_patch::PatchOperation::Add(json_patch::AddOperation {
-                    path: replace.path.clone(),
-                    value: replace.value.clone(),
-                });
-            }
-            _ => {}
-        };
-        if !path_sent {
-            sent_paths.insert(op.path().to_string());
-        }
-    }
-    patch
 }
 
 pub fn executor_discovered_options(options: ExecutorDiscoveredOptions) -> Patch {

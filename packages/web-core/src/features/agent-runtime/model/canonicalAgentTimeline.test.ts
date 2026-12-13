@@ -173,7 +173,7 @@ describe('mergeCanonicalAgentTimeline', () => {
     expect(mergeAgentLiveEvent(repaired, live(4, 'late'))).toBe(repaired);
   });
 
-  it('replaces cumulative usage snapshots and discards live state for reconnect', () => {
+  it('keeps the latest snapshot through reconnect without changing the conversation or cursor', () => {
     const usage = (sequence: number, inputTokens: number): AgentLiveEvent => ({
       schema_version: 1,
       event_id: `usage-${sequence}`,
@@ -204,18 +204,40 @@ describe('mergeCanonicalAgentTimeline', () => {
       mergeAgentLiveEvent(initial, usage(5, 10)),
       usage(6, 20)
     );
-    expect(latest.events).toHaveLength(1);
-    expect(latest.transientEvents).toHaveLength(1);
-    expect(latest.transientEvents[0]?.payload).toMatchObject({
-      type: 'token_usage',
-      data: { input_tokens: 20, context_tokens: 5, model_context_window: 100 },
-    });
+    expect(latest.events).toBe(initial.events);
+    expect(latest.transientEvents).toEqual([]);
+    expect(latest.items).toBe(initial.items);
+    expect(latest.cursor).toBe(initial.cursor);
+    expect(latest.usageSnapshot).toEqual(usage(6, 20));
     expect(mergeAgentLiveEvent(latest, usage(4, 5))).toBe(latest);
     const disconnected = clearAgentLiveEvents(latest);
-    expect(disconnected.transientEvents).toEqual([]);
+    expect(mergeAgentLiveEvent(disconnected, usage(6, 20))).toBe(latest);
     expect(
-      mergeAgentLiveEvent(disconnected, usage(6, 20)).transientEvents
-    ).toEqual(latest.transientEvents);
+      mergeAgentLiveEvent(latest, { ...usage(7, 25), agent_run_id: 'other' })
+    ).toBe(latest);
+    expect(
+      mergeAgentLiveEvent(latest, { ...usage(7, 25), run_attempt_id: 'other' })
+    ).toBe(latest);
+
+    const retryState = {
+      ...state,
+      last_run_attempt_number: 2,
+      last_run_attempt_id: 'retry',
+    };
+    const retry = {
+      ...usage(1, 3),
+      run_attempt_number: 2,
+      run_attempt_id: 'retry',
+    };
+    // Ready can come after the snapshots, or discovery can reveal the retry first.
+    const early = mergeAgentLiveEvent(latest, retry);
+    expect(mergeAgentLiveEvent(early, usage(999, 100))).toBe(early);
+    const ready = mergeCanonicalAgentTimeline(early, [], retryState);
+    expect(ready.usageSnapshot).toEqual(retry);
+    const missing = mergeCanonicalAgentTimeline(latest, [], retryState);
+    expect(missing.usageSnapshot).toBeNull();
+    expect(mergeAgentLiveEvent(missing, usage(999, 100))).toBe(missing);
+    expect(mergeAgentLiveEvent(missing, retry)).toEqual(ready);
   });
 
   it('replays and deduplicates by event identity while preserving cursor order', () => {

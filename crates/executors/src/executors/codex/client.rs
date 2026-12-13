@@ -47,14 +47,64 @@ use super::{
 use crate::{
     approvals::{ExecutorApprovalError, ExecutorApprovalService},
     executors::{
-        ExecutorControl, ExecutorError, ExecutorExitResult, codex::normalize_logs::Approval,
-        provider_adapter::DirectControl,
+        ExecutorControl, ExecutorError, ExecutorExitResult, provider_adapter::DirectControl,
     },
     profile::ExecutionMode,
 };
 
 mod mcp_approval;
 pub(super) mod openwiki;
+
+#[derive(Serialize)]
+enum ClientLogEvent {
+    ApprovalRequested {
+        call_id: String,
+        tool_name: String,
+        approval_id: String,
+    },
+    ApprovalResponse {
+        call_id: String,
+        tool_name: String,
+        approval_status: ApprovalStatus,
+    },
+    QuestionResponse {
+        call_id: String,
+        question_status: QuestionStatus,
+    },
+}
+
+impl ClientLogEvent {
+    fn approval_requested(call_id: String, tool_name: String, approval_id: String) -> Self {
+        Self::ApprovalRequested {
+            call_id,
+            tool_name,
+            approval_id,
+        }
+    }
+
+    fn approval_response(
+        call_id: String,
+        tool_name: String,
+        approval_status: ApprovalStatus,
+    ) -> Self {
+        Self::ApprovalResponse {
+            call_id,
+            tool_name,
+            approval_status,
+        }
+    }
+
+    fn question_response(call_id: String, question_status: QuestionStatus) -> Self {
+        Self::QuestionResponse {
+            call_id,
+            question_status,
+        }
+    }
+
+    fn raw(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+}
 
 struct PendingQuestion {
     questions: Vec<ToolRequestUserInputQuestion>,
@@ -1097,7 +1147,7 @@ impl AppServerClient {
                     })?;
                 self.log_writer
                     .log_raw(
-                        &Approval::approval_response(
+                        &ClientLogEvent::approval_response(
                             call_id,
                             "codex.apply_patch".to_string(),
                             status.clone(),
@@ -1133,7 +1183,7 @@ impl AppServerClient {
                     })?;
                 self.log_writer
                     .log_raw(
-                        &Approval::approval_response(
+                        &ClientLogEvent::approval_response(
                             call_id,
                             "codex.exec_command".to_string(),
                             status.clone(),
@@ -1179,7 +1229,9 @@ impl AppServerClient {
                     Err(error) => return Err(error),
                 };
                 self.log_writer
-                    .log_raw(&Approval::question_response(call_id.clone(), status.clone()).raw())
+                    .log_raw(
+                        &ClientLogEvent::question_response(call_id.clone(), status.clone()).raw(),
+                    )
                     .await?;
                 let response = match &status {
                     QuestionStatus::Answered { answers } => {
@@ -1295,7 +1347,7 @@ impl AppServerClient {
         let _ = self
             .log_writer
             .log_raw(
-                &Approval::approval_requested(
+                &ClientLogEvent::approval_requested(
                     tool_call_id.to_string(),
                     display_tool_name.to_string(),
                     approval_id.clone(),
@@ -1372,7 +1424,7 @@ impl AppServerClient {
         let _ = self
             .log_writer
             .log_raw(
-                &Approval::approval_response(
+                &ClientLogEvent::approval_response(
                     tool_call_id.to_string(),
                     display_tool_name.to_string(),
                     ApprovalStatus::TimedOut,

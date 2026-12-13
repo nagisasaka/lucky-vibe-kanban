@@ -164,7 +164,14 @@ pub(crate) async fn conversation(deployment: &DeploymentImpl, id: Uuid) -> Resul
     };
     let source =
         crate::bundled_source::current().map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    let rows:Vec<(Uuid,String)>=sqlx::query_as("SELECT t.agent_run_id,t.input_message FROM agent_turns t JOIN agent_runs r ON r.id=t.agent_run_id WHERE r.session_id=? ORDER BY t.created_at,t.rowid").bind(id).fetch_all(&deployment.db().pool).await?;
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT t.agent_run_id, json_extract(r.request_envelope, '$.input')
+         FROM agent_turns t JOIN agent_runs r ON r.id=t.agent_run_id
+         WHERE r.session_id=? ORDER BY t.created_at,t.rowid",
+    )
+    .bind(id)
+    .fetch_all(&deployment.db().pool)
+    .await?;
     let questions: Vec<Value> = rows
         .into_iter()
         .filter_map(|(run, input)| {

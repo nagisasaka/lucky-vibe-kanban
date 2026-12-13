@@ -86,8 +86,15 @@ async fn write_attempt(
             .unwrap();
     let turn: Uuid = if number == 1 {
         let turn = Uuid::new_v4();
-        sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(?,?,?,'initial','{}')")
-            .bind(turn).bind(run).bind(Uuid::new_v4()).execute(&remote.pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO agent_turns(id,agent_run_id,request_id,intent) VALUES(?,?,?,'initial')",
+        )
+        .bind(turn)
+        .bind(run)
+        .bind(Uuid::new_v4())
+        .execute(&remote.pool)
+        .await
+        .unwrap();
         turn
     } else {
         sqlx::query_scalar("SELECT id FROM agent_turns WHERE agent_run_id=?")

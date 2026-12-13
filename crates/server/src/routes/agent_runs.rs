@@ -15,7 +15,7 @@ use executors::runtime::{
 use serde::{Deserialize, Serialize};
 use services::services::agent_runtime::{
     AgentEventCursor, AgentRunCommandError, AgentRunCommandService, AgentRunHistoryPage,
-    AgentRunStats, AgentRunSummary, AgentRuntimeReadError, AgentRuntimeReadService,
+    AgentRunSummary, AgentRuntimeReadError, AgentRuntimeReadService,
 };
 use ts_rs::TS;
 use utils::response::ApiResponse;
@@ -181,15 +181,6 @@ async fn get_agent_run_events(
         .await
         .map_err(read_api_error)?;
     Ok(ResponseJson(ApiResponse::success(page)))
-}
-
-async fn get_agent_run_stats(
-    State(deployment): State<DeploymentImpl>,
-    Path(agent_run_id): Path<Uuid>,
-) -> Result<ResponseJson<ApiResponse<AgentRunStats>>, ApiError> {
-    let reader = AgentRuntimeReadService::new(&deployment.db().pool);
-    let stats = reader.stats(agent_run_id).await.map_err(read_api_error)?;
-    Ok(ResponseJson(ApiResponse::success(stats)))
 }
 
 async fn cancel_agent_run(
@@ -856,7 +847,6 @@ pub(super) fn router(_: &DeploymentImpl) -> Router<DeploymentImpl> {
             "/agent-runs/{agent_run_id}/events/ws",
             get(stream_agent_run_events_ws),
         )
-        .route("/agent-runs/{agent_run_id}/stats", get(get_agent_run_stats))
 }
 
 #[cfg(test)]

@@ -3190,9 +3190,6 @@
           "developer_instructions": {
             "title": "Developer Instructions"
           },
-          "plan": {
-            "title": "Plan"
-          },
           "execution_mode": {
             "description": "How an interactive coding request should be executed.\n\nThis is intentionally separate from [`PermissionPolicy`]: planning and\nlong-running goal execution describe execution intent, while permission policy\ndescribes what the provider may do without asking.",
             "title": "Execution Mode",
@@ -3467,9 +3464,7 @@
           "viewApproval": "View",
           "clearReviewComments": "Clear review comments",
           "edit": "Edit message",
-          "scrollToPreviousMessage": "Go to previous message",
-          "reset": "Reset",
-          "resetTooltip": "Reset to this point"
+          "scrollToPreviousMessage": "Go to previous message"
         },
         "approval": {
           "conflictWarning": "Conflicted files need manual resolution",

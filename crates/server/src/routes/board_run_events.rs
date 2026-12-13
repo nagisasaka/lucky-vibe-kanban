@@ -65,7 +65,9 @@ async fn page(pool: &SqlitePool, project: Uuid, after: Option<i64>) -> Result<Pa
     let after = after.unwrap_or(baseline);
     let active: Vec<Uuid> = sqlx::query_scalar("SELECT r.id FROM agent_runs r JOIN local_workspace_links l ON l.workspace_id=r.workspace_id WHERE l.project_id=? AND r.status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed')")
         .bind(project).fetch_all(&mut *tx).await?;
-    let pending_rows: Vec<(i64, Uuid, String, String, Uuid, bool)> = sqlx::query_as(
+    let pending_rows: Vec<(i64, Uuid, String, String, Uuid, bool)> = sqlx::query_as(concat!(
+        include_str!("sessions/question_commands.sql"),
+        include_str!("sessions/pending_async_questions.sql"),
         r#"SELECT e.rowid, e.agent_run_id, i.simple_id,
            COALESCE(json_extract(e.event_envelope,'$.payload.data.input_id'),json_extract(e.event_envelope,'$.payload.data.approval_id')), r.workspace_id, false
         FROM agent_events e JOIN agent_runs r ON r.id=e.agent_run_id
@@ -79,34 +81,15 @@ async fn page(pool: &SqlitePool, project: Uuid, after: Option<i64>) -> Result<Pa
           AND NOT EXISTS(SELECT 1 FROM agent_events x WHERE x.agent_run_id=e.agent_run_id AND x.run_attempt_id=e.run_attempt_id AND x.sequence>e.sequence AND json_extract(x.event_envelope,'$.payload.type') IN ('input_resolved','approval_resolved') AND COALESCE(json_extract(x.event_envelope,'$.payload.data.input_id'),json_extract(x.event_envelope,'$.payload.data.approval_id'))=COALESCE(json_extract(e.event_envelope,'$.payload.data.input_id'),json_extract(e.event_envelope,'$.payload.data.approval_id')))
           AND NOT EXISTS(SELECT 1 FROM agent_run_commands c WHERE c.agent_run_id=e.agent_run_id AND json_extract(c.command_envelope,'$.command.type') IN ('submit_input','resolve_approval') AND (json_extract(c.command_envelope,'$.command.type')='resolve_approval' OR c.created_at>=e.created_at) AND COALESCE(json_extract(c.command_envelope,'$.command.data.input_id'),json_extract(c.command_envelope,'$.command.data.approval_id'))=COALESCE(json_extract(e.event_envelope,'$.payload.data.input_id'),json_extract(e.event_envelope,'$.payload.data.approval_id')))
         UNION ALL
-        SELECT e.rowid, e.agent_run_id, i.simple_id, json_extract(e.event_envelope,'$.run_attempt_id') || ':' || json_extract(e.event_envelope,'$.payload.data.payload.message_id') || ':' || q.key, r.workspace_id,
-        CASE WHEN q.type='object' THEN COALESCE(
-          json_type(e.event_envelope,'$.payload.data.payload.questions')='array'
-          AND json_extract(e.event_envelope,'$.payload.data.payload.schema_version')=1
-          AND json_type(e.event_envelope,'$.payload.data.payload.message_id')='text'
-          AND json_type(q.value,'$.title')='text' AND length(trim(json_extract(q.value,'$.title')))>0
-          AND NOT EXISTS(SELECT 1 FROM agent_events legacy
-            WHERE legacy.session_id=r.session_id AND legacy.created_at>=e.created_at
-              AND json_extract(legacy.event_envelope,'$.payload.type')='message'
-              AND json_extract(legacy.event_envelope,'$.payload.data.message.role')='user'
-              AND substr(json_extract(legacy.event_envelope,'$.payload.data.message.content'),1,length('Question: ' || json_extract(q.value,'$.title') || char(10) || 'Answer: '))='Question: ' || json_extract(q.value,'$.title') || char(10) || 'Answer: ')
-          AND NOT EXISTS(SELECT 1 FROM agent_runs legacy
-            WHERE legacy.session_id=r.session_id AND legacy.created_at>=e.created_at
-              AND substr(json_extract(legacy.request_envelope,'$.input.content'),1,length('Question: ' || json_extract(q.value,'$.title') || char(10) || 'Answer: '))='Question: ' || json_extract(q.value,'$.title') || char(10) || 'Answer: '), false) ELSE false END
-        FROM agent_events e JOIN agent_runs r ON r.id=e.agent_run_id
-        JOIN agent_run_attempts a ON a.id=e.run_attempt_id
-        JOIN local_workspace_links l ON l.workspace_id=r.workspace_id
+        SELECT q.event_row, q.agent_run_id, i.simple_id, q.id, q.workspace_id,
+               COALESCE(length(trim(q.title))>0, false)
+        FROM pending_async_questions q
+        JOIN local_workspace_links l ON l.workspace_id=q.workspace_id
         JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id
-        JOIN json_each(e.event_envelope,'$.payload.data.payload.questions') q
-        WHERE l.project_id=? AND r.status IN ('pending','starting','running','awaiting_input','awaiting_approval')
-          AND a.status IN ('pending','starting','running','awaiting_input','awaiting_approval')
-          AND NOT EXISTS(SELECT 1 FROM agent_run_attempts n WHERE n.agent_run_id=r.id AND n.attempt_number>a.attempt_number)
-          AND json_extract(e.event_envelope,'$.payload.type')='provider_extension'
-          AND json_extract(e.event_envelope,'$.payload.data.provider_event')='async_questions'
-          AND json_extract(e.event_envelope,'$.payload.data.provider_namespace')='codex'
-          AND NOT EXISTS(SELECT 1 FROM agent_question_answers ans WHERE ans.question_id=json_extract(e.event_envelope,'$.run_attempt_id') || ':' || json_extract(e.event_envelope,'$.payload.data.payload.message_id') || ':' || q.key)
+        WHERE l.project_id=?
         ORDER BY 1
-        "#).bind(project).bind(project).fetch_all(&mut *tx).await?;
+        "#
+    )).bind(project).bind(project).fetch_all(&mut *tx).await?;
     let pending = pending_rows
         .into_iter()
         .map(
@@ -600,8 +583,9 @@ mod tests {
             CREATE TABLE local_workspace_links(workspace_id BLOB, project_id BLOB, issue_id BLOB);
             CREATE TABLE local_issues(id BLOB, project_id BLOB, simple_id TEXT);
             CREATE TABLE agent_events(session_id BLOB, agent_run_id BLOB, run_attempt_id BLOB, sequence INTEGER, run_attempt_number INTEGER DEFAULT 1, event_envelope TEXT, created_at TEXT DEFAULT (datetime('now','subsec')));
-            CREATE TABLE agent_run_commands(agent_run_id BLOB, command_envelope TEXT, created_at TEXT DEFAULT (datetime('now','subsec')));
-            CREATE TABLE agent_question_answers(question_id TEXT);
+            CREATE TABLE agent_run_commands(agent_run_id BLOB, command_envelope TEXT, created_at TEXT DEFAULT (datetime('now','subsec')),
+                command_id BLOB, delivery_status TEXT, idempotency_key TEXT);
+            CREATE TABLE agent_question_answers(question_id TEXT PRIMARY KEY, session_id BLOB, request_id BLOB, result TEXT);
         "#).execute(&pool).await.unwrap();
         sqlx::raw_sql(include_str!(
             "../../../db/migrations/20261126030000_board_run_observation_indexes.sql"
@@ -613,7 +597,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn async_pending_preserves_legacy_answer_scope_and_privacy() {
+    async fn async_answers_are_scoped_by_id_for_session_push_and_board() {
         use uuid::Uuid;
         let pool = test_pool().await;
         let project = Uuid::new_v4();
@@ -650,57 +634,85 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        use crate::routes::sessions::questions::{pending, pending_batch};
         let question = json!({"run_attempt_id":attempt,"run_attempt_number":1,"payload":{
             "type":"provider_extension","data":{"provider_namespace":"codex","provider_event":"async_questions",
-            "payload":{"schema_version":1,"message_id":"question","questions":[{"title":"Choose"}]}}}});
-        sqlx::query("INSERT INTO agent_events(session_id,agent_run_id,run_attempt_id,sequence,event_envelope,created_at) VALUES(?,?,?,1,?,'2026-01-02')")
+            "payload":{"schema_version":1,"message_id":"question","questions":[{"title":"Choose"},{"title":"Choose"}]}}}});
+        sqlx::query("INSERT INTO agent_events(session_id,agent_run_id,run_attempt_id,sequence,event_envelope) VALUES(?,?,?,1,?)")
             .bind(session).bind(run).bind(attempt).bind(question.to_string()).execute(&pool).await.unwrap();
-        let insert_answer = |answer_session, role: &str, title: &str, created: &str| {
-            let pool = pool.clone();
-            let role = role.to_owned();
-            let title = title.to_owned();
-            let created = created.to_owned();
-            async move {
-                let answer_run = Uuid::new_v4();
-                let answer_attempt = Uuid::new_v4();
-                sqlx::query("INSERT INTO agent_runs(id,workspace_id,session_id,status) VALUES(?,?,?,'succeeded')")
-                    .bind(answer_run).bind(workspace).bind(answer_session).execute(&pool).await.unwrap();
-                sqlx::query("INSERT INTO agent_run_attempts VALUES(?,?,1,'succeeded')")
-                    .bind(answer_attempt)
-                    .bind(answer_run)
-                    .execute(&pool)
-                    .await
-                    .unwrap();
-                let answer = json!({"run_attempt_id":answer_attempt,"run_attempt_number":1,
-                    "payload":{"type":"message","data":{"message":{
-                    "role":role,"content":format!("Question: {title}\nAnswer: private")}}}});
-                sqlx::query("INSERT INTO agent_events(session_id,agent_run_id,run_attempt_id,sequence,event_envelope,created_at) VALUES(?,?,?,1,?,?)")
-                    .bind(answer_session).bind(answer_run).bind(answer_attempt)
-                    .bind(answer.to_string()).bind(created).execute(&pool).await.unwrap();
-            }
-        };
-        // Old answers, another Session, assistant text and a different title
-        // must not disable the currently answerable question.
-        for (answer_session, role, title, created) in [
-            (session, "user", "Choose", "2026-01-01"),
-            (Uuid::new_v4(), "user", "Choose", "2026-01-03"),
-            (session, "assistant", "Choose", "2026-01-03"),
-            (session, "user", "Different", "2026-01-03"),
+        let first = format!("{attempt}:question:0");
+        let second = format!("{attempt}:question:1");
+        let request = Uuid::new_v4();
+        for (sequence, content) in [
+            (2, "Question: Choose\nAnswer: private".to_owned()),
+            (
+                3,
+                format!(
+                    "Question: Choose\nAnswer: private\0青色🔵\n\nLVK question: {first}\nLVK question answer: {request}"
+                ),
+            ),
         ] {
-            insert_answer(answer_session, role, title, created).await;
+            let answer = json!({"run_attempt_id":attempt,"run_attempt_number":1,
+                "payload":{"type":"message","data":{"message":{
+                "message_id":request,"role":"user","content":content}}}});
+            sqlx::query("INSERT INTO agent_events(session_id,agent_run_id,run_attempt_id,sequence,event_envelope) VALUES(?,?,?,?,?)")
+                .bind(session).bind(run).bind(attempt).bind(sequence)
+                .bind(answer.to_string()).execute(&pool).await.unwrap();
+            let expected = if sequence == 2 { 2 } else { 1 };
+            assert_eq!(
+                super::page(&pool, project, None)
+                    .await
+                    .unwrap()
+                    .pending
+                    .len(),
+                expected
+            );
+            assert_eq!(pending(&pool, session).await.unwrap().len(), expected);
         }
+        let command = Uuid::new_v4();
+        sqlx::query("INSERT INTO agent_question_answers VALUES(?,?,?,NULL)")
+            .bind(&second)
+            .bind(session)
+            .bind(command)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO agent_run_commands(agent_run_id,command_id,delivery_status,idempotency_key,command_envelope) VALUES(?,?,'failed',?,?)")
+            .bind(run).bind(command).bind(format!("question:{second}"))
+            .bind(json!({"command_id":command,"command":{"type":"steer","data":{"content":format!("Answer\nLVK question: {second}\nLVK question answer: {command}")}}}).to_string()).execute(&pool).await.unwrap();
         let page = super::page(&pool, project, None).await.unwrap();
         assert!(page.events.is_empty());
         assert_eq!(page.pending.len(), 1);
+        assert_eq!(page.pending[0].reference, second);
         assert!(page.pending[0].needs_async_answer);
-        // The timestamp boundary is inclusive. The old pending reference
-        // remains, but its async answer affordance is disabled.
-        insert_answer(session, "user", "Choose", "2026-01-02").await;
-        let page = super::page(&pool, project, None).await.unwrap();
-        assert_eq!(page.pending.len(), 1);
-        assert!(!page.pending[0].needs_async_answer);
-        assert!(page.events.is_empty());
         assert!(!serde_json::to_string(&page).unwrap().contains("private"));
+        let questions = pending(&pool, session).await.unwrap();
+        assert_eq!(questions.len(), 1);
+        assert_eq!(questions[0].id, second);
+        assert_eq!(questions[0].delivery_status.as_deref(), Some("unconfirmed"));
+        assert!(
+            pending_batch(&pool, session, run, attempt, "question")
+                .await
+                .unwrap()
+        );
+        sqlx::query("UPDATE agent_run_commands SET delivery_status='delivered' WHERE command_id=?")
+            .bind(command)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            super::page(&pool, project, None)
+                .await
+                .unwrap()
+                .pending
+                .is_empty()
+        );
+        assert!(pending(&pool, session).await.unwrap().is_empty());
+        assert!(
+            !pending_batch(&pool, session, run, attempt, "question")
+                .await
+                .unwrap()
+        );
     }
 
     #[tokio::test]
@@ -859,22 +871,28 @@ mod tests {
         let restored = super::page(&pool, project, None).await.unwrap();
         assert_eq!(restored.pending.len(), 2);
         assert_eq!(pending.pending[0].reference, question_id);
-        sqlx::query("INSERT INTO agent_question_answers VALUES(?)")
-            .bind(&question_id)
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO agent_question_answers(question_id,session_id,result) VALUES(?,?,'{}')",
+        )
+        .bind(&question_id)
+        .bind(run)
+        .execute(&pool)
+        .await
+        .unwrap();
         let partial = super::page(&pool, project, None).await.unwrap();
         assert_eq!(partial.pending.len(), 1);
         assert_eq!(
             partial.pending[0].reference,
             format!("{attempt}:{message}:1")
         );
-        sqlx::query("INSERT INTO agent_question_answers VALUES(?)")
-            .bind(format!("{attempt}:{message}:1"))
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO agent_question_answers(question_id,session_id,result) VALUES(?,?,'{}')",
+        )
+        .bind(format!("{attempt}:{message}:1"))
+        .bind(run)
+        .execute(&pool)
+        .await
+        .unwrap();
         let reconnect = super::page(&pool, project, None).await.unwrap();
         assert!(reconnect.events.is_empty());
         assert!(reconnect.pending.is_empty());

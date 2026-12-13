@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use chrono::{DateTime, Utc};
 use db::models::agent_runtime::{
     AgentEventRecord, AgentRunCommandRecord, AgentRunStateRecord, AgentRuntimePersistenceError,
@@ -7,8 +5,7 @@ use db::models::agent_runtime::{
 use executors::{
     profile::ExecutionMode,
     runtime::{
-        AgentEventEnvelope, AgentEventPayload, AgentRunPort, AgentRunPortCommandEnvelope,
-        AgentRunPortError, AgentRunStatus, ProjectionStatus, RunState,
+        AgentEventEnvelope, AgentRunPort, AgentRunPortCommandEnvelope, AgentRunPortError, RunState,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -49,28 +46,6 @@ pub struct AgentRunHistoryPage {
     pub events: Vec<AgentEventEnvelope>,
     pub next_cursor: Option<AgentEventCursor>,
     pub has_more: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct AgentRunStats {
-    pub event_count: u64,
-    pub message_count: u64,
-    pub thinking_count: u64,
-    pub tool_call_count: u64,
-    pub approval_request_count: u64,
-    pub approval_resolution_count: u64,
-    pub input_request_count: u64,
-    pub input_resolution_count: u64,
-    pub error_count: u64,
-    pub provider_extension_count: u64,
-    pub unknown_event_count: u64,
-    pub input_tokens: u64,
-    pub output_tokens: u64,
-    pub cached_input_tokens: u64,
-    pub first_event_at: Option<DateTime<Utc>>,
-    pub last_event_at: Option<DateTime<Utc>>,
-    pub status: AgentRunStatus,
-    pub projection_status: ProjectionStatus,
 }
 
 #[derive(Debug, Error)]
@@ -300,111 +275,6 @@ impl<'a> AgentRuntimeReadService<'a> {
             next_cursor,
             has_more,
         })
-    }
-
-    pub async fn stats(&self, agent_run_id: Uuid) -> Result<AgentRunStats, AgentRuntimeReadError> {
-        let mut page = self.history_page(agent_run_id, None, 1_000).await?;
-        let mut all_events = std::mem::take(&mut page.events);
-        while page.has_more {
-            page = self
-                .history_page(agent_run_id, page.next_cursor, 1_000)
-                .await?;
-            all_events.extend(page.events);
-        }
-
-        let mut stats = AgentRunStats {
-            event_count: 0,
-            message_count: 0,
-            thinking_count: 0,
-            tool_call_count: 0,
-            approval_request_count: 0,
-            approval_resolution_count: 0,
-            input_request_count: 0,
-            input_resolution_count: 0,
-            error_count: 0,
-            provider_extension_count: 0,
-            unknown_event_count: 0,
-            input_tokens: 0,
-            output_tokens: 0,
-            cached_input_tokens: 0,
-            first_event_at: None,
-            last_event_at: None,
-            status: page.state.status,
-            projection_status: page.state.projection_status,
-        };
-        stats.event_count = all_events.len() as u64;
-        stats.unknown_event_count = page.state.unknown_event_count;
-        let usage_snapshots: Vec<(Uuid, i64, i64, Option<i64>)> = sqlx::query_as(
-            r#"
-            SELECT run_attempt_id, input_tokens, output_tokens, cached_input_tokens
-            FROM agent_run_usage_snapshots
-            WHERE agent_run_id = ?
-            "#,
-        )
-        .bind(agent_run_id)
-        .fetch_all(self.pool)
-        .await?;
-        let snapshot_attempts: HashSet<Uuid> = usage_snapshots
-            .iter()
-            .map(|(run_attempt_id, ..)| *run_attempt_id)
-            .collect();
-        for (_, input_tokens, output_tokens, cached_input_tokens) in usage_snapshots {
-            stats.input_tokens = stats
-                .input_tokens
-                .saturating_add(u64::try_from(input_tokens).unwrap_or_default());
-            stats.output_tokens = stats
-                .output_tokens
-                .saturating_add(u64::try_from(output_tokens).unwrap_or_default());
-            stats.cached_input_tokens = stats.cached_input_tokens.saturating_add(
-                cached_input_tokens
-                    .and_then(|tokens| u64::try_from(tokens).ok())
-                    .unwrap_or_default(),
-            );
-        }
-        for event in &all_events {
-            stats.first_event_at = stats.first_event_at.map_or(Some(event.timestamp), |value| {
-                Some(value.min(event.timestamp))
-            });
-            stats.last_event_at = stats.last_event_at.map_or(Some(event.timestamp), |value| {
-                Some(value.max(event.timestamp))
-            });
-            match &event.payload {
-                AgentEventPayload::Message { .. } => stats.message_count += 1,
-                AgentEventPayload::Thinking { .. } => stats.thinking_count += 1,
-                AgentEventPayload::ToolCall { .. } => stats.tool_call_count += 1,
-                AgentEventPayload::ApprovalRequested { .. } => stats.approval_request_count += 1,
-                AgentEventPayload::ApprovalResolved { .. } => stats.approval_resolution_count += 1,
-                AgentEventPayload::InputRequested { .. } => stats.input_request_count += 1,
-                AgentEventPayload::InputResolved { .. } => stats.input_resolution_count += 1,
-                AgentEventPayload::TokenUsage {
-                    input_tokens,
-                    output_tokens,
-                    cached_input_tokens,
-                    ..
-                } => {
-                    // Historical runs have usage in canonical events. New
-                    // attempts keep a cumulative latest-value snapshot, so do
-                    // not sum their repeated notifications again.
-                    if !snapshot_attempts.contains(&event.run_attempt_id) {
-                        stats.input_tokens = stats.input_tokens.saturating_add(*input_tokens);
-                        stats.output_tokens = stats.output_tokens.saturating_add(*output_tokens);
-                        stats.cached_input_tokens = stats
-                            .cached_input_tokens
-                            .saturating_add(cached_input_tokens.unwrap_or_default());
-                    }
-                }
-                AgentEventPayload::Error { .. } => stats.error_count += 1,
-                AgentEventPayload::ProviderExtension { .. } => stats.provider_extension_count += 1,
-                AgentEventPayload::Unknown { .. } => {}
-                AgentEventPayload::LifecycleChanged { .. }
-                | AgentEventPayload::ProjectionDegraded { .. }
-                | AgentEventPayload::SessionObserved { .. }
-                | AgentEventPayload::GoalUpdated { .. }
-                | AgentEventPayload::GoalCleared
-                | AgentEventPayload::AgentActivity { .. } => {}
-            }
-        }
-        Ok(stats)
     }
 }
 

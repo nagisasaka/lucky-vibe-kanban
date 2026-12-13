@@ -100,7 +100,6 @@ struct Attempt {
     status: AgentRunStatus,
     run_status: AgentRunStatus,
     process_started_at: Option<DateTime<Utc>>,
-    kanban_start_at_upgrade: Option<String>,
 }
 
 impl Attempt {
@@ -158,9 +157,7 @@ async fn sync_status(
     let Some(current) = attempts.iter().find(|a| a.id == event.run_attempt_id) else {
         return Ok(false);
     };
-    let mut peers = attempts
-        .iter()
-        .filter(|attempt| issue.participates(attempt));
+    let mut peers = attempts.iter().filter(|attempt| issue.can_own(attempt));
     let mut owner = peers
         .clone()
         .find(|a| issue.owns(a) && a.process_started_at.is_some());
@@ -175,8 +172,7 @@ async fn sync_status(
             peers
                 .clone()
                 .filter(|a| {
-                    issue.can_own(a)
-                        && a.implements()
+                    a.implements()
                         && (a.id == current.id
                             || Some(a.id) == owner.map(|owner| owner.id)
                             || (a.run_id != current.run_id && !a.run_status.is_terminal()))
@@ -219,7 +215,7 @@ async fn sync_status(
 
     // An ineligible Started can resolve an apparent pending peer once the host
     // supplies evidence that it started before the edit. It cannot supply an owner.
-    if (issue.participates(current) && !status.is_terminal())
+    if (issue.can_own(current) && !status.is_terminal())
         || peers.any(|a| a.run_id != current.run_id && !a.run_status.is_terminal())
     {
         return Ok(moved);
@@ -247,8 +243,7 @@ async fn linked_attempts(
     sqlx::query_as(
         r#"
         SELECT a.id, r.id AS run_id, r.execution_mode AS mode, a.status,
-               r.status AS run_status, p.process_started_at,
-               p.kanban_start_at_upgrade
+               r.status AS run_status, p.process_started_at
         FROM local_workspace_links l
         JOIN agent_runs r ON r.workspace_id = l.workspace_id
         JOIN agent_run_attempts a ON a.agent_run_id = r.id
@@ -282,15 +277,7 @@ impl IssueStatus {
         attempt.process_started_at.is_none_or(|started| {
             self.agent_status_manual_changed_at
                 .is_none_or(|edited| started > edited)
-        }) && (self.agent_status_manual_changed_at.is_some()
-            || attempt.kanban_start_at_upgrade.is_none()
-            || self.owns(attempt))
-    }
-
-    fn participates(&self, attempt: &Attempt) -> bool {
-        self.can_own(attempt)
-            || (self.agent_status_manual_changed_at.is_none()
-                && attempt.kanban_start_at_upgrade.as_deref() == Some("projected"))
+        })
     }
 }
 
@@ -314,17 +301,16 @@ pub async fn unlink_workspace_from_issue_in(
     .bind(workspace_id)
     .fetch_optional(&mut **tx)
     .await?;
-    if let Some(issue_id) = issue_id {
-        if let Some(issue) = load_issue(tx, issue_id)
+    if let Some(issue_id) = issue_id
+        && let Some(issue) = load_issue(tx, issue_id)
             .await?
             .filter(|issue| issue.in_progress && issue.review_only)
+    {
+        let attempts = linked_attempts(tx, &issue, None).await?;
+        if attempts.iter().all(|a| a.run_status.is_terminal())
+            && finish_transition(tx, &issue, false, issue.agent_status_return_id).await?
         {
-            let attempts = linked_attempts(tx, &issue, None).await?;
-            if attempts.iter().all(|a| a.run_status.is_terminal())
-                && finish_transition(tx, &issue, false, issue.agent_status_return_id).await?
-            {
-                super::super::issue_order::promote(tx, issue.id).await?;
-            }
+            super::super::issue_order::promote(tx, issue.id).await?;
         }
     }
     Ok(())

@@ -524,7 +524,7 @@ mod tests {
             let id = Uuid::new_v4();
             let turn = Uuid::new_v4();
             let correlation = Uuid::new_v4();
-            sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(?,?,?,'initial','{}')")
+            sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent) VALUES(?,?,?,'initial')")
                 .bind(turn).bind(run).bind(Uuid::new_v4()).execute(&self.pool).await.unwrap();
             sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope,status,created_at,started_at,finished_at) VALUES(?,?,?,?,?,1,'launch','stdio_rpc',1,1,'{}','{}','succeeded',?,?,?)")
                 .bind(id).bind(run).bind(turn).bind(Uuid::new_v4()).bind(id.to_string()).bind(at(start)).bind(at(start)).bind(at(start+8))

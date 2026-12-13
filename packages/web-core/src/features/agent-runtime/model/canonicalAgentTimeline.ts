@@ -7,15 +7,12 @@ import type {
   RunState,
 } from 'shared/types';
 
-export type { AgentEventCursor } from 'shared/types';
-
 export type CanonicalAgentTimelineItemKind =
   | 'message'
   | 'thinking'
   | 'tool'
   | 'approval'
   | 'input'
-  | 'usage'
   | 'goal'
   | 'status'
   | 'session'
@@ -38,6 +35,7 @@ export interface CanonicalAgentTimelineItem {
 export interface CanonicalAgentTimeline {
   readonly state: RunState | null;
   readonly events: readonly AgentEventEnvelope[];
+  readonly usageSnapshot: AgentLiveEvent | null;
   readonly transientEvents: readonly AgentEventEnvelope[];
   // Display-only chunks: never advance the durable replay cursor.
   readonly toolOutputDeltas: readonly AgentLiveEvent[];
@@ -48,6 +46,7 @@ export interface CanonicalAgentTimeline {
 export const emptyCanonicalAgentTimeline = (): CanonicalAgentTimeline => ({
   state: null,
   events: [],
+  usageSnapshot: null,
   transientEvents: [],
   toolOutputDeltas: [],
   items: [],
@@ -128,9 +127,6 @@ function itemFromEvent(event: AgentEventEnvelope): CanonicalAgentTimelineItem {
     case 'input_resolved':
       kind = 'input';
       content = payload.type === 'input_requested' ? payload.data.prompt : null;
-      break;
-    case 'token_usage':
-      kind = 'usage';
       break;
     case 'goal_updated':
       kind = 'goal';
@@ -237,11 +233,14 @@ export function mergeCanonicalAgentTimeline(
     : previous.cursor;
   const cursor = newestCursor(eventCursor, serverCursor);
 
+  const currentState = newestRunState(previous.state, state ?? null);
+  const usage = previous.usageSnapshot;
   return {
-    state:
-      state === undefined
-        ? previous.state
-        : newestRunState(previous.state, state),
+    state: currentState,
+    usageSnapshot:
+      usage && currentState && isStaleLiveEvent(usage, currentState)
+        ? null
+        : usage,
     events: mergedEvents,
     transientEvents,
     toolOutputDeltas: previous.toolOutputDeltas.filter(
@@ -263,20 +262,38 @@ export function mergeCanonicalAgentTimeline(
   };
 }
 
-/** Merge an ephemeral progress update without advancing the durable cursor. */
+function isStaleLiveEvent(live: AgentLiveEvent, state: RunState): boolean {
+  return (
+    live.agent_run_id !== state.agent_run_id ||
+    live.session_id !== state.session_id ||
+    live.run_attempt_number < state.last_run_attempt_number ||
+    (live.run_attempt_number === state.last_run_attempt_number &&
+      state.last_run_attempt_id !== null &&
+      state.last_run_attempt_id !== live.run_attempt_id)
+  );
+}
+
+/** Merge live observations without advancing the durable cursor. */
 export function mergeAgentLiveEvent(
   previous: CanonicalAgentTimeline,
   live: AgentLiveEvent
 ): CanonicalAgentTimeline {
-  if (
-    (previous.state && previous.state.agent_run_id !== live.agent_run_id) ||
-    (previous.state &&
-      (live.run_attempt_number < previous.state.last_run_attempt_number ||
-        (live.run_attempt_number === previous.state.last_run_attempt_number &&
-          previous.state.last_run_attempt_id !== null &&
-          previous.state.last_run_attempt_id !== live.run_attempt_id)))
-  ) {
-    return previous;
+  if (previous.state && isStaleLiveEvent(live, previous.state)) return previous;
+  if (live.payload.type === 'token_usage_snapshot') {
+    // Reconnect replays snapshots before Ready. Compare native counters only
+    // within the same attempt, even if a newer attempt starts from one.
+    const saved = previous.usageSnapshot;
+    if (
+      saved &&
+      (live.run_attempt_number < saved.run_attempt_number ||
+        (live.run_attempt_number === saved.run_attempt_number &&
+          (live.run_attempt_id !== saved.run_attempt_id ||
+            sequenceBigInt(live.native_sequence) <=
+              sequenceBigInt(saved.native_sequence))))
+    ) {
+      return previous;
+    }
+    return { ...previous, usageSnapshot: live };
   }
   if (
     previous.transientEvents.some((event) => event.event_id === live.event_id)
@@ -343,28 +360,17 @@ export function mergeAgentLiveEvent(
             },
           },
         }
-      : live.payload.type === 'message_delta'
-        ? {
-            type: 'message',
-            data: {
-              message: {
-                message_id: live.payload.data.message_id,
-                role: live.payload.data.role,
-                content: live.payload.data.delta,
-              },
-              final_output: false,
+      : {
+          type: 'message',
+          data: {
+            message: {
+              message_id: live.payload.data.message_id,
+              role: live.payload.data.role,
+              content: live.payload.data.delta,
             },
-          }
-        : {
-            type: 'token_usage',
-            data: {
-              input_tokens: live.payload.data.input_tokens,
-              output_tokens: live.payload.data.output_tokens,
-              cached_input_tokens: live.payload.data.cached_input_tokens,
-              context_tokens: live.payload.data.context_tokens,
-              model_context_window: live.payload.data.model_context_window,
-            },
-          };
+            final_output: false,
+          },
+        };
   const event: AgentEventEnvelope = {
     schema_version: 1,
     payload_version: 1,
@@ -380,30 +386,6 @@ export function mergeAgentLiveEvent(
     native_refs: [],
     payload,
   };
-  if (live.payload.type === 'token_usage_snapshot') {
-    const existing = previous.transientEvents.find(
-      (candidate) =>
-        candidate.run_attempt_id === live.run_attempt_id &&
-        candidate.payload.type === 'token_usage'
-    );
-    if (
-      existing &&
-      sequenceBigInt(existing.sequence) > sequenceBigInt(live.native_sequence)
-    ) {
-      return previous;
-    }
-    return {
-      ...previous,
-      transientEvents: [
-        ...previous.transientEvents.filter(
-          (candidate) =>
-            candidate.run_attempt_id !== live.run_attempt_id ||
-            candidate.payload.type !== 'token_usage'
-        ),
-        event,
-      ].sort(eventSort),
-    };
-  }
   return {
     ...previous,
     transientEvents: [...previous.transientEvents, event].sort(eventSort),

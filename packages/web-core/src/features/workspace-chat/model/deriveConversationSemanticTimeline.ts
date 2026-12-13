@@ -22,7 +22,6 @@ export interface ConversationSemanticProcessItem {
   readonly liveExecutionProcess: ExecutionProcess | null;
   readonly rawEntries: PatchTypeWithKey[];
   readonly visibleEntries: PatchTypeWithKey[];
-  readonly latestTokenUsageEntry: PatchTypeWithKey | null;
   readonly hasPendingApprovalEntry: boolean;
   readonly isRunning: boolean;
   readonly failedOrKilled: boolean;
@@ -77,7 +76,6 @@ function isAgentOutputEntry(entry: PatchTypeWithKey): boolean {
 
   switch (entry.content.entry_type.type) {
     case 'system_message':
-    case 'token_usage_info':
     case 'loading':
       return false;
     case 'user_message':
@@ -110,19 +108,11 @@ export function deriveConversationSemanticTimeline(
       const failedOrKilled = liveExecutionProcess
         ? isExecutionProcessFailedLike(liveExecutionProcess)
         : false;
-      const latestTokenUsageEntry =
-        processState.entries.findLast(
-          (entry) =>
-            entry.type === 'NORMALIZED_ENTRY' &&
-            entry.content.entry_type.type === 'token_usage_info'
-        ) ?? null;
-
       const candidateVisibleEntries = processState.entries.filter(
         (entry) =>
           entry.type !== 'NORMALIZED_ENTRY' ||
           ((entry.content.entry_type.type !== 'user_message' ||
             isNativeHistoryBackfillEntry(entry)) &&
-            entry.content.entry_type.type !== 'token_usage_info' &&
             !isInternalSystemEntry(entry))
       );
       const hasAgentOutput = candidateVisibleEntries.some(isAgentOutputEntry);
@@ -146,7 +136,6 @@ export function deriveConversationSemanticTimeline(
         liveExecutionProcess,
         rawEntries: processState.entries,
         visibleEntries,
-        latestTokenUsageEntry,
         hasPendingApprovalEntry,
         isRunning,
         failedOrKilled,

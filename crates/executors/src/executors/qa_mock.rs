@@ -3,9 +3,9 @@
 //! This module provides a mock executor that:
 //! 1. Performs random file operations (create, delete, modify)
 //! 2. Streams 10 mock log entries over 10 seconds
-//! 3. Outputs logs in ClaudeJson format for compatibility with existing log normalization
+//! 3. Outputs logs in ClaudeJson format
 
-use std::{path::Path, process::Stdio, sync::Arc};
+use std::{path::Path, process::Stdio};
 
 use async_trait::async_trait;
 use rand::seq::SliceRandom as _;
@@ -13,7 +13,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use ts_rs::TS;
-use workspace_utils::{command_ext::GroupSpawnNoWindowExt, msg_store::MsgStore};
+use workspace_utils::command_ext::GroupSpawnNoWindowExt;
 
 use crate::{
     env::ExecutionEnv,
@@ -23,7 +23,6 @@ use crate::{
             ClaudeContentItem, ClaudeJson, ClaudeMessage, ClaudeMessageContent, ClaudeToolData,
         },
     },
-    logs::utils::EntryIndexProvider,
     profile::ExecutorConfig,
 };
 
@@ -87,22 +86,6 @@ impl StandardCodingAgentExecutor for QaMockExecutor {
         // QA mode doesn't support real sessions, just spawn fresh
         info!("QA Mock Executor: follow-up request treated as new spawn");
         self.spawn(current_dir, prompt, env).await
-    }
-
-    fn normalize_logs(
-        &self,
-        msg_store: Arc<MsgStore>,
-        current_dir: &Path,
-    ) -> Vec<tokio::task::JoinHandle<()>> {
-        // Reuse Claude's log processor since we output ClaudeJson format
-        let entry_index_provider = EntryIndexProvider::start_from(&msg_store);
-        let h1 = crate::executors::claude::ClaudeLogProcessor::process_logs(
-            msg_store,
-            current_dir,
-            entry_index_provider,
-            crate::executors::claude::HistoryStrategy::Default,
-        );
-        vec![h1]
     }
 
     fn default_mcp_config_path(&self) -> Option<std::path::PathBuf> {

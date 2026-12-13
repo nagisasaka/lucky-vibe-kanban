@@ -412,7 +412,7 @@ pub enum AgentLiveEventPayload {
     },
     /// Latest cumulative usage reported by the provider. Unlike a delta, this
     /// value is also persisted as a replaceable snapshot for reconnects and
-    /// stats; it never becomes canonical event history.
+    /// display; it never becomes canonical event history.
     TokenUsageSnapshot {
         /// Verified provider semantics; absent on historical/unsupported snapshots.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -516,17 +516,6 @@ pub enum AgentEventPayload {
         input_id: String,
         answered: bool,
     },
-    TokenUsage {
-        input_tokens: u64,
-        output_tokens: u64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cached_input_tokens: Option<u64>,
-        /// Latest context occupancy, distinct from cumulative billing usage.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        context_tokens: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        model_context_window: Option<u64>,
-    },
     GoalUpdated {
         goal: AgentGoalState,
     },
@@ -546,66 +535,6 @@ pub enum AgentEventPayload {
         event_type: String,
         payload: serde_json::Value,
     },
-}
-
-impl AgentEventPayload {
-    pub fn upcast(
-        payload_version: u16,
-        payload: serde_json::Value,
-    ) -> Result<Self, ContractDecodeError> {
-        if payload_version < AGENT_EVENT_PAYLOAD_VERSION {
-            return Err(ContractDecodeError::MissingUpcaster {
-                contract: "agent_event.payload",
-                from: payload_version,
-                to: AGENT_EVENT_PAYLOAD_VERSION,
-            });
-        }
-
-        if payload_version > AGENT_EVENT_PAYLOAD_VERSION {
-            return Ok(Self::Unknown {
-                event_type: payload_type(&payload),
-                payload,
-            });
-        }
-
-        let event_type = payload_type(&payload);
-        if !KNOWN_AGENT_EVENT_TYPES.contains(&event_type.as_str()) {
-            return Ok(Self::Unknown {
-                event_type,
-                payload,
-            });
-        }
-
-        serde_json::from_value(payload).map_err(ContractDecodeError::MalformedCurrentPayload)
-    }
-}
-
-const KNOWN_AGENT_EVENT_TYPES: &[&str] = &[
-    "agent_activity",
-    "lifecycle_changed",
-    "session_observed",
-    "message",
-    "thinking",
-    "tool_call",
-    "approval_requested",
-    "approval_resolved",
-    "input_requested",
-    "input_resolved",
-    "token_usage",
-    "goal_updated",
-    "goal_cleared",
-    "error",
-    "projection_degraded",
-    "provider_extension",
-    "unknown",
-];
-
-fn payload_type(payload: &serde_json::Value) -> String {
-    payload
-        .get("type")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("unknown")
-        .to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -777,18 +706,6 @@ pub(crate) fn validate_current_version(
         }),
         std::cmp::Ordering::Equal => Ok(()),
     }
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum ContractDecodeError {
-    #[error("{contract} version {from} requires an explicit upcaster to version {to}")]
-    MissingUpcaster {
-        contract: &'static str,
-        from: u16,
-        to: u16,
-    },
-    #[error("current event payload is malformed: {0}")]
-    MalformedCurrentPayload(serde_json::Error),
 }
 
 #[cfg(test)]
@@ -1002,56 +919,6 @@ mod tests {
                     ..
                 }
             ))
-        ));
-    }
-
-    #[test]
-    fn unknown_current_payload_is_preserved() {
-        let raw = json!({
-            "type": "codex_future_event",
-            "data": { "nested": true }
-        });
-
-        let decoded = AgentEventPayload::upcast(AGENT_EVENT_PAYLOAD_VERSION, raw.clone())
-            .expect("unknown event should be preserved");
-
-        assert_eq!(
-            decoded,
-            AgentEventPayload::Unknown {
-                event_type: "codex_future_event".to_string(),
-                payload: raw
-            }
-        );
-    }
-
-    #[test]
-    fn future_payload_version_degrades_to_unknown() {
-        let raw = json!({ "type": "message", "data": { "new_shape": true } });
-
-        let decoded = AgentEventPayload::upcast(AGENT_EVENT_PAYLOAD_VERSION + 1, raw.clone())
-            .expect("future payload should remain replayable as unknown");
-
-        assert_eq!(
-            decoded,
-            AgentEventPayload::Unknown {
-                event_type: "message".to_string(),
-                payload: raw
-            }
-        );
-    }
-
-    #[test]
-    fn historical_payload_requires_registered_upcaster() {
-        let error = AgentEventPayload::upcast(0, json!({ "type": "message" }))
-            .expect_err("clean v1 has no historical canonical upcaster");
-
-        assert!(matches!(
-            error,
-            ContractDecodeError::MissingUpcaster {
-                contract: "agent_event.payload",
-                from: 0,
-                to: AGENT_EVENT_PAYLOAD_VERSION
-            }
         ));
     }
 

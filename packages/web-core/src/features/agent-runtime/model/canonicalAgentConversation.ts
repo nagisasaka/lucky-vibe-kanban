@@ -22,11 +22,6 @@ import {
   type CanonicalAgentSessionTimeline,
 } from './canonicalAgentSessionTimeline';
 
-function numericTokenCount(value: number | bigint): number {
-  const count = typeof value === 'bigint' ? Number(value) : value;
-  return Number.isSafeInteger(count) && count >= 0 ? count : NaN;
-}
-
 function displaySequence(event: AgentEventEnvelope): bigint {
   const nativeSequence = event.native_refs?.at(-1)?.sequence;
   const sequence = nativeSequence ?? event.sequence;
@@ -741,30 +736,6 @@ function appendRunEntries(
         }
         break;
       }
-      case 'token_usage':
-        resetMessageMerge();
-        output.push(
-          normalizedPatch(event, {
-            entry_type: {
-              type: 'token_usage_info',
-              total_tokens:
-                payload.data.context_tokens == null
-                  ? 0
-                  : numericTokenCount(payload.data.context_tokens),
-              model_context_window:
-                payload.data.context_tokens == null ||
-                payload.data.model_context_window == null
-                  ? 0
-                  : numericTokenCount(payload.data.model_context_window),
-              cumulative_tokens:
-                numericTokenCount(payload.data.input_tokens) +
-                numericTokenCount(payload.data.output_tokens),
-            },
-            content: '',
-            timestamp: event.timestamp,
-          })
-        );
-        break;
       case 'error':
         resetMessageMerge();
         output.push(
@@ -1102,20 +1073,8 @@ export function projectCanonicalAgentConversation(
   const entries: PatchTypeWithKey[] = [];
   for (const run of timeline.runs) appendRunEntries(run, entries);
 
-  // A new Run/attempt without usage must not inherit the previous context gauge.
-  const latest = timeline.latestRun;
-  const latestState = latest?.timeline?.state ?? latest?.summary.state;
-  const currentEntries = entries.filter(
-    (entry) =>
-      entry.type !== 'NORMALIZED_ENTRY' ||
-      entry.content.entry_type.type !== 'token_usage_info' ||
-      (entry.canonical?.agentRunId === latest?.summary.agent_run_id &&
-        (!latestState?.last_run_attempt_id ||
-          entry.canonical?.runAttemptId === latestState.last_run_attempt_id))
-  );
-
   return {
-    entries: currentEntries,
+    entries,
     activeAgentRunIds: new Set(
       timeline.runs
         .filter((run) =>

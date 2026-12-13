@@ -15,14 +15,6 @@ pub struct AgentScope {
 
 impl AgentScope {
     pub fn apply(&mut self, event: &mut DecodedProviderEvent) {
-        self.apply_version(event, true);
-    }
-
-    pub fn apply_legacy(&mut self, event: &mut DecodedProviderEvent) {
-        self.apply_version(event, false);
-    }
-
-    fn apply_version(&mut self, event: &mut DecodedProviderEvent, current: bool) {
         let Some(raw) = event.raw.payload_json.as_ref() else {
             return;
         };
@@ -53,8 +45,7 @@ impl AgentScope {
         let thread = params.get("threadId").and_then(|v| v.as_str());
         let item = params.get("item");
 
-        if current
-            && matches!(method, "item/started" | "item/completed")
+        if matches!(method, "item/started" | "item/completed")
             && item.and_then(|v| v.get("type")).and_then(|v| v.as_str())
                 == Some("collabAgentToolCall")
         {
@@ -150,9 +141,9 @@ impl AgentScope {
                     .unwrap_or("unknown");
                 // Native collaboration interruption is a request. Only the child's
                 // turn/completed interrupted status proves termination.
-                let kind = if current && kind == "interrupted" {
+                let kind = if kind == "interrupted" {
                     "interrupt_requested"
-                } else if current && kind == "interacted" {
+                } else if kind == "interacted" {
                     // QueueOnly and TriggerTurn share this event. Neither lets
                     // us retain an earlier completion as the current state.
                     "unknown"
@@ -188,7 +179,7 @@ impl AgentScope {
             if method.starts_with("item/")
                 || method.starts_with("turn/")
                 || method.starts_with("thread/goal/")
-                || (current && matches!(event.typed, TypedProviderEvent::TokenUsage { .. }))
+                || matches!(event.typed, TypedProviderEvent::TokenUsage { .. })
             {
                 event.typed = TypedProviderEvent::AuditOnly {
                     event_type: method.to_owned(),
@@ -199,27 +190,25 @@ impl AgentScope {
         if self.root.as_deref() == Some(thread) {
             return;
         }
-        if current {
-            let turn = params.pointer("/turn/id").and_then(|v| v.as_str());
-            if method == "turn/started" {
-                if let Some(turn) = turn {
-                    self.child_turns.insert(thread.to_owned(), turn.to_owned());
-                } else {
-                    self.child_turns.remove(thread);
-                }
-            } else if method == "turn/completed"
-                && self
-                    .child_turns
-                    .get(thread)
-                    .is_some_and(|current_turn| Some(current_turn.as_str()) != turn)
-            {
-                // A late completion for a previous turn must not close the
-                // currently observed child turn, including after replay.
-                event.typed = TypedProviderEvent::AuditOnly {
-                    event_type: method.to_owned(),
-                };
-                return;
+        let turn = params.pointer("/turn/id").and_then(|v| v.as_str());
+        if method == "turn/started" {
+            if let Some(turn) = turn {
+                self.child_turns.insert(thread.to_owned(), turn.to_owned());
+            } else {
+                self.child_turns.remove(thread);
             }
+        } else if method == "turn/completed"
+            && self
+                .child_turns
+                .get(thread)
+                .is_some_and(|current_turn| Some(current_turn.as_str()) != turn)
+        {
+            // A late completion for a previous turn must not close the
+            // currently observed child turn, including after replay.
+            event.typed = TypedProviderEvent::AuditOnly {
+                event_type: method.to_owned(),
+            };
+            return;
         }
         let (parent, path) = self.agents.get(thread).cloned().unwrap_or_default();
         let observation = match (&event.typed, method) {
@@ -490,74 +479,63 @@ mod tests {
                 );
             }
         }
-        for current in [false, true] {
-            let mut scope = AgentScope::default();
-            let mut interaction = event(
-                serde_json::json!({"method":"item/completed","params":{"threadId":"root","item":{
-                    "type":"subAgentActivity","id":"interaction","kind":"interacted","agentThreadId":"child"
-                }}}),
-                1,
-            );
-            scope.apply_version(&mut interaction, current);
-            let expected = if current { "unknown" } else { "interacted" };
-            assert!(
-                matches!(interaction.typed, TypedProviderEvent::AgentActivity(ref a) if a.kind == expected)
-            );
-        }
+        let mut scope = AgentScope::default();
+        let mut interaction = event(
+            serde_json::json!({"method":"item/completed","params":{"threadId":"root","item":{
+                "type":"subAgentActivity","id":"interaction","kind":"interacted","agentThreadId":"child"
+            }}}),
+            1,
+        );
+        scope.apply(&mut interaction);
+        assert!(
+            matches!(interaction.typed, TypedProviderEvent::AgentActivity(ref a) if a.kind == "unknown")
+        );
     }
 
     #[test]
     fn current_projection_ignores_stale_child_turn_completion() {
-        for current in [false, true] {
-            let mut scope = AgentScope::default();
-            scope.apply_version(
-                &mut event(serde_json::json!({"result":{"thread":{"id":"root"}}}), 1),
-                current,
+        let mut scope = AgentScope::default();
+        scope.apply(&mut event(
+            serde_json::json!({"result":{"thread":{"id":"root"}}}),
+            1,
+        ));
+        for (sequence, turn) in [(2, "old"), (3, "new")] {
+            let mut started = event(
+                serde_json::json!({"method":"turn/started","params":{"threadId":"child","turn":{"id":turn}}}),
+                sequence,
             );
-            for (sequence, turn) in [(2, "old"), (3, "new")] {
-                let mut started = event(
-                    serde_json::json!({"method":"turn/started","params":{"threadId":"child","turn":{"id":turn}}}),
-                    sequence,
-                );
-                scope.apply_version(&mut started, current);
-                assert!(
-                    matches!(started.typed, TypedProviderEvent::AgentActivity(ref a) if a.kind == "running")
-                );
-            }
-            for turn in [Some("old"), None] {
-                let mut completed = event(
-                    serde_json::json!({"method":"turn/completed","params":{"threadId":"child","turn":{"id":turn,"status":"completed"}}}),
-                    4,
-                );
-                scope.apply_version(&mut completed, current);
-                if current {
-                    assert!(matches!(
-                        completed.typed,
-                        TypedProviderEvent::AuditOnly { .. }
-                    ));
-                } else {
-                    assert!(
-                        matches!(completed.typed, TypedProviderEvent::AgentActivity(ref a) if a.kind == "completed")
-                    );
-                }
-            }
-            let mut completed = event(
-                serde_json::json!({"method":"turn/completed","params":{"threadId":"child","turn":{"id":"new","status":"completed"}}}),
-                5,
-            );
-            scope.apply_version(&mut completed, current);
+            scope.apply(&mut started);
             assert!(
-                matches!(completed.typed, TypedProviderEvent::AgentActivity(ref a) if a.kind == "completed")
-            );
-            let mut unseen = event(
-                serde_json::json!({"method":"turn/completed","params":{"threadId":"other-child","turn":{"id":"other","status":"completed"}}}),
-                6,
-            );
-            scope.apply_version(&mut unseen, current);
-            assert!(
-                matches!(unseen.typed, TypedProviderEvent::AgentActivity(ref a) if a.kind == "completed")
+                matches!(started.typed, TypedProviderEvent::AgentActivity(ref a) if a.kind == "running")
             );
         }
+        for turn in [Some("old"), None] {
+            let mut completed = event(
+                serde_json::json!({"method":"turn/completed","params":{"threadId":"child","turn":{"id":turn,"status":"completed"}}}),
+                4,
+            );
+            scope.apply(&mut completed);
+            assert!(matches!(
+                completed.typed,
+                TypedProviderEvent::AuditOnly { .. }
+            ));
+        }
+        let mut completed = event(
+            serde_json::json!({"method":"turn/completed","params":{"threadId":"child","turn":{"id":"new","status":"completed"}}}),
+            5,
+        );
+        scope.apply(&mut completed);
+        assert!(
+            matches!(completed.typed, TypedProviderEvent::AgentActivity(ref a) if a.kind == "completed")
+        );
+        let mut unseen = event(
+            serde_json::json!({"method":"turn/completed","params":{"threadId":"other-child","turn":{"id":"other","status":"completed"}}}),
+            6,
+        );
+        scope.apply(&mut unseen);
+        assert!(
+            matches!(unseen.typed, TypedProviderEvent::AgentActivity(ref a) if a.kind == "completed")
+        );
     }
 
     #[test]

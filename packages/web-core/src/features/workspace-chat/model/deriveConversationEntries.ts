@@ -1,4 +1,4 @@
-import { NormalizedEntry, PatchType, TokenUsageInfo } from 'shared/types';
+import { NormalizedEntry, PatchType } from 'shared/types';
 
 import { nextActionPatch } from '@/shared/hooks/useConversationHistory/constants';
 import type { PatchTypeWithKey } from '@/shared/hooks/useConversationHistory/types';
@@ -12,7 +12,6 @@ export interface DerivedConversationEntriesResult {
   readonly hasRunningProcess: boolean;
   readonly hasSetupScriptRun: boolean;
   readonly hasCleanupScriptRun: boolean;
-  readonly latestTokenUsageInfo: TokenUsageInfo | null;
 }
 
 interface DeriveConversationEntriesParams {
@@ -116,7 +115,6 @@ export function deriveConversationEntries({
   let hasPendingApproval = false;
   let hasRunningProcess = false;
   let lastProcessFailedOrKilled = false;
-  let latestTokenUsageInfo: TokenUsageInfo | null = null;
   let hasSetupScriptRun = false;
   let hasCleanupScriptRun = false;
 
@@ -173,18 +171,6 @@ export function deriveConversationEntries({
       entry.content.entry_type.type === 'tool_use' &&
       entry.content.entry_type.status.status === 'pending_approval'
   );
-  const canonicalTokenUsage = source.canonical.entries.findLast(
-    (entry) =>
-      entry.type === 'NORMALIZED_ENTRY' &&
-      entry.content.entry_type.type === 'token_usage_info'
-  );
-  if (
-    canonicalTokenUsage?.type === 'NORMALIZED_ENTRY' &&
-    canonicalTokenUsage.content.entry_type.type === 'token_usage_info'
-  ) {
-    latestTokenUsageInfo = canonicalTokenUsage.content.entry_type;
-  }
-
   if (!hasRunningProcess && !hasPendingApproval) {
     entries.push(
       nextActionPatch(
@@ -201,6 +187,5 @@ export function deriveConversationEntries({
     hasRunningProcess,
     hasSetupScriptRun,
     hasCleanupScriptRun,
-    latestTokenUsageInfo,
   };
 }

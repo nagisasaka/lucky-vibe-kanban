@@ -537,9 +537,7 @@ export function ModelSelectorContainer({
   const savedExecutionMode =
     executorConfig?.execution_mode ??
     presetOptions?.execution_mode ??
-    (isCodex && permissionPolicy === PermissionPolicy.PLAN
-      ? ExecutionMode.plan
-      : ExecutionMode.code);
+    ExecutionMode.code;
   const executionMode =
     fixedReview || reviewOnly ? ExecutionMode.review : savedExecutionMode;
   const isGoalMode = executionMode === ExecutionMode.goal;
@@ -810,20 +808,18 @@ export function ModelSelectorContainer({
                 {t('modelSelector.clearOverride')}
               </DropdownMenuItem>
             )}
-            {config.permissions
-              .filter((policy) => !isCodex || policy !== PermissionPolicy.PLAN)
-              .map((policy) => {
-                const meta = permissionMetaByPolicy[policy];
-                return (
-                  <DropdownMenuItem
-                    key={policy}
-                    icon={meta?.icon ?? HandIcon}
-                    onClick={() => handlePermissionPolicyChange(policy)}
-                  >
-                    {meta?.label ?? toPrettyCase(policy)}
-                  </DropdownMenuItem>
-                );
-              })}
+            {config.permissions.map((policy) => {
+              const meta = permissionMetaByPolicy[policy];
+              return (
+                <DropdownMenuItem
+                  key={policy}
+                  icon={meta?.icon ?? HandIcon}
+                  onClick={() => handlePermissionPolicyChange(policy)}
+                >
+                  {meta?.label ?? toPrettyCase(policy)}
+                </DropdownMenuItem>
+              );
+            })}
           </DropdownMenuContent>
         </DropdownMenu>
       )}

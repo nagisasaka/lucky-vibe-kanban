@@ -49,7 +49,7 @@ field as `canonicalAgentConversation.ts`'s existing normalized display projectio
 it does not reinterpret native events or manufacture text from request envelopes.
 Thinking, nonfinal assistant commentary, tool calls/results, provider raw events,
 native references, authentication, structured secrets and other event variants
-are discarded. `agent_turns.input_message`, request envelopes and raw logs are
+are discarded. Request envelopes and raw logs are
 never exported. Unsupported/legacy logs are explicitly reported as omitted;
 there is no fallback raw copy. Free text may contain sensitive prose or paths;
 this is **not** a claim of complete text sanitization. The UI discloses the scope

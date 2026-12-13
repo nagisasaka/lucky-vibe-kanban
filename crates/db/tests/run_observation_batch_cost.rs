@@ -211,9 +211,24 @@ async fn observation_indexes_apply_on_fresh_database() {
     db::run_migrations(&pool).await.unwrap();
     db::run_migrations(&pool).await.unwrap();
     let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM sqlite_master WHERE type='index' AND name IN ('idx_agent_events_observation_metadata','idx_agent_events_observation_legacy_answers')"
+        "SELECT count(*) FROM sqlite_master WHERE type='index' AND name='idx_agent_events_observation_metadata'"
     ).fetch_one(&pool).await.unwrap();
-    assert_eq!(count, 2);
+    assert_eq!(count, 1);
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(concat!(
+        "EXPLAIN QUERY PLAN ",
+        include_str!("../../server/src/routes/sessions/question_commands.sql"),
+        include_str!("../../server/src/routes/sessions/pending_async_questions.sql"),
+        "SELECT id FROM pending_async_questions WHERE session_id=? AND title IS NOT NULL",
+    ))
+    .bind(Uuid::nil())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(
+        plan.iter()
+            .any(|(_, _, _, detail)| detail.contains("idx_agent_events_attempt_user_messages")),
+        "{plan:?}"
+    );
     // Also prepare the real query against the complete fresh schema, including
     // its explicit dependency on the pre-existing Session lookup index.
     assert!(

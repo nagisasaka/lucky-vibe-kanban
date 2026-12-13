@@ -1,9 +1,6 @@
-//! Provider-neutral entry points for the two direct V1 runtime adapters.
-//!
-//! Legacy product paths may still use `StandardCodingAgentExecutor`, while the
-//! V1 runtime launches the same concrete providers through the narrow API in
-//! this module. Native bytes are decoded once here, then mapped to canonical
-//! events. Consumers must not parse provider output themselves.
+//! Provider-neutral entry points for the two direct runtime adapters.
+//! Native frames are decoded once here and projected into canonical or live events.
+//! Consumers must not parse provider output themselves.
 
 use std::{
     collections::HashSet,
@@ -25,11 +22,11 @@ use crate::{
     profile::{ExecutorConfig, ExecutorConfigs, runtime_profile_ids_match},
     runtime::{
         AGENT_EVENT_PAYLOAD_VERSION, AGENT_EVENT_SCHEMA_VERSION, AGENT_LIVE_EVENT_SCHEMA_VERSION,
-        AgentEvent, AgentEventEnvelope, AgentEventPayload, AgentLiveEvent, AgentLiveEventPayload,
+        AgentEventEnvelope, AgentEventPayload, AgentLiveEvent, AgentLiveEventPayload,
         AgentRunStatus, AgentRuntimeError, AgentRuntimeErrorKind, AgentRuntimeMessageRole,
         AgentRuntimeToolStatus, AgentTransportKind, CapabilitySnapshot, CapabilitySnapshotEntry,
         CapabilitySource, CapabilityState, NativeAuditError, NativeAuditFrame, NativeAuditManifest,
-        NativeAuditReplayMapper, NativeAuditVersionSet, ProviderEvent, ProviderSessionReference,
+        ProviderEvent, ProviderSessionReference,
     },
 };
 
@@ -114,6 +111,10 @@ fn validate_direct_launch(request: &DirectProviderLaunchRequest<'_>) -> Result<(
         ));
     }
 
+    request
+        .executor_config
+        .validate_permission_policy()
+        .map_err(|message| ExecutorError::InvalidInput(message.into()))?;
     let profile_id = request.executor_config.profile_id().cache_key();
     if let Some(session) = request.provider_session {
         session.validate_current().map_err(|error| {
@@ -296,17 +297,6 @@ impl DirectProvider {
         }
     }
 
-    pub fn version_set(self) -> NativeAuditVersionSet {
-        let versions = self.versions();
-        NativeAuditVersionSet {
-            audit_schema_version: crate::runtime::NATIVE_AUDIT_SCHEMA_VERSION,
-            runtime_version: versions.runtime.map(str::to_owned),
-            adapter_version: versions.adapter.to_owned(),
-            protocol_version: versions.protocol.map(str::to_owned),
-            mapper_version: versions.mapper.to_owned(),
-        }
-    }
-
     pub fn capabilities(self, runtime_profile_id: impl Into<String>) -> CapabilitySnapshot {
         let versions = self.versions();
         let states = match self {
@@ -396,118 +386,6 @@ impl DirectProvider {
             adapter_version: versions.adapter.to_string(),
             resolved_at: Utc::now(),
             capabilities: states,
-        }
-    }
-
-    pub fn mapper(self) -> DirectProviderMapper {
-        DirectProviderMapper {
-            provider: self,
-            semantics: match self {
-                Self::Codex => MapperSemantics::V10,
-                Self::ClaudeCode => MapperSemantics::V9,
-            },
-            scope: Default::default(),
-            claude_speech_scope: Default::default(),
-            replay_sequence: Default::default(),
-        }
-    }
-
-    /// Preserve the previous Codex replay mapping.
-    pub fn v9_mapper(self) -> DirectProviderMapper {
-        DirectProviderMapper {
-            provider: self,
-            semantics: MapperSemantics::V9,
-            scope: Default::default(),
-            claude_speech_scope: Default::default(),
-            replay_sequence: Default::default(),
-        }
-    }
-
-    /// Preserve notification/error semantics for existing Native Audit bundles.
-    pub fn v8_mapper(self) -> DirectProviderMapper {
-        DirectProviderMapper {
-            provider: self,
-            semantics: MapperSemantics::V8,
-            scope: Default::default(),
-            claude_speech_scope: Default::default(),
-            replay_sequence: Default::default(),
-        }
-    }
-
-    /// Preserve the published delivery-agnostic question and final-message mapping.
-    pub fn v7_mapper(self) -> DirectProviderMapper {
-        DirectProviderMapper {
-            provider: self,
-            semantics: MapperSemantics::V7,
-            scope: Default::default(),
-            claude_speech_scope: Default::default(),
-            replay_sequence: Default::default(),
-        }
-    }
-
-    /// Preserve replay before explicit turn-plan projection.
-    pub fn v6_mapper(self) -> DirectProviderMapper {
-        DirectProviderMapper {
-            provider: self,
-            semantics: MapperSemantics::V6,
-            scope: Default::default(),
-            claude_speech_scope: Default::default(),
-            replay_sequence: Default::default(),
-        }
-    }
-
-    /// Preserve replay before execution display metadata and cancellation states.
-    pub fn v5_mapper(self) -> DirectProviderMapper {
-        DirectProviderMapper {
-            provider: self,
-            semantics: MapperSemantics::V5,
-            scope: Default::default(),
-            claude_speech_scope: Default::default(),
-            replay_sequence: Default::default(),
-        }
-    }
-
-    /// Preserve replay before context and collaboration observations were added.
-    pub fn v4_mapper(self) -> DirectProviderMapper {
-        DirectProviderMapper {
-            provider: self,
-            semantics: MapperSemantics::V4,
-            scope: Default::default(),
-            claude_speech_scope: Default::default(),
-            replay_sequence: Default::default(),
-        }
-    }
-
-    /// Preserve replay of bundles created before asynchronous question projection.
-    pub fn v3_mapper(self) -> DirectProviderMapper {
-        DirectProviderMapper {
-            provider: self,
-            semantics: MapperSemantics::V3,
-            scope: Default::default(),
-            claude_speech_scope: Default::default(),
-            replay_sequence: Default::default(),
-        }
-    }
-
-    pub fn semantic_mapper(self) -> DirectProviderMapper {
-        DirectProviderMapper {
-            provider: self,
-            semantics: MapperSemantics::V2,
-            scope: Default::default(),
-            claude_speech_scope: Default::default(),
-            replay_sequence: Default::default(),
-        }
-    }
-
-    /// Retains deterministic replay for Native Audit bundles written before
-    /// semantic compaction was introduced. New streams use the current mapper.
-    pub fn legacy_mapper(self) -> DirectProviderMapper {
-        DirectProviderMapper {
-            provider: self,
-            semantics: MapperSemantics::V1,
-            scope: Default::default(),
-            claude_speech_scope: Default::default(),
-            replay_sequence: Default::default(),
         }
     }
 }
@@ -749,7 +627,7 @@ impl TypedProviderEvent {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProviderEventProjection {
-    pub durable_events: Vec<AgentEvent>,
+    pub durable_events: Vec<AgentEventEnvelope>,
     pub live_events: Vec<AgentLiveEvent>,
 }
 
@@ -915,18 +793,9 @@ impl DirectProvider {
         self,
         frame: &NativeAuditFrame,
     ) -> Result<DecodedProviderEvent, NativeAuditError> {
-        let raw = crate::runtime::DefaultNativeAuditMapper::for_manifest(&fixture_manifest(self))
-            .decode(frame)?;
+        let raw = ProviderEvent::decode(frame)?;
         let typed = classify_payload(self, &raw)?;
         Ok(DecodedProviderEvent { raw, typed })
-    }
-
-    pub fn map_provider_event(
-        self,
-        event: &DecodedProviderEvent,
-        manifest: &NativeAuditManifest,
-    ) -> Result<Vec<AgentEvent>, NativeAuditError> {
-        Ok(project_typed_event(self, event, manifest)?.durable_events)
     }
 
     pub fn project_provider_event(
@@ -935,194 +804,6 @@ impl DirectProvider {
         manifest: &NativeAuditManifest,
     ) -> Result<ProviderEventProjection, NativeAuditError> {
         project_typed_event(self, event, manifest)
-    }
-}
-
-/// Replay mapper used by `AuditBundle::replay`; all four adapters share the
-/// canonical envelope construction while retaining provider-specific names.
-#[derive(Debug)]
-pub struct DirectProviderMapper {
-    pub provider: DirectProvider,
-    semantics: MapperSemantics,
-    scope: std::sync::Mutex<super::codex::agent_scope::AgentScope>,
-    claude_speech_scope: std::sync::Mutex<ClaudeSpeechScope>,
-    replay_sequence: std::sync::Mutex<u64>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MapperSemantics {
-    V1,
-    V2,
-    V3,
-    V4,
-    V5,
-    V6,
-    V7,
-    V8,
-    V9,
-    V10,
-}
-
-impl NativeAuditReplayMapper for DirectProviderMapper {
-    fn versions(&self) -> NativeAuditVersionSet {
-        let mut versions = self.provider.version_set();
-        let suffix = match self.semantics {
-            MapperSemantics::V1 => "v1",
-            MapperSemantics::V2 => "v2",
-            MapperSemantics::V3 => "v3",
-            MapperSemantics::V4 => "v4",
-            MapperSemantics::V5 => "v5",
-            MapperSemantics::V6 => "v6",
-            MapperSemantics::V7 => "v7",
-            MapperSemantics::V8 => "v8",
-            MapperSemantics::V9 => "v9",
-            MapperSemantics::V10 => "v10",
-        };
-        if let Some((prefix, _)) = versions.mapper_version.rsplit_once('-') {
-            versions.mapper_version = format!("{prefix}-{suffix}");
-        }
-        versions
-    }
-
-    fn decode(&self, frame: &NativeAuditFrame) -> Result<ProviderEvent, NativeAuditError> {
-        // Decoding is lossless; selecting the mapper semantics belongs to map.
-        // Running the latest classifier here would reject old, intentionally
-        // ignored shapes before a historical mapper could interpret them.
-        crate::runtime::DefaultNativeAuditMapper::new(self.versions()).decode(frame)
-    }
-
-    fn map(
-        &self,
-        event: &ProviderEvent,
-        manifest: &NativeAuditManifest,
-    ) -> Result<Vec<AgentEvent>, NativeAuditError> {
-        let typed = if self.provider == DirectProvider::ClaudeCode {
-            match self.semantics {
-                MapperSemantics::V6 => classify_payload_v6(self.provider, event)?,
-                MapperSemantics::V7 | MapperSemantics::V8 | MapperSemantics::V9 => {
-                    classify_payload(self.provider, event)?
-                }
-                MapperSemantics::V5 => classify_payload_v5(self.provider, event)?,
-                MapperSemantics::V3 | MapperSemantics::V4 => {
-                    classify_payload_v4(self.provider, event)?
-                }
-                _ => classify_payload_legacy(self.provider, event)?,
-            }
-        } else if matches!(self.semantics, MapperSemantics::V9 | MapperSemantics::V10) {
-            classify_payload(self.provider, event)?
-        } else {
-            classify_payload_legacy(self.provider, event)?
-        };
-        let mut decoded = DecodedProviderEvent {
-            raw: event.clone(),
-            typed,
-        };
-        match self.semantics {
-            MapperSemantics::V1 => map_typed_event_v1(self.provider, &decoded, manifest),
-            MapperSemantics::V2 => {
-                Ok(project_typed_event(self.provider, &decoded, manifest)?.durable_events)
-            }
-            MapperSemantics::V3
-            | MapperSemantics::V4
-            | MapperSemantics::V5
-            | MapperSemantics::V6
-            | MapperSemantics::V7
-            | MapperSemantics::V8
-            | MapperSemantics::V9
-            | MapperSemantics::V10 => {
-                let mut scope = self.scope.lock().expect("replay scope lock");
-                if event.sequence == 1 {
-                    *scope = Default::default();
-                }
-                if self.provider == DirectProvider::Codex {
-                    if matches!(
-                        self.semantics,
-                        MapperSemantics::V5
-                            | MapperSemantics::V6
-                            | MapperSemantics::V7
-                            | MapperSemantics::V8
-                            | MapperSemantics::V9
-                            | MapperSemantics::V10
-                    ) {
-                        scope.apply(&mut decoded);
-                    } else {
-                        scope.apply_legacy(&mut decoded);
-                    }
-                }
-                if self.provider == DirectProvider::ClaudeCode
-                    && self.semantics == MapperSemantics::V9
-                {
-                    let mut claude = self
-                        .claude_speech_scope
-                        .lock()
-                        .expect("Claude replay scope lock");
-                    if event.sequence == 1 {
-                        *claude = Default::default();
-                    }
-                    claude.apply(&mut decoded);
-                }
-                let mut projected =
-                    project_typed_event(self.provider, &decoded, manifest)?.durable_events;
-                if self.provider != DirectProvider::Codex
-                    || matches!(
-                        self.semantics,
-                        MapperSemantics::V4
-                            | MapperSemantics::V5
-                            | MapperSemantics::V6
-                            | MapperSemantics::V7
-                            | MapperSemantics::V8
-                            | MapperSemantics::V9
-                            | MapperSemantics::V10
-                    )
-                {
-                    // Non-Codex v3 and Codex v4 frames can expand into several semantic
-                    // events. Native references retain raw ordering; canonical
-                    // replay must use its own dense cursor, just as DB append does.
-                    // Do not alter the already published Codex/v1/v2 semantics.
-                    let mut sequence = self.replay_sequence.lock().expect("replay sequence lock");
-                    if event.sequence == 1 {
-                        *sequence = 0;
-                    }
-                    for event in &mut projected {
-                        *sequence += 1;
-                        event.sequence = *sequence;
-                    }
-                }
-                Ok(projected)
-            }
-        }
-    }
-}
-
-fn fixture_manifest(provider: DirectProvider) -> NativeAuditManifest {
-    // Only used to invoke the existing lossless frame decoder.  The returned
-    // ProviderEvent's native reference is replaced with the real manifest by
-    // AuditBundle::replay.
-    let now = Utc::now();
-    NativeAuditManifest {
-        audit_schema_version: crate::runtime::NATIVE_AUDIT_SCHEMA_VERSION,
-        session_id: Uuid::nil(),
-        agent_run_id: Uuid::nil(),
-        turn_id: Uuid::nil(),
-        run_attempt_id: Uuid::nil(),
-        run_attempt_number: 1,
-        provider_id: provider.id().to_string(),
-        runtime_profile_id: "fixture".to_string(),
-        workspace_path: String::new(),
-        runtime_version: provider.versions().runtime.map(str::to_owned),
-        protocol_version: provider.versions().protocol.map(str::to_owned),
-        adapter_version: provider.versions().adapter.to_string(),
-        mapper_version: provider.versions().mapper.to_string(),
-        frame_count: 0,
-        first_sequence: None,
-        last_sequence: None,
-        final_checksum: None,
-        integrity_status: crate::runtime::NativeAuditIntegrityStatus::Open,
-        created_at: now,
-        closed_at: None,
-        manifest_relative_path: String::new(),
-        frames_relative_path: String::new(),
-        raw_content_trusted: true,
     }
 }
 
@@ -1174,10 +855,7 @@ fn error_marker(value: Option<&Value>) -> bool {
     }
 }
 
-fn is_provider_error(object: Option<&serde_json::Map<String, Value>>, event_type: &str) -> bool {
-    let Some(object) = object else {
-        return false;
-    };
+fn is_provider_error(object: &serde_json::Map<String, Value>, event_type: &str) -> bool {
     object
         .get("is_api_error_message")
         .and_then(Value::as_bool)
@@ -1186,7 +864,9 @@ fn is_provider_error(object: Option<&serde_json::Map<String, Value>>, event_type
             .get("is_error")
             .and_then(Value::as_bool)
             .unwrap_or(false)
-        || object.contains_key("api_error_status")
+        || object
+            .get("api_error_status")
+            .is_some_and(|status| !status.is_null())
         || error_marker(object.get("error"))
         || object
             .get("subtype")
@@ -1219,6 +899,7 @@ fn provider_error(
         .or_else(|| {
             object
                 .and_then(|map| map.get("api_error_status"))
+                .filter(|status| !status.is_null())
                 .map(|status| format!("provider API error (status {status})"))
         })
         .unwrap_or_else(|| "provider error".to_string());
@@ -1279,10 +960,6 @@ fn claude_api_retry_message(object: &serde_json::Map<String, Value>) -> String {
     content
 }
 
-// New Claude streams distinguish terminal results from recoverable error messages.
-// Historical v3/v4/v5 audit bundles retain their original classifiers below.
-// Claude 2.1.308 can label a failed local compact as success/is_error=false.
-// A local command result is never evidence of compaction or instruction delivery.
 fn classify_payload(
     provider: DirectProvider,
     event: &ProviderEvent,
@@ -1293,61 +970,11 @@ fn classify_payload(
         return Ok(typed);
     }
     if provider == DirectProvider::ClaudeCode
-        && let Some(raw) = &event.payload_json
-        && raw["type"] == "result"
-        && raw["local_command"] == "compact"
-        && let Some(message) = raw["result"].as_str()
-        && message.starts_with("Error during compaction:")
+        && let Some(object) = event.payload_json.as_ref().and_then(Value::as_object)
     {
-        return Ok(TypedProviderEvent::TurnResult {
-            status: AgentRunStatus::Failed,
-            output: None,
-            error: Some(AgentRuntimeError::new(
-                AgentRuntimeErrorKind::ProtocolFailed,
-                message,
-            )),
-        });
+        return classify_claude_payload(event, object);
     }
-    // Preserve command lifecycle reporting. No result, including success,
-    // creates an instruction receipt or a compaction-delivery observation.
-    classify_payload_v6(provider, event)
-}
-
-fn classify_payload_v6(
-    provider: DirectProvider,
-    event: &ProviderEvent,
-) -> Result<TypedProviderEvent, NativeAuditError> {
-    let typed = classify_payload_v5(provider, event)?;
-    if provider == DirectProvider::ClaudeCode
-        && matches!(
-            typed,
-            TypedProviderEvent::TurnResult {
-                status: AgentRunStatus::Succeeded,
-                ..
-            }
-        )
-        && let Some(result) = event
-            .payload_json
-            .as_ref()
-            .and_then(|payload| payload.get("result"))
-        && !result.is_null()
-        && !result.is_string()
-    {
-        // Official TS SDK: result: string; Python SDK: result: str | None.
-        // Missing/null remains optional; structured_output is a separate field.
-        return Ok(TypedProviderEvent::TurnResult {
-            status: AgentRunStatus::Failed,
-            output: None,
-            error: Some(
-                AgentRuntimeError::new(
-                    AgentRuntimeErrorKind::ProtocolFailed,
-                    "Claude success result.result must be a string, null or absent",
-                )
-                .with_provider(Some(provider.id())),
-            ),
-        });
-    }
-    Ok(typed)
+    classify_frame(provider, event)
 }
 
 /// Closed vocabulary shared by persistence and the public diagnostic projection.
@@ -1424,71 +1051,79 @@ fn classify_codex_error(event: &ProviderEvent) -> Option<TypedProviderEvent> {
     Some(TypedProviderEvent::Error(error))
 }
 
-fn classify_payload_v5(
-    provider: DirectProvider,
+fn classify_claude_payload(
     event: &ProviderEvent,
+    object: &serde_json::Map<String, Value>,
 ) -> Result<TypedProviderEvent, NativeAuditError> {
-    if provider != DirectProvider::ClaudeCode {
-        return classify_payload_v4(provider, event);
-    }
-    let mut sanitized = event.clone();
-    if let Some(object) = sanitized
-        .payload_json
-        .as_mut()
-        .and_then(Value::as_object_mut)
-    {
-        // CLI 2.1.308 includes this nullable field even on successful results.
-        if object.get("api_error_status") == Some(&Value::Null) {
-            object.remove("api_error_status");
-        }
-        if object.get("type").and_then(Value::as_str) == Some("result") {
-            let failed = is_provider_error(Some(object), "result")
-                || object.get("subtype").and_then(Value::as_str) != Some("success");
-            let error = failed.then(|| {
-                let mut error = provider_error(provider, Some(object), None);
-                if error.message == "provider error"
-                    && let Some(errors) = object.get("errors").and_then(Value::as_array)
-                {
-                    let messages: Vec<_> = errors.iter().filter_map(Value::as_str).collect();
-                    if !messages.is_empty() {
-                        error.message = messages.join("\n");
-                    }
-                }
-                error
-            });
+    let provider = DirectProvider::ClaudeCode;
+    if object.get("type").and_then(Value::as_str) == Some("result") {
+        // A failed local compact may be labelled success/is_error=false.
+        if object.get("local_command").and_then(Value::as_str) == Some("compact")
+            && let Some(message) = object.get("result").and_then(Value::as_str)
+            && message.starts_with("Error during compaction:")
+        {
             return Ok(TypedProviderEvent::TurnResult {
-                status: if failed {
-                    AgentRunStatus::Failed
-                } else {
-                    AgentRunStatus::Succeeded
-                },
-                output: (!failed)
-                    .then(|| {
-                        object
-                            .get("result")
-                            .and_then(Value::as_str)
-                            .map(str::to_owned)
-                    })
-                    .flatten(),
-                error,
+                status: AgentRunStatus::Failed,
+                output: None,
+                error: Some(AgentRuntimeError::new(
+                    AgentRuntimeErrorKind::ProtocolFailed,
+                    message,
+                )),
             });
         }
-    }
-    classify_payload_v4(provider, &sanitized)
-}
 
-fn classify_payload_v4(
-    provider: DirectProvider,
-    event: &ProviderEvent,
-) -> Result<TypedProviderEvent, NativeAuditError> {
-    // Codex has a richer dedicated classifier (Live/Goal/root-child scopes).
-    // Do not reintroduce upstream's generic delta-to-message fallback.
-    if provider == DirectProvider::Codex {
-        return classify_payload_legacy(provider, event);
+        // CLI 2.1.308 includes a null api_error_status even on successful results.
+        let failed = is_provider_error(object, "result")
+            || object.get("subtype").and_then(Value::as_str) != Some("success");
+
+        if !failed
+            && let Some(result) = object.get("result")
+            && !result.is_null()
+            && !result.is_string()
+        {
+            // Official TS SDK: result: string; Python SDK: result: str | None.
+            // Missing/null remains optional; structured_output is a separate field.
+            return Ok(TypedProviderEvent::TurnResult {
+                status: AgentRunStatus::Failed,
+                output: None,
+                error: Some(
+                    AgentRuntimeError::new(
+                        AgentRuntimeErrorKind::ProtocolFailed,
+                        "Claude success result.result must be a string, null or absent",
+                    )
+                    .with_provider(Some(provider.id())),
+                ),
+            });
+        }
+        let error = failed.then(|| {
+            let mut error = provider_error(provider, Some(object), None);
+            if error.message == "provider error"
+                && let Some(errors) = object.get("errors").and_then(Value::as_array)
+            {
+                let messages: Vec<_> = errors.iter().filter_map(Value::as_str).collect();
+                if !messages.is_empty() {
+                    error.message = messages.join("\n");
+                }
+            }
+            error
+        });
+        return Ok(TypedProviderEvent::TurnResult {
+            status: if failed {
+                AgentRunStatus::Failed
+            } else {
+                AgentRunStatus::Succeeded
+            },
+            output: (!failed)
+                .then(|| {
+                    object
+                        .get("result")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
+                .flatten(),
+            error,
+        });
     }
-    let Some(object) = event.payload_json.as_ref().and_then(Value::as_object) else {
-        return classify_payload_legacy(provider, event);
-    };
     let kind = object
         .get("type")
         .or_else(|| object.get("method"))
@@ -1496,7 +1131,7 @@ fn classify_payload_v4(
         .unwrap_or_default()
         .to_ascii_lowercase();
     let params = object.get("params").and_then(Value::as_object);
-    if provider == DirectProvider::ClaudeCode && kind == "system" {
+    if kind == "system" {
         match object.get("subtype").and_then(Value::as_str) {
             Some("api_retry") => {
                 return Ok(TypedProviderEvent::Message {
@@ -1519,7 +1154,7 @@ fn classify_payload_v4(
     if matches!(
         kind.as_str(),
         "assistant" | "result" | "completed" | "done" | "success"
-    ) && is_provider_error(Some(object), &kind)
+    ) && is_provider_error(object, &kind)
     {
         return Ok(TypedProviderEvent::Error(provider_error(
             provider,
@@ -1527,7 +1162,7 @@ fn classify_payload_v4(
             params,
         )));
     }
-    let mut typed = classify_payload_legacy(provider, event)?;
+    let mut typed = classify_frame(provider, event)?;
     match &mut typed {
         TypedProviderEvent::Message {
             content,
@@ -1575,7 +1210,7 @@ fn classify_payload_v4(
     Ok(typed)
 }
 
-fn classify_payload_legacy(
+fn classify_frame(
     provider: DirectProvider,
     event: &ProviderEvent,
 ) -> Result<TypedProviderEvent, NativeAuditError> {
@@ -1893,7 +1528,7 @@ fn classify_codex_payload(
             })
         }
         // Summary deltas are live-only. The completed reasoning item is
-        // authoritative; v6 keeps the item and summary-part identity for UI replacement.
+        // authoritative. Keep item and summary-part identity for UI replacement.
         "item/reasoning/summarytextdelta" | "item.reasoning.summary_text_delta" => {
             let item_id = params
                 .get("itemId")
@@ -2183,80 +1818,6 @@ fn codex_optional_u64(value: &Value, fields: &[&str]) -> Option<u64> {
         .and_then(Value::as_u64)
 }
 
-fn map_typed_event_v1(
-    provider: DirectProvider,
-    event: &DecodedProviderEvent,
-    manifest: &NativeAuditManifest,
-) -> Result<Vec<AgentEvent>, NativeAuditError> {
-    let payload = match &event.typed {
-        TypedProviderEvent::MessageDelta {
-            provider_message_id,
-            role,
-            delta,
-        } => AgentEventPayload::Message {
-            message: crate::runtime::CanonicalMessage {
-                message_id: canonical_provider_message_id(
-                    manifest.run_attempt_id,
-                    provider_message_id,
-                ),
-                role: *role,
-                content: delta.clone(),
-            },
-            final_output: false,
-        },
-        TypedProviderEvent::TokenUsage {
-            input_tokens,
-            output_tokens,
-            cached_input_tokens,
-            ..
-        } => AgentEventPayload::TokenUsage {
-            input_tokens: *input_tokens,
-            output_tokens: *output_tokens,
-            cached_input_tokens: *cached_input_tokens,
-            context_tokens: None,
-            model_context_window: None,
-        },
-        TypedProviderEvent::GoalUpdated(goal) => {
-            AgentEventPayload::GoalUpdated { goal: goal.clone() }
-        }
-        TypedProviderEvent::GoalCleared => AgentEventPayload::GoalCleared,
-        TypedProviderEvent::ThinkingDelta { .. }
-        | TypedProviderEvent::ToolOutputDelta { .. }
-        | TypedProviderEvent::AuditOnly { .. }
-        | TypedProviderEvent::Unknown { .. } => {
-            let raw_payload: Value = serde_json::from_slice(&event.raw.payload)
-                .map_err(|_| NativeAuditError::MalformedFrame(event.raw.sequence))?;
-            let provider_event = raw_payload
-                .get("method")
-                .or_else(|| raw_payload.get("type"))
-                .and_then(Value::as_str)
-                .unwrap_or("unknown")
-                .to_ascii_lowercase();
-            AgentEventPayload::ProviderExtension {
-                provider_namespace: provider.id().to_string(),
-                provider_event,
-                payload: raw_payload,
-            }
-        }
-        _ => return Ok(project_typed_event(provider, event, manifest)?.durable_events),
-    };
-    Ok(vec![AgentEventEnvelope {
-        schema_version: AGENT_EVENT_SCHEMA_VERSION,
-        payload_version: AGENT_EVENT_PAYLOAD_VERSION,
-        event_id: event_id(manifest.run_attempt_id, event.raw.sequence),
-        session_id: manifest.session_id,
-        agent_run_id: manifest.agent_run_id,
-        turn_id: manifest.turn_id,
-        run_attempt_id: manifest.run_attempt_id,
-        run_attempt_number: manifest.run_attempt_number,
-        sequence: event.raw.sequence,
-        correlation_id: event.raw.correlation_id,
-        timestamp: event.raw.timestamp,
-        native_refs: vec![event.raw.native_ref.clone()],
-        payload,
-    }])
-}
-
 // Only native Codex thread totals have verified cumulative/inclusion semantics.
 // Generic usage frames intentionally remain unknown for Workspace accounting.
 fn codex_cumulative_usage(
@@ -2339,21 +1900,11 @@ fn project_typed_event(
         });
     }
     // Facts emitted at the adapter's write/ACK boundary, not launch-time intent.
-    // Keep historical replay semantics unchanged.
-    if [
-        "codex-mapper-v8",
-        "codex-mapper-v9",
-        "codex-mapper-v10",
-        "claude-code-mapper-v7",
-        "claude-code-mapper-v8",
-        "claude-code-mapper-v9",
-    ]
-    .contains(&manifest.mapper_version.as_str())
-        && let Some(value) = event
-            .raw
-            .payload_json
-            .as_ref()
-            .and_then(|raw| raw.get("lvk_instruction_delivery"))
+    if let Some(value) = event
+        .raw
+        .payload_json
+        .as_ref()
+        .and_then(|raw| raw.get("lvk_instruction_delivery"))
         && let Ok(delivery) = serde_json::from_value::<
             crate::instruction_delivery::InstructionDelivery,
         >(value.clone())
@@ -2440,13 +1991,7 @@ fn project_typed_event(
         });
     }
 
-    // Delivery was introduced independently of message phase. Only explicit
-    // async delivery is an async inbox question; phase alone cannot supply it.
     if provider == DirectProvider::ClaudeCode
-        && matches!(
-            manifest.mapper_version.as_str(),
-            "claude-code-mapper-v8" | "claude-code-mapper-v9"
-        )
         && let Some(raw) = &event.raw.payload_json
         && raw["method"] == "lucky-vibe/approval/status"
     {
@@ -2465,9 +2010,6 @@ fn project_typed_event(
     }
 
     if provider == DirectProvider::Codex
-        && (manifest.mapper_version.ends_with("-v8")
-            || (manifest.mapper_version.ends_with("-v9")
-                || manifest.mapper_version.ends_with("-v10")))
         && let Some(raw) = &event.raw.payload_json
     {
         if matches!(
@@ -2504,6 +2046,7 @@ fn project_typed_event(
             });
             return project_typed_event(provider, &status, manifest);
         }
+        // Only explicit async delivery makes this an inbox question.
         if let TypedProviderEvent::Message {
             provider_message_id: Some(id),
             role: AgentRuntimeMessageRole::Assistant,
@@ -2524,7 +2067,7 @@ fn project_typed_event(
             let mut projection = project_typed_event(provider, &text_event, manifest)?;
             if item.get("delivery").is_some()
                 || item.get("questions").is_some()
-                || (manifest.mapper_version.ends_with("-v10") && item["phase"] == "commentary")
+                || item["phase"] == "commentary"
             {
                 let questions: Vec<Value> = item["questions"]
                     .as_array()
@@ -2574,74 +2117,10 @@ fn project_typed_event(
         }
     }
 
-    // Codex 0.154 emits asynchronous questions on completed agent messages,
-    // not as blocking server requests. Keep the text and persist an optional
-    // extension for clients which support the question inbox. Older audit
-    // versions must replay exactly as before.
-    if provider == DirectProvider::Codex
-        && (manifest.mapper_version.ends_with("-v4")
-            || manifest.mapper_version.ends_with("-v5")
-            || manifest.mapper_version.ends_with("-v6")
-            || manifest.mapper_version.ends_with("-v7")
-            || manifest.mapper_version.ends_with("-v8"))
-        && let TypedProviderEvent::Message {
-            provider_message_id: Some(message_id),
-            role: AgentRuntimeMessageRole::Assistant,
-            ..
-        } = &event.typed
-        && let Some(questions) = event
-            .raw
-            .payload_json
-            .as_ref()
-            .and_then(|value| value.pointer("/params/item/questions"))
-            .and_then(Value::as_array)
-        && !questions.is_empty()
-    {
-        let questions: Vec<Value> = questions
-            .iter()
-            .filter_map(|question| {
-                let title = question.get("title")?.as_str()?.trim();
-                if title.is_empty() {
-                    return None;
-                }
-                let options: Vec<&str> = question
-                    .get("options")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .collect();
-                Some(serde_json::json!({"title": title, "options": options}))
-            })
-            .collect();
-        let mut text_event = event.clone();
-        text_event.raw.payload_json = None;
-        let mut projected = project_typed_event(provider, &text_event, manifest)?;
-        if !questions.is_empty() {
-            let mut question_event = projected.durable_events[0].clone();
-            let canonical_id = canonical_provider_message_id(manifest.run_attempt_id, message_id);
-            question_event.event_id = canonical_provider_message_id(
-                manifest.run_attempt_id,
-                &format!("async-questions:{message_id}"),
-            );
-            question_event.payload = AgentEventPayload::ProviderExtension {
-                provider_namespace: "codex".into(),
-                provider_event: "async_questions".into(),
-                payload: serde_json::json!({"schema_version": 1, "message_id": canonical_id, "questions": questions}),
-            };
-            projected.durable_events.push(question_event);
-        }
-        return Ok(projected);
-    }
-
     // Claude emits mixed text/tool content in a single envelope. Expand only
     // completed semantic blocks at the adapter boundary, with distinct stable
-    // event IDs and the same native reference. Preserve historical v1/v2 replay.
-    let claude_block_snapshots = ["-v4", "-v5", "-v6", "-v7", "-v8", "-v9"]
-        .iter()
-        .any(|suffix| manifest.mapper_version.ends_with(suffix));
+    // event IDs and the same native reference.
     if provider == DirectProvider::ClaudeCode
-        && (manifest.mapper_version.ends_with("-v3") || claude_block_snapshots)
         && matches!(event.typed, TypedProviderEvent::Message { .. })
         && let Some(blocks) = event
             .raw
@@ -2653,13 +2132,12 @@ fn project_typed_event(
         // Tool use in the native message, or its explicit tool-use stop reason,
         // establishes that these assistant text blocks are not the final result.
         // Without either fact, Claude may repeat the text as its final result.
-        let root_assistant = manifest.mapper_version == "claude-code-mapper-v9"
-            && event
-                .raw
-                .payload_json
-                .as_ref()
-                .and_then(|raw| raw.get("parent_tool_use_id"))
-                .is_none_or(Value::is_null)
+        let root_assistant = event
+            .raw
+            .payload_json
+            .as_ref()
+            .and_then(|raw| raw.get("parent_tool_use_id"))
+            .is_none_or(Value::is_null)
             && matches!(
                 &event.typed,
                 TypedProviderEvent::Message {
@@ -2689,7 +2167,7 @@ fn project_typed_event(
             .enumerate()
             .filter_map(|(index, block)| {
                 let kind = block.get("type").and_then(Value::as_str)?;
-                if kind == "text" && claude_block_snapshots {
+                if kind == "text" {
                     return block
                         .get("text")
                         .and_then(Value::as_str)
@@ -2709,7 +2187,7 @@ fn project_typed_event(
                             )
                         });
                 }
-                if kind == "thinking" && claude_block_snapshots {
+                if kind == "thinking" {
                     return block
                         .get("thinking")
                         .and_then(Value::as_str)
@@ -2753,20 +2231,10 @@ fn project_typed_event(
             })
             .collect();
         if !tools.is_empty() {
-            let mut text_event = event.clone();
-            text_event.raw.payload_json = None; // prevent re-expanding this envelope
-            let mut projected = if claude_block_snapshots {
-                ProviderEventProjection {
-                    durable_events: Vec::new(),
-                    live_events: Vec::new(),
-                }
-            } else {
-                project_typed_event(provider, &text_event, manifest)?
+            let mut projected = ProviderEventProjection {
+                durable_events: Vec::new(),
+                live_events: Vec::new(),
             };
-            projected.durable_events.retain(|event| {
-                !matches!(&event.payload,
-                AgentEventPayload::Message { message, .. } if message.content.is_empty())
-            });
             for (index, typed) in tools {
                 let mut raw = event.raw.clone();
                 raw.payload_json = None; // text blocks must not expand the parent envelope again
@@ -2777,9 +2245,7 @@ fn project_typed_event(
                         manifest.run_attempt_id,
                         &format!("claude-content-block:{}:{index}", decoded.raw.sequence),
                     );
-                    if claude_block_snapshots
-                        && let AgentEventPayload::Thinking { content } = &event.payload
-                    {
+                    if let AgentEventPayload::Thinking { content } = &event.payload {
                         event.payload = AgentEventPayload::ProviderExtension {
                             provider_namespace: provider.id().into(),
                             provider_event: "thinking".into(),
@@ -2826,13 +2292,7 @@ fn project_typed_event(
         } => Some(AgentLiveEventPayload::ThinkingDelta {
             provider_item_id: provider_item_id.clone(),
             delta: delta.clone(),
-            summary_index: if provider == DirectProvider::Codex
-                && (manifest.mapper_version.ends_with("-v6")
-                    || (manifest.mapper_version.ends_with("-v7")
-                        || (manifest.mapper_version.ends_with("-v8")
-                            || (manifest.mapper_version.ends_with("-v9")
-                                || manifest.mapper_version.ends_with("-v10")))))
-            {
+            summary_index: if provider == DirectProvider::Codex {
                 event
                     .raw
                     .payload_json
@@ -2891,12 +2351,7 @@ fn project_typed_event(
     }
 
     // A turn plan is a structured snapshot, not a reasoning summary or plan-mode text.
-    // Keep old audit replay unchanged and preserve only fields actually supplied.
     let plan_update = if provider == DirectProvider::Codex
-        && (manifest.mapper_version.ends_with("-v7")
-            || (manifest.mapper_version.ends_with("-v8")
-                || (manifest.mapper_version.ends_with("-v9")
-                    || manifest.mapper_version.ends_with("-v10"))))
         && matches!(&event.typed, TypedProviderEvent::Unknown { .. })
     {
         event.raw.payload_json.as_ref().and_then(|raw| {
@@ -3006,13 +2461,7 @@ fn project_typed_event(
         } => AgentEventPayload::ToolCall {
             tool_call_id: id.clone(),
             tool_name: name.clone(),
-            status: if provider == DirectProvider::Codex
-                && (manifest.mapper_version.ends_with("-v6")
-                    || (manifest.mapper_version.ends_with("-v7")
-                        || (manifest.mapper_version.ends_with("-v8")
-                            || (manifest.mapper_version.ends_with("-v9")
-                                || manifest.mapper_version.ends_with("-v10")))))
-            {
+            status: if provider == DirectProvider::Codex {
                 let item = event
                     .raw
                     .payload_json
@@ -3069,19 +2518,12 @@ fn project_typed_event(
         TypedProviderEvent::InputRequested { id, prompt } => AgentEventPayload::InputRequested {
             input_id: id.clone(),
             prompt: prompt.clone(),
-            provider_metadata: if manifest.mapper_version.ends_with("-v8")
-                || (manifest.mapper_version.ends_with("-v9")
-                    || manifest.mapper_version.ends_with("-v10"))
-            {
-                event
-                    .raw
-                    .payload_json
-                    .as_ref()
-                    .and_then(|raw| raw.get("provider_metadata"))
-                    .cloned()
-            } else {
-                None
-            },
+            provider_metadata: event
+                .raw
+                .payload_json
+                .as_ref()
+                .and_then(|raw| raw.get("provider_metadata"))
+                .cloned(),
         },
         TypedProviderEvent::InputResolved { id, answered } => AgentEventPayload::InputResolved {
             input_id: id.clone(),
@@ -3105,11 +2547,6 @@ fn project_typed_event(
         | TypedProviderEvent::Unknown { .. } => unreachable!("handled above"),
     };
     if provider == DirectProvider::Codex
-        && (manifest.mapper_version.ends_with("-v6")
-            || (manifest.mapper_version.ends_with("-v7")
-                || (manifest.mapper_version.ends_with("-v8")
-                    || (manifest.mapper_version.ends_with("-v9")
-                        || manifest.mapper_version.ends_with("-v10")))))
         && let AgentEventPayload::Thinking { content } = &payload
         && let Some(item) = event
             .raw
@@ -3286,10 +2723,7 @@ pub fn resolve_execution_mode(executor_config: &ExecutorConfig) -> crate::profil
         .execution_mode
         .or_else(|| {
             match ExecutorConfigs::get_cached().get_coding_agent(&executor_config.profile_id()) {
-                Some(CodingAgent::Codex(mut agent)) => {
-                    agent.apply_direct_overrides(executor_config);
-                    Some(agent.effective_execution_mode())
-                }
+                Some(CodingAgent::Codex(agent)) => Some(agent.execution_mode),
                 _ => None,
             }
         })
@@ -3324,7 +2758,7 @@ pub fn validate_goal_prompt(
     let objective = match ExecutorConfigs::get_cached().get_coding_agent(&config.profile_id()) {
         Some(CodingAgent::Codex(mut agent)) => {
             agent.apply_direct_overrides(config);
-            if agent.effective_execution_mode() != ExecutionMode::Goal {
+            if agent.execution_mode != ExecutionMode::Goal {
                 return Ok(());
             }
             agent.prepare_execution_prompt(prompt)
@@ -3373,6 +2807,36 @@ pub fn memory_source_completion_allowed(
 
 #[cfg(test)]
 mod tests {
+
+    fn fixture_manifest(provider: DirectProvider) -> NativeAuditManifest {
+        let now = Utc::now();
+        NativeAuditManifest {
+            audit_schema_version: crate::runtime::NATIVE_AUDIT_SCHEMA_VERSION,
+            session_id: Uuid::nil(),
+            agent_run_id: Uuid::nil(),
+            turn_id: Uuid::nil(),
+            run_attempt_id: Uuid::nil(),
+            run_attempt_number: 1,
+            provider_id: provider.id().to_string(),
+            runtime_profile_id: "fixture".to_string(),
+            workspace_path: String::new(),
+            runtime_version: provider.versions().runtime.map(str::to_owned),
+            protocol_version: provider.versions().protocol.map(str::to_owned),
+            adapter_version: provider.versions().adapter.to_string(),
+            mapper_version: provider.versions().mapper.to_string(),
+            frame_count: 0,
+            first_sequence: None,
+            last_sequence: None,
+            final_checksum: None,
+            integrity_status: crate::runtime::NativeAuditIntegrityStatus::Open,
+            created_at: now,
+            closed_at: None,
+            manifest_relative_path: String::new(),
+            frames_relative_path: String::new(),
+            raw_content_trusted: true,
+        }
+    }
+
     #[test]
     fn saved_card_body_keeps_custom_text_and_only_omits_exact_generated_blocks() {
         let shared = "<!-- lvk:shared-directories:start -->\nknown generated fixture\n<!-- lvk:shared-directories:end -->";
@@ -3417,7 +2881,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_turn_plan_preserves_steps_and_scope_without_rewriting_v6() {
+    fn codex_turn_plan_preserves_steps_and_scope() {
         let provider = DirectProvider::Codex;
         let manifest = fixture_manifest(provider);
         let mut scope = ProviderStreamScope::new(provider);
@@ -3441,15 +2905,6 @@ mod tests {
             if provider_event == "plan_update" && payload["steps"][0]["step"] == "日本語の項目"
             && payload["steps"][0]["status"] == "inProgress"
             && payload["steps"][1]["status"] == "unknownFuture" && payload["explanation"].is_null()));
-        let mut old = manifest.clone();
-        old.mapper_version = provider.v6_mapper().versions().mapper_version;
-        assert!(
-            provider
-                .project_provider_event(&plan, &old)
-                .unwrap()
-                .durable_events
-                .is_empty()
-        );
         let mut child = provider.decode_native_frame(&frame_at(provider, 3, json!({
             "method":"turn/plan/updated", "params":{"threadId":"child","turnId":"turn","plan":[]}
         }))).unwrap();
@@ -3590,8 +3045,9 @@ mod tests {
                 .decode_native_frame(&frame(provider, payload))
                 .unwrap();
             let projected = provider
-                .map_provider_event(&event, &fixture_manifest(provider))
-                .unwrap();
+                .project_provider_event(&event, &fixture_manifest(provider))
+                .unwrap()
+                .durable_events;
             assert!(
                 matches!(&projected[0].payload, crate::runtime::AgentEventPayload::Error { error } if error.message == "goal objective must be at most 4000 characters")
             );
@@ -3609,7 +3065,7 @@ mod tests {
     };
 
     #[test]
-    fn codex_nested_errors_are_safe_and_v8_replay_is_unchanged() {
+    fn codex_nested_errors_are_safe() {
         let provider = DirectProvider::Codex;
         for info in [
             json!({"responseStreamDisconnected":{"httpStatusCode":401,"details":"secret-fixture"}}),
@@ -3625,8 +3081,9 @@ mod tests {
             );
             let decoded = provider.decode_native_frame(&raw).unwrap();
             let projected = provider
-                .map_provider_event(&decoded, &fixture_manifest(provider))
-                .unwrap();
+                .project_provider_event(&decoded, &fixture_manifest(provider))
+                .unwrap()
+                .durable_events;
             assert!(
                 !serde_json::to_string(&projected)
                     .unwrap()
@@ -3651,13 +3108,6 @@ mod tests {
                     "provider error"
                 }
             );
-            let mapper = provider.v8_mapper();
-            let mut manifest = fixture_manifest(provider);
-            manifest.mapper_version = mapper.versions().mapper_version;
-            let old = mapper.map(&decoded.raw, &manifest).unwrap();
-            assert!(
-                matches!(&old[0].payload,AgentEventPayload::Error{error} if error.message=="provider error" && error.provider_code.is_none() && error.will_retry.is_none())
-            );
         }
         // Old stored errors still deserialize without the added optional metadata.
         let old: AgentRuntimeError =
@@ -3674,7 +3124,7 @@ mod tests {
         let provider = DirectProvider::Codex;
         for failed in [false, true] {
             let manifest = fixture_manifest(provider);
-            let mapper = provider.mapper();
+            let mut scope = ProviderStreamScope::new(provider);
             let mut state = RunState {
                 state_schema_version: RUN_STATE_SCHEMA_VERSION,
                 reducer_version: RUN_STATE_REDUCER_VERSION,
@@ -3706,16 +3156,21 @@ mod tests {
             frames.push(json!({"method":"turn/completed","params":{"threadId":"root","turn":{"id":"turn","status":if failed {"failed"} else {"completed"},"error":if failed {json!({"message":"secret-fixture","codexErrorInfo":{"responseStreamDisconnected":{}}})} else {Value::Null}}}}));
             let frame_count = frames.len();
             for (index, payload) in frames.into_iter().enumerate() {
-                let raw = mapper
-                    .decode(&frame_at(provider, index as u64 + 1, payload))
+                let mut decoded = provider
+                    .decode_native_frame(&frame_at(provider, index as u64 + 1, payload))
                     .unwrap();
-                let events = mapper.map(&raw, &manifest).unwrap();
+                scope.apply(&mut decoded);
+                let events = provider
+                    .project_provider_event(&decoded, &manifest)
+                    .unwrap()
+                    .durable_events;
                 assert!(
                     !serde_json::to_string(&events)
                         .unwrap()
                         .contains("secret-fixture")
                 );
-                for event in events {
+                for mut event in events {
+                    event.sequence = state.last_event_sequence + 1;
                     reduce_agent_event(&mut state, &event).unwrap();
                 }
                 // Recoverable retries and child failures do not terminate the
@@ -3738,7 +3193,11 @@ mod tests {
                 ))
                 .unwrap();
             host.typed = TypedProviderEvent::Lifecycle(status);
-            for mut event in provider.map_provider_event(&host, &manifest).unwrap() {
+            for mut event in provider
+                .project_provider_event(&host, &manifest)
+                .unwrap()
+                .durable_events
+            {
                 event.sequence = state.last_event_sequence + 1;
                 reduce_agent_event(&mut state, &event).unwrap();
             }
@@ -3858,23 +3317,6 @@ mod tests {
             assert!(
                 matches!(&projected.durable_events[0].payload, AgentEventPayload::ProviderExtension {provider_namespace, provider_event, payload} if provider_namespace=="lvk" && provider_event=="instruction_delivery" && payload["status"]=="attempted")
             );
-            if provider == DirectProvider::ClaudeCode {
-                let mut v7 = manifest.clone();
-                v7.mapper_version = provider.v7_mapper().versions().mapper_version;
-                let replay = provider.v7_mapper().map(&decoded.raw, &v7).unwrap();
-                assert!(
-                    matches!(&replay[0].payload, AgentEventPayload::ProviderExtension { provider_event, .. } if provider_event == "instruction_delivery")
-                );
-            }
-            let mut old = manifest;
-            old.mapper_version = provider.v6_mapper().versions().mapper_version;
-            assert!(
-                provider
-                    .v6_mapper()
-                    .map(&decoded.raw, &old)
-                    .unwrap()
-                    .is_empty()
-            );
         }
     }
 
@@ -3903,24 +3345,6 @@ mod tests {
                 status: AgentRunStatus::Failed
             }
         ));
-        let mut v7 = manifest.clone();
-        v7.mapper_version = provider.v7_mapper().versions().mapper_version;
-        let replay = provider.v7_mapper().map(&decoded.raw, &v7).unwrap();
-        assert!(matches!(
-            replay.last().unwrap().payload,
-            AgentEventPayload::LifecycleChanged {
-                status: AgentRunStatus::Failed
-            }
-        ));
-        let mut old = manifest;
-        old.mapper_version = provider.v6_mapper().versions().mapper_version;
-        let historical = provider.v6_mapper().map(&decoded.raw, &old).unwrap();
-        assert!(matches!(
-            historical.last().unwrap().payload,
-            AgentEventPayload::LifecycleChanged {
-                status: AgentRunStatus::Succeeded
-            }
-        ));
     }
 
     #[test]
@@ -3934,6 +3358,29 @@ mod tests {
             assert_eq!(DirectProvider::from_base_agent(agent), Some(provider));
             let config = ExecutorConfig::new(agent);
             assert!(validate_launch(provider, &config, DirectIntent::Initial, None, None).is_ok());
+        }
+    }
+
+    #[test]
+    fn codex_rejects_plan_permission_regardless_of_mode() {
+        let mut config = ExecutorConfig::new(BaseCodingAgent::Codex);
+        config.permission_policy = Some(crate::model_selector::PermissionPolicy::Plan);
+        for mode in [
+            None,
+            Some(crate::profile::ExecutionMode::Code),
+            Some(crate::profile::ExecutionMode::Plan),
+        ] {
+            config.execution_mode = mode;
+            assert!(matches!(
+                validate_launch(
+                    DirectProvider::Codex,
+                    &config,
+                    DirectIntent::Initial,
+                    None,
+                    None
+                ),
+                Err(ExecutorError::InvalidInput(_))
+            ));
         }
     }
 
@@ -4159,7 +3606,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_result_schema_preserves_optional_text_and_rejects_other_types_only_in_v6() {
+    fn claude_result_schema_preserves_optional_text_and_rejects_other_types() {
         let provider = DirectProvider::ClaudeCode;
         for result in [
             None,
@@ -4223,30 +3670,6 @@ mod tests {
                 final_outputs,
                 output.as_deref().into_iter().collect::<Vec<_>>()
             );
-            let current = provider.mapper();
-            assert_eq!(
-                current
-                    .map(&current.decode(&raw).unwrap(), &fixture_manifest(provider))
-                    .unwrap()
-                    .into_iter()
-                    .map(|event| (event.event_id, event.payload))
-                    .collect::<Vec<_>>(),
-                projected
-                    .durable_events
-                    .iter()
-                    .map(|event| (event.event_id, event.payload.clone()))
-                    .collect::<Vec<_>>()
-            );
-            let old = provider.v5_mapper();
-            let mut manifest = fixture_manifest(provider);
-            manifest.mapper_version = old.versions().mapper_version;
-            let replay = old.map(&old.decode(&raw).unwrap(), &manifest).unwrap();
-            assert!(matches!(
-                replay.last().unwrap().payload,
-                AgentEventPayload::LifecycleChanged {
-                    status: AgentRunStatus::Succeeded
-                }
-            ));
         }
     }
 
@@ -4268,7 +3691,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_nullable_success_and_failure_project_terminal_and_preserve_v4_replay() {
+    fn claude_nullable_success_and_failure_project_terminal() {
         let provider = DirectProvider::ClaudeCode;
         for failed in [false, true] {
             let raw = frame(
@@ -4296,19 +3719,6 @@ mod tests {
                     matches!(&projection.durable_events[0].payload, AgentEventPayload::Message { message, final_output:true } if message.content == "final response")
                 );
             }
-            let old = provider.v4_mapper();
-            let mut old_manifest = manifest.clone();
-            old_manifest.mapper_version = old.versions().mapper_version;
-            let old_events = old.map(&old.decode(&raw).unwrap(), &old_manifest).unwrap();
-            assert!(matches!(
-                old_events[0].payload,
-                AgentEventPayload::Error { .. }
-            ));
-            assert!(
-                old_events
-                    .iter()
-                    .all(|e| !matches!(e.payload, AgentEventPayload::LifecycleChanged { .. }))
-            );
         }
     }
 
@@ -4501,18 +3911,6 @@ mod tests {
                         ..
                     }
                 ));
-                let mut old_manifest = manifest.clone();
-                old_manifest.mapper_version = provider.v5_mapper().versions().mapper_version;
-                let old = provider
-                    .project_provider_event(&decoded, &old_manifest)
-                    .unwrap();
-                assert!(matches!(
-                    old.live_events[0].payload,
-                    AgentLiveEventPayload::ThinkingDelta {
-                        summary_index: None,
-                        ..
-                    }
-                ));
             }
             assert!(projection.durable_events.is_empty());
             assert!(matches!(
@@ -4527,7 +3925,7 @@ mod tests {
     }
 
     #[test]
-    fn native_audit_keeps_thousand_deltas_while_v2_replay_compacts_history() {
+    fn native_audit_keeps_thousand_deltas() {
         let provider = DirectProvider::Codex;
         let root = tempfile::tempdir().unwrap();
         let ids = [
@@ -4551,7 +3949,7 @@ mod tests {
                 runtime_version: versions.runtime.map(str::to_owned),
                 protocol_version: versions.protocol.map(str::to_owned),
                 adapter_version: versions.adapter.to_string(),
-                mapper_version: provider.semantic_mapper().versions().mapper_version,
+                mapper_version: versions.mapper.into(),
                 created_at: Utc::now(),
             },
         )
@@ -4599,16 +3997,12 @@ mod tests {
             .unwrap()
             .to_path_buf();
         let bundle = crate::runtime::AuditBundle::read(&directory).unwrap();
-        let replay = bundle.replay(&provider.semantic_mapper()).unwrap();
-        assert_eq!(replay.provider_events.len(), 1_001);
-        assert_eq!(replay.agent_events.len(), 1);
-        assert!(matches!(
-            &replay.agent_events[0].payload,
-            AgentEventPayload::Message {
-                message,
-                final_output: true,
-            } if message.content == "complete"
-        ));
+        assert_eq!(bundle.frames().len(), 1_001);
+        assert_eq!(bundle.manifest(), &manifest);
+        assert_eq!(
+            bundle.frames().last().unwrap().payload_bytes().unwrap(),
+            serde_json::to_vec(&completed).unwrap()
+        );
     }
 
     #[test]
@@ -4665,20 +4059,10 @@ mod tests {
             AgentEventPayload::ProviderExtension { provider_event, payload, .. }
             if provider_event == "reasoning_summary" && payload["content"] == "Inspecting the project\n\nChecking the tests"
                 && payload["provider_item_id"] == "reasoning-1"));
-        let mut old_manifest = fixture_manifest(DirectProvider::Codex);
-        old_manifest.mapper_version = DirectProvider::Codex.v5_mapper().versions().mapper_version;
-        assert!(matches!(
-            DirectProvider::Codex
-                .project_provider_event(&event, &old_manifest)
-                .unwrap()
-                .durable_events[0]
-                .payload,
-            AgentEventPayload::Thinking { .. }
-        ));
     }
 
     #[test]
-    fn claude_stream_stop_reason_classifies_only_the_matching_root_message_and_replays() {
+    fn claude_stream_stop_reason_classifies_only_the_matching_root_message() {
         use serde_json::json;
         let provider = DirectProvider::ClaudeCode;
         let manifest = fixture_manifest(provider);
@@ -4691,9 +4075,7 @@ mod tests {
             json!({"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"Possible final"}]}}),
         ];
         let mut scope = ProviderStreamScope::new(provider);
-        let mapper = provider.mapper();
         let mut live_payloads = Vec::new();
-        let mut replay_payloads = Vec::new();
         for (index, value) in frames.into_iter().enumerate() {
             let native = frame_at(provider, (index + 1) as u64, value);
             let mut decoded = provider.decode_native_frame(&native).unwrap();
@@ -4706,16 +4088,7 @@ mod tests {
                     .into_iter()
                     .map(|event| event.payload),
             );
-            let raw = mapper.decode(&native).unwrap();
-            replay_payloads.extend(
-                mapper
-                    .map(&raw, &manifest)
-                    .unwrap()
-                    .into_iter()
-                    .map(|event| event.payload),
-            );
         }
-        assert_eq!(live_payloads, replay_payloads);
         let metadata: Vec<_> = live_payloads
             .iter()
             .filter_map(|payload| match payload {
@@ -4761,9 +4134,7 @@ mod tests {
             json!({"type":"stream_event","event":{"type":"message_stop"}}),
         ];
         let mut scope = ProviderStreamScope::new(provider);
-        let mapper = provider.mapper();
         let mut live = Vec::new();
-        let mut replay = Vec::new();
         for (index, value) in frames.into_iter().enumerate() {
             let frame = frame_at(provider, (index + 1) as u64, value);
             let mut decoded = provider.decode_native_frame(&frame).unwrap();
@@ -4776,16 +4147,7 @@ mod tests {
                     .into_iter()
                     .map(|event| event.payload),
             );
-            let raw = mapper.decode(&frame).unwrap();
-            replay.extend(
-                mapper
-                    .map(&raw, &manifest)
-                    .unwrap()
-                    .into_iter()
-                    .map(|event| event.payload),
-            );
         }
-        assert_eq!(live, replay);
         let message_id = live
             .iter()
             .rev()
@@ -4857,16 +4219,6 @@ mod tests {
         assert!(
             matches!(&projected.durable_events[5].payload, AgentEventPayload::ProviderExtension {provider_event, ..} if provider_event == "agent_message_metadata")
         );
-        let mut v8_manifest = fixture_manifest(provider);
-        v8_manifest.mapper_version = provider.v8_mapper().versions().mapper_version;
-        assert_eq!(
-            provider
-                .project_provider_event(&decoded, &v8_manifest)
-                .unwrap()
-                .durable_events
-                .len(),
-            4
-        );
         let standalone = provider.decode_native_frame(&frame(provider, serde_json::json!({"type":"assistant","message":{"content":[{"type":"text","text":"Possible final"}]}}))).unwrap();
         assert_eq!(
             provider
@@ -4892,14 +4244,6 @@ mod tests {
             !serde_json::to_string(&projected.durable_events)
                 .unwrap()
                 .contains("not-displayable")
-        );
-        let old_mapper = provider.v3_mapper();
-        let mut old_manifest = fixture_manifest(provider);
-        old_manifest.mapper_version = old_mapper.versions().mapper_version;
-        let old = old_mapper.map(&decoded.raw, &old_manifest).unwrap();
-        assert_eq!(old.len(), 2);
-        assert!(
-            matches!(&old[0].payload, AgentEventPayload::Message {message, ..} if message.content == "Before\nAfter\n")
         );
     }
 
@@ -5045,7 +4389,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_collaboration_replay_has_distinct_child_ids_and_preserves_old_mapper() {
+    fn codex_collaboration_has_distinct_stable_child_ids() {
         let provider = DirectProvider::Codex;
         let mut scope = ProviderStreamScope::new(provider);
         let mut root = provider
@@ -5063,7 +4407,6 @@ mod tests {
                 "agentsStates":{"a":{"status":"completed"},"b":{"status":"errored"}}
             }}
         }))).unwrap();
-        let raw = children.raw.clone();
         scope.apply(&mut children);
         let manifest = fixture_manifest(provider);
         let projected = provider
@@ -5074,33 +4417,19 @@ mod tests {
             projected.durable_events[0].event_id,
             projected.durable_events[1].event_id
         );
-        let mapper = provider.mapper();
-        mapper.map(&root.raw, &manifest).unwrap();
-        let replayed = mapper.map(&raw, &manifest).unwrap();
         assert_eq!(
-            replayed
-                .iter()
-                .map(|event| event.event_id)
-                .collect::<Vec<_>>(),
+            provider
+                .project_provider_event(&children, &manifest)
+                .unwrap(),
             projected
-                .durable_events
-                .iter()
-                .map(|event| event.event_id)
-                .collect::<Vec<_>>()
         );
-        assert_eq!(replayed[1].sequence, replayed[0].sequence + 1);
-        let old_mapper = provider.v4_mapper();
-        let mut old_manifest = manifest.clone();
-        old_manifest.mapper_version = old_mapper.versions().mapper_version;
-        old_mapper.map(&root.raw, &old_manifest).unwrap();
-        let old = old_mapper.map(&raw, &old_manifest).unwrap();
-        assert!(matches!(
-            old.as_slice(),
-            [AgentEventEnvelope {
-                payload: AgentEventPayload::ToolCall { .. },
-                ..
-            }]
-        ));
+        for event in projected.durable_events {
+            assert_eq!(event.native_refs, vec![children.raw.native_ref.clone()]);
+            assert!(matches!(
+                event.payload,
+                AgentEventPayload::AgentActivity { .. }
+            ));
+        }
     }
 
     #[test]
@@ -5313,7 +4642,7 @@ mod tests {
 
         assert!(matches!(
             projected.durable_events.as_slice(),
-            [AgentEvent {
+            [AgentEventEnvelope {
                 payload: AgentEventPayload::GoalUpdated { goal },
                 ..
             }] if goal.objective == "Ship the feature"
@@ -5342,8 +4671,9 @@ mod tests {
                 ))
                 .unwrap();
             let events = provider
-                .map_provider_event(&decoded, &fixture_manifest(provider))
-                .unwrap();
+                .project_provider_event(&decoded, &fixture_manifest(provider))
+                .unwrap()
+                .durable_events;
             assert!(
                 matches!(events[0].payload, AgentEventPayload::LifecycleChanged { status: actual } if actual == status)
             );
@@ -5351,7 +4681,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_pending_approvals_project_only_in_connected_mapper_version() {
+    fn claude_pending_approvals_project() {
         let provider = DirectProvider::ClaudeCode;
         for (pending, expected) in [
             (2, AgentRunStatus::AwaitingApproval),
@@ -5367,49 +4697,19 @@ mod tests {
                 ))
                 .unwrap();
             let manifest = fixture_manifest(provider);
-            let events = provider.map_provider_event(&decoded, &manifest).unwrap();
+            let events = provider
+                .project_provider_event(&decoded, &manifest)
+                .unwrap()
+                .durable_events;
             assert!(
                 matches!(events[0].payload, AgentEventPayload::LifecycleChanged { status } if status == expected)
-            );
-            let mut old = manifest.clone();
-            old.mapper_version = provider.v7_mapper().versions().mapper_version;
-            let events = provider.v7_mapper().map(&decoded.raw, &old).unwrap();
-            assert!(
-                !events.iter().any(|event| matches!(
-                    event.payload,
-                    AgentEventPayload::LifecycleChanged { .. }
-                ))
             );
         }
     }
 
     #[test]
     fn maps_approval_and_waiting_input_to_canonical_events() {
-        let manifest = NativeAuditManifest {
-            audit_schema_version: crate::runtime::NATIVE_AUDIT_SCHEMA_VERSION,
-            session_id: Uuid::from_u128(1),
-            agent_run_id: Uuid::from_u128(2),
-            turn_id: Uuid::from_u128(3),
-            run_attempt_id: Uuid::from_u128(4),
-            run_attempt_number: 1,
-            provider_id: "claude_code".to_string(),
-            runtime_profile_id: "default".to_string(),
-            workspace_path: ".".to_string(),
-            runtime_version: None,
-            protocol_version: Some("stream-json-v1".to_string()),
-            adapter_version: "claude-code-adapter-v1".to_string(),
-            mapper_version: "claude-code-mapper-v4".to_string(),
-            frame_count: 1,
-            first_sequence: Some(1),
-            last_sequence: Some(1),
-            final_checksum: None,
-            integrity_status: crate::runtime::NativeAuditIntegrityStatus::Complete,
-            created_at: Utc::now(),
-            closed_at: None,
-            manifest_relative_path: "manifest.json".to_string(),
-            frames_relative_path: "frames.jsonl".to_string(),
-            raw_content_trusted: true,
-        };
+        let manifest = fixture_manifest(DirectProvider::ClaudeCode);
         let event = DirectProvider::ClaudeCode
             .decode_native_frame(&frame(
                 DirectProvider::ClaudeCode,
@@ -5417,8 +4717,9 @@ mod tests {
             ))
             .unwrap();
         let mapped = DirectProvider::ClaudeCode
-            .map_provider_event(&event, &manifest)
-            .unwrap();
+            .project_provider_event(&event, &manifest)
+            .unwrap()
+            .durable_events;
         assert!(matches!(
             mapped[0].payload,
             AgentEventPayload::ApprovalRequested { .. }
@@ -5457,91 +4758,10 @@ mod tests {
     }
 
     #[test]
-    fn all_provider_replays_use_the_same_decoder_mapper_reducer_path() {
-        for provider in DirectProvider::ALL {
-            let root = tempfile::tempdir().unwrap();
-            let ids = [
-                Uuid::new_v4(),
-                Uuid::new_v4(),
-                Uuid::new_v4(),
-                Uuid::new_v4(),
-            ];
-            let versions = provider.versions();
-            let mut writer = crate::runtime::NativeAuditWriter::create_in(
-                root.path(),
-                crate::runtime::NativeAuditMetadata {
-                    session_id: ids[0],
-                    agent_run_id: ids[1],
-                    turn_id: ids[2],
-                    run_attempt_id: ids[3],
-                    run_attempt_number: 1,
-                    provider_id: provider.id().to_string(),
-                    runtime_profile_id: "default".to_string(),
-                    workspace_path: root.path().display().to_string(),
-                    runtime_version: versions.runtime.map(str::to_owned),
-                    protocol_version: versions.protocol.map(str::to_owned),
-                    adapter_version: versions.adapter.to_string(),
-                    mapper_version: versions.mapper.to_string(),
-                    created_at: Utc::now(),
-                },
-            )
-            .unwrap();
-            for payload in [
-                serde_json::json!({"type":"session_started","session_id":"native-1"}),
-                serde_json::json!({"type":"message","content":"done","final":true}),
-                serde_json::json!({"type":"result", "subtype":"success", "is_error":false}),
-            ] {
-                writer
-                    .append_native_output(
-                        NativeAuditChannel::Stdout,
-                        "application/json",
-                        ids[0],
-                        serde_json::to_string(&payload).unwrap().as_bytes(),
-                    )
-                    .unwrap();
-            }
-            let manifest = writer.close().unwrap();
-            let directory = root
-                .path()
-                .join(&manifest.manifest_relative_path)
-                .parent()
-                .unwrap()
-                .to_path_buf();
-            let bundle = crate::runtime::AuditBundle::read(&directory).unwrap();
-            let first = bundle.replay(&provider.mapper()).unwrap();
-            let second = bundle.replay(&provider.mapper()).unwrap();
-            assert_eq!(first.provider_events, second.provider_events);
-            assert_eq!(first.agent_events, second.agent_events);
-            assert_eq!(first.state, second.state);
-            assert_eq!(first.state.status, AgentRunStatus::Succeeded);
-            assert_eq!(first.state.last_event_sequence, 3);
-        }
-    }
-
-    #[test]
-    fn scoped_audit_replay_preserves_raw_frames_and_parent_answer() {
+    fn codex_scope_keeps_child_output_out_of_parent_answer() {
         let provider = DirectProvider::Codex;
-        let root = tempfile::tempdir().unwrap();
-        let versions = provider.versions();
-        let mut writer = crate::runtime::NativeAuditWriter::create_in(
-            root.path(),
-            crate::runtime::NativeAuditMetadata {
-                session_id: Uuid::new_v4(),
-                agent_run_id: Uuid::new_v4(),
-                turn_id: Uuid::new_v4(),
-                run_attempt_id: Uuid::new_v4(),
-                run_attempt_number: 1,
-                provider_id: provider.id().into(),
-                runtime_profile_id: "default".into(),
-                workspace_path: root.path().display().to_string(),
-                runtime_version: None,
-                protocol_version: versions.protocol.map(str::to_owned),
-                adapter_version: versions.adapter.into(),
-                mapper_version: versions.mapper.into(),
-                created_at: Utc::now(),
-            },
-        )
-        .unwrap();
+        let manifest = fixture_manifest(provider);
+        let mut scope = ProviderStreamScope::new(provider);
         let mut frames = vec![
             json!({"result":{"thread":{"id":"root"}}}),
             json!({"method":"item/completed","params":{"threadId":"root","item":{"type":"agentMessage","id":"parent","text":"parent answer","phase":"final_answer"}}}),
@@ -5551,38 +4771,32 @@ mod tests {
             frames.push(json!({"method":"item/agentMessage/delta","params":{"threadId":"child","itemId":"c","delta":"a"}}));
         }
         frames.push(json!({"method":"item/completed","params":{"threadId":"child","item":{"type":"agentMessage","id":"c","text":"child answer"}}}));
-        for value in &frames {
-            writer
-                .append_native_output(
-                    NativeAuditChannel::Stdout,
-                    "application/json",
-                    Uuid::nil(),
-                    &serde_json::to_vec(value).unwrap(),
-                )
+        let mut events = Vec::new();
+        for (i, value) in frames.into_iter().enumerate() {
+            let mut decoded = provider
+                .decode_native_frame(&frame_at(provider, i as u64 + 1, value))
                 .unwrap();
+            scope.apply(&mut decoded);
+            let projected = provider
+                .project_provider_event(&decoded, &manifest)
+                .unwrap();
+            assert!(projected.live_events.is_empty());
+            events.extend(projected.durable_events);
         }
-        let manifest = writer.close().unwrap();
-        let path = root.path().join(&manifest.manifest_relative_path);
-        let bundle = crate::runtime::AuditBundle::read(path.parent().unwrap()).unwrap();
-        let mapper = provider.mapper();
-        let first = bundle.replay(&mapper).unwrap();
-        assert_eq!(first.provider_events.len(), frames.len());
-        for (raw, expected) in first.provider_events.iter().zip(frames) {
-            assert_eq!(raw.payload_json.as_ref(), Some(&expected));
-        }
-        assert_eq!(first.agent_events.len(), 4);
-        assert_eq!(
-            first.state.terminal_output.as_ref().unwrap().content,
-            "parent answer"
+        assert_eq!(events.len(), 4);
+        assert!(
+            matches!(&events[0].payload, AgentEventPayload::SessionObserved { provider_session } if provider_session.provider_session_id == "root")
         );
-        assert_eq!(
-            bundle.replay(&mapper).unwrap().agent_events,
-            first.agent_events
+        assert!(
+            matches!(&events[1].payload, AgentEventPayload::Message { message, final_output: true } if message.content == "parent answer")
+        );
+        assert!(
+            matches!(&events[3].payload, AgentEventPayload::AgentActivity { activity } if activity.content.as_deref() == Some("child answer"))
         );
     }
 
     #[test]
-    fn checked_in_native_fixtures_replay_for_every_v1_provider() {
+    fn historical_audit_frames_verify_without_relabeling_the_mapper() {
         for provider in DirectProvider::ALL {
             let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("fixtures/native-audit")
@@ -5590,22 +4804,25 @@ mod tests {
             let bundle = crate::runtime::AuditBundle::read(&directory).unwrap_or_else(|error| {
                 panic!("failed to read {} fixture: {error}", provider.id())
             });
-            let replay = bundle
-                .replay_fixture(&provider.legacy_mapper())
-                .unwrap_or_else(|error| {
-                    panic!("failed to replay {} fixture: {error}", provider.id())
-                });
-
             assert_eq!(bundle.manifest().provider_id, provider.id());
-            assert_eq!(replay.provider_events.len(), 3);
-            assert_eq!(replay.agent_events.len(), 3);
-            assert_eq!(replay.state.status, AgentRunStatus::Succeeded);
-            assert_eq!(replay.state.last_event_sequence, 3);
+            assert_eq!(bundle.frames().len(), 3);
+            let mut versions = bundle.manifest().versions();
+            assert!(versions.mapper_version.ends_with("-v1"));
+            bundle.validate_versions(&versions).unwrap();
+            versions.mapper_version = provider.versions().mapper.into();
+            assert!(matches!(
+                bundle.validate_versions(&versions),
+                Err(NativeAuditError::MapperMismatch {
+                    field: "mapper_version",
+                    ..
+                })
+            ));
+            assert!(bundle.manifest().mapper_version.ends_with("-v1"));
         }
     }
 
     #[test]
-    fn codex_v8_delivery_is_lossless_and_v7_replay_is_unchanged() {
+    fn codex_delivery_is_lossless() {
         let provider = DirectProvider::Codex;
         for delivery in [
             None,
@@ -5662,24 +4879,6 @@ mod tests {
                 assert_eq!(payload["native"]["turnId"], "native-turn");
                 assert_eq!(payload["native"]["item"]["questions"], item["questions"]);
                 assert_eq!(payload["native"]["item"].get("delivery"), delivery.as_ref());
-                let mut old = manifest.clone();
-                old.mapper_version = provider.v7_mapper().versions().mapper_version;
-                let old_mapper = provider.v7_mapper();
-                let root = provider
-                    .decode_native_frame(&frame_at(
-                        provider,
-                        1,
-                        json!({"result":{"thread":{"id":"root"}}}),
-                    ))
-                    .unwrap();
-                old_mapper.map(&root.raw, &old).unwrap();
-                let old_event = old_mapper.map(&decoded.raw, &old).unwrap();
-                assert!(
-                    matches!(old_event[0].payload, AgentEventPayload::Message { final_output, .. } if final_output == (phase != Some("commentary")))
-                );
-                assert!(
-                    matches!(&old_event[1].payload, AgentEventPayload::ProviderExtension { provider_event, payload, .. } if provider_event == "async_questions" && payload.get("native").is_none())
-                );
             }
         }
         let metadata = json!({"id":73,"method":"item/tool/requestUserInput","params":{"threadId":"root","turnId":"turn","itemId":"item","isBlocking":true,"questions":[{"id":"native-q","question":"Choice?"}]}});
@@ -5711,7 +4910,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_commentary_metadata_is_versioned() {
+    fn codex_commentary_metadata_is_preserved() {
         let provider = DirectProvider::Codex;
         let frame = frame_at(
             provider,
@@ -5723,17 +4922,7 @@ mod tests {
             }),
         );
         let event = provider.decode_native_frame(&frame).unwrap();
-        let mut manifest = fixture_manifest(provider);
-        manifest.mapper_version = "codex-mapper-v9".into();
-        assert_eq!(
-            provider
-                .project_provider_event(&event, &manifest)
-                .unwrap()
-                .durable_events
-                .len(),
-            1
-        );
-        manifest.mapper_version = "codex-mapper-v10".into();
+        let manifest = fixture_manifest(provider);
         let projected = provider.project_provider_event(&event, &manifest).unwrap();
         assert_eq!(projected.durable_events.len(), 2);
         assert!(matches!(&projected.durable_events[1].payload,
@@ -5742,7 +4931,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_async_questions_are_durable_nonblocking_and_preserve_v3_replay() {
+    fn codex_async_questions_are_durable_nonblocking() {
         let provider = DirectProvider::Codex;
         let frame = frame_at(
             provider,
@@ -5791,36 +4980,18 @@ mod tests {
                 .unwrap()
                 .durable_events
         );
-        let mut old = manifest.clone();
-        old.mapper_version = provider.v3_mapper().versions().mapper_version;
-        assert_eq!(
-            provider
-                .project_provider_event(&decoded, &old)
-                .unwrap()
-                .durable_events
-                .len(),
-            1
-        );
-        let mapper = provider.mapper();
+        let mut scope = ProviderStreamScope::new(provider);
         let started = frame_at(provider, 1, json!({"result":{"thread":{"id":"root"}}}));
-        mapper
-            .map(&mapper.decode(&started).unwrap(), &manifest)
-            .unwrap();
-        let raw = mapper.decode(&frame).unwrap();
-        let replay = mapper.map(&raw, &manifest).unwrap();
-        assert_eq!(replay.len(), 2);
-        assert_eq!(replay[0].sequence, 2);
-        assert_eq!(replay[1].sequence, 3);
-
+        scope.apply(&mut provider.decode_native_frame(&started).unwrap());
         let mut child = decoded.raw.payload_json.clone().unwrap();
         child["params"]["threadId"] = json!("child");
         let child = frame_at(provider, 3, child);
-        let replay = mapper
-            .map(&mapper.decode(&child).unwrap(), &manifest)
-            .unwrap();
+        let mut child = provider.decode_native_frame(&child).unwrap();
+        scope.apply(&mut child);
+        let projected = provider.project_provider_event(&child, &manifest).unwrap();
         assert!(matches!(
-            replay.as_slice(),
-            [AgentEvent {
+            projected.durable_events.as_slice(),
+            [AgentEventEnvelope {
                 payload: AgentEventPayload::AgentActivity { .. },
                 ..
             }]
@@ -5828,7 +4999,7 @@ mod tests {
     }
 
     #[test]
-    fn execution_states_preserve_cancellation_unknown_and_failure_without_changing_v5_replay() {
+    fn execution_states_preserve_cancellation_unknown_and_failure() {
         let provider = DirectProvider::Codex;
         for (status, exit_code, expected) in [
             ("cancelled", None, AgentRuntimeToolStatus::Cancelled),
@@ -5857,223 +5028,47 @@ mod tests {
                 .unwrap();
             assert!(matches!(&projected.durable_events[0].payload,
                 AgentEventPayload::ToolCall {status, ..} if *status == expected));
-            let old_mapper = provider.v5_mapper();
-            let mut old_manifest = manifest.clone();
-            old_manifest.mapper_version = old_mapper.versions().mapper_version;
-            let old = provider
-                .project_provider_event(&decoded, &old_manifest)
-                .unwrap()
-                .durable_events;
-            let old_status = if matches!(
-                status.to_ascii_lowercase().as_str(),
-                "cancelled" | "canceled" | "denied"
-            ) {
-                AgentRuntimeToolStatus::Denied
-            } else if status == "completed" {
-                AgentRuntimeToolStatus::Succeeded
-            } else {
-                AgentRuntimeToolStatus::Running
-            };
-            assert!(matches!(&old[0].payload,
-                AgentEventPayload::ToolCall {status, ..} if *status == old_status));
         }
     }
 
     #[test]
-    fn mapper_versions_do_not_relabel_legacy_audit_bundles() {
-        assert!(
-            DirectProvider::Codex
-                .v6_mapper()
-                .versions()
-                .mapper_version
-                .ends_with("-v6")
-        );
-        for provider in DirectProvider::ALL {
-            assert!(provider.mapper().versions().mapper_version.ends_with(
-                if provider == DirectProvider::Codex {
-                    "-v10"
-                } else if provider == DirectProvider::ClaudeCode {
-                    "-v9"
-                } else {
-                    "-v3"
-                }
-            ));
-            assert!(
-                provider
-                    .v8_mapper()
-                    .versions()
-                    .mapper_version
-                    .ends_with("-v8")
-            );
-            assert!(
-                provider
-                    .v4_mapper()
-                    .versions()
-                    .mapper_version
-                    .ends_with("-v4")
-            );
-            assert!(
-                provider
-                    .v3_mapper()
-                    .versions()
-                    .mapper_version
-                    .ends_with("-v3")
-            );
-            assert!(
-                provider
-                    .semantic_mapper()
-                    .versions()
-                    .mapper_version
-                    .ends_with("-v2")
-            );
-            assert!(
-                provider
-                    .legacy_mapper()
-                    .versions()
-                    .mapper_version
-                    .ends_with("-v1")
-            );
-        }
+    fn claude_init_requires_a_session_id() {
         let provider = DirectProvider::ClaudeCode;
-        let legacy_only = frame(
+        let missing_session = frame(
             provider,
             serde_json::json!({"type":"system","subtype":"init"}),
         );
-        assert!(provider.decode_native_frame(&legacy_only).is_err());
-        let mapper = provider.semantic_mapper();
-        let raw = mapper.decode(&legacy_only).unwrap();
-        let mut manifest = fixture_manifest(provider);
-        manifest.mapper_version = mapper.versions().mapper_version;
-        assert!(mapper.map(&raw, &manifest).unwrap().is_empty());
+        assert!(provider.decode_native_frame(&missing_session).is_err());
     }
 
     #[test]
-    fn non_codex_v3_replays_mixed_content_losslessly_without_rewriting_v2() {
-        use serde_json::json;
-        let provider = DirectProvider::ClaudeCode;
-        let root = tempfile::tempdir().unwrap();
-        let mut manifest = fixture_manifest(provider);
-        manifest.mapper_version = provider.v3_mapper().versions().mapper_version;
-        let mut writer = crate::runtime::NativeAuditWriter::create_in(
-            root.path(),
-            crate::runtime::NativeAuditMetadata {
-                session_id: manifest.session_id,
-                agent_run_id: manifest.agent_run_id,
-                turn_id: manifest.turn_id,
-                run_attempt_id: manifest.run_attempt_id,
-                run_attempt_number: 1,
-                provider_id: provider.id().into(),
-                runtime_profile_id: "fixture".into(),
-                workspace_path: root.path().display().to_string(),
-                runtime_version: manifest.runtime_version.clone(),
-                protocol_version: manifest.protocol_version.clone(),
-                adapter_version: manifest.adapter_version.clone(),
-                mapper_version: manifest.mapper_version.clone(),
-                created_at: manifest.created_at,
-            },
-        )
-        .unwrap();
-        let frames = [
-            json!({"type":"system","subtype":"init","session_id":"claude-fixture"}),
-            json!({"type":"assistant","message":{"id":"msg-1","content":[
-                {"type":"text","text":"hello "},
-                {"type":"tool_use","id":"tool-1","name":"Read","input":{"path":"a"}},
-                {"type":"text","text":"world"},
-                {"type":"tool_use","id":"tool-2","name":"Read","input":{"path":"b"}}
-            ]}}),
-            json!({"type":"user","message":{"content":[
-                {"type":"tool_result","tool_use_id":"tool-1","content":[{"type":"text","text":"file"}]},
-                {"type":"tool_result","tool_use_id":"tool-2","is_error":true,"content":"not found"}
-            ]}}),
-            json!({"type":"system","subtype":"api_retry","attempt":1,"error":"overloaded","retry_delay_ms":500}),
-            json!({"type":"result","is_error":false,"result":"success"}),
-        ];
-        for payload in &frames {
-            writer
-                .append_native_output(
-                    NativeAuditChannel::Stdout,
-                    "application/json",
-                    Uuid::nil(),
-                    &serde_json::to_vec(payload).unwrap(),
-                )
-                .unwrap();
+    fn current_provider_projection_preserves_native_usage_as_a_snapshot_only() {
+        for provider in DirectProvider::ALL {
+            let manifest = fixture_manifest(provider);
+            let frame = frame_at(
+                provider,
+                17,
+                json!({"type":"token_usage","input_tokens":123,"output_tokens":34}),
+            );
+            let event = provider.decode_native_frame(&frame).unwrap();
+            assert_eq!(event.typed.class(), ProviderEventClass::SnapshotOnly);
+            let projection = provider.project_provider_event(&event, &manifest).unwrap();
+            assert!(projection.durable_events.is_empty());
+            assert!(matches!(
+                projection.live_events.as_slice(),
+                [AgentLiveEvent {
+                    native_sequence: 17,
+                    payload: AgentLiveEventPayload::TokenUsageSnapshot {
+                        input_tokens: 123,
+                        output_tokens: 34,
+                        context_tokens: None,
+                        cumulative_usage: None,
+                        ..
+                    },
+                    ..
+                }]
+            ));
         }
-        let closed = writer.close().unwrap();
-        let bundle = crate::runtime::AuditBundle::read(
-            root.path()
-                .join(&closed.manifest_relative_path)
-                .parent()
-                .unwrap(),
-        )
-        .unwrap();
-        let mapper = provider.v3_mapper();
-        let replay = bundle.replay(&mapper).unwrap();
-        assert_eq!(replay.provider_events.len(), frames.len());
-        assert!(
-            replay
-                .provider_events
-                .iter()
-                .zip(&frames)
-                .all(|(event, raw)| event.payload_json.as_ref() == Some(raw))
-        );
-        assert_eq!(replay.agent_events.len(), 8);
-        assert_eq!(replay.state.status, AgentRunStatus::Succeeded);
-        assert_eq!(
-            replay.state.projection_status,
-            crate::runtime::ProjectionStatus::Current
-        );
-        assert!(
-            replay.state.last_error.is_none(),
-            "retry must not become a terminal error"
-        );
-        assert_eq!(
-            replay
-                .agent_events
-                .iter()
-                .map(|event| event.sequence)
-                .collect::<Vec<_>>(),
-            (1..=8).collect::<Vec<_>>()
-        );
-        assert_eq!(
-            replay
-                .agent_events
-                .iter()
-                .map(|event| event.event_id)
-                .collect::<std::collections::HashSet<_>>()
-                .len(),
-            8
-        );
-        assert!(
-            matches!(&replay.agent_events[1].payload, AgentEventPayload::Message { message, .. } if message.content == "hello world")
-        );
-        assert!(matches!(
-            &replay.agent_events[4].payload,
-            AgentEventPayload::ToolCall {
-                status: AgentRuntimeToolStatus::Succeeded,
-                ..
-            }
-        ));
-        assert!(matches!(
-            &replay.agent_events[5].payload,
-            AgentEventPayload::ToolCall {
-                status: AgentRuntimeToolStatus::Failed,
-                ..
-            }
-        ));
-        assert_eq!(
-            bundle.replay(&mapper).unwrap().agent_events,
-            replay.agent_events
-        );
-
-        let raw = &replay.provider_events[1];
-        let mut old_manifest = manifest;
-        old_manifest.mapper_version = provider.semantic_mapper().versions().mapper_version;
-        let old = provider.semantic_mapper().map(raw, &old_manifest).unwrap();
-        assert_eq!(old.len(), 1);
-        assert_eq!(old[0].sequence, raw.sequence);
-        assert!(
-            matches!(&old[0].payload, AgentEventPayload::Message { message, .. } if message.content.is_empty())
-        );
     }
 
     #[test]

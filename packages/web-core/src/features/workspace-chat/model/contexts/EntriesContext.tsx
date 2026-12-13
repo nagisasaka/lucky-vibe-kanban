@@ -1,7 +1,6 @@
 import { useContext, useState, useMemo, useCallback, ReactNode } from 'react';
 import { createHmrContext } from '@/shared/lib/hmrContext';
 import type { PatchTypeWithKey } from '@/shared/hooks/useConversationHistory/types';
-import type { TokenUsageInfo } from 'shared/types';
 import {
   AgentRunSessionProvider,
   useAgentRunSession,
@@ -35,20 +34,6 @@ const EntriesActionsContext =
   );
 
 // ---------------------------------------------------------------------------
-// Token-usage context — changes only when token stats update (much rarer)
-// ---------------------------------------------------------------------------
-
-interface TokenUsageContextType {
-  tokenUsageInfo: TokenUsageInfo | null;
-  setTokenUsageInfo: (info: TokenUsageInfo | null) => void;
-}
-
-const TokenUsageContext = createHmrContext<TokenUsageContextType | null>(
-  'TokenUsageContext',
-  null
-);
-
-// ---------------------------------------------------------------------------
 // Provider — nested contexts, single component
 // ---------------------------------------------------------------------------
 
@@ -62,20 +47,12 @@ export const EntriesProvider = ({
   sessionId,
 }: EntriesProviderProps) => {
   const [entries, setEntriesState] = useState<PatchTypeWithKey[]>([]);
-  const [tokenUsageInfo, setTokenUsageInfoState] =
-    useState<TokenUsageInfo | null>(null);
-
   const setEntries = useCallback((newEntries: PatchTypeWithKey[]) => {
     setEntriesState(newEntries);
   }, []);
 
-  const setTokenUsageInfo = useCallback((info: TokenUsageInfo | null) => {
-    setTokenUsageInfoState(info);
-  }, []);
-
   const reset = useCallback(() => {
     setEntriesState([]);
-    setTokenUsageInfoState(null);
   }, []);
 
   const entriesValue = useMemo(
@@ -88,18 +65,11 @@ export const EntriesProvider = ({
     [setEntries, reset]
   );
 
-  const tokenUsageValue = useMemo(
-    () => ({ tokenUsageInfo, setTokenUsageInfo }),
-    [tokenUsageInfo, setTokenUsageInfo]
-  );
-
   return (
     <AgentRunSessionProvider sessionId={sessionId}>
       <EntriesActionsContext.Provider value={entriesActionsValue}>
         <EntriesContext.Provider value={entriesValue}>
-          <TokenUsageContext.Provider value={tokenUsageValue}>
-            {children}
-          </TokenUsageContext.Provider>
+          {children}
         </EntriesContext.Provider>
       </EntriesActionsContext.Provider>
     </AgentRunSessionProvider>
@@ -124,35 +94,6 @@ export const useEntriesActions = (): EntriesActionsContextType => {
     throw new Error('useEntriesActions must be used within an EntriesProvider');
   }
   return context;
-};
-
-/**
- * Read token-usage info without subscribing to entries changes.
- * This context only updates when the token stats themselves change,
- * not on every streaming entry update.
- */
-export const useTokenUsage = (): TokenUsageInfo | null => {
-  const context = useContext(TokenUsageContext);
-  if (!context) {
-    throw new Error('useTokenUsage must be used within an EntriesProvider');
-  }
-  return context.tokenUsageInfo;
-};
-
-/**
- * Get the setTokenUsageInfo setter without subscribing to entries.
- * Used by useConversationHistory to push token stats into context.
- */
-export const useSetTokenUsageInfo = (): ((
-  info: TokenUsageInfo | null
-) => void) => {
-  const context = useContext(TokenUsageContext);
-  if (!context) {
-    throw new Error(
-      'useSetTokenUsageInfo must be used within an EntriesProvider'
-    );
-  }
-  return context.setTokenUsageInfo;
 };
 
 /** Session-scoped canonical AgentRun projection for chat consumers. */

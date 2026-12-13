@@ -22,11 +22,11 @@ describe('saved Goal resume', () => {
     );
     expect(config.execution_mode).toBe(ExecutionMode.code);
   });
-  it('does not retain legacy plan-only permissions', () => {
+  it('leaves unsupported permissions for server validation without coercion', () => {
     expect(
       resumeGoalRequest({ ...config, permission_policy: PermissionPolicy.PLAN })
         .executorConfig.permission_policy
-    ).toBe(PermissionPolicy.SUPERVISED);
+    ).toBe(PermissionPolicy.PLAN);
   });
   it('rejects other providers', () => {
     expect(() =>

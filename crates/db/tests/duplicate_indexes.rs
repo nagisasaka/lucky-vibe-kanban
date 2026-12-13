@@ -118,6 +118,7 @@ async fn upgrade_preserves_keys_queries_and_writes() {
         assert_eq!(flags, (0, 0));
     }
     sqlx::raw_sql(FIXTURE).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(X'13',X'10',X'14','initial','{}')").execute(&pool).await.unwrap();
     let queries = [
         "SELECT hex(id) FROM agent_provider_sessions WHERE session_id=X'03'",
         "SELECT hex(id) FROM agent_turns WHERE agent_run_id=X'10'",
@@ -182,6 +183,7 @@ async fn upgrade_preserves_keys_queries_and_writes() {
         .await
         .unwrap();
     sqlx::raw_sql(FIXTURE).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent) VALUES(X'13',X'10',X'14','initial')").execute(&pool).await.unwrap();
     assert_retained(&pool).await;
 }
 
@@ -196,13 +198,12 @@ INSERT INTO execution_processes(id,session_id,run_reason) VALUES(X'08',X'03','se
 INSERT INTO workspace_repos(id,workspace_id,repo_id,target_branch) VALUES(X'09',X'02',X'07','main');
 INSERT INTO execution_process_repo_states(id,execution_process_id,repo_id) VALUES(X'0C',X'08',X'07');
 INSERT INTO agent_provider_sessions(id,session_id,schema_version,provider_id,runtime_profile_id,provider_session_id,session_reference,observed_at) VALUES(X'0D',X'03',1,'codex','CODEX','fixture','{}','2026-11-26');
-INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(X'10',X'03',X'02',X'11','fixture',X'12',1,1,'CODEX','codex','shared_workspace','/fixture','succeeded','{}');
-INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(X'13',X'10',X'14','initial','fixture');
+INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(X'10',X'03',X'02',X'11','fixture',X'12',1,1,'CODEX','codex','shared_workspace','/fixture','succeeded','{"input":{}}');
 "#;
 
 const DUPLICATES: [&str; 4] = [
     "INSERT INTO agent_provider_sessions(id,session_id,schema_version,provider_id,runtime_profile_id,provider_session_id,session_reference,observed_at) VALUES(X'EE',X'03',1,'claude','CLAUDE','different','{}','2026-11-26')",
-    "INSERT INTO agent_turns(id,agent_run_id,request_id,turn_number,intent,input_message) VALUES(X'EE',X'10',X'EF',2,'follow_up','fixture')",
+    "INSERT INTO agent_turns(id,agent_run_id,request_id,turn_number,intent) VALUES(X'EE',X'10',X'EF',2,'follow_up')",
     "INSERT INTO execution_process_repo_states(id,execution_process_id,repo_id) VALUES(X'EE',X'08',X'07')",
     "INSERT INTO workspace_repos(id,workspace_id,repo_id,target_branch) VALUES(X'EE',X'02',X'07','other')",
 ];

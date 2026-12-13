@@ -50,28 +50,3 @@ export function collectAsyncAgentQuestions(
   }
   return [...questions.values()];
 }
-
-export function formatAsyncQuestionAnswer(
-  question: AsyncAgentQuestion,
-  answer: string
-) {
-  return `Question: ${question.title}\nAnswer: ${answer.trim()}`;
-}
-
-export async function deliverAsyncQuestionAnswer(
-  question: AsyncAgentQuestion,
-  answer: string,
-  delivery: {
-    activeRunId: string | null;
-    steer: (runId: string, content: string) => Promise<unknown>;
-    followUp: (content: string) => Promise<unknown>;
-  }
-): Promise<boolean> {
-  const content = formatAsyncQuestionAnswer(question, answer);
-  if (delivery.activeRunId) {
-    // Never fall back after a failed request: delivery may already have happened.
-    await delivery.steer(delivery.activeRunId, content);
-    return true;
-  }
-  return Boolean(await delivery.followUp(content));
-}

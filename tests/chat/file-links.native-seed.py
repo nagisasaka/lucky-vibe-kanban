@@ -39,7 +39,7 @@ insert('agent_runs', id=run, session_id=session, workspace_id=workspace_id, requ
        idempotency_key=str(request), correlation_id=correlation, schema_version=1, payload_version=1,
        runtime_profile_id='codex:default', provider_id='codex', workspace_mode='shared_workspace',
        workspace_path=root, status='succeeded', request_envelope=envelope)
-insert('agent_turns', id=turn, agent_run_id=run, request_id=request, intent='initial', input_message=input_message)
+insert('agent_turns', id=turn, agent_run_id=run, request_id=request, intent='initial')
 capabilities = dict(schema_version=1, runtime_profile_id='codex:default', provider_id='codex',
                     adapter_version='1', resolved_at=now, capabilities=[])
 attempt_request = dict(identity, request_id=str(attempt), idempotency_key=str(attempt),

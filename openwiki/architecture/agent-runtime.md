@@ -23,8 +23,6 @@ sources:
     resource: repo://crates/executors/src/executors/codex.rs
   - id: openwiki-source-c88a7c6fabdac15166554032
     resource: repo://crates/executors/src/executors/codex/client.rs
-  - id: openwiki-source-e3b2d66c90a12803d4210826
-    resource: repo://crates/executors/src/executors/codex/normalize_logs.rs
   - id: openwiki-source-1a19abe716ab0ea22c6fccd3
     resource: repo://crates/executors/src/instruction_delivery.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
@@ -56,9 +54,9 @@ Agent Runtime は [Session 内の Agent Run](../concepts/session-and-agent-run.m
 
 `LocalAgentRunPort` は Workspace を検証し、Run と Attempt の予約を永続化する。Setup 待ちでは予約と起動が分かれる。Starting の保存が失敗した場合、provider を先に起動せず耐久状態を再照合する。既存 host の予約が見つかった場合は起動応答の喪失もあり得るため、その host の観測へ戻る。[起動](../../crates/local-deployment/src/agent_run_port.rs)
 
-`agent-process-host` は一つの provider process と Native Audit を所有する独立ホストである。アプリは認証付き loopback に再接続し、保存済み cursor 以降を取り込む。サーバーとの接続断だけでは provider の終了を証明できない。[process host](../../crates/local-deployment/src/process_host.rs)
+`agent-process-host` は一つの provider process と Native Audit を所有する独立ホストである。サーバーは起動予約と同時に Protocol 2 を記録し、Ready で版と所有者を照合する。認証付き loopback で Projected 形式の観測を購読し、再接続時や取消時には Attach で保存済み cursor 以降を取り込む。サーバーとの接続断だけでは provider の終了を証明できない。[process host](../../crates/local-deployment/src/process_host.rs)
 
-未起動を確認した予約の `not_started` と、実プロセスの `exited` は別である。terminal 投影時、host identity、PID、cursor、監査などが存在しない予約だけが同じ transaction で `not_started` になる。PID が空という条件だけでは不十分であり、古い terminal 予約を migration が自動修復するわけでもない。[予約制約と trigger](../../crates/db/migrations/20261027010000_unstarted_reservation_terminal.sql)
+未起動を確認した予約の `not_started` と、実プロセスの `exited` は別である。terminal 投影時、host identity、PID、cursor、監査などが存在しない予約だけが同じ transaction で `not_started` になる。PID が空という条件だけでは不十分であり、古い terminal 予約を migration が自動修復するわけでもない。[予約制約と trigger](../../crates/db/migrations/20261212000000_converge_agent_runtime.sql)
 
 ## 監査と表示の経路
 
@@ -69,6 +67,10 @@ Agent Runtime は [Session 内の Agent Run](../concepts/session-and-agent-run.m
 | Canonical | SQLite の event と状態投影。製品が状態や完了を判断するための永続記録 |
 | Live | 一時的な表示差分。再接続時に全差分が再送される保証はない |
 | Snapshot | usage などの最新値。通知回数をそのまま累積しない |
+
+Run の入力は request の input、attempt の使用量は snapshot の event_json に保存する。UI は最新 attempt の snapshot を native_sequence 順で扱い、canonical cursor を進めない。観測がなければ前の attempt の値を引き継がない。累積使用量と圧縮で減る context 占有量は別に表示する。
+
+非同期質問は attempt ID、message ID、質問の位置から作る質問 ID で識別する。Session、Board、Push、MCP は同じ判定で未回答を抽出する。同名質問への回答は独立し、配送失敗や未確定の受領記録だけで回答済みにはしない。[回答の照合](../../crates/server/src/routes/sessions/pending_async_questions.sql)
 
 Host journal は checksum、attempt と host の identity、連番を検証する。保存済みの cursor のみを公開し、配信と一時表示に上限を設ける。journal の offset 索引は実行に伴って増えるので、全メモリが一定という保証ではない。[journal](../../crates/local-deployment/src/process_host/journal.rs)
 
@@ -86,7 +88,7 @@ Run の開始・終端などの配送対象は、正本の投影が確定して�
 
 ## 失敗、取消、終端
 
-一時的な DB 競合と、決定的な投影失敗は別に扱う。後者は失敗観測、`projection_degraded`、cursor を原子的に記録し、後続の観測を取り込める。劣化を自動修復の成功と扱わない。限定された startup collision の明示 Retry は、終了済み process と完全な journal・監査などの証拠を確認してから再構築する。[失敗台帳](../../crates/db/src/models/agent_runtime.rs)・[回復](../../crates/local-deployment/src/agent_run_port.rs)
+一時的な DB 競合と、決定的な投影失敗は別に扱う。後者は失敗観測、`projection_degraded`、cursor を原子的に記録し、後続の観測を取り込める。劣化を自動修復の成功と扱わない。Retry の起動入力には attempt ごとに異なる決定的な event ID を使う。投影が劣化した Run は取消以外の制御を拒否し、失敗証拠を保持する。[失敗台帳](../../crates/db/src/models/agent_runtime.rs)・[回復](../../crates/local-deployment/src/agent_run_port.rs)
 
 初回 launch の入力は起動前に監査へ記録する。一方、活動中の制御は provider に送った後で送信 bytes を監査へ追加する。したがって、監査失敗やフレーム不在は「未送信」や「副作用なし」の証拠にならない。再試行前に実行と作業木の状態を確認する。[制御送信](../../crates/local-deployment/src/process_host.rs)
 
@@ -112,13 +114,19 @@ Codex client は親スレッドと実行中のターンの ID が一致する `t
 
 Codex の指示縮約は CLI の版ではなく、同じ native thread と受付 receipt、契約の一致に基づく。版は initialize の user agent から観測するが機能制限には使わない。[Codex client](../../crates/executors/src/executors/codex/client.rs)
 
-既知の重要通知のデコード失敗はメソッド名を警告し、生ペイロードを新たにログへ出さない。未知または不正な server request はエラーを返す。[通知正規化](../../crates/executors/src/executors/codex/normalize_logs.rs)・[終了と要求](../../crates/executors/src/executors/codex/client.rs)
+既知の重要通知のデコード失敗はメソッド名を警告し、生ペイロードを新たにログへ出さない。未知または不正な server request はエラーを返す。[終了と要求](../../crates/executors/src/executors/codex/client.rs)
 
-Codex と Claude の mapper は native frame を canonical event に変換し、過去の mapper version を replay のために区別する。質問、承認、usage、最終メッセージを一つの会話本文へ潰さない。Provider 固有の設定と利用可能性は[provider の設定](../integrations/agent-providers.md)を参照する。[adapter](../../crates/executors/src/executors/provider_adapter.rs)
+Codex と Claude の mapper は現行の投影規則で native frame を処理する。過去の監査は当時の mapper 識別子と原本を維持し、履歴には保存された canonical event を使う。過去の規則は Git 履歴で確認できる。質問、承認、usage、最終メッセージを一つの会話本文へ潰さない。Provider 固有の設定と利用可能性は[provider の設定](../integrations/agent-providers.md)を参照する。[adapter](../../crates/executors/src/executors/provider_adapter.rs)
 
 Codex と Claude Code は今回の実効モードを開始・再開時に宣言する。以前の別モードに属する LVK の一時指示は失効し、同じモードの現行指示と有効な人間の仕様・権限は継続する。Codex の固定指示の配信判定には実効モードとモード方針が含まれる。モードや方針が変わると全文を再配信でき、同一モードの有効な方針は縮約時も維持される。[指示の構成](../../crates/executors/src/instruction_delivery.rs)・[再開時の配信](../../crates/executors/src/env.rs)
 
 Codex の GOAL 方針は、[Goal の実行構成](../concepts/agent-run.md#goal-の実行構成)を定める LVK の developer 指示である。実効モードが GOAL のときに共通のモード指示経路で配送され、Objective は別に渡る。同じ thread で CODE に移ると、モード宣言によって以前の GOAL 方針は失効する。GOAL に戻ると方針を再配信し、契約が一致する GOAL の継続では短い宣言で現行方針の適用を確認できる。[指示の構成](../../crates/executors/src/instruction_delivery.rs)・[Codex の配送設定](../../crates/executors/src/executors/codex.rs)
+
+## 既存環境の更新
+
+更新前に新規起動を止め、旧 Host、未回収の journal、未確定配送、旧設定と保全対象のバックアップを確認する。旧 Codex の plan が有効な設定や PLAN permission があれば、従来の実効 mode と権限が確定できる場合だけ現行の execution_mode と独立した権限へ移す。既存 Run の不明な実効 mode は補完しない。
+
+[移行処理](../../crates/db/migrations/20261212000000_converge_agent_runtime.sql) は重複値が一致しない場合や旧形式への依存を検出した場合に更新を中止する。旧 canonical usage、特定不能な回答や起動失敗を推測で補正しない。隔離複製で SQLx の起動・再起動、外部キー、Board の rowid、監査原本と journal の検証を済ませる。サーバーと Host は同時に更新し、切り戻す際は整合した DB、監査、journal、設定と対応バイナリをまとめて復元する。
 
 ## 検証の入口
 

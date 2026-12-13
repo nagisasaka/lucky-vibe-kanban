@@ -13,9 +13,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Type;
 use strum_macros::{Display, EnumDiscriminants, EnumString, VariantNames};
 use thiserror::Error;
-use tokio::task::JoinHandle;
 use ts_rs::TS;
-use workspace_utils::msg_store::MsgStore;
 
 #[cfg(feature = "qa-mode")]
 use crate::executors::qa_mock::QaMockExecutor;
@@ -259,14 +257,6 @@ pub trait StandardCodingAgentExecutor {
             }
             None => self.spawn(current_dir, prompt, env).await,
         }
-    }
-
-    fn normalize_logs(
-        &self,
-        _raw_logs_event_store: Arc<MsgStore>,
-        _worktree_path: &Path,
-    ) -> Vec<JoinHandle<()>> {
-        vec![]
     }
 
     // MCP configuration methods

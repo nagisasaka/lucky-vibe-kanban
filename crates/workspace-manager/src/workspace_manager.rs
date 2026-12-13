@@ -833,8 +833,8 @@ mod tests {
         sqlx::query(
             r#"
             INSERT INTO agent_turns (
-                id, agent_run_id, request_id, turn_number, intent, input_message
-            ) VALUES (?, ?, ?, 1, 'initial', '{}')
+                id, agent_run_id, request_id, turn_number, intent
+            ) VALUES (?, ?, ?, 1, 'initial')
             "#,
         )
         .bind(turn_id)

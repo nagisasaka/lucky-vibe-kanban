@@ -648,25 +648,6 @@ mod tests {
         let at = "2026-12-12T13:38:43.205979Z";
         let run = target.agent_run_id;
         let session = target.session_id;
-        let legacy_id = Uuid::new_v4();
-        let legacy = json!({
-            "schema_version":1,"payload_version":1,"event_id":legacy_id,"session_id":session,
-            "agent_run_id":run,"turn_id":turn,"run_attempt_id":attempt,"run_attempt_number":1,
-            "sequence":4,"correlation_id":legacy_id,"timestamp":"2026-12-12T13:38:45Z",
-            "native_refs":[{"stream_id":Uuid::new_v4(),"sequence":466}],
-            "payload":{"type":"token_usage","data":{"input_tokens":10,"output_tokens":2,
-                "context_tokens":0,"model_context_window":null}}
-        });
-        sqlx::query("INSERT INTO agent_events(event_id,session_id,agent_run_id,turn_id,run_attempt_id,
-            run_attempt_number,sequence,correlation_id,schema_version,payload_version,event_envelope)
-            VALUES(?,?,?,?,?,1,4,?,1,1,?)")
-            .bind(legacy_id).bind(session).bind(run).bind(turn).bind(attempt).bind(legacy_id)
-            .bind(legacy.to_string()).execute(&remote.pool).await.unwrap();
-        assert_eq!(
-            read_run().await.unwrap()["token_usage_observation"],
-            Value::Null
-        );
-
         let snapshot = json!({
             "schema_version":1,"event_id":Uuid::new_v4(),"session_id":session,"agent_run_id":run,
             "turn_id":turn,"run_attempt_id":attempt,"run_attempt_number":1,"native_sequence":464,
@@ -679,8 +660,8 @@ mod tests {
         });
         sqlx::query(
             "INSERT INTO agent_run_usage_snapshots(run_attempt_id,agent_run_id,session_id,
-            run_attempt_number,native_sequence,input_tokens,output_tokens,event_json,updated_at)
-            VALUES(?,?,?,1,464,13388616,49323,?,?)",
+            run_attempt_number,native_sequence,event_json,updated_at)
+            VALUES(?,?,?,1,464,?,?)",
         )
         .bind(attempt)
         .bind(run)

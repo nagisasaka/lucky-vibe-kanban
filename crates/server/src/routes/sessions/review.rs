@@ -67,13 +67,13 @@ pub(crate) async fn launch_review(
         )));
     }
 
+    let provider = super::agent_run::direct_provider(&payload.executor_config)?;
     let container_ref = deployment
         .container()
         .ensure_container_exists(&workspace)
         .await?;
 
     super::agent_run::validate_session_executor(pool, &session, &payload.executor_config).await?;
-    let provider = super::agent_run::direct_provider(&payload.executor_config)?;
     let runtime_profile_id = payload.executor_config.profile_id().cache_key();
     let provider_session =
         super::agent_run::latest_provider_session(pool, session.id, provider, &runtime_profile_id)
