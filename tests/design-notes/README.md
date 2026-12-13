@@ -69,7 +69,8 @@ Markdownの危険リンク、1440/390/320px、再読込を実APIとDOMで照合�
 関連TODO: `7e3f9f96-f5c3-414d-abc0-c36598391738`
 
 - [ ] 設計メモMCPが実装・公開され、実際に利用可能であることを確認した後、
-  `plugins/lvk/skills/lvk-work/SKILL.md` に短い利用原則を反映する。
+  利用原則を確認する。LOCAL-672/683で記録時の判断知識は
+  `write_design_note` のPre-call Instructionsに集約する。
   自発的追記、本文非上書き、出典・発言者と記録者の区別、確定/提案/未決の区別、
   重複回避、初版/履歴参照を扱う。現時点ではSkillを変更しない。
 

@@ -19,13 +19,17 @@ def configure(base_url: str, output: Path) -> Path:
     output.mkdir(parents=True, exist_ok=False)
     source = Path(__file__).resolve().parents[2] / "plugins" / "lvk"
     plugin = output / "plugins" / "lvk"
-    shutil.copytree(source, plugin)
+    skill = Path("skills/lvk-orchestration")
+    for name in ("plugin.json", "mcp.json", skill / "SKILL.md", skill / "agents/openai.yaml"):
+        target = plugin / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / name, target)
     path = plugin / "mcp.json"
     config = json.loads(path.read_text())
     server = config["mcpServers"]["lvk"]
     server["url"] = base_url + "/mcp"
     path.write_text(json.dumps(config, indent=2) + "\n")
-    dependency = plugin / "skills/lvk-work/agents/openai.yaml"
+    dependency = plugin / skill / "agents/openai.yaml"
     # JSON strings are valid quoted YAML scalars; no manual escaping or shell use.
     text = dependency.read_text().replace('"https://lvk.example.invalid/mcp"', json.dumps(base_url + "/mcp"))
     dependency.write_text(text)

@@ -147,6 +147,12 @@ pub(super) async fn fixture() -> (Remote, Auth, tokio::task::JoinHandle<()>) {
     .execute(&pool)
     .await
     .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../db/migrations/20261213000000_interaction_settings.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
     for id in 1..=106 {
         sqlx::query("INSERT INTO projects VALUES(?,?,?,?)")
             .bind(Uuid::from_u128(id))
@@ -2107,6 +2113,33 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
                 && publishes("get_run_result"),
             "{face}"
         );
+        for private in [
+            "get_auto_merge_context",
+            "prepare_wiki",
+            "publish_auto_merge",
+        ] {
+            assert!(!publishes(private), "{face}: {private}");
+        }
+        for tool in tools {
+            let name = tool["name"].as_str().unwrap();
+            let description = tool["description"].as_str().unwrap();
+            let pre = interaction_settings::standard(
+                name,
+                interaction_settings::InteractionTiming::Before,
+            );
+            assert_eq!(
+                description.contains("\r\n\r\nPre-call Instructions\r\n"),
+                !pre.is_empty(),
+                "{face}: {name}"
+            );
+            if !pre.is_empty() {
+                assert!(!description.contains("\n\n"), "{face}: {name}");
+                assert!(
+                    description.replace("\r\n", "\n").ends_with(pre),
+                    "{face}: {name}"
+                );
+            }
+        }
         assert_eq!(publishes("run_process"), has_host);
         for (tool, expected) in [
             ("query_filesystem", has_host),
@@ -2183,6 +2216,12 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
                     .unwrap()
             };
             let read = call("get_issue", json!({"issue_id":"FIX-1"})).await;
+            assert!(
+                read["result"]["content"][1]["text"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("Post-call Instructions\n")
+            );
             let observed = &read["result"]["structuredContent"];
             let status_input = json!({
                 "project_id":"FIX","issue_id":"FIX-1","request_id":Uuid::new_v4(),
@@ -2192,6 +2231,18 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             assert_eq!(
                 moved["result"]["structuredContent"]["status"], "succeeded",
                 "{face}: {moved}"
+            );
+            assert!(
+                moved["result"]["content"][1]["text"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("Post-call Instructions\n")
+            );
+            assert_eq!(
+                serde_json::from_value::<CallToolResult>(moved["result"].clone())
+                    .unwrap()
+                    .is_error,
+                Some(false)
             );
             let version_id = &observed["current_version_id"];
             let detail = call("get_issue_version", json!({"version_id":version_id})).await;
@@ -2358,10 +2409,21 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             .json()
             .await
             .unwrap();
+    // The deletion Post belongs to confirm_issue_delete, not the durable
+    // receipt returned by get_operation. Check every original field.
+    let stored = &observed["result"]["structuredContent"];
     assert_eq!(
-        &observed["result"]["structuredContent"], receipt,
-        "{observed}"
+        stored,
+        &serde_json::from_str::<Value>(first["result"]["content"][0]["text"].as_str().unwrap(),)
+            .unwrap()
     );
+    let mut expected = stored.clone();
+    assert!(expected.get("post_call_instructions").is_none());
+    expected["post_call_instructions"] = json!(interaction_settings::standard(
+        "confirm_issue_delete",
+        interaction_settings::InteractionTiming::After,
+    ));
+    assert_eq!(&expected, receipt, "{observed}");
     let request = |token: &str, tool: &str| request_with_args(token, tool, json!({"limit":2}));
     assert_eq!(
         request("invalid", "list_projects")
@@ -2724,6 +2786,7 @@ async fn run_events_remote_cursor_resumes_through_stdio_relay() -> anyhow::Resul
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let base = format!("http://{}", listener.local_addr()?);
     Arc::make_mut(&mut remote.config).public_base_url = base.clone();
+    let settings_pool = remote.pool.clone();
     let app = transport_at(remote.clone(), "/mcp")
         .merge(
             transport_at(remote, "/mcp/stdio").layer(axum::Extension(native_issue::Native(None))),
@@ -2806,6 +2869,15 @@ async fn run_events_remote_cursor_resumes_through_stdio_relay() -> anyhow::Resul
             assert_ne!(reply["result"]["isError"], true);
             let page = &reply["result"]["structuredContent"];
             assert_eq!(page["status"], "failed");
+            let post = reply["result"]["content"][1]["text"].as_str().unwrap();
+            assert_eq!(
+                page["post_call_instructions"],
+                post.strip_prefix("Post-call Instructions\n").unwrap()
+            );
+            assert_eq!(
+                post.len(),
+                "Post-call Instructions\n".len() + if name == "get_run" { 287 } else { 7541 }
+            );
             if name == "get_run" {
                 assert!(page.get("content").is_none());
                 assert!(page.get("token_usage_observation").is_some());
@@ -2817,6 +2889,43 @@ async fn run_events_remote_cursor_resumes_through_stdio_relay() -> anyhow::Resul
                 );
             }
         }
+    }
+    // No reconnect or tools/list between the settings write and the next call.
+    sqlx::query("INSERT INTO interaction_settings VALUES(1,1,?)")
+        .bind(json!({"get_run_result":{"before":"New Pre","after":"New Post"}}).to_string())
+        .execute(&settings_pool)
+        .await?;
+    let request = read("get_run_result", json!({"run_id":run,"offset":0}));
+    for reply in [
+        remote_request(request.clone()).await?,
+        exchange(request, &mut input, &mut output).await?,
+    ] {
+        assert_eq!(
+            reply["result"]["structuredContent"]["post_call_instructions"],
+            "New Post"
+        );
+        assert_eq!(
+            reply["result"]["content"][1]["text"],
+            "Post-call Instructions\nNew Post"
+        );
+    }
+    let list = json!({"jsonrpc":"2.0","id":5,"method":"tools/list"});
+    for reply in [
+        remote_request(list.clone()).await?,
+        exchange(list, &mut input, &mut output).await?,
+    ] {
+        let tool = reply["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "get_run_result")
+            .unwrap();
+        assert!(
+            tool["description"]
+                .as_str()
+                .unwrap()
+                .ends_with("Pre-call Instructions\r\nNew Pre")
+        );
     }
     let has_repository_query = |reply: &Value| {
         reply["result"]["tools"]

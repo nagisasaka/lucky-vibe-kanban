@@ -1,7 +1,7 @@
 interface:
   display_name: "LVK work"
   short_description: "Plan, start and inspect work on your LVK server"
-  default_prompt: "Use $lvk-work to show my Project's current work and unanswered questions."
+  default_prompt: "Use $lvk-orchestration to show my Project's current work and unanswered questions."
 dependencies:
   tools:
     - type: "mcp"

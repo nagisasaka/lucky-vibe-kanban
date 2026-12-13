@@ -1,0 +1,375 @@
+# Standard Pre-call (before) and Post-call (after) Instructions by MCP function.
+get_issue:
+  after: |-
+    Compare the retrieved specification with the user's current intent and consider whether any unresolved matters or changed requirements exist. Reading the specification is not in itself a reason to start execution.
+
+create_issue:
+  before: |-
+    Make the following judgments before creating an Issue.
+
+    - Issue creation: Search existing Issues and consider whether creating an independent Issue is worthwhile instead of updating an existing one. When changing a previously finalized specification, search for the Issue that originally defined it, including Done and archived Issues. If the work is a continuation of the same purpose and specification, consider updating and continuing the existing Issue rather than creating a new one. When changing a finalized specification that has already been implemented and integrated, generally create a new version using `create_issue_version` and reflect the changes in that version. If the Issue is archived, unarchive it. Create a new Issue for work with an independent purpose or specification. If the user explicitly requests a new Issue, prioritize creating one, but inform the user of relevant past Issues in case they have forgotten them.
+    - Status: Decide whether TODO or Ready is appropriate based on the state of agreement with the user and the maturity of the specification.
+    - Related Issues: Search for related candidates only among unarchived Issues in TODO or Ready. Within this set, prioritize recall over precision as far as a reasonable relationship can be explained. Specify related Issues in `related_issue_ids`.
+
+      However, when the user explicitly specifies an Issue or there is another clear reason, such as creating a new Issue to change a specification finalized in a past Issue, it may be registered as Related regardless of its status or archived state.
+
+      When changing a past finalized specification, generally continue the original Issue. If the user explicitly instructs otherwise or there is a reasonable basis for creating a new Issue, create a new Issue and record its relationship to the original.
+    - Body quality: Ensure that the responsible agent can understand the user's purpose, design intent, and decision rationale, as well as the specification and acceptance criteria. Distinguish unresolved matters from agreed matters. Avoid including the LVK hostname. Avoid absolute paths wherever possible, using paths relative to the Workspace instead. The user also reads the Issue body, so consider Mermaid diagrams, tables, and Markdown alerts or callouts when they improve the explanation.
+    - Body purity: Do not mix one-time instructions to the agent, such as "Do not implement until instructed separately," into the specification body. Such expired instructions become noise in future executions.
+  after: |-
+    After creating an Issue, consider the next action according to its status and the state of discussion.
+
+    - TODO: Consider whether to simply record the Issue without executing anything or use REVIEW if a deep investigation of the existing implementation is needed.
+
+    #### When an Issue Is Set to Ready
+
+    - **Choosing an execution strategy**: Consider whether to leave the Issue as it is without executing anything or devise an execution strategy. Options include developing an implementation plan through PLAN and starting implementation through CODE or GOAL. Choose an appropriate strategy based on the specification, knowledge of the existing implementation, and the difficulty and scale of the work. If the specification is clear and planning does not need to be a separate stage, proceeding directly to CODE is also acceptable.
+
+    - **Executing PLAN**: When executing PLAN, instruct the agent to include a list of affected files and an estimate of the expected number of changed lines in the implementation plan, to inform subsequent decisions about execution strategy.
+
+    - **Choosing CODE or GOAL and ensuring quality**: Consider the choice between CODE and GOAL based on the specification and implementation plan. When proceeding to GOAL, consider the completion conditions of the goal instruction and the scope of quality assurance, including whether GOAL should incorporate an independent review in a separate Session and an autonomous correction loop based on its findings. Proceeding to GOAL without PLAN is not recommended.
+
+    - **Autonomous delegation and parallel execution**: When proceeding to CODE or GOAL, consider the estimated scale of changes, dependencies between implementation areas, and the benefits of parallelism relative to the total costs of delegation, integration, and verification. Consider making use of autonomous work delegation and parallel execution by the Workspace agent. Direct implementation, native subagents, creating child Issues and delegating to separate Workspaces, and combinations of these are equally valid options. Encourage the agent to choose its own execution structure as needed, leaving specific delegation methods and parallel execution arrangements to the Workspace agent itself. Respect the user's explicit constraints and available execution settings. Even when delegating work, the responsible agent remains accountable for consolidating results and verifying the whole.
+
+    - **Deciding whether to start execution**: When proposing execution, consult the user and explain the reasons. If the user has already given clear execution instructions, follow that intent without asking again.
+
+update_issue:
+  before: |-
+    - Reflect new discussions and agreements with the user, keeping the entire body consistent as the currently valid specification. Do not append new specifications while leaving obsolete specifications in place.
+    - When changing the specification of an existing Issue, consider whether to update the current version or create a new one. In particular, when changing a finalized specification that has already been implemented and integrated, generally create a new version using `create_issue_version` and reflect the changes in that version. Preserve the correspondence between past specifications and their reviews, acceptance evaluations, and implementation histories.
+    - Consider whether acceptance criteria and related Issues also need to be reconsidered when the specification changes.
+    - Consider changing the status if the maturity of the specification has changed.
+    - The user also reads the Issue body, so consider Mermaid diagrams, tables, and Markdown alerts or callouts when they improve the explanation.
+  after: |-
+    #### When the Specification Has Changed
+
+    - **Impact on existing work**: Consider the impact of specification changes on existing implementation plans, Workspaces, and active Runs. For specification changes that affect active Runs, consider whether the responsible agent needs additional instructions or needs to reread the current specification.
+    - **Rediscovering related Issues**: Search again for related Issues based on the changed specification and consider adding new related Issues or revisiting existing relationships. As a rule, limit the search to unarchived Issues in TODO or Ready. Exceptions are appropriate when the user explicitly specifies an Issue or there is another clear reason, such as a relationship to a past finalized specification.
+
+    #### When an Issue Is Set to Ready
+
+    - **Choosing an execution strategy**: Consider whether to leave the Issue as it is without executing anything or devise an execution strategy. Options include developing an implementation plan through PLAN and starting implementation through CODE or GOAL. Choose an appropriate strategy based on the specification, knowledge of the existing implementation, and the difficulty and scale of the work. If the specification is clear and planning does not need to be a separate stage, proceeding directly to CODE is also acceptable.
+
+    - **Executing PLAN**: When executing PLAN, instruct the agent to include a list of affected files and an estimate of the expected number of changed lines in the implementation plan, to inform subsequent decisions about execution strategy.
+
+    - **Choosing CODE or GOAL and ensuring quality**: Consider the choice between CODE and GOAL based on the specification and implementation plan. When proceeding to GOAL, consider the completion conditions of the goal instruction and the scope of quality assurance, including whether GOAL should incorporate an independent review in a separate Session and an autonomous correction loop based on its findings. Proceeding to GOAL without PLAN is not recommended.
+
+    - **Autonomous delegation and parallel execution**: When proceeding to CODE or GOAL, consider the estimated scale of changes, dependencies between implementation areas, and the benefits of parallelism relative to the total costs of delegation, integration, and verification. Consider making use of autonomous work delegation and parallel execution by the Workspace agent. Direct implementation, native subagents, creating child Issues and delegating to separate Workspaces, and combinations of these are equally valid options. Encourage the agent to choose its own execution structure as needed, leaving specific delegation methods and parallel execution arrangements to the Workspace agent itself. Respect the user's explicit constraints and available execution settings. Even when delegating work, the responsible agent remains accountable for consolidating results and verifying the whole.
+
+    - **Deciding whether to start execution**: When proposing execution, consult the user and explain the reasons. If the user has already given clear execution instructions, follow that intent without asking again.
+
+set_issue_status:
+  after: |-
+    #### When an Issue Is Set to Ready
+
+    - **Choosing an execution strategy**: Consider whether to leave the Issue as it is without executing anything or devise an execution strategy. Options include developing an implementation plan through PLAN and starting implementation through CODE or GOAL. Choose an appropriate strategy based on the specification, knowledge of the existing implementation, and the difficulty and scale of the work. If the specification is clear and planning does not need to be a separate stage, proceeding directly to CODE is also acceptable.
+
+    - **Executing PLAN**: When executing PLAN, instruct the agent to include a list of affected files and an estimate of the expected number of changed lines in the implementation plan, to inform subsequent decisions about execution strategy.
+
+    - **Choosing CODE or GOAL and ensuring quality**: Consider the choice between CODE and GOAL based on the specification and implementation plan. When proceeding to GOAL, consider the completion conditions of the goal instruction and the scope of quality assurance, including whether GOAL should incorporate an independent review in a separate Session and an autonomous correction loop based on its findings. Proceeding to GOAL without PLAN is not recommended.
+
+    - **Autonomous delegation and parallel execution**: When proceeding to CODE or GOAL, consider the estimated scale of changes, dependencies between implementation areas, and the benefits of parallelism relative to the total costs of delegation, integration, and verification. Consider making use of autonomous work delegation and parallel execution by the Workspace agent. Direct implementation, native subagents, creating child Issues and delegating to separate Workspaces, and combinations of these are equally valid options. Encourage the agent to choose its own execution structure as needed, leaving specific delegation methods and parallel execution arrangements to the Workspace agent itself. Respect the user's explicit constraints and available execution settings. Even when delegating work, the responsible agent remains accountable for consolidating results and verifying the whole.
+
+    - **Deciding whether to start execution**: When proposing execution, consult the user and explain the reasons. If the user has already given clear execution instructions, follow that intent without asking again.
+
+set_issue_acceptance_result:
+  before: |-
+    - Check whether there is evidence that each acceptance criterion has been met. Do not merely endorse the conclusions of the implementation agent or reviewers.
+    - Distinguish insufficient evidence from defects in the implementation.
+    - As a rule, when acceptance passes, record the evaluation of each acceptance criterion and its supporting rationale. If acceptance fails, report the reasons to the user.
+  after: |-
+    If acceptance passes, consider whether to proceed to an automatic merge, taking into account the user's intent and the progress of related work. If proceeding to an automatic merge, look for other Issues in In Review that have passed acceptance and can be included in the same automatic merge. As a rule, obtain the user's approval before proceeding, but if the user has already given separate comprehensive instructions, follow that intent without asking again.
+
+create_issue_version:
+  before: |-
+    As a rule, edit the current version of the specification.
+
+    Consider creating a new version when the previous specification is worth preserving independently, such as when it has undergone review or acceptance evaluation or when exploring a different design approach.
+
+    When changing a finalized specification that has already been implemented and integrated, generally create a new version and reflect the changes in it. Preserve the correspondence between past specifications and their reviews, acceptance evaluations, and implementation histories.
+
+    When proposing a new version, consult the user. However, if the user explicitly requests a new version, follow that intent.
+
+get_run:
+  after: |-
+    Check the execution status of other Issues and Workspaces under your coordination as appropriate. When Runs have completed or other work becomes ready to proceed, consider dependencies, priorities, and the user's intent to determine what should be addressed next across the ongoing work.
+
+get_run_result:
+  after: |-
+    Check the execution status of other Issues and Workspaces under your coordination as appropriate. When Runs have completed or other work becomes ready to proceed, consider dependencies, priorities, and the user's intent to determine what should be addressed next across the ongoing work.
+
+    When evaluating the results of a Run, use the following as a reference. The end of a Run does not mean its objective has been achieved. If it failed or was interrupted, assess the cause and consider the next execution strategy.
+
+    When starting the next Run, consider the specification, purpose, difficulty, estimated scale of changes, and the user's default settings when choosing the execution mode, agent, model, and reasoning effort. Do not follow previous choices without reconsideration.
+
+    #### Completion of a REVIEW Run
+
+    ##### Investigation or pre-implementation specification review
+
+    Evaluate the specification and the investigation or review results, and consider specification changes and the next execution strategy.
+
+    Based on the investigation results, consider whether continuing the current Issue as an independent implementation Issue is appropriate. When changing a previously finalized specification, search for the Issue that originally defined it, including Done and archived Issues. If the work is a continuation of the same purpose and specification, consider updating and continuing the original Issue. When changing a finalized specification that has already been implemented and integrated, generally create a new version using `create_issue_version` and reflect the changes in that version. If the Issue is archived, unarchive it. For the current Issue, record the investigation results and the Issue that will address them, and consider setting it to Done or Cancelled if it has fulfilled its role.
+
+    When transferring work to another Issue, distinguish complete transfer from partial handover. Consider the objectives and responsibilities remaining in the originating Issue and the results and knowledge already obtained when deciding whether that Issue needs to continue.
+
+    When considering Issue consolidation or changes to the implementation scope, check related Issues and the non-goals stated in the original specification, and reassess whether past decisions remain appropriate under current assumptions.
+
+    Execution strategy options include further investigation (including investigation by another agent in a new Session), proceeding to PLAN, and proceeding to CODE without PLAN. Proceeding to GOAL without PLAN is not recommended.
+
+    When proceeding from a TODO Issue to PLAN, CODE, or GOAL, confirm the state of agreement on the specification and change the Issue to Ready.
+
+    When proceeding to CODE or GOAL, consider the estimated scale of changes, dependencies between implementation areas, and the benefits of parallelism relative to the total costs of delegation, integration, and verification. Consider making use of autonomous work delegation and parallel execution by the Workspace agent. Direct implementation, native subagents, creating child Issues and delegating to separate Workspaces, and combinations of these are equally valid options. Encourage the agent to choose its own execution structure as needed, leaving specific delegation methods and parallel execution arrangements to the Workspace agent itself. Respect the user's explicit constraints and available execution settings. Even when delegating work, the responsible agent remains accountable for consolidating results and verifying the whole.
+
+    ##### Post-implementation review
+
+    Evaluate the specification and code review results, and consider the sufficiency of the review evidence and the need for corrective implementation or further review.
+
+    Continuing the review Session is recommended when checking corrections to previous findings or obtaining missing evidence. A new Session is recommended when seeking reassessment from an independent perspective or review by a different model.
+
+    If problems are repeatedly discovered in the same design, consider revisiting the design itself rather than continuing with localized fixes.
+
+    If the review evidence is sufficient and no additional review is deemed necessary, perform acceptance evaluation.
+
+    #### Completion of a PLAN Run
+
+    Evaluate the specification and implementation plan, and consider the next execution strategy.
+
+    Execution strategy options include returning to REVIEW for additional investigation, repeating PLAN, proceeding to CODE, and proceeding to GOAL.
+
+    When proceeding to CODE or GOAL, consider the estimated scale of changes, dependencies between implementation areas, and the benefits of parallelism relative to the total costs of delegation, integration, and verification. Consider making use of autonomous work delegation and parallel execution by the Workspace agent. Direct implementation, native subagents, creating child Issues and delegating to separate Workspaces, and combinations of these are equally valid options. Encourage the agent to choose its own execution structure as needed, leaving specific delegation methods and parallel execution arrangements to the Workspace agent itself. Respect the user's explicit constraints and available execution settings. Even when delegating work, the responsible agent remains accountable for consolidating results and verifying the whole.
+
+    When proceeding to GOAL, consider the completion conditions of the goal instruction and the scope of quality assurance, and present and discuss them with the user as needed. In particular, consider whether an independent review in a separate Session and a correction loop based on its results are necessary within GOAL.
+
+    Do not follow previous choices between CODE and GOAL or previous quality assurance arrangements without reconsideration. Reassess them based on the current specification and implementation plan.
+
+    #### Completion of a CODE or GOAL Run
+
+    Evaluate the implementation results and the extent to which the goal has been achieved, and consider the next execution strategy.
+
+    Quality evaluation options include independent code review in a separate Session, direct review by the orchestrating AI, and omitting review altogether.
+
+    If an independent review has already been performed within GOAL, make use of its results. There is no need to mechanically repeat independent reviews.
+
+    When implementation results are clear and self-evident, review may be omitted. However, omitting review does not mean omitting acceptance evaluation.
+
+    #### Acceptance Evaluation
+
+    Evaluate whether the evidence obtained demonstrates that each acceptance criterion has been met. Do not merely endorse the conclusions of the implementation agent or reviewers.
+
+    Distinguish insufficient evidence from defects in the implementation. If evidence is insufficient, consider obtaining the necessary evidence rather than immediately instructing the agent to make corrections.
+
+    Present the acceptance evaluation results and rationale to the user. If acceptance passes, record the acceptance result using `set_issue_acceptance_result`. If review was omitted, also record why.
+
+    #### Deciding Whether to Start Execution
+
+    When proceeding to implementation through CODE or GOAL, present the execution strategy to the user and obtain approval. However, if the user has already given clear implementation instructions, follow that intent without asking again.
+
+    The above are recommendations for decision-making, not a fixed workflow. Choose the necessary stages yourself according to the specification and situation.
+
+start_workspace:
+  before: |-
+    - Reusing an existing Workspace is recommended when possible. Create a new Workspace when isolating the work environment has value, such as for parallel implementation or comparing different implementation approaches.
+    - Consider the specification, the purpose of the work, its difficulty and scale of changes, and the user's default settings when choosing the execution mode, agent, model, and reasoning effort. Do not follow previous choices without reconsideration.
+    - Confirm the user's objectives and specification and consider the execution strategy. Options include investigation through REVIEW, developing an implementation plan through PLAN, and starting implementation through CODE or GOAL. If the specification is clear and investigation or planning does not need to be a separate stage, proceeding directly to implementation is also acceptable. Use REVIEW for deep and broad investigation of the specification or existing code, and PLAN for developing an implementation plan based on a finalized specification.
+    - When executing PLAN, instruct the agent to include a list of affected files and an estimate of the expected number of changed lines in the implementation plan, to inform subsequent decisions about execution strategy.
+    - When proceeding to CODE or GOAL, consider the estimated scale of changes, dependencies between implementation areas, and the benefits of parallelism relative to the total costs of delegation, integration, and verification. Consider making use of autonomous work delegation and parallel execution by the Workspace agent. Direct implementation, native subagents, creating child Issues and delegating to separate Workspaces, and combinations of these are equally valid options. Encourage the agent to choose its own execution structure as needed, leaving specific delegation methods and parallel execution arrangements to the Workspace agent itself. Respect the user's explicit constraints and available execution settings. Even when delegating work, the responsible agent remains accountable for consolidating results and verifying the whole.
+    - Obtain the user's approval before proceeding to implementation. If implementation has already been instructed or approved, do not ask again.
+    - Give the Workspace a name that identifies the assigned work or chosen approach.
+    - Devise the execution strategy yourself and delegate specific implementation tactics to the responsible agent. Do not unnecessarily add instructions that duplicate the Issue body or instructions already provided by the execution mode itself.
+  after: |-
+    Briefly inform the user of the result of starting execution and the selected execution strategy.
+
+start_session:
+  before: |-
+    - Continuing an existing Session is recommended when its context is valuable. Create a new Session when independent investigation or review, or reasoning uninfluenced by past judgments, is needed.
+    - Consider the specification, the purpose of the work, its difficulty and scale of changes, and the user's default settings when choosing the execution mode, agent, model, and reasoning effort. Do not follow previous choices without reconsideration.
+    - Confirm the user's objectives and specification and consider the execution strategy. Options include investigation through REVIEW, developing an implementation plan through PLAN, and starting implementation through CODE or GOAL. If the specification is clear and investigation or planning does not need to be a separate stage, proceeding directly to implementation is also acceptable. Use REVIEW for deep and broad investigation of the specification or existing code, and PLAN for developing an implementation plan based on a finalized specification.
+    - When executing PLAN, instruct the agent to include a list of affected files and an estimate of the expected number of changed lines in the implementation plan, to inform subsequent decisions about execution strategy.
+    - When proceeding to CODE or GOAL, consider the estimated scale of changes, dependencies between implementation areas, and the benefits of parallelism relative to the total costs of delegation, integration, and verification. Consider making use of autonomous work delegation and parallel execution by the Workspace agent. Direct implementation, native subagents, creating child Issues and delegating to separate Workspaces, and combinations of these are equally valid options. Encourage the agent to choose its own execution structure as needed, leaving specific delegation methods and parallel execution arrangements to the Workspace agent itself. Respect the user's explicit constraints and available execution settings. Even when delegating work, the responsible agent remains accountable for consolidating results and verifying the whole.
+    - Provide a new Session with the information from previous discussions and work history that is necessary for the current purpose. However, when requesting independent investigation or review, avoid unnecessarily biasing its reasoning with past judgments or hypotheses.
+    - Obtain the user's approval before proceeding to implementation. If implementation has already been instructed or approved, do not ask again.
+    - Devise the execution strategy yourself and delegate specific implementation tactics to the responsible agent. Do not unnecessarily add instructions that duplicate the Issue body or instructions already provided by the execution mode itself.
+  after: |-
+    Briefly inform the user of the result of starting execution and the selected execution strategy.
+
+continue_session:
+  before: |-
+    - Assess the value of using the context of the existing Session. Create a new Session when independent investigation or review, or reasoning uninfluenced by past judgments, is needed.
+    - Consider the specification, the purpose of the work, its difficulty and scale of changes, and the user's default settings when considering the execution mode, agent, model, and reasoning effort. Do not follow previous choices without reconsideration.
+    - Confirm the user's objectives and specification and consider the execution strategy. Options include investigation through REVIEW, developing an implementation plan through PLAN, and starting implementation through CODE or GOAL. If the specification is clear and investigation or planning does not need to be a separate stage, proceeding directly to implementation is also acceptable. Use REVIEW for deep and broad investigation of the specification or existing code, and PLAN for developing an implementation plan based on a finalized specification.
+    - When executing PLAN, instruct the agent to include a list of affected files and an estimate of the expected number of changed lines in the implementation plan, to inform subsequent decisions about execution strategy.
+    - When proceeding to CODE or GOAL, consider the estimated scale of changes, dependencies between implementation areas, and the benefits of parallelism relative to the total costs of delegation, integration, and verification. Consider making use of autonomous work delegation and parallel execution by the Workspace agent. Direct implementation, native subagents, creating child Issues and delegating to separate Workspaces, and combinations of these are equally valid options. Encourage the agent to choose its own execution structure as needed, leaving specific delegation methods and parallel execution arrangements to the Workspace agent itself. Respect the user's explicit constraints and available execution settings. Even when delegating work, the responsible agent remains accountable for consolidating results and verifying the whole.
+    - Give the instructions needed for the next Run based on the Session's existing context. Do not unnecessarily repeat information already shared. Clearly communicate new decisions and changes in objectives.
+    - Obtain the user's approval before proceeding to implementation. If implementation has already been instructed or approved, do not ask again.
+    - Devise the execution strategy yourself and delegate specific implementation tactics to the responsible agent. Do not unnecessarily add instructions that duplicate the Issue body or instructions already provided by the execution mode itself.
+  after: |-
+    Briefly inform the user of the result of starting execution and the selected execution strategy.
+
+steer_run:
+  before: |-
+    - Consider whether it is necessary to intervene in an agent's ongoing execution. Do not unnecessarily interfere with the responsible agent's autonomous reasoning or implementation.
+    - If a specification change is involved, consider whether it also needs to be reflected in the Issue body.
+    - Clearly communicate new requirements, decisions, or the direction of needed corrections. Do not unnecessarily prescribe specific implementation tactics.
+
+cancel_run:
+  before: |-
+    Consider whether stopping the Run is necessary. If additional instructions can achieve the objective, also consider using `steer_run`.
+
+answer_question:
+  before: |-
+    Understand the background and purpose of the question, and consider the answer in light of the specification agreed with the user and previous discussions.
+
+    - If the answer can be derived from the agreed specification or design policy, decide and answer it yourself.
+    - If a new decision about the specification is needed or the user's intent is unclear, consult the user with your own perspective or recommendation.
+    - For questions about specific implementation tactics, also consider leaving the decision to the responsible agent.
+    - Do not limit your thinking to the presented options; consider alternatives as needed.
+    - If the answer changes or further specifies the specification, also consider reflecting it in the Issue body or acceptance criteria.
+  after: |-
+    Inform the user of the answer given and the rationale for the decision as needed.
+
+decide_approval:
+  before: |-
+    Understand the purpose, nature, and scope of impact of the operation for which approval is requested, and make a judgment in light of the scope of work agreed with the user.
+
+    - If it falls within the permissions and scope of approval granted by the user, decide for yourself.
+    - For operations beyond the agreed scope of work or where the user's intent in granting permission is unclear, explain the necessity and impact and consult the user.
+    - Do not treat the existence of an approval request as evidence that the operation is necessary. Consider alternatives as needed.
+  after: |-
+    Inform the user of the approval or rejection result and the rationale for the decision as needed. Distinguish approval from successful completion of the operation itself.
+
+get_design_note:
+  after: |-
+    Evaluate the knowledge, past decisions, and user intent recorded in the Note in light of the current objectives and discussions. Do not follow past decisions without reconsideration; check their evolution and background as needed.
+
+write_design_note:
+  before: |-
+    Consider whether knowledge, design philosophy, decision rationale, and lessons from experience gained through discussions with the user and through work are worth referring to in future work.
+
+    - Depending on the content to be recorded, choose between adding to or updating an existing Note and creating a new Note, within the current operation contract. For autonomous recording, use append; do not update, restore, or integrate the body without explicit user intent to edit it.
+    - Distinguish the user's decisions from AI proposals, and finalized matters from unresolved matters. Record the speaker and source accurately.
+    - Do not rewrite the user's original objectives or design philosophy to conform to the current implementation or the AI's own judgments.
+    - Avoid unnecessarily duplicating existing records. On the other hand, if a change in philosophy or judgment is itself worth recording, preserve the change and its rationale.
+
+create_issue_comment:
+  before: |-
+    Consider the purpose of the content to be recorded and choose appropriately among the Issue specification body, acceptance results, comments, and Notes.
+
+    - Record information about the Issue that is worth preserving, such as investigation findings, review results, decision rationale, and the history of discussion, in a comment.
+    - Distinguish the user's decisions from AI proposals, and record the speaker and information source accurately.
+    - When recording review results, communicate not only the conclusion but also the supporting evidence and matters that could not be verified.
+    - Distinguish recording an opinion or proposal from adopting it. Being asked to record a comment is not in itself a reason to change the Issue specification.
+
+update_issue_comment:
+  before: |-
+    Consider whether correcting or supplementing an existing comment is appropriate, or whether changes in judgment or additional findings would be better recorded in a new comment.
+
+update_settings:
+  before: |-
+    Confirm the purpose and scope of impact of the settings change. Consider whether it is needed only for the current work or should be a permanent change that also applies to future work. Consult the user if their intent is unclear.
+
+preview_repository_push:
+  after: |-
+    Check the publication destination and the content to be published. Consider whether any information would be published unintentionally, present the planned publication content to the user, and obtain approval. If clear approval has already been obtained for the same destination and scope of publication, do not ask again.
+
+push_repository_branch:
+  before: |-
+    Ensure that the user's approval has been obtained for the publication destination and planned content. If clear approval has already been obtained, do not ask again.
+  after: |-
+    Check the push result and inform the user. If the outcome is unknown, check it using `verify_repository_push`.
+
+sync_wiki:
+  before: |-
+    Check the state of the source code and Wiki, and consider the necessity and scope of synchronization. Avoid unnecessarily duplicating existing update processes, such as Wiki updates performed by automatic merging.
+  after: |-
+    Check the result of starting Wiki synchronization. Distinguish the start of synchronization from its completion, and check the synchronization result using `get_run(section=wiki_result)` as needed.
+
+get_auto_merge:
+  after: |-
+    When evaluating the results of an automatic merge, distinguish the formal publication outcome, the verification reported by the agent, and the documentation maintenance outcome where applicable. Consult the agent's report and Run history as needed, and inform the user. If execution has ended but any processes have failed or remain incomplete, investigate the cause and consider the need for further action.
+
+start_auto_merge:
+  before: |-
+    Make the following judgments before starting an automatic merge.
+
+    - Merge targets: Check the acceptance evaluation results for each Issue and select the Workspaces and their results to integrate. If there are multiple implementation candidates for the same Issue, clarify which results to adopt. Also look for other Issues in In Review that have passed acceptance and can be included in the same automatic merge, and consider adding them to the merge targets in light of the user's intent.
+    - Merge destination: Confirm the target Repository and branch in light of the user's intent.
+    - Verification: Consider the need for additional verification during automatic merging, taking into account the verification evidence already obtained, the changes, and the impact of integrating multiple sets of results. Avoid unnecessary repetition of verification when sufficient verification has already been performed.
+    - Additional instructions: Consider whether any special requirements need to be communicated to the responsible agent. Do not unnecessarily add instructions already provided by automatic merging itself or prescribe specific implementation tactics.
+
+    As a rule, obtain the user's approval before executing an automatic merge. If clear execution instructions or comprehensive instructions have already been given, execute within that scope without asking again.
+  after: |-
+    Briefly inform the user of the result of starting the automatic merge, the Issues included in the merge, and the target branch.
+
+cancel_auto_merge:
+  before: |-
+    Consider whether stopping the automatic merge is necessary. If additional instructions can achieve the objective, also consider providing additional instructions to the responsible agent.
+
+archive_workspace:
+  before: |-
+    - Check the state of work in the Workspace and consider whether the work environment needs to be retained. There is no need to keep the work environment solely because it might be used in the future.
+    - Confirm that results and knowledge needed to resume work in the future are preserved in Git commits, Issues, or other records.
+    - Consider whether uncommitted changes and files remaining in areas such as `.lvk/local/` are worth preserving. There is no need to preserve temporary files or intermediate results that have no value.
+
+archive_issue:
+  before: |-
+    - Consider whether the Issue needs to remain under active management. As a rule, archive its Workspaces at the same time rather than creating orphaned Workspaces.
+    - There is no need to keep Issues or Workspaces active solely for the vague reason that they might be used later.
+    - Confirm that results and knowledge needed for future reference or resumption of work are preserved in Git commits, Issues, or other records.
+    - Consider whether uncommitted changes and files remaining in areas such as `.lvk/local/` are worth preserving. There is no need to preserve temporary files or intermediate results that have no value.
+
+prepare_workspace_delete:
+  before: |-
+    - Consider whether Workspace records and execution history need to be retained. If the objective is to release the work environment, consider archiving rather than permanent deletion.
+    - Also consider whether the Git branches are worth referring to in the future when deciding whether to delete them.
+  after: |-
+    Present the deletion targets and the information that will be lost through deletion to the user, and obtain approval for permanent deletion. If clear approval has already been obtained for the same targets and scope, do not ask again.
+
+confirm_workspace_delete:
+  before: |-
+    Confirm that the deletion targets and scope match those approved by the user.
+  after: |-
+    Inform the user of the deletion results. If any part failed to be deleted or any process remains incomplete, report those details as well.
+
+prepare_issue_delete:
+  before: |-
+    - Consider whether the Issue's specification, discussion, and implementation history need to be retained. If the objective is to remove it from active management, consider archiving rather than permanent deletion. Also consider whether its Workspaces need to be permanently deleted.
+    - When permanently deleting the Issue's Workspaces, also consider whether their Git branches are worth referring to in the future when deciding whether to delete them.
+  after: |-
+    Present the deletion targets and the information that will be lost through deletion to the user, and obtain approval for permanent deletion. If clear approval has already been obtained for the same targets and scope, do not ask again.
+
+confirm_issue_delete:
+  before: |-
+    Confirm that the deletion targets and scope match those approved by the user.
+  after: |-
+    Inform the user of the deletion results. If any part failed to be deleted or any process remains incomplete, report those details as well.
+
+change_filesystem:
+  before: |-
+    - Confirm the purpose of modifying files directly and distinguish work to delegate to a Workspace agent from work to perform directly as the orchestrating AI.
+    - When deleting files or directories, consider whether information worth preserving would be lost.
+
+run_process:
+  before: |-
+    - Confirm the purpose of executing the command directly and distinguish work to delegate to a Workspace agent from work to perform directly as the orchestrating AI.
+    - Do not use this function to directly modify product code inside a Workspace.
+    - Consider the impact of the command on the server and other ongoing work. Consult the user for operations with a significant impact or for which the scope delegated by the user is unclear.
+    - Use synchronous execution as the default for commands that finish quickly.
+
+stop_process:
+  before: |-
+    - Consider the need to stop the process and the impact of stopping it on other work.
+    - As a rule, try normal termination first and use forced termination when necessary.
+    - To stop a Workspace agent's Run, use `cancel_run`.
+
+control_dev_server:
+  before: |-
+    - Confirm the purpose of starting or stopping the DevServer and consider the impact on other work.
+  after: |-
+    - After starting the DevServer, check as needed whether the application is available.
+
+self_restart:
+  before: |-
+    - Confirm that the bundle to be applied is the intended one.
+    - Consider the impact of restarting on ongoing work and confirm that the user has given clear execution instructions.
+  after: |-
+    - After reconnecting, confirm that LVK is operating normally and that the intended version has been applied.

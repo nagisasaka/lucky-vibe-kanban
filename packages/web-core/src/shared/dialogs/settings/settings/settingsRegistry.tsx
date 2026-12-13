@@ -1,5 +1,6 @@
 import { lazy } from 'react';
 import {
+  ChatTextIcon,
   GearIcon,
   SpeakerHighIcon,
   GitBranchIcon,
@@ -59,6 +60,11 @@ const AgentToolsSettingsSection = lazy(() =>
     default: module.AgentToolsSettingsSection,
   }))
 );
+const InteractionSettingsSection = lazy(() =>
+  import('./InteractionSettingsSection').then((module) => ({
+    default: module.InteractionSettingsSection,
+  }))
+);
 const RuntimeAccessSettingsSection = lazy(() =>
   import('./RuntimeAccessSettingsSection').then((module) => ({
     default: module.RuntimeAccessSettingsSection,
@@ -77,6 +83,7 @@ export type SettingsSectionType =
   | 'repos'
   | 'remote-projects'
   | 'agents'
+  | 'interaction-editor'
   | 'mcp-integration'
   | 'mcp'
   | 'agent-tools';
@@ -96,6 +103,7 @@ export type SettingsSectionInitialState = {
   'remote-projects': { projectId?: string } | undefined;
   agents: { executor?: string; variant?: string } | undefined;
   mcp: undefined;
+  'interaction-editor': undefined;
   'mcp-integration': undefined;
   'agent-tools': undefined;
 };
@@ -125,6 +133,7 @@ export const SETTINGS_SECTION_DEFINITIONS: SettingsSectionDefinition[] = [
     icon: PlugIcon,
     group: 'host',
   },
+  { id: 'interaction-editor', icon: ChatTextIcon, group: 'universal' },
   { id: 'mcp-integration', icon: PlugIcon, group: 'host' },
   { id: 'agent-tools', icon: WrenchIcon, group: 'host' },
   { id: 'access', icon: GearIcon, group: 'universal' },
@@ -173,6 +182,8 @@ export function renderSettingsSection(
       );
     case 'agents':
       return <AgentsSettingsSection />;
+    case 'interaction-editor':
+      return <InteractionSettingsSection />;
     case 'mcp-integration':
       return <RuntimeAccessSettingsSection />;
     case 'mcp':
