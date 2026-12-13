@@ -29,6 +29,7 @@ mod integration_read;
 mod integration_write;
 #[cfg(test)]
 pub(crate) mod integration_write_tests;
+pub mod interaction_settings;
 mod issue_archive;
 mod issue_assignees;
 mod issue_comment_text;
@@ -102,6 +103,7 @@ pub fn configured_router(
         deployment.db().pool.clone(),
     ));
     let settings = environment_settings::router(deployment.db().pool.clone());
+    let interaction = interaction_settings::router(deployment.db().pool.clone());
     Ok(access_router(
         deployment.db().pool.clone(),
         Some(Arc::new(runtime_write::ExistingRuntime(deployment.clone()))),
@@ -109,7 +111,8 @@ pub fn configured_router(
         access,
         Some(environment),
     )
-    .merge(settings))
+    .merge(settings)
+    .merge(interaction))
 }
 
 // Production HTTP entry, shared with the JWT-to-tool integration fixture.
@@ -772,6 +775,7 @@ impl ServerHandler for Remote {
             .extensions
             .get::<server_access::Principal>()
             .is_some_and(|p| p.channel == "internal");
+        let instructions = interaction_settings::current(&self.pool).await;
         Ok(ListToolsResult::with_all_items(
             CATALOG
                 .iter()
@@ -781,11 +785,15 @@ impl ServerHandler for Remote {
                 })
                 .cloned()
                 .map(|tool| {
-                    if native {
+                    let mut tool = if native {
                         attachments::native_tool(tool)
                     } else {
                         tool
+                    };
+                    if let Some(settings) = &instructions {
+                        settings.add_pre(&mut tool);
                     }
+                    tool
                 })
                 .collect(),
         ))
@@ -1142,7 +1150,10 @@ impl Remote {
                 .await;
         }
         match result {
-            Ok(result) => Ok(result),
+            Ok(mut result) => {
+                interaction_settings::add_post(&self.pool, &request.name, &mut result).await;
+                Ok(result)
+            }
             Err(error) => {
                 // SQL/IO errors can contain private paths or queries. Only expose
                 // our explicit validation messages, never their diagnostic chain.

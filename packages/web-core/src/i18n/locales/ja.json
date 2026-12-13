@@ -1705,6 +1705,7 @@
             "agent-toolsDesc": "ネイティブ MCP サーバーとスキル",
             "remote-projects": "プロジェクト",
             "remote-projectsDesc": "プロジェクトを管理",
+            "interaction-editor": "Interaction Editor",
             "mcp-integration": "外部AI → LVK",
             "notifications": "通知",
             "execution": "作業の既定値",
@@ -2252,6 +2253,7 @@
         },
         "groups": {
           "experience": "使い心地",
+          "interaction": "上位 AI とのインタラクション",
           "ai": "AIと作業の既定値",
           "projects": "プロジェクトとコード",
           "connections": "接続とアクセス",
@@ -2266,6 +2268,7 @@
           "agent-tools": "Agent native User / Projectに保存するMCP接続先とSkillsを項目単位で管理します。MCP全体JSONやnative設定内のツール入口と保存対象を共有するため、変更後は各画面で最新値を確認してください。",
           "remote-projects": "選択したProjectに保存します。名前・色、既定WorkspaceとKanban列を管理します。",
           "repos": "選択したRepositoryが対象です。GitHub資格情報、OpenWiki、検証・scriptsは各欄の保存と確認操作に従います。",
+          "interaction-editor": "管理者がこのLVKインスタンス全体に設定します。認可済みの外部接続と通常のWorkspaceのMCPに適用されます。",
           "mcp-integration": "外部AIからLVKへ接続するときのファイル参照・実行権限です。接続認証は「認証・メンバー」で管理します。",
           "mcp": "LVK内のエージェントから外部MCPへの接続を全体JSONで編集します。「MCP・Skillsの項目管理」は同じnative設定を項目単位で管理する入口です。対象と保存先を確認してください。",
           "access": "このLVKサーバー全体の認証・メンバー管理。各操作は個別に反映され、再認証や確認が必要な場合があります。",
@@ -2339,6 +2342,45 @@
               }
             }
           }
+        }
+      },
+      "interaction": {
+        "title": "MCPの判断支援",
+        "description": "標準値はLVKの推奨です。実効値を書き換えると上書きになり、空欄にすると無効になります。操作権限は変わらず、特定の手順も強制されません。",
+        "function": "MCP関数",
+        "customized": "{{name}}（設定済み）",
+        "modified": "{{name}}（未保存）",
+        "before": "Pre-call Instructions（呼び出し前）",
+        "after": "Post-call Instructions（呼び出し後）",
+        "standard": "推奨の標準値",
+        "effective": "実効値",
+        "proposed": "保存後の実効値",
+        "none": "提示なし",
+        "default": "標準値を継承",
+        "override": "上書き",
+        "disabled": "無効",
+        "reset": "標準値に戻す",
+        "disable": "無効にする",
+        "refresh": "Preはツールの説明に追加されます。変更が反映されない場合はツール一覧の更新、再接続、または新しいセッションの開始をお試しください。Postは保存後、次の対象の応答から反映されます。",
+        "import": "CSVを読み込む",
+        "export": "CSVを書き出す",
+        "preview": "変更内容（{{count}}件）を確認してください。保存するとインスタンス全体に反映されます。ここに表示されない項目は変更されません。",
+        "currentMode": "変更前 · {{mode}}",
+        "proposedMode": "保存後 · {{mode}}",
+        "noChanges": "このCSVによる変更はありません。",
+        "saved": "設定を保存しました。",
+        "conflict": "他の管理者が設定を変更しました。残したい編集内容をコピーし、変更を破棄して再読み込みしてください。",
+        "saveFailed": "保存できませんでした。管理者権限と接続状態を確認してください。",
+        "size": "保存する設定の合計が1 MiBを超えています。本文を短くしてください。",
+        "unavailable": "設定を読み込めません。管理者権限を確認し、この画面を開き直してください。",
+        "csv": {
+          "header": "CSVの見出しは function,timing,mode,content にしてください。",
+          "format": "{{row}}行目の引用符と区切り文字を確認してください。",
+          "unknown": "{{row}}行目のMCP関数は使用できません。",
+          "duplicate": "{{row}}行目の関数とタイミングが重複しています。",
+          "invalid": "{{row}}行目を確認してください。timingはbeforeまたはafter、modeはdefault、disabled、overrideのいずれかです。overrideでは本文が必須です。他のモードでは空欄にしてください。",
+          "encoding": "CSVをUTF-8で保存してから再度読み込んでください。",
+          "unreadable": "ファイルを読み込めません。UTF-8のCSVファイルを選んでください。"
         }
       },
       "runtimeAccess": {

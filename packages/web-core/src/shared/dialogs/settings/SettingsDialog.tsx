@@ -52,6 +52,7 @@ function SettingsDialogNavigation({
   const groups = {
     experience: ['host-pet', 'general', 'notifications', 'speech-synthesis'],
     ai: ['execution', 'agents', 'agent-tools', 'vector-search'],
+    ...(access?.management ? { interaction: ['interaction-editor'] } : {}),
     projects: ['remote-projects', 'repos'],
     connections: [
       'mcp-integration',
@@ -125,7 +126,8 @@ function SettingsDialogContent({
   const resolvedInitialSection = useMemo<SettingsSectionType>(() => {
     if (
       initialSection &&
-      (initialSection !== 'access' || access?.management) &&
+      (!['access', 'interaction-editor'].includes(initialSection) ||
+        access?.management) &&
       (initialSection !== 'account' || access?.account) &&
       SETTINGS_SECTION_DEFINITIONS.some(
         (section) => section.id === initialSection

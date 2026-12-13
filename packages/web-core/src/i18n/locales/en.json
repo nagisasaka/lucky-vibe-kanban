@@ -1717,6 +1717,7 @@
             "agent-toolsDesc": "Native MCP servers and Skills",
             "remote-projects": "Projects",
             "remote-projectsDesc": "Manage projects",
+            "interaction-editor": "Interaction Editor",
             "mcp-integration": "External AI → LVK",
             "notifications": "Notifications",
             "execution": "Work defaults",
@@ -2265,6 +2266,7 @@
         },
         "groups": {
           "experience": "Experience",
+          "interaction": "Interaction with coordinating AI",
           "ai": "AI and work defaults",
           "projects": "Projects and code",
           "connections": "Connections and access",
@@ -2279,6 +2281,7 @@
           "agent-tools": "Manage MCP servers and Skills individually in agent native User / Project storage. Whole MCP JSON and tools links inside native settings share these targets; check the latest values after changing them.",
           "remote-projects": "Saved to the selected Project: name, colour, default Workspace and Kanban columns.",
           "repos": "Applies to the selected Repository. Credentials, OpenWiki, validation and scripts each retain their own save and confirmation actions.",
+          "interaction-editor": "Administrators manage guidance for all authorized remote and Workspace MCP clients on this LVK instance.",
           "mcp-integration": "File and execution permissions for external AI connecting to LVK. Manage connection authentication in Authentication and members.",
           "mcp": "Edit agent connections to external MCP servers as whole JSON. MCP and Skills items manages the same native settings one item at a time. Check the target and storage scope.",
           "access": "Authentication and members for this LVK server. Actions apply individually and may require confirmation or reauthentication.",
@@ -2352,6 +2355,45 @@
               }
             }
           }
+        }
+      },
+      "interaction": {
+        "title": "MCP instructions",
+        "description": "LVK recommends defaults to guide decisions. Editing the effective text overrides the default. Clear the field to disable it. Instructions do not change permissions or enforce a workflow.",
+        "function": "MCP function",
+        "customized": "{{name}} (customized)",
+        "modified": "{{name}} (unsaved)",
+        "before": "Pre-call Instructions",
+        "after": "Post-call Instructions",
+        "standard": "Recommended default",
+        "effective": "Effective text",
+        "proposed": "Effective after saving",
+        "none": "No instructions",
+        "default": "Default",
+        "override": "Override",
+        "disabled": "Disabled",
+        "reset": "Use default",
+        "disable": "Disable",
+        "refresh": "Pre-call instructions appear in the tool description. Refresh the tool list, reconnect or start a new session to see changes. Post-call instructions appear in the next applicable response.",
+        "import": "Import CSV",
+        "export": "Export CSV",
+        "preview": "Review the changes below ({{count}}). Save to apply them across this instance. Unlisted instructions stay unchanged.",
+        "currentMode": "Current · {{mode}}",
+        "proposedMode": "After saving · {{mode}}",
+        "noChanges": "The CSV has no changes to apply.",
+        "saved": "Instructions saved.",
+        "conflict": "Another administrator changed these settings. Copy any edits you want to keep, then discard to reload.",
+        "saveFailed": "Unable to save instructions. Check your administrator access and connection.",
+        "size": "The saved settings exceed 1 MiB. Shorten your instructions and try again.",
+        "unavailable": "Unable to load instructions. Check your administrator access and reopen this section.",
+        "csv": {
+          "header": "Use the CSV header function,timing,mode,content.",
+          "format": "Check the CSV quotes and separators in row {{row}}.",
+          "unknown": "Row {{row}} refers to an unavailable MCP function.",
+          "duplicate": "Row {{row}} repeats a function and timing.",
+          "invalid": "Check row {{row}}. Use before or after and a mode of default, disabled or override. Only override requires and accepts content.",
+          "encoding": "Save the CSV as UTF-8 and try again.",
+          "unreadable": "Unable to read this file. Choose a UTF-8 CSV file."
         }
       },
       "runtimeAccess": {

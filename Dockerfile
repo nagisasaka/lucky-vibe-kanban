@@ -85,6 +85,7 @@ COPY Cargo.toml Cargo.lock ./
 # Restore the real workspace sources and offline SQLx metadata after cooking.
 COPY crates/ crates/
 COPY assets/ assets/
+COPY skills/lvk-orchestration/SKILL.md skills/lvk-orchestration/SKILL.md
 COPY --from=fe-builder /app/packages/web-core/src/i18n/locales packages/web-core/src/i18n/locales
 COPY --from=fe-builder /app/packages/local-web/dist packages/local-web/dist
 

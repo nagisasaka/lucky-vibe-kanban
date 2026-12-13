@@ -4,7 +4,11 @@ on:
   pull_request:
     paths:
       - '.claude-plugin/**'
-      - 'plugins/lvk-orchestration/claude/**'
+      - 'plugins/lvk-orchestration/**'
+      - 'plugins/lvk/**'
+      - 'scripts/package-orchestration.py'
+      - 'scripts/skill_distribution.py'
+      - 'scripts/chatgpt-mcp/**'
       - 'skills/lvk-orchestration/**'
       - 'scripts/claude-marketplace*'
       - '.github/workflows/claude-marketplace.yml'
@@ -12,7 +16,11 @@ on:
     branches: [main]
     paths:
       - '.claude-plugin/**'
-      - 'plugins/lvk-orchestration/claude/**'
+      - 'plugins/lvk-orchestration/**'
+      - 'plugins/lvk/**'
+      - 'scripts/package-orchestration.py'
+      - 'scripts/skill_distribution.py'
+      - 'scripts/chatgpt-mcp/**'
       - 'skills/lvk-orchestration/**'
       - 'scripts/claude-marketplace*'
       - '.github/workflows/claude-marketplace.yml'
@@ -30,3 +38,5 @@ jobs:
         run: |
           python3 scripts/claude-marketplace.py --check --ref HEAD
           python3 scripts/claude-marketplace.test.py
+          python3 scripts/package-orchestration.py --commit HEAD --output "$RUNNER_TEMP/offline" --claude-without-connection
+          python3 scripts/package-orchestration.py --commit HEAD --output "$RUNNER_TEMP/configured" --claude-mcp-url https://lvk.example.invalid/mcp

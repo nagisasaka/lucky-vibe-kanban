@@ -51,15 +51,15 @@ remote MCPでLVKのソースを調べるには、`query_repository` に `source:
 ZIP作成・アップロード、別リポジトリ、公開ディレクトリへの申請は不要です。
 この配布設定は既存の接続先・認証設定を変更しません。表示確認と実接続・認証の成功は別です。
 
-Skillの編集元は `skills/lvk-orchestration/` だけです。Claude用の `skills/` は
-Git直接導入用の生成物で、参照ファイルも含めて正本と同一内容を収録します。
+Skill本文の編集元は `skills/lvk-orchestration/SKILL.md` だけです。Claude用と
+`plugins/lvk/` 配下のSKILL.mdは、正本と同一内容の配布用生成物です。
 正本更新後は `python3 scripts/claude-marketplace.py --sync` を実行し、生成物も同時にコミットします。
-Claude配布内容を更新する際は既存Claude manifestのversionも上げます。
+Skill更新時はClaude用、OpenAI用（2か所）、`plugins/lvk/` のmanifestのversionを同じ版に上げます。
 `python3 scripts/claude-marketplace.py --check --ref HEAD` はコミット済み配布ツリーを検証し、
 専用CIも不一致を検出します。利用者のインストール時には生成処理を実行しません。
 
 Marketplaceのsourceはリポジトリルート基準の `./plugins/lvk-orchestration/claude` です。
-その中に既存manifest、`.mcp.json`、Skillと参照先が収まり、ルート外リンクは使いません。
+その中に既存manifest、`.mcp.json`、SKILL.mdが収まり、ルート外リンクは使いません。
 仕様根拠：[公式の導入手順](https://support.claude.com/en/articles/13837440-use-plugins-in-claude)、
 [Plugin構成](https://claude.com/docs/plugins/build)、
 [sourceの解決規則](https://code.claude.com/docs/en/plugins/marketplace-reference)、

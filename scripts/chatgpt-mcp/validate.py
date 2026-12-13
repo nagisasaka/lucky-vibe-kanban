@@ -13,9 +13,6 @@ import jsonschema
 import yaml
 
 
-STDIO_ONLY_REFERENCES = {"create_session", "get_initial_model_capabilities"}
-
-
 def validate(plugin: Path, catalog: Path, schemas: Path) -> int:
     for name in ("plugin", "mcp"):
         jsonschema.Draft202012Validator(json.loads((schemas / f"{name}.schema.json").read_text())).validate(
@@ -23,29 +20,20 @@ def validate(plugin: Path, catalog: Path, schemas: Path) -> int:
     config = json.loads((plugin / "mcp.json").read_text())["mcpServers"]["lvk"]
     assert config["type"] == "streamable-http"
     assert set(config) == {"type", "url"}, "Portable declaration must not contain unsupported auth fields or credentials"
-    skill = plugin / "skills/lvk-work"
-    metadata = yaml.safe_load((skill / "SKILL.md").read_text().split("---", 2)[1])
+    skill = plugin / "skills/lvk-orchestration"
+    canonical = Path(__file__).resolve().parents[2] / "skills/lvk-orchestration/SKILL.md"
+    assert (skill / "SKILL.md").read_bytes() == canonical.read_bytes(), "Stale Skill snapshot"
+    metadata = yaml.safe_load(canonical.read_text().split("---", 2)[1])
     assert metadata["name"] == skill.name and metadata["description"]
-    dependency = yaml.safe_load((skill / "agents/openai.yaml").read_text())["dependencies"]["tools"][0]
+    agent = yaml.safe_load((skill / "agents/openai.yaml").read_text())
+    assert f"${skill.name}" in agent["interface"]["default_prompt"]
+    dependency = agent["dependencies"]["tools"][0]
     assert dependency["value"] == "lvk" and dependency["url"] == config["url"]
     tools = {tool["name"]: tool for tool in json.loads(catalog.read_text())}
-    mentioned = set()
-    for path in skill.rglob("*.md"):
-        text = path.read_text()
-        references = set(re.findall(r"`(search_issues|(?:get|list|create|update|start|steer|continue|answer|upload|place)_[a-z_]+)`", text))
-        if path == skill / "SKILL.md":
-            # LOCAL-672 owns removal of this stale Skill reference. It is no longer
-            # a public tool and must not have an invocation example.
-            references.discard("get_help_conversation")
-        mentioned.update(references)
-        for link in re.findall(r"\]\(([^)]+)\)", text):
-            assert not link.startswith("/"), f"Host path in skill: {link}"
-            resolved = (path.parent / link).resolve()
-            assert resolved.is_relative_to(plugin.resolve()), f"Reference escapes the package: {link}"
-            assert resolved.is_file(), f"Missing bundled reference: {link}"
-    # The distributed Skill also explains these stdio adapters. This catalog
-    # and its invocation examples describe the remote MCP server.
-    mentioned -= STDIO_ONLY_REFERENCES
+    mentioned = set(re.findall(
+        r"`(search_issues|(?:get|list|create|update|start|steer|continue|answer|upload|place)_[a-z_]+)`",
+        canonical.read_text(),
+    ))
     assert mentioned <= tools.keys(), f"Unknown tools: {mentioned - tools.keys()}"
     samples = json.loads((Path(__file__).parent / "examples.json").read_text())
     for case in samples:

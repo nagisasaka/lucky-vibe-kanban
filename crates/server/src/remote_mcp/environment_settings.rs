@@ -26,7 +26,7 @@ pub struct SaveRuntimeAccess {
     pub revision: i64,
     pub settings: RuntimeAccessSettings,
 }
-type Error = (StatusCode, String);
+pub(super) type Error = (StatusCode, String);
 fn bad(e: impl std::fmt::Display) -> Error {
     (StatusCode::BAD_REQUEST, e.to_string())
 }
@@ -37,7 +37,7 @@ fn unavailable(_e: impl std::fmt::Display) -> Error {
         "Runtime settings unavailable".into(),
     )
 }
-fn admin(p: &server_access::Principal) -> Result<(), Error> {
+pub(super) fn admin(p: &server_access::Principal) -> Result<(), Error> {
     if p.admin && matches!(p.channel, "web" | "basic" | "local") {
         Ok(())
     } else {
@@ -93,19 +93,7 @@ async fn save(
     if text.len() > 65536 {
         return Err(bad("Runtime configuration exceeds size limit"));
     }
-    let mut tx = pool
-        .begin_with("BEGIN IMMEDIATE")
-        .await
-        .map_err(unavailable)?;
-    if p.channel != "local" {
-        let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM access_members WHERE id=? AND role='admin' AND state='active')").bind(p.user_id.to_string()).fetch_one(&mut *tx).await.map_err(unavailable)?;
-        if !active {
-            return Err((
-                StatusCode::FORBIDDEN,
-                "Active administrator required".into(),
-            ));
-        }
-    }
+    let mut tx = admin_transaction(&pool, &p).await?;
     let revision: Option<i64> =
         sqlx::query_scalar("SELECT revision FROM runtime_access_settings WHERE id=1")
             .fetch_optional(&mut *tx)
@@ -129,4 +117,25 @@ async fn save(
         source: "saved".into(),
         settings: input.settings,
     }))
+}
+
+// Check membership under the same write lock as the revision and settings.
+pub(super) async fn admin_transaction(
+    pool: &SqlitePool,
+    p: &server_access::Principal,
+) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, Error> {
+    let mut tx = pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(unavailable)?;
+    if p.channel != "local" {
+        let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM access_members WHERE id=? AND role='admin' AND state='active')").bind(p.user_id.to_string()).fetch_one(&mut *tx).await.map_err(unavailable)?;
+        if !active {
+            return Err((
+                StatusCode::FORBIDDEN,
+                "Active administrator required".into(),
+            ));
+        }
+    }
+    Ok(tx)
 }

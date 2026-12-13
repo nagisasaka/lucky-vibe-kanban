@@ -14,7 +14,12 @@ class PackageConfiguration(unittest.TestCase):
             plugin = configure("https://lvk.example/team", output)
             server = json.loads((plugin / "mcp.json").read_text())["mcpServers"]["lvk"]
             self.assertEqual(server["url"], "https://lvk.example/team/mcp")
-            dependency = yaml.safe_load((plugin / "skills/lvk-work/agents/openai.yaml").read_text())
+            skill = Path("skills/lvk-orchestration")
+            self.assertEqual(list(plugin.rglob("*.md")), [plugin / skill / "SKILL.md"])
+            canonical = Path(__file__).resolve().parents[2] / skill / "SKILL.md"
+            self.assertEqual((plugin / skill / "SKILL.md").read_bytes(), canonical.read_bytes())
+            dependency = yaml.safe_load((plugin / skill / "agents/openai.yaml").read_text())
+            self.assertIn("$lvk-orchestration", dependency["interface"]["default_prompt"])
             self.assertEqual(dependency["dependencies"]["tools"][0]["url"], server["url"])
             market = json.loads((output / ".agents/plugins/marketplace.json").read_text())
             self.assertEqual(output / market["plugins"][0]["source"]["path"], plugin)

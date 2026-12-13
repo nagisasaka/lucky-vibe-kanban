@@ -40,6 +40,16 @@ export type RuntimeAccessView = { revision: number, source: string, settings: Ru
 
 export type SaveRuntimeAccess = { revision: number, settings: RuntimeAccessSettings, };
 
+export type InteractionTiming = "before" | "after";
+
+export type InteractionEntry = { function: string, timing: InteractionTiming, standard: string, content: string | null, };
+
+export type InteractionSettingsView = { revision: number, entries: Array<InteractionEntry>, };
+
+export type InteractionChange = { function: string, timing: InteractionTiming, content: string | null, };
+
+export type SaveInteractionSettings = { revision: number, changes: Array<InteractionChange>, };
+
 export type DesignNote = { id: string, project_id: string, title: string, body: string, revision: number, editor: string, change_reason: string | null, created_at: string, updated_at: string, };
 
 export type DesignNoteAddition = { id: string, note_id: string, heading: string, content: string, kind: string, recorder: string, source: string, speaker: string, referenced_body_revision: number, short_quote: string | null, hidden: boolean, revision: number, editor: string, created_at: string, updated_at: string, };
