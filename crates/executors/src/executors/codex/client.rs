@@ -49,7 +49,7 @@ use crate::{
     executors::{
         ExecutorControl, ExecutorError, ExecutorExitResult, provider_adapter::DirectControl,
     },
-    instruction_delivery::InstructionDelivery,
+    instruction_delivery::record_accepted,
     profile::ExecutionMode,
 };
 
@@ -311,29 +311,15 @@ impl AppServerClient {
         &self,
         params: ThreadStartParams,
     ) -> Result<ThreadStartResponse, ExecutorError> {
-        let mut delivery = params.developer_instructions.as_deref().map(|text| {
-            InstructionDelivery::new(
-                "thread/start.developerInstructions",
-                "developer",
-                "initial",
-                None,
-                self.lvk_content(text).to_owned(),
-            )
-        });
-        if let Some(delivery) = &delivery {
-            delivery.log(&self.log_writer).await?;
-        }
+        let instructions = params.developer_instructions.clone();
         let request = ClientRequest::ThreadStart {
             request_id: self.next_request_id(),
             params,
         };
-        let result: Result<ThreadStartResponse, _> =
-            self.send_request(request, "thread/start").await;
-        if let Some(delivery) = &mut delivery {
-            delivery.native_session_id = result.as_ref().ok().map(|r| r.thread.id.clone());
-            delivery.finish(&self.log_writer, result.is_ok()).await?;
+        let response: ThreadStartResponse = self.send_request(request, "thread/start").await?;
+        if let Some(text) = instructions {
+            record_accepted(&self.log_writer, self.lvk_content(&text)).await?;
         }
-        let response = result?;
         self.adopt_thread_settings(response.model.clone(), response.reasoning_effort.clone());
         Ok(response)
     }
@@ -344,42 +330,21 @@ impl AppServerClient {
     ) -> Result<ResumedThread, ExecutorError> {
         let requested_thread_id = params.thread_id.clone();
         let instructions = params.developer_instructions.clone();
-        let mut delivery = instructions.as_deref().map(|text| {
-            InstructionDelivery::new(
-                "thread/resume.developerInstructions",
-                "developer",
-                "resume_settings",
-                Some(&requested_thread_id),
-                self.lvk_content(text).to_owned(),
-            )
-        });
-        if let Some(delivery) = &delivery {
-            delivery.log(&self.log_writer).await?;
-        }
         *self.thread_id.lock().await = Some(requested_thread_id.clone());
         let request = ClientRequest::ThreadResume {
             request_id: self.next_request_id(),
             params,
         };
-        let result: Result<ResumedThread, _> = self.send_request(request, "thread/resume").await;
-        if let Some(delivery) = &mut delivery {
-            delivery.finish(&self.log_writer, result.is_ok()).await?;
-        }
-        let response = result?;
+        let response: ResumedThread = self.send_request(request, "thread/resume").await?;
         ensure_resumed_thread_id(&requested_thread_id, &response.thread.id)?;
         self.adopt_thread_settings(response.model.clone(), response.reasoning_effort.clone());
 
         // Resume settings survive compaction but do not replace the developer
         // message already in the live context. Refresh it once before any turn.
         if let Some(instructions) = instructions.filter(|text| !text.trim().is_empty()) {
-            let mut delivery = InstructionDelivery::new(
-                "thread/inject_items",
-                "developer",
-                "resume",
-                Some(&requested_thread_id),
-                self.lvk_content(&instructions).to_owned(),
-            );
-            delivery.log(&self.log_writer).await?;
+            // The settings ACK already covers this body. Injection errors still
+            // fail the resume through the normal RPC error path.
+            record_accepted(&self.log_writer, self.lvk_content(&instructions)).await?;
             let request = ClientRequest::ThreadInjectItems {
                 request_id: self.next_request_id(),
                 params: ThreadInjectItemsParams {
@@ -390,10 +355,8 @@ impl AppServerClient {
                     })],
                 },
             };
-            let result: Result<ThreadInjectItemsResponse, _> =
-                self.send_request(request, "thread/inject_items").await;
-            delivery.finish(&self.log_writer, result.is_ok()).await?;
-            result?;
+            let _: ThreadInjectItemsResponse =
+                self.send_request(request, "thread/inject_items").await?;
         }
         Ok(response)
     }
@@ -2735,22 +2698,10 @@ mod version_check_tests {
                     .lines()
                     .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
                     .filter_map(|item| item.get("lvk_instruction_delivery").cloned())
-                    .filter(|item| item["status"] != "attempted")
                     .collect();
-                assert_eq!(records.len(), 2);
-                assert_eq!(records[0]["route"], "thread/resume.developerInstructions");
-                assert_eq!(records[1]["route"], "thread/inject_items");
-                assert_eq!(records[0]["status"], "accepted");
-                assert_eq!(
-                    records[1]["status"],
-                    if reject { "unconfirmed" } else { "accepted" }
-                );
-                for record in records {
-                    assert_eq!(
-                        record["content"],
-                        "current contract\ndraft_path=drafts/current-run.json"
-                    );
-                }
+                assert_eq!(records, [json!({
+                    "status":"accepted","content":"current contract\ndraft_path=drafts/current-run.json"
+                })]);
                 assert!(child.wait().await.unwrap().success());
             })
             .await

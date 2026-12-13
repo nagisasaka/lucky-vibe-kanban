@@ -188,7 +188,6 @@ mod tests {
                 .collect();
             assert_eq!(deliveries.len(), 1);
             assert_eq!(deliveries[0]["status"], "accepted");
-            assert_eq!(deliveries[0]["route"], "--append-system-prompt");
             assert!(
                 deliveries[0]["content"]
                     .as_str()

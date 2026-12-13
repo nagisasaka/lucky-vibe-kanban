@@ -1,34 +1,27 @@
-//! Opt-in real repository settings HTTP boundary and existing script executor.
+//! Opt-in real repository settings HTTP boundary and frozen worker suggestions.
 //! Must run alone with fresh process-wide instance paths; no live DB/repository.
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{path::PathBuf, time::Duration};
 
 use anyhow::{Context, ensure};
 use db::models::repo::Repo;
 use deployment::Deployment;
-use executors::{
-    actions::{
-        Executable,
-        script::{ScriptContext, ScriptRequest, ScriptRequestLanguage},
-    },
-    approvals::NoopExecutorApprovalService,
-    env::{ExecutionEnv, RepoContext},
-};
 use serde_json::{Value, json};
 
 use super::support;
 use crate::DeploymentImpl;
 
 #[tokio::test]
-#[ignore = "requires a fresh local130-validation-* LVK_INSTANCE_DIR; run alone"]
-async fn isolated_validation_settings_http_and_executor() -> anyhow::Result<()> {
+#[ignore = "requires a fresh isolated test instance; run alone"]
+async fn isolated_validation_settings_http_and_worker_context() -> anyhow::Result<()> {
     let instance = PathBuf::from(std::env::var("LVK_INSTANCE_DIR")?);
     ensure!(instance.is_absolute());
+    let name = instance
+        .file_name()
+        .context("test instance")?
+        .to_string_lossy();
     ensure!(
-        instance
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .starts_with("local130-validation-")
+        name.starts_with("local130-validation-")
+            || name.starts_with("lvk-dev-cargo-test-instance-")
     );
     ensure!(
         !instance.join("data/db.v2.sqlite").exists(),
@@ -67,59 +60,112 @@ async fn isolated_validation_settings_http_and_executor() -> anyhow::Result<()> 
             .await
     });
     let result = async {
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(10)).build()?;
-        let url = format!("http://{address}/api/repos/{}/integration-validation", repo.id);
-        let initial: Value = client.get(&url).send().await?.error_for_status()?.json().await?;
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(10))
+            .build()?;
+        let url = format!(
+            "http://{address}/api/repos/{}/integration-validation",
+            repo.id
+        );
+        let initial: Value = client
+            .get(&url)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
         ensure!(initial["success"] == true && initial["data"]["content"].is_null());
 
         let revision = initial["data"]["revision"].as_str().context("revision")?;
-        let marker = instance.join("executed-marker");
-        let command = "test -f feature &&\nprintf 'fixture executed\\n' > \"$LVK_VALIDATION_MARKER\"";
+        let marker = root.join("executed-marker");
+        let command = "test -f feature && printf executed > executed-marker";
         let content = serde_json::to_string(&json!({"commands": [command]}))?;
         let request = json!({"expected_revision": revision, "content": content});
-        ensure!(client.put(&url).json(&request).send().await?.status() == reqwest::StatusCode::FORBIDDEN);
+        ensure!(
+            client.put(&url).json(&request).send().await?.status()
+                == reqwest::StatusCode::FORBIDDEN
+        );
         let invalid = json!({"expected_revision": revision, "content": "{\"commands\":[]}"});
-        ensure!(client.put(&url).header("x-lvk-csrf", "local").json(&invalid).send().await?.status() == reqwest::StatusCode::BAD_REQUEST);
+        ensure!(
+            client
+                .put(&url)
+                .header("x-lvk-csrf", "local")
+                .json(&invalid)
+                .send()
+                .await?
+                .status()
+                == reqwest::StatusCode::BAD_REQUEST
+        );
         ensure!(!root.join(".lvk/integration-validation.json").exists());
-        let saved: Value = client.put(&url).header("x-lvk-csrf", "local").json(&request).send().await?.error_for_status()?.json().await?;
+        let saved: Value = client
+            .put(&url)
+            .header("x-lvk-csrf", "local")
+            .json(&request)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
         ensure!(saved["success"] == true && saved["data"]["content"] == content);
         ensure!(!marker.exists(), "Saving must not execute commands");
         ensure!(git(&["rev-parse", "HEAD"])? == base);
         ensure!(git(&["diff", "--cached", "--name-only"])?.is_empty());
-        let readback: Value = client.get(&url).send().await?.error_for_status()?.json().await?;
+        let readback: Value = client
+            .get(&url)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
         ensure!(saved == readback);
-        ensure!(client.put(&url).header("x-lvk-csrf", "local").json(&request).send().await?.status() == reqwest::StatusCode::CONFLICT);
-        let plan = support::validation_suggestions(&deployment.db().pool, repo.id).await?.1;
+        ensure!(
+            client
+                .put(&url)
+                .header("x-lvk-csrf", "local")
+                .json(&request)
+                .send()
+                .await?
+                .status()
+                == reqwest::StatusCode::CONFLICT
+        );
+        let plan = support::validation_suggestions(&deployment.db().pool, repo.id)
+            .await?
+            .1;
         ensure!(plan.len() == 1 && plan[0].command == command);
-        ensure!(plan[0].evidence.contains(saved["data"]["revision"].as_str().unwrap()));
+        ensure!(
+            plan[0]
+                .evidence
+                .contains(saved["data"]["revision"].as_str().unwrap())
+        );
+        let mut run = super::conversation::context_tests::frozen_run();
+        run.payload.validation_suggestions = plan;
         let clear = json!({"expected_revision": saved["data"]["revision"], "content": null});
-        client.put(&url).header("x-lvk-csrf", "local").json(&clear).send().await?.error_for_status()?;
-        ensure!(support::validation_suggestions(&deployment.db().pool, repo.id).await?.1.is_empty());
-        ensure!(plan[0].command == command);
-        let frozen = base.clone();
-        let mut env = ExecutionEnv::new(RepoContext::default());
-        env.insert("LVK_VALIDATION_MARKER", marker.to_string_lossy());
-        let action = ScriptRequest {
-            script: plan[0].command.clone(),
-            language: ScriptRequestLanguage::Bash,
-            context: ScriptContext::IntegrationValidation,
-            working_dir: Some(plan[0].cwd.clone()),
-        };
-        let mut spawned = action.spawn(&root, Arc::new(NoopExecutorApprovalService), &env).await?;
-        let status = match tokio::time::timeout(Duration::from_secs(10), spawned.child.wait()).await {
-            Ok(status) => status?,
-            Err(error) => {
-                spawned.child.kill().await?;
-                spawned.child.wait().await?;
-                return Err(error.into());
-            }
-        };
-        ensure!(status.success());
-        ensure!(std::fs::read_to_string(&marker)? == "fixture executed\n");
-        ensure!(git(&["rev-parse", "HEAD"])? == frozen && git(&["status", "--porcelain"])?.is_empty());
-        println!("HTTP GET/PUT/CSRF/400/409/readback/non-execution and frozen DB settings -> ScriptRequest execution passed; fixture {frozen}");
+        client
+            .put(&url)
+            .header("x-lvk-csrf", "local")
+            .json(&clear)
+            .send()
+            .await?
+            .error_for_status()?;
+        ensure!(
+            support::validation_suggestions(&deployment.db().pool, repo.id)
+                .await?
+                .1
+                .is_empty()
+        );
+        let instructions =
+            services::services::integration_admission::worker_context(&run, "worker", &root, None);
+        let context: Value =
+            serde_json::from_str(instructions.lines().last().context("worker context")?)?;
+        ensure!(context["validation_suggestions"][0]["command"] == command);
+        ensure!(
+            !marker.exists()
+                && git(&["rev-parse", "HEAD"])? == base
+                && git(&["status", "--porcelain"])?.is_empty()
+        );
         anyhow::Ok(())
-    }.await;
+    }
+    .await;
     shutdown.cancel();
     server.await??;
     result

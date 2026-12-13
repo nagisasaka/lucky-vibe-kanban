@@ -69,6 +69,19 @@ fn error(error: impl std::fmt::Display) -> ApiError {
     ApiError::BadRequest(error.to_string())
 }
 
+// Older API readers expect description. New admissions persist the body
+// only in the frozen snapshot, and never save this response projection.
+fn for_api(mut run: IntegrationRun) -> IntegrationRun {
+    for source in &mut run.payload.sources {
+        if source.description.is_none()
+            && let Some(snapshot) = &source.issue_snapshot
+        {
+            source.description = Some(snapshot.body.clone());
+        }
+    }
+    run
+}
+
 pub(crate) async fn create(
     State(deployment): State<DeploymentImpl>,
     Json(request): Json<CreateIntegrationRequest>,
@@ -76,7 +89,7 @@ pub(crate) async fn create(
     let run = admission::submit(&deployment, request)
         .await
         .map_err(error)?;
-    Ok(Json(ApiResponse::success(run)))
+    Ok(Json(ApiResponse::success(for_api(run))))
 }
 
 pub(crate) async fn create_with_expected_target(
@@ -110,7 +123,9 @@ async fn list(
     .bind(query.project_id)
     .fetch_all(&deployment.db().pool)
     .await?;
-    Ok(Json(ApiResponse::success(runs)))
+    Ok(Json(ApiResponse::success(
+        runs.into_iter().map(for_api).collect(),
+    )))
 }
 
 async fn repositories(
@@ -150,7 +165,7 @@ async fn status(
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<IntegrationRun>>, ApiError> {
     let run = IntegrationRun::find(&deployment.db().pool, id).await?;
-    Ok(Json(ApiResponse::success(run)))
+    Ok(Json(ApiResponse::success(for_api(run))))
 }
 
 async fn inspect(
@@ -171,22 +186,16 @@ pub(crate) async fn cancel(
 ) -> Result<Json<ApiResponse<IntegrationRun>>, ApiError> {
     // Publishing is past the cancellation boundary. Never attach Git undo to a
     // Card reopening or to a late duplicate cancel.
-    Ok(Json(ApiResponse::success(
+    Ok(Json(ApiResponse::success(for_api(
         IntegrationRun::request_cancel(&deployment.db().pool, id).await?,
-    )))
+    ))))
 }
 
 async fn recover(
     State(deployment): State<DeploymentImpl>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<IntegrationRun>>, ApiError> {
-    let run = IntegrationRun::find(&deployment.db().pool, id).await?;
-    if !matches!(run.status.as_str(), "post_processing" | "recovery_required") {
-        return Err(error(
-            "Only publication reconciliation may be retried on this run; create a new explicit selection for another integration",
-        ));
-    }
-    runtime::request_recovery(&deployment, run)
+    runtime::request_recovery(&deployment, id)
         .await
         .map_err(error)?;
     status(State(deployment), Path(id)).await

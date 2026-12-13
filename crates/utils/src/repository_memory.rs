@@ -626,6 +626,32 @@ impl RepositoryMemoryStore {
         self.publish(&path, value, false)
     }
 
+    // A Sync batch has the combined budget of its records. The count used
+    // when reopening it comes from the digest-verified input manifest.
+    pub fn save_sync_batch(&self, workspace: Uuid, events: &[ChangeManifest]) -> io::Result<()> {
+        let path = self.sync_input_path(workspace, Some(0));
+        managed_directory(path.parent().unwrap())?;
+        self.publish_limited(
+            &path,
+            &events,
+            false,
+            MAX_RECORD_BYTES * events.len() as u64,
+        )
+    }
+
+    pub fn read_sync_chunk(
+        &self,
+        workspace: Uuid,
+        index: u32,
+        count: usize,
+    ) -> io::Result<Vec<u8>> {
+        self.read_optional_limited(
+            &self.sync_input_path(workspace, Some(index)),
+            MAX_RECORD_BYTES * count as u64,
+        )?
+        .ok_or_else(|| invalid("Sync input record is missing"))
+    }
+
     pub fn read_sync_input(&self, workspace_id: Uuid, chunk: Option<u32>) -> io::Result<Vec<u8>> {
         self.read_optional(&self.sync_input_path(workspace_id, chunk))?
             .ok_or_else(|| invalid("Sync input record is missing"))

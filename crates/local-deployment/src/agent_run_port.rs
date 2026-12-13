@@ -1130,7 +1130,6 @@ impl LocalAgentRunPort {
             }
         }
         let native_mcp = integration.is_none() && !openwiki_maintenance && local_api.is_some();
-        let mut linked_issue = false;
         if native_mcp && !workspace.is_execution_only() {
             let linked: Option<(Uuid, Uuid, Uuid, i64, bool)> = sqlx::query_as(
                 "SELECT i.project_id, i.id, v.id, v.revision, \
@@ -1139,7 +1138,6 @@ impl LocalAgentRunPort {
                  JOIN issue_versions v ON v.id=i.current_version_id AND v.issue_id=i.id WHERE l.workspace_id=?"
             ).bind(workspace.id).fetch_optional(&self.db.pool).await.map_err(port_database)?;
             if let Some((project_id, issue_id, version_id, revision, attachments)) = linked {
-                linked_issue = true;
                 let identity = serde_json::json!({ "project_id":project_id,"issue_id":issue_id,
                     "version_id":version_id,"version_revision":revision });
                 memory_instructions.push(format!(
@@ -1191,9 +1189,6 @@ impl LocalAgentRunPort {
         }
         if request.literal_goal {
             env.insert("LVK_LITERAL_GOAL", "1");
-        }
-        if linked_issue {
-            env.insert("LVK_LINKED_ISSUE", "1");
         }
         if saved_issue_input {
             env.insert("LVK_SAVED_ISSUE_INPUT", "1");
@@ -6060,9 +6055,7 @@ mod tests {
             while let Some(line) = lines.next_line().await.unwrap() {
                 if let Ok(frame) = serde_json::from_str::<serde_json::Value>(&line) {
                     let delivery = &frame["lvk_instruction_delivery"];
-                    if delivery["route"] == "thread/start.developerInstructions"
-                        && delivery["status"] == "accepted"
-                    {
+                    if delivery["status"] == "accepted" {
                         return delivery["content"].as_str().map(str::to_owned);
                     }
                 }

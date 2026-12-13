@@ -46,15 +46,12 @@ pub(crate) fn reserve_action(id: Uuid) -> anyhow::Result<IntegrationActionGuard>
 #[path = "runtime_tests.rs"]
 mod tests;
 
-pub(super) async fn request_recovery(
-    deployment: &DeploymentImpl,
-    run: IntegrationRun,
-) -> anyhow::Result<()> {
-    let _guard = reserve_action(run.id)?;
-    let run = IntegrationRun::find(&deployment.db().pool, run.id).await?;
+pub(super) async fn request_recovery(deployment: &DeploymentImpl, id: Uuid) -> anyhow::Result<()> {
+    let _guard = reserve_action(id)?;
+    let run = IntegrationRun::find(&deployment.db().pool, id).await?;
     ensure!(
         matches!(run.status.as_str(), "post_processing" | "recovery_required"),
-        "Recovery is already settled"
+        "Only publication reconciliation may be retried on this run; create a new explicit selection for another integration"
     );
     if run.payload.published {
         finish(deployment, run).await
@@ -103,11 +100,9 @@ pub(super) async fn integration_memory(
 pub fn spawn_monitor(deployment: DeploymentImpl) {
     tokio::spawn(async move {
         loop {
-            let runs = IntegrationRun::active(&deployment.db().pool).await;
-            match runs {
-                Ok(runs) => {
-                    for run in runs {
-                        let id = run.id;
+            match IntegrationRun::active_ids(&deployment.db().pool).await {
+                Ok(ids) => {
+                    for id in ids {
                         let Ok(guard) = reserve_action(id) else {
                             continue;
                         };
@@ -115,20 +110,11 @@ pub fn spawn_monitor(deployment: DeploymentImpl) {
                         tokio::spawn(async move {
                             let _guard = guard;
                             // The scan can predate a worker receipt or a concurrent recovery.
-                            let run = match IntegrationRun::find(&deployment.db().pool, id).await {
-                                Ok(run)
-                                    if !matches!(
-                                        run.status.as_str(),
-                                        "succeeded"
-                                            | "blocked"
-                                            | "failed"
-                                            | "cancelled"
-                                            | "recovery_required"
-                                    ) =>
-                                {
-                                    run
-                                }
-                                Ok(_) => return,
+                            let run = match IntegrationRun::find_active(&deployment.db().pool, id)
+                                .await
+                            {
+                                Ok(Some(run)) => run,
+                                Ok(None) => return,
                                 Err(error) => {
                                     tracing::warn!(run_id=%id,%error,"Auto-merge refresh failed");
                                     return;
@@ -258,10 +244,14 @@ pub(super) async fn cancel(
     if let Some(ws) = run.workspace_id {
         admission::idle(deployment, ws).await?;
     }
-    let requested = IntegrationRun::find(&deployment.db().pool, run.id)
+    run.status = if run.error.is_some()
+        && !sqlx::query_scalar::<_, bool>(
+            "SELECT cancel_requested FROM integration_runs WHERE id=?",
+        )
+        .bind(run.id)
+        .fetch_one(&deployment.db().pool)
         .await?
-        .cancel_requested;
-    run.status = if run.error.is_some() && !requested {
+    {
         "blocked"
     } else {
         "cancelled"

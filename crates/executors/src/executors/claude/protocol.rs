@@ -794,7 +794,6 @@ while True:
                 .collect();
             assert_eq!(records.len(), 1);
             let record = records[0];
-            assert_eq!(record["role"], "system");
             assert_eq!(record["status"], "accepted");
             let body = record["content"].as_str().unwrap();
             let mut expected = format!(

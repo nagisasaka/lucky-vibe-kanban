@@ -17,7 +17,7 @@ ENV = dict(os.environ)
 STAGES = {
     'check': ['node', 'scripts/dev-cargo.mjs', 'check', '-p', 'server'],
     'unit': ['node', 'scripts/dev-cargo.mjs', 'test', '-p', 'server', '--lib', 'routes::integration_validation::tests'],
-    'http': ['node', 'scripts/dev-cargo.mjs', 'test', '-p', 'server', '--lib', 'isolated_validation_settings_http_and_executor', '--', '--ignored', '--nocapture', '--test-threads=1'],
+    'http': ['node', 'scripts/dev-cargo.mjs', 'test', '-p', 'server', '--lib', 'isolated_validation_settings_http_and_worker_context', '--', '--ignored', '--nocapture', '--test-threads=1'],
 }
 
 

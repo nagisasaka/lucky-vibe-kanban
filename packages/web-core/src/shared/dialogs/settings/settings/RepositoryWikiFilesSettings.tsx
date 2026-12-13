@@ -1,91 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import type { Repo, RepositoryWikiFile } from 'shared/types';
+import type { Repo } from 'shared/types';
 import type { MachineClient } from '@/shared/lib/machineClient';
 import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
 import { SettingsField, SettingsInput } from './SettingsComponents';
-
-function FileEditor({
-  file,
-  disabled,
-  onSave,
-  onDirty,
-  busy,
-}: {
-  busy: boolean;
-  file: RepositoryWikiFile;
-  disabled: boolean;
-  onSave: (path: string, value: string) => Promise<void>;
-  onDirty: (path: string, dirty: boolean) => void;
-}) {
-  const { t } = useTranslation('settings');
-  const [value, setValue] = useState(file.content);
-  const [editing, setEditing] = useState(false);
-  const dirty = value !== file.content;
-  useEffect(() => {
-    setValue(file.content);
-  }, [file.content]);
-  useEffect(() => {
-    onDirty(file.path, dirty);
-  }, [file.path, dirty, onDirty]);
-  return (
-    <div className="space-y-base">
-      <SettingsField
-        label={file.path}
-        htmlFor={`wiki-file-${file.path}`}
-        description={
-          file.exists
-            ? t('repositoryMemory.files.existing')
-            : t('repositoryMemory.files.defaultValue')
-        }
-      >
-        <textarea
-          id={`wiki-file-${file.path}`}
-          aria-label={file.path}
-          value={value}
-          readOnly={!editing || disabled}
-          onChange={(event) => setValue(event.target.value)}
-          rows={5}
-          className="w-full rounded border border-border bg-primary p-base font-ibm-plex-mono text-sm text-normal focus:outline-none focus:ring-1 focus:ring-brand"
-        />
-      </SettingsField>
-      <div className="flex flex-wrap gap-base">
-        <PrimaryButton
-          value={t('repositoryMemory.files.edit')}
-          variant="tertiary"
-          disabled={disabled || editing}
-          onClick={() => setEditing(true)}
-        />
-        <PrimaryButton
-          value={t('repositoryMemory.files.reset')}
-          variant="tertiary"
-          disabled={disabled}
-          onClick={() => {
-            setEditing(true);
-            setValue(file.default_content);
-          }}
-        />
-        <PrimaryButton
-          value={t('repositoryMemory.save')}
-          disabled={disabled || (!dirty && file.exists)}
-          onClick={() => void onSave(file.path, value)}
-        />
-        {dirty && (
-          <PrimaryButton
-            value={t('common:buttons.discard')}
-            variant="tertiary"
-            disabled={busy}
-            onClick={() => {
-              setValue(file.content);
-              setEditing(false);
-            }}
-          />
-        )}
-      </div>
-    </div>
-  );
-}
 
 export function RepositoryWikiFilesSettings({
   repo,
@@ -124,42 +43,46 @@ export function RepositoryWikiFilesSettings({
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
-  const [dirtyFiles, setDirtyFiles] = useState<Record<string, boolean>>({});
+  const [draft, setDraft] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState('');
-  const dirty = Object.values(dirtyFiles).some(Boolean);
+  const data = query.data;
+  const file = data?.files.find((entry) => entry.path === '.openwikiignore');
+  const value = draft ?? file?.content ?? '';
+  const dirty = draft !== null && draft !== file?.content;
   useEffect(() => {
     onLockBranch(dirty || busy ? branch : null);
   }, [dirty, busy, branch, onLockBranch]);
-  const recordDirty = useCallback(
-    (path: string, changed: boolean) =>
-      setDirtyFiles((previous) =>
-        previous[path] === changed ? previous : { ...previous, [path]: changed }
-      ),
-    []
-  );
-  const data = query.data;
-  const blocked = disabled || busy || !data || query.isError;
-  const perform = async (
-    action: 'save' | 'delete' | 'rebuild',
-    path?: string,
-    content?: string
-  ) => {
-    if (blocked || !data || (action !== 'save' && dirty)) return;
-    if (action === 'delete' && confirmation !== `${repo.name}/openwiki`) return;
+  const blocked =
+    disabled ||
+    busy ||
+    active ||
+    !data ||
+    data.branch !== branch ||
+    query.isError;
+  const canRebuild = !blocked && !dirty && wikiSettings;
+  const canDelete =
+    !blocked && !dirty && confirmation === `${repo.name}/openwiki`;
+  const perform = async (action: 'save' | 'delete' | 'rebuild') => {
+    if (blocked || !data) return;
+    if (action === 'delete' && !canDelete) return;
+    if (action === 'rebuild' && !canRebuild) return;
     setBusy(true);
     setError(null);
     try {
       const target = { branch: data.branch, source: data.source, confirmation };
-      if (action === 'save' && path !== undefined && content !== undefined) {
+      if (action === 'save') {
+        if (!file) return;
         const saved = await client.saveRepositoryWikiFile(repo.id, {
           branch: data.branch,
           source: data.source,
-          path,
-          content,
+          path: file.path,
+          content: value,
         });
         queryClient.setQueryData(key, saved);
+        setDraft(null);
       } else if (action === 'delete') {
         await client.deleteRepositoryWiki(repo.id, target);
         setConfirmation('');
@@ -192,16 +115,72 @@ export function RepositoryWikiFilesSettings({
           <p className="text-sm text-low">
             {t('repositoryMemory.files.saveHint')}
           </p>
-          {data?.files.map((file) => (
-            <FileEditor
-              key={`${repo.id}/${file.path}`}
-              file={file}
-              busy={busy}
-              disabled={blocked || active}
-              onDirty={recordDirty}
-              onSave={(path, value) => perform('save', path, value)}
-            />
-          ))}
+          {file && (
+            <div className="space-y-base">
+              <SettingsField
+                label={file.path}
+                htmlFor={`wiki-file-${file.path}`}
+                description={
+                  file.exists
+                    ? t('repositoryMemory.files.existing')
+                    : t('repositoryMemory.files.defaultValue')
+                }
+              >
+                <textarea
+                  id={`wiki-file-${file.path}`}
+                  aria-label={file.path}
+                  value={value}
+                  readOnly={!editing || blocked}
+                  onChange={(event) =>
+                    setDraft(
+                      event.target.value === file.content
+                        ? null
+                        : event.target.value
+                    )
+                  }
+                  rows={5}
+                  className="w-full rounded border border-border bg-primary p-base font-ibm-plex-mono text-sm text-normal focus:outline-none focus:ring-1 focus:ring-brand"
+                />
+              </SettingsField>
+              <div className="flex flex-wrap gap-base">
+                <PrimaryButton
+                  value={t('repositoryMemory.files.edit')}
+                  variant="tertiary"
+                  disabled={blocked || editing}
+                  onClick={() => setEditing(true)}
+                />
+                <PrimaryButton
+                  value={t('repositoryMemory.files.reset')}
+                  variant="tertiary"
+                  disabled={blocked}
+                  onClick={() => {
+                    setEditing(true);
+                    setDraft(
+                      file.default_content === file.content
+                        ? null
+                        : file.default_content
+                    );
+                  }}
+                />
+                <PrimaryButton
+                  value={t('repositoryMemory.save')}
+                  disabled={blocked || (!dirty && file.exists)}
+                  onClick={() => void perform('save')}
+                />
+                {dirty && (
+                  <PrimaryButton
+                    value={t('common:buttons.discard')}
+                    variant="tertiary"
+                    disabled={busy}
+                    onClick={() => {
+                      setDraft(null);
+                      setEditing(false);
+                    }}
+                  />
+                )}
+              </div>
+            </div>
+          )}
           <p className="text-sm text-low">
             {t('repositoryMemory.files.ignoreHint')}
           </p>
@@ -225,7 +204,7 @@ export function RepositoryWikiFilesSettings({
               </p>
               <PrimaryButton
                 value={t('repositoryMemory.files.rebuild')}
-                disabled={blocked || active || dirty}
+                disabled={!canRebuild}
                 onClick={() => void perform('rebuild')}
               />
             </div>
@@ -253,19 +232,11 @@ export function RepositoryWikiFilesSettings({
             <PrimaryButton
               value={t('repositoryMemory.files.delete')}
               className={
-                blocked ||
-                active ||
-                dirty ||
-                confirmation !== `${repo.name}/openwiki`
-                  ? undefined
-                  : 'bg-error text-on-error hover:bg-error/90'
+                canDelete
+                  ? 'bg-error text-on-error hover:bg-error/90'
+                  : undefined
               }
-              disabled={
-                blocked ||
-                active ||
-                dirty ||
-                confirmation !== `${repo.name}/openwiki`
-              }
+              disabled={!canDelete}
               onClick={() => void perform('delete')}
             />
           </div>

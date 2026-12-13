@@ -1,5 +1,5 @@
-//! Frozen semantic hints in volume-backed managed tmp. Individual
-//! bounded records avoid truncating a large batch into the maintenance prompt.
+//! Sync exposes one ordered JSON array of frozen Change Manifests.
+//! Earlier Syncs keep their original numbered files and digests.
 use std::path::PathBuf;
 
 use anyhow::{Context, ensure};
@@ -47,21 +47,20 @@ pub fn prepare(
         chunks: vec![],
         scope: scope.clone(),
     };
-    let mut append = |value: serde_json::Value| -> anyhow::Result<()> {
-        let number = u32::try_from(manifest.chunks.len())?;
-        store.save_sync_input(workspace_id, Some(number), &value)?;
-        manifest
-            .chunks
-            .push(digest(&store.read_sync_input(workspace_id, Some(number))?));
-        Ok(())
-    };
     for event in events {
         ensure!(
             event.repository_id == repository_id,
             "Foreign repository Change Manifest"
         );
         event.validate()?;
-        append(serde_json::json!({"change_manifest":event}))?;
+    }
+    if !events.is_empty() {
+        store.save_sync_batch(workspace_id, events)?;
+        manifest.chunks.push(digest(&store.read_sync_chunk(
+            workspace_id,
+            0,
+            events.len(),
+        )?));
     }
     store.save_sync_input(workspace_id, None, &manifest)?;
     Ok(digest(&store.read_sync_input(workspace_id, None)?))
@@ -95,12 +94,17 @@ pub fn validated_paths(
     );
     let mut paths = Vec::with_capacity(manifest.chunks.len());
     for (index, sha) in manifest.chunks.iter().enumerate() {
-        let number = Some(u32::try_from(index)?);
+        let number = u32::try_from(index)?;
+        let count = if manifest.chunks.len() == 1 {
+            manifest.event_ids.len()
+        } else {
+            1
+        };
         ensure!(
-            digest(&store.read_sync_input(workspace, number)?) == *sha,
+            digest(&store.read_sync_chunk(workspace, number, count)?) == *sha,
             "Sync input chunk {index} changed"
         );
-        paths.push(store.sync_input_path(workspace, number));
+        paths.push(store.sync_input_path(workspace, Some(number)));
     }
     Ok(paths)
 }
@@ -117,8 +121,8 @@ mod tests {
         let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
         let repository = Uuid::new_v4();
         let workspace = Uuid::new_v4();
-        let events: Vec<_> = (0..12)
-            .map(|_| ChangeManifest {
+        let events: Vec<_> = (0..750)
+            .map(|i| ChangeManifest {
                 version: 1,
                 repository_id: repository,
                 workspace_id: Uuid::new_v4(),
@@ -133,7 +137,11 @@ mod tests {
                     goal: "intent".into(),
                     summary: "Semantic change".into(),
                     decisions: vec![utils::repository_memory::MemoryDecision {
-                        decision: "a".repeat(20_000),
+                        decision: if i == 0 {
+                            "a".repeat(20_000)
+                        } else {
+                            format!("判断 {i}")
+                        },
                         rationale: None,
                     }],
                     ..Default::default()
@@ -178,23 +186,57 @@ mod tests {
             ..Default::default()
         };
         let paths = validated_paths(&store, repository, &state).unwrap();
-        assert_eq!(paths.len(), events.len());
-        for (path, event) in paths.iter().zip(&events) {
-            let record: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-            assert_eq!(record["change_manifest"], serde_json::json!(event));
+        assert_eq!(paths.len(), 1);
+        let batch = std::fs::read(&paths[0]).unwrap();
+        assert!(batch.len() > 128 * 1024);
+        assert_eq!(
+            serde_json::from_slice::<Vec<ChangeManifest>>(&batch).unwrap(),
+            events
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(paths[0].metadata().unwrap().permissions().mode() & 0o077, 0);
         }
         let bytes = store.read_sync_input(workspace, None).unwrap();
         let manifest: InputManifest = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(manifest.chunks.len(), events.len());
+        assert_eq!(manifest.chunks.len(), 1);
         assert!(validated_paths(&store, Uuid::new_v4(), &state).is_err());
         state.active_sync_scope = RepositoryWikiSyncScope::CurrentSource;
         assert!(validated_paths(&store, repository, &state).is_err());
         state.active_sync_scope = RepositoryWikiSyncScope::SinceCommit {
             base_commit: "a".repeat(40),
         };
+        state.active_source_commit = Some("b".repeat(40));
+        assert!(validated_paths(&store, repository, &state).is_err());
+        state.active_source_commit = Some("c".repeat(40));
         std::fs::write(store.sync_input_path(workspace, Some(0)), b"tampered").unwrap();
         assert!(validated_paths(&store, repository, &state).is_err());
+
+        // Existing in-flight records still reference one immutable file per event.
+        let old = Uuid::new_v4();
+        let mut legacy = InputManifest {
+            maintenance_workspace_id: old,
+            chunks: vec![],
+            ..manifest
+        };
+        legacy.event_ids.truncate(2);
+        for (i, event) in events[..2].iter().enumerate() {
+            let index = Some(i as u32);
+            store
+                .save_sync_input(old, index, &serde_json::json!({"change_manifest":event}))
+                .unwrap();
+            legacy
+                .chunks
+                .push(digest(&store.read_sync_input(old, index).unwrap()));
+        }
+        store.save_sync_input(old, None, &legacy).unwrap();
+        state.maintenance_workspace_id = Some(old);
+        state.active_sync_input_digest = Some(digest(&store.read_sync_input(old, None).unwrap()));
+        assert_eq!(
+            validated_paths(&store, repository, &state).unwrap().len(),
+            2
+        );
     }
 
     #[test]

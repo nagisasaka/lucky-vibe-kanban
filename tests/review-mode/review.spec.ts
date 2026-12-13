@@ -831,7 +831,7 @@ test("Goal and Code receive current mode instructions without a fixed execution 
       })
     ).agent_run_id;
   let nativeThread: string | undefined;
-  const delivery = async (id: string, route: string) => {
+  const delivery = async (id: string) => {
     const { events }: AgentRunHistoryPage = await api(
       `/api/agent-runs/${id}/events`,
     );
@@ -842,26 +842,22 @@ test("Goal and Code receive current mode instructions without a fixed execution 
           ? [payload.data.payload as Record<string, string>]
           : [],
       )
-      .find((value) => value.route === route && value.status === "accepted");
-    expect(receipt?.role).toBe("developer");
-    expect(receipt?.native_session_id).toBeTruthy();
-    nativeThread ??= receipt!.native_session_id;
-    expect(receipt!.native_session_id).toBe(nativeThread);
-    return receipt!;
+      .filter((value) => value.status === "accepted");
+    expect(receipt).toHaveLength(1);
+    const thread = (await state(id)).provider_session.provider_session_id;
+    expect(thread).toBeTruthy();
+    nativeThread ??= thread;
+    expect(thread).toBe(nativeThread);
+    return receipt[0];
   };
-  const checkAndFinishGoal = async (id: string, route: string) => {
+  const checkAndFinishGoal = async (id: string) => {
     await expect
       .poll(async () => (await state(id)).goal?.status)
       .toBe("active");
-    const { content } = await delivery(id, route);
+    const { content } = await delivery(id);
     expect(content).toContain("The current LVK execution mode is GOAL.");
     expect(content).toContain("previous Runs are no longer in effect");
     expect(content).not.toContain("Choose how to reach the objective");
-    if (route === "thread/inject_items") {
-      expect(
-        (await delivery(id, "thread/resume.developerInstructions")).content,
-      ).toBe(content);
-    }
     expect(content).not.toContain(objective);
     expect((await state(id)).goal.objective).toBe(objective);
     const command = randomUUID();
@@ -876,23 +872,17 @@ test("Goal and Code receive current mode instructions without a fixed execution 
   };
 
   const initial = created.agent_run.agent_run_id;
-  await checkAndFinishGoal(initial, "thread/start.developerInstructions");
+  await checkAndFinishGoal(initial);
   const code = await followUp("Report the fixture result.", "code");
   await waitForRun(code, "succeeded");
-  const { content: codeInstructions } = await delivery(
-    code,
-    "thread/inject_items",
-  );
+  const { content: codeInstructions } = await delivery(code);
   expect(codeInstructions).toContain("The current LVK execution mode is CODE.");
   expect(codeInstructions).toContain("previous Runs are no longer in effect");
   expect(codeInstructions).not.toContain(
     "The current LVK execution mode is GOAL.",
   );
   for (let index = 0; index < 2; index++) {
-    await checkAndFinishGoal(
-      await followUp(objective, "goal"),
-      "thread/inject_items",
-    );
+    await checkAndFinishGoal(await followUp(objective, "goal"));
   }
 });
 
@@ -1132,7 +1122,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
             return [];
           }
           const record = payload.data.payload as Record<string, string>;
-          return record.role === "developer" && record.status === "accepted"
+          return record.status === "accepted"
             ? [record.content]
             : [];
         })
@@ -1404,7 +1394,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     expect((await runState(resumed.agent_run_id)).goal).toMatchObject({
       objective: explicit, token_budget: 10000, tokens_used: 13, time_used_seconds: 7,
     });
-    expect(await instructions(resumed.agent_run_id)).toContain("report the blocker and stop");
+    expect(await instructions(resumed.agent_run_id)).toContain("get_issue({})");
     const calls = readdirSync(traceDir)
       .filter((name) => !beforeResume.has(name) && name.endsWith(".jsonl"))
       .map((name) => readFileSync(join(traceDir, name), "utf8").trim().split("\n")

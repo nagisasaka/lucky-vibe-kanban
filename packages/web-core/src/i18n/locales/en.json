@@ -1016,21 +1016,15 @@
         "doneUnavailable": "Not changed: Card or destination column is unavailable",
         "stopUnknown": "Review the original stop details and the current run before taking further action.",
         "linkRequired": "Link this Workspace to a Project Issue before Auto-merge.",
-        "generatedInput": "Request assembled by LVK. This record does not identify the author of additional instructions.",
         "validationPolicy": "Validation policy",
         "skipRequested": "Skip requested for additional verification",
         "riskBased": "No skip requested. Codex chooses additional checks based on integration risks and prior results.",
-        "wikiSameCandidate": "Update in the same candidate",
-        "additionalInstructions": "Additional instructions (saved original)",
-        "savedInput": "Saved initial input details",
         "diagnostics": "Candidate diagnostics (read only)",
         "doneHeadChanged": "Published; Done held because source HEAD changed",
         "doneRunActive": "Published; Done held because a source Run is active",
         "doneBoth": "Published; Done held because source HEAD changed and a Run is active",
         "combinedCandidate": "Auto-merge publishes one combined candidate to the target branch and leaves the source branches unchanged. It uses Codex time and quota.",
-        "wikiUnknown": "Settings are checked at admission (not yet observed)",
-        "wikiPolicy": "Wiki policy",
-        "savedInputIdentity": "Run: {{run}} / Message: {{message}}"
+        "wikiUnknown": "Settings are checked at admission (not yet observed)"
       },
       "workspaceTokens": {
         "label": "Workspace cumulative tokens",

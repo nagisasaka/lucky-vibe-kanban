@@ -1,62 +1,10 @@
 //! Only the assigned Auto-merge worker receives these tools. The host supplies
 //! the Workspace and Run binding and resolves the current Git candidate.
-use rmcp::{handler::server::wrapper::Parameters, schemars, tool, tool_router};
-use serde::{Deserialize, Serialize};
-use utils::mcp_request::REQUEST_ID;
+use rmcp::{handler::server::wrapper::Parameters, tool, tool_router};
+use utils::auto_merge::{ContextInput, Operation, WorkerCall, WriteInput};
 use uuid::Uuid;
 
 use super::{McpServer, ToolCallResult};
-
-#[derive(Default, Deserialize, Serialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-#[schemars(inline)]
-enum Section {
-    #[default]
-    Status,
-    Issues,
-    ChangeManifests,
-}
-
-#[derive(Deserialize, Serialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct ContextInput {
-    /// Select the information to retrieve: status (execution and publication state), issues (adopted Issue specifications and acceptance records), or change_manifests (relevant Change Manifests). Defaults to status.
-    #[serde(default)]
-    section: Section,
-    /// For issues and change_manifests only. Pass next_offset to continue reading the same section.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    offset: Option<u32>,
-    /// Unicode characters per page for issues and change_manifests (default 8000, capped at 16000).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(range(min = 1))]
-    limit: Option<u64>,
-    /// On continuation, pass the revision returned with the first page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    expected_revision: Option<String>,
-}
-
-#[derive(Deserialize, Serialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct WriteInput {
-    #[schemars(description = format!("{REQUEST_ID} Reuse the same ID and input on retry. From another Run, use the original UUID or origin-run-UUID/key."))]
-    request_id: String,
-}
-
-#[derive(Serialize)]
-#[serde(tag = "action", rename_all = "snake_case")]
-enum Operation {
-    GetAutoMergeContext(ContextInput),
-    PrepareWiki(WriteInput),
-    PublishAutoMerge(WriteInput),
-}
-
-#[derive(Serialize)]
-struct WorkerCall {
-    workspace_id: Uuid,
-    agent_run_id: Uuid,
-    #[serde(flatten)]
-    operation: Operation,
-}
 
 impl McpServer {
     async fn worker_call(&self, operation: Operation) -> ToolCallResult {
@@ -127,6 +75,7 @@ impl McpServer {
 #[cfg(test)]
 mod tests {
     use serde_json::{from_value, json, to_value};
+    use utils::mcp_request::REQUEST_ID;
 
     use super::*;
 

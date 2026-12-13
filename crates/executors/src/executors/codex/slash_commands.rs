@@ -642,7 +642,7 @@ impl Codex {
         let (_, session_fast) = resolve_model(self.model.as_deref());
         let (mut thread_start_params, client_mode) =
             self.thread_launch(current_dir, env, command.activates_goal());
-        let binding = super::LaunchMcp::new(env, client_mode);
+        let native = env.native_mcp();
         let current_dir_path = current_dir.to_path_buf();
         let extra_roots =
             crate::repo_skills::codex_roots(&env.repository_roots(), env.ordinary_workspace());
@@ -780,7 +780,8 @@ impl Codex {
                             goal_command,
                             CodexGoalCommand::Resume | CodexGoalCommand::Set { .. }
                         ) {
-                            binding.apply(&client, &mut thread_start_params).await?;
+                            super::apply_native_mcp(&client, &mut thread_start_params, native)
+                                .await?;
                             client.pause_active_goal_before_resume(&thread_id).await?;
                             let response = client
                                 .thread_resume(resume_params_from(thread_id, thread_start_params))

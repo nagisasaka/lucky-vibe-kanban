@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use utils::{mcp_error::Category, repository_memory::DocumentationMode};
+use utils::mcp_error::Category;
 use uuid::Uuid;
 
 use super::{
@@ -38,14 +38,7 @@ enum Scope {
 )]
 enum Patch {
     Basic(UpdateRepo),
-    Wiki {
-        /// Select disabled, openwiki or general for this repository.
-        documentation_mode: DocumentationMode,
-        /// Local branch for OpenWiki. Omit to keep the saved branch.
-        target_branch: Option<String>,
-        /// BCP 47 language tag for OpenWiki. Omit to keep the saved language.
-        output_language: Option<String>,
-    },
+    Wiki(openwiki::ConfigureRepositoryMemory),
     Validation {
         /// Auto-merge validation commands. Pass null to clear the configured commands.
         #[serde(deserialize_with = "Deserialize::deserialize")]
@@ -216,19 +209,11 @@ pub(super) async fn update(
                                 .await?;
                             tx.commit().await?;
                         }
-                        Patch::Wiki {
-                            documentation_mode,
-                            target_branch,
-                            output_language,
-                        } => {
+                        Patch::Wiki(config) => {
                             openwiki::configure_checked(
                                 deployment(&owned)?,
                                 id,
-                                openwiki::ConfigureRepositoryMemory {
-                                    documentation_mode,
-                                    target_branch,
-                                    output_language,
-                                },
+                                config,
                                 Some(&edit_token),
                             )
                             .await
@@ -266,6 +251,8 @@ pub(super) async fn update(
 
 #[cfg(test)]
 mod tests {
+    use utils::repository_memory::DocumentationMode;
+
     use super::*;
     #[tokio::test]
     async fn wiki_settings_read_defaults_and_keep_a_missing_target_editable() {
@@ -325,11 +312,11 @@ mod tests {
             input["patch"] = json!({"documentation_mode":name});
             let Edit {
                 change:
-                    Patch::Wiki {
+                    Patch::Wiki(openwiki::ConfigureRepositoryMemory {
                         documentation_mode,
                         target_branch,
                         output_language,
-                    },
+                    }),
                 ..
             } = arguments(input.clone()).unwrap()
             else {

@@ -1904,10 +1904,10 @@ fn project_typed_event(
         .raw
         .payload_json
         .as_ref()
+        .filter(|raw| raw["type"] == "lvk_instruction_delivery")
         .and_then(|raw| raw.get("lvk_instruction_delivery"))
-        && let Ok(delivery) = serde_json::from_value::<
-            crate::instruction_delivery::InstructionDelivery,
-        >(value.clone())
+        && value["content"].is_string()
+        && value["status"].is_string()
     {
         return Ok(ProviderEventProjection {
             durable_events: vec![AgentEventEnvelope {
@@ -1926,7 +1926,8 @@ fn project_typed_event(
                 payload: AgentEventPayload::ProviderExtension {
                     provider_namespace: "lvk".into(),
                     provider_event: "instruction_delivery".into(),
-                    payload: serde_json::to_value(delivery).expect("delivery serializes"),
+                    // Preserve attribution on historical frames, including non-LVK routes.
+                    payload: value.clone(),
                 },
             }],
             live_events: Vec::new(),
@@ -3241,26 +3242,24 @@ mod tests {
     #[test]
     fn instruction_delivery_projects_only_actual_adapter_facts() {
         for provider in [DirectProvider::Codex, DirectProvider::ClaudeCode] {
-            let delivery = crate::instruction_delivery::InstructionDelivery::new(
-                "native.route",
-                "developer",
-                "resume",
-                Some("native-1"),
-                "RUN=2 draft_path=2.json".into(),
-            );
-            let raw = frame(
-                provider,
-                serde_json::json!({"type":"lvk_instruction_delivery", "lvk_instruction_delivery":delivery}),
-            );
-            let decoded = provider.decode_native_frame(&raw).unwrap();
-            let manifest = fixture_manifest(provider);
-            let projected = provider
-                .project_provider_event(&decoded, &manifest)
-                .unwrap();
-            assert_eq!(projected.durable_events.len(), 1);
-            assert!(
-                matches!(&projected.durable_events[0].payload, AgentEventPayload::ProviderExtension {provider_namespace, provider_event, payload} if provider_namespace=="lvk" && provider_event=="instruction_delivery" && payload["status"]=="attempted")
-            );
+            for delivery in [
+                serde_json::json!({"status":"accepted","content":"RUN=2 draft_path=2.json"}),
+                serde_json::json!({"status":"accepted","content":"user config","role":"native_base_config","route":"thread/resume.baseInstructions"}),
+            ] {
+                let raw = frame(
+                    provider,
+                    serde_json::json!({"type":"lvk_instruction_delivery", "lvk_instruction_delivery":delivery}),
+                );
+                let decoded = provider.decode_native_frame(&raw).unwrap();
+                let manifest = fixture_manifest(provider);
+                let projected = provider
+                    .project_provider_event(&decoded, &manifest)
+                    .unwrap();
+                assert_eq!(projected.durable_events.len(), 1);
+                assert!(
+                    matches!(&projected.durable_events[0].payload, AgentEventPayload::ProviderExtension {provider_namespace, provider_event, payload} if provider_namespace=="lvk" && provider_event=="instruction_delivery" && payload == &delivery)
+                );
+            }
         }
     }
 

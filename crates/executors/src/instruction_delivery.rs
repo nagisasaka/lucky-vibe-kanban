@@ -1,7 +1,4 @@
 //! LVK-owned delivery facts, never a reconstruction of provider system prompts.
-use serde::{Deserialize, Serialize};
-use uuid::Uuid;
-
 use crate::{
     executors::{ExecutorError, codex::client::LogWriter},
     profile::ExecutionMode,
@@ -28,55 +25,20 @@ pub(crate) fn mode_instructions(mode: ExecutionMode) -> String {
     instructions
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct InstructionDelivery {
-    pub id: String,
-    pub route: String,
-    pub role: String,
-    pub reason: String,
-    pub native_session_id: Option<String>,
-    pub content: String,
-    pub status: String,
-}
-
-impl InstructionDelivery {
-    pub fn new(
-        route: &str,
-        role: &str,
-        reason: &str,
-        session: Option<&str>,
-        content: String,
-    ) -> Self {
-        Self {
-            id: Uuid::new_v4().to_string(),
-            route: route.into(),
-            role: role.into(),
-            reason: reason.into(),
-            native_session_id: session.map(str::to_owned),
-            content,
-            status: "attempted".into(),
-        }
-    }
-
-    pub(crate) async fn finish(
-        &mut self,
-        writer: &LogWriter,
-        accepted: bool,
-    ) -> Result<(), ExecutorError> {
-        self.status = if accepted { "accepted" } else { "unconfirmed" }.into();
-        self.log(writer).await
-    }
-
-    pub async fn log(&self, writer: &LogWriter) -> Result<(), ExecutorError> {
-        writer
-            .log_raw(
-                &serde_json::json!({
-                    "type":"lvk_instruction_delivery", "lvk_instruction_delivery":self
-                })
-                .to_string(),
-            )
-            .await
-    }
+/// Record the LVK-owned body once, after the provider accepts it.
+pub(crate) async fn record_accepted(
+    writer: &LogWriter,
+    content: &str,
+) -> Result<(), ExecutorError> {
+    writer
+        .log_raw(
+            &serde_json::json!({
+                "type":"lvk_instruction_delivery",
+                "lvk_instruction_delivery":{"status":"accepted","content":content}
+            })
+            .to_string(),
+        )
+        .await
 }
 
 #[cfg(test)]

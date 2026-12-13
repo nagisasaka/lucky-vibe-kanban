@@ -46,7 +46,7 @@ async fn isolated_conversation_repair_publication_drift_and_idempotence() -> any
 }
 
 async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> anyhow::Result<()> {
-    for (index, mode) in [
+    let modes = [
         "success",
         "archive-success",
         "archive-receipt-crash",
@@ -83,13 +83,21 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         "wiki-cancel",
         "intent-crash",
         "receipt-crash",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        if let Ok(selected) = std::env::var("LVK_INTEGRATION_TEST_MODES")
-            && !selected.split(',').any(|value| value == mode)
-        {
+    ];
+    let requested = std::env::var("LVK_INTEGRATION_TEST_MODES").ok();
+    let selected = requested
+        .as_deref()
+        .map(|names| names.split(',').map(str::trim).collect::<Vec<_>>())
+        .unwrap_or_else(|| modes.to_vec());
+    ensure!(!selected.is_empty(), "No integration scenarios selected");
+    for name in &selected {
+        ensure!(
+            modes.contains(name),
+            "Unknown integration scenario: {name:?}"
+        );
+    }
+    for (index, mode) in modes.into_iter().enumerate() {
+        if !selected.contains(&mode) {
             continue;
         }
         eprintln!("isolated integration scenario: {mode}");
@@ -335,6 +343,12 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 let observed = IntegrationRun::find(pool, queued.id).await?;
                 ensure!(observed.target_ref == "refs/heads/main");
                 ensure!(observed.payload.sources[0].commit == source);
+                ensure!(observed.payload.sources[0].description.is_none());
+                let response = super::super::for_api(observed);
+                ensure!(
+                    response.payload.sources[0].description.as_deref()
+                        == Some("original saved body")
+                );
                 ensure!(git(&["rev-parse", "refs/heads/main"])? == base);
                 ensure!(git(&["rev-parse", "refs/heads/experiment"])? == base);
                 ensure!(git(&["rev-parse", "refs/heads/source"])? == source);
@@ -439,17 +453,17 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             operation,
         };
         let status_call = || {
-            call(WorkerOperation::GetAutoMergeContext {
+            call(WorkerOperation::GetAutoMergeContext(ContextInput {
                 section: Section::Status,
                 offset: None,
                 limit: None,
                 expected_revision: None,
-            })
+            }))
         };
         let publication = |key: &str| {
-            call(WorkerOperation::PublishAutoMerge {
+            call(WorkerOperation::PublishAutoMerge(WriteInput {
                 request_id: key.into(),
-            })
+            }))
         };
         if mode.contains("archive") {
             // Changes after admission do not replace the frozen input or its ON/OFF choice.
@@ -589,9 +603,9 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 code_candidate = support::git(&checkout, &["rev-parse", "HEAD"])?;
             }
             if mode != "wiki-missing-preparation" {
-                let prepare = call(WorkerOperation::PrepareWiki {
+                let prepare = call(WorkerOperation::PrepareWiki(WriteInput {
                     request_id: "wiki".into(),
-                });
+                }));
                 let receipt = action(deployment, prepare.clone()).await?;
                 ensure!(receipt["candidate_commit"] == code_candidate);
                 ensure!(action(deployment, prepare).await? == receipt);
@@ -694,9 +708,9 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 ensure!(
                     action(
                         deployment,
-                        call(WorkerOperation::PrepareWiki {
+                        call(WorkerOperation::PrepareWiki(WriteInput {
                             request_id: "wiki".into()
-                        })
+                        }))
                     )
                     .await?["candidate_commit"]
                         == code_candidate
@@ -1033,7 +1047,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             sqlx::query("DROP TRIGGER fixture_finish_failure")
                 .execute(pool)
                 .await?;
-            runtime::request_recovery(deployment, pending).await?;
+            runtime::request_recovery(deployment, pending.id).await?;
         } else if blocked {
             let reason = result.unwrap_err().to_string();
             if mode == "non-code-publication" {

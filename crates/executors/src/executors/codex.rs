@@ -1303,7 +1303,7 @@ impl Codex {
             crate::repo_skills::codex_roots(&env.repository_roots(), env.ordinary_workspace());
         let (mut params, client_mode) = self.thread_launch(current_dir, env, activates_goal);
         let resume_session = resume_session.map(|s| s.to_string());
-        let binding = LaunchMcp::new(env, client_mode);
+        let native = env.native_mcp();
         self.spawn_app_server(
             current_dir,
             command_parts,
@@ -1311,7 +1311,7 @@ impl Codex {
             client_mode,
             move |client, _| async move {
                 client.set_skill_extra_roots(extra_roots).await?;
-                let launch_config = binding.apply(&client, &mut params).await?;
+                let launch_config = apply_native_mcp(&client, &mut params, native).await?;
                 // Native resume may retain the previous model/effort. Ordinary Runs
                 // resolve the same next-Run values as discovery, on this connection.
                 resolve_launch_model_defaults(&client, &mut params, launch_config).await;
@@ -1899,58 +1899,23 @@ fn fallback_models() -> Vec<ModelInfo> {
     models
 }
 
-struct LaunchMcp {
+async fn apply_native_mcp(
+    client: &AppServerClient,
+    params: &mut ThreadStartParams,
     native: Option<Value>,
-    linked_goal: bool,
-}
-
-impl LaunchMcp {
-    fn new(env: &ExecutionEnv, mode: ExecutionMode) -> Self {
-        Self {
-            native: env.native_mcp(),
-            linked_goal: mode == ExecutionMode::Goal && env.contains_key("LVK_LINKED_ISSUE"),
-        }
-    }
-
-    async fn apply(
-        &self,
-        client: &AppServerClient,
-        params: &mut ThreadStartParams,
-    ) -> Result<Option<codex_app_server_protocol::Config>, ExecutorError> {
-        let Some(native) = &self.native else {
-            return Ok(None);
-        };
-        let observed = client.config_read(params.cwd.clone()).await?.config;
-        let effective = serde_json::to_value(&observed)
-            .map_err(|e| ExecutorError::Io(std::io::Error::other(e)))?;
-        bind_native_mcp(
-            params.config.get_or_insert_with(HashMap::new),
-            &effective,
-            native,
-        )?;
-        // Only linked Goals require a full read. Respect the user's server and tool filters.
-        if self.linked_goal && issue_read_enabled(&effective["mcp_servers"]["lvk"]) {
-            let instructions = params
-                .developer_instructions
-                .get_or_insert_with(String::new);
-            instructions.push_str("\n\n");
-            instructions.push_str(include_str!(
-                "../../../../assets/instructions/workspace/issue-goal.md"
-            ));
-        }
-        Ok(Some(observed))
-    }
-}
-
-fn issue_read_enabled(server: &Value) -> bool {
-    let includes_issue = |tools: &Vec<Value>| tools.iter().any(|tool| tool == "get_issue");
-    server["enabled"] != false
-        && server["enabled_tools"]
-            .as_array()
-            .is_none_or(includes_issue)
-        && !server["disabled_tools"]
-            .as_array()
-            .is_some_and(includes_issue)
+) -> Result<Option<codex_app_server_protocol::Config>, ExecutorError> {
+    let Some(native) = native else {
+        return Ok(None);
+    };
+    let observed = client.config_read(params.cwd.clone()).await?.config;
+    let effective =
+        serde_json::to_value(&observed).map_err(|e| ExecutorError::Io(std::io::Error::other(e)))?;
+    bind_native_mcp(
+        params.config.get_or_insert_with(HashMap::new),
+        &effective,
+        &native,
+    )?;
+    Ok(Some(observed))
 }
 
 fn bind_native_mcp(
@@ -2940,21 +2905,6 @@ mod tests {
 #[cfg(test)]
 mod goal_skill_tests {
     use super::*;
-
-    #[test]
-    fn issue_read_respects_native_mcp_filters() {
-        use serde_json::json;
-        assert!(issue_read_enabled(&Value::Null));
-        assert!(issue_read_enabled(&json!({"enabled_tools":["get_issue"]})));
-        for config in [
-            json!({"enabled":false}),
-            json!({"enabled_tools":[]}),
-            json!({"enabled_tools":["list_projects"]}),
-            json!({"disabled_tools":["get_issue"]}),
-        ] {
-            assert!(!issue_read_enabled(&config));
-        }
-    }
 
     #[cfg(unix)]
     #[tokio::test]

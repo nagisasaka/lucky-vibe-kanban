@@ -7,6 +7,7 @@ use directories::ProjectDirs;
 
 pub mod approvals;
 pub mod assets;
+pub mod auto_merge;
 pub mod browser;
 pub mod command_ext;
 pub mod diff;

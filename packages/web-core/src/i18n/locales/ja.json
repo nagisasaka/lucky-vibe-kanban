@@ -984,21 +984,15 @@
         "doneUnavailable": "変更なし：Cardまたは移動先の列が利用できません",
         "stopUnknown": "次の操作の前に、停止の詳細（原文）と現在の実行を確認してください。",
         "linkRequired": "自動マージにはWorkspaceをProjectのIssueへ紐付けてください。",
-        "generatedInput": "LVKが構成した依頼です。追加指示の送信者はこの記録だけでは特定しません。",
         "validationPolicy": "検証方針",
         "skipRequested": "追加検証の省略指定あり",
         "riskBased": "省略指定なし。既存の検証結果と統合時のリスクから担当Codexが追加検証の範囲を判断します。",
-        "wikiSameCandidate": "同じ候補で更新",
-        "additionalInstructions": "今回の追加指示（保存済み原文）",
-        "savedInput": "保存済み初回入力の詳細",
         "diagnostics": "候補の診断（読取専用）",
         "doneHeadChanged": "公開済み・採用元HEAD変更のためDone保留",
         "doneRunActive": "公開済み・採用元Run実行中のためDone保留",
         "doneBoth": "公開済み・採用元HEAD変更とRun実行中のためDone保留",
         "combinedCandidate": "統合した候補を対象ブランチにまとめて公開します。元のWorkspaceのブランチは変更しません。Codexの実行時間と利用枠を使います。",
-        "wikiUnknown": "開始時に設定を確認します（現在は未取得）",
-        "wikiPolicy": "Wiki方針",
-        "savedInputIdentity": "Run: {{run}} / Message: {{message}}"
+        "wikiUnknown": "開始時に設定を確認します（現在は未取得）"
       },
       "workspaceTokens": {
         "label": "Workspace累積トークン",

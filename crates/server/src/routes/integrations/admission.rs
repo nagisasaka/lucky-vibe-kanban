@@ -128,15 +128,6 @@ pub(super) async fn source(
     request: &CreateIntegrationRequest,
     selected: &IntegrationSelection,
 ) -> anyhow::Result<IntegrationSource> {
-    inspect_source(deployment, request, selected, true).await
-}
-
-async fn inspect_source(
-    deployment: &DeploymentImpl,
-    request: &CreateIntegrationRequest,
-    selected: &IntegrationSelection,
-    inspect_memory: bool,
-) -> anyhow::Result<IntegrationSource> {
     let pool = &deployment.db().pool;
     let row=sqlx::query("SELECT i.title,i.status_id,i.integration_revision,i.simple_id,v.id AS version_id,v.revision AS version_revision,v.description AS version_body,v.acceptance_criteria,v.acceptance_result FROM local_issues i JOIN issue_versions v ON v.id=i.current_version_id AND v.issue_id=i.id JOIN local_workspace_links l ON l.issue_id=i.id WHERE i.id=? AND i.project_id=? AND l.workspace_id=?")
         .bind(selected.card_id).bind(request.project_id).bind(selected.workspace_id).fetch_optional(pool).await?.context("Adopted Workspace must be currently linked to the selected local Card/project")?;
@@ -190,25 +181,20 @@ async fn inspect_source(
     }
     // Only this immutable commit is selected. Uncommitted work, Goals, other
     // Workspaces and other repositories are not part of this operation.
-    let mut event_ids = Vec::new();
-    if inspect_memory
-        && let Some(store) = RepositoryMemoryStore::read_only_configured_for_repository(
-            &deployment.db().pool,
-            &repo.name,
-            repo.id,
-        )
-        .await?
+    let event_ids = if let Some(store) =
+        RepositoryMemoryStore::read_only_configured_for_repository(pool, &repo.name, repo.id)
+            .await?
     {
-        event_ids =
-            selected_manifest_ids(&store, deployment.git(), &repo, workspace.id, &commit).await;
-    }
-    event_ids.sort();
+        selected_manifest_ids(&store, deployment.git(), &repo, workspace.id, &commit).await
+    } else {
+        Vec::new()
+    };
     Ok(IntegrationSource {
         selection: selected.clone(),
         branch: workspace.branch,
         commit,
         title: row.try_get("title")?,
-        description: Some(snapshot.body.clone()),
+        description: None,
         issue_snapshot: Some(snapshot),
         retry_context: None,
         status_id: row.try_get("status_id")?,

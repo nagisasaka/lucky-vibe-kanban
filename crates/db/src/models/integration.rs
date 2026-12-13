@@ -376,10 +376,27 @@ impl IntegrationRun {
     }
     /// Only the current admission schema is executable. Retired persisted jobs
     /// are neither migrated into a new worker nor rewritten by the monitor.
-    pub async fn active(pool: &SqlitePool) -> Result<Vec<Self>, sqlx::Error> {
-        sqlx::query_as("SELECT * FROM integration_runs WHERE json_type(payload,'$.validation_suggestions')='array' AND status NOT IN ('succeeded','blocked','failed','cancelled','recovery_required') ORDER BY created_at,id")
-            .fetch_all(pool).await
+    const ACTIVE: &str = "json_type(payload,'$.validation_suggestions')='array' AND status NOT IN ('succeeded','blocked','failed','cancelled','recovery_required')";
+
+    pub async fn active_ids(pool: &SqlitePool) -> Result<Vec<Uuid>, sqlx::Error> {
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT id FROM integration_runs WHERE {} ORDER BY created_at,id",
+            Self::ACTIVE
+        )))
+        .fetch_all(pool)
+        .await
     }
+
+    pub async fn find_active(pool: &SqlitePool, id: Uuid) -> Result<Option<Self>, sqlx::Error> {
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT * FROM integration_runs WHERE id=? AND {}",
+            Self::ACTIVE
+        )))
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+    }
+
     pub async fn find(pool: &SqlitePool, id: Uuid) -> Result<Self, sqlx::Error> {
         sqlx::query_as("SELECT * FROM integration_runs WHERE id=?")
             .bind(id)
@@ -875,14 +892,26 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn monitor_does_not_reinterpret_or_rewrite_retired_job_payloads() {
         let (pool, run, _) = fixture().await;
-        assert_eq!(IntegrationRun::active(&pool).await.unwrap().len(), 1);
+        assert_eq!(IntegrationRun::active_ids(&pool).await.unwrap(), [run.id]);
+        assert!(
+            IntegrationRun::find_active(&pool, run.id)
+                .await
+                .unwrap()
+                .is_some()
+        );
         sqlx::query("UPDATE integration_runs SET payload=json_remove(payload,'$.validation_suggestions') WHERE id=?").bind(run.id).execute(&pool).await.unwrap();
         let before: String = sqlx::query_scalar("SELECT payload FROM integration_runs WHERE id=?")
             .bind(run.id)
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert!(IntegrationRun::active(&pool).await.unwrap().is_empty());
+        assert!(IntegrationRun::active_ids(&pool).await.unwrap().is_empty());
+        assert!(
+            IntegrationRun::find_active(&pool, run.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
         let after: String = sqlx::query_scalar("SELECT payload FROM integration_runs WHERE id=?")
             .bind(run.id)
             .fetch_one(&pool)
@@ -1251,7 +1280,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn cancel_and_publication_have_one_durable_winner() {
         let (pool, mut run, _) = fixture().await;
-        run.status = "validating".into();
+        run.status = "integrating".into();
         run.save(&pool).await.unwrap();
         assert!(
             IntegrationRun::request_cancel(&pool, run.id)
@@ -1276,7 +1305,7 @@ pub(crate) mod tests {
         );
 
         let (pool, mut run, _) = fixture().await;
-        run.status = "validating".into();
+        run.status = "integrating".into();
         run.save(&pool).await.unwrap();
         run.payload.publication_intent = true;
         let mut tx = pool.begin().await.unwrap();

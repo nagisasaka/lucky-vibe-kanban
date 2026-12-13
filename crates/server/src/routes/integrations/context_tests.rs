@@ -120,24 +120,24 @@ fn worker_request_accepts_bound_stdio_calls_and_rejects_legacy_arguments() {
     assert_eq!(status.agent_run_id, agent);
     assert!(matches!(
         status.operation,
-        WorkerOperation::GetAutoMergeContext {
+        WorkerOperation::GetAutoMergeContext(ContextInput {
             section: Section::Status,
             offset: None,
             limit: None,
             expected_revision: None
-        }
+        })
     ));
     let page = decode(json!({
         "action":"get_auto_merge_context","section":"change_manifests","offset":120,
         "limit":u64::MAX,"expected_revision":"rev"
     }))
     .unwrap();
-    let WorkerOperation::GetAutoMergeContext {
+    let WorkerOperation::GetAutoMergeContext(ContextInput {
         section: Section::ChangeManifests,
         offset,
         limit,
         expected_revision,
-    } = page.operation
+    }) = page.operation
     else {
         panic!("expected change_manifests")
     };
@@ -152,8 +152,10 @@ fn worker_request_accepts_bound_stdio_calls_and_rejects_legacy_arguments() {
         ] {
             let request = decode(json!({"action":action,"request_id":key})).unwrap();
             let (name, id) = match request.operation {
-                WorkerOperation::PrepareWiki { request_id } => ("prepare_wiki", request_id),
-                WorkerOperation::PublishAutoMerge { request_id } => {
+                WorkerOperation::PrepareWiki(WriteInput { request_id }) => {
+                    ("prepare_wiki", request_id)
+                }
+                WorkerOperation::PublishAutoMerge(WriteInput { request_id }) => {
                     ("publish_auto_merge", request_id)
                 }
                 other => panic!("unexpected worker operation: {other:?}"),

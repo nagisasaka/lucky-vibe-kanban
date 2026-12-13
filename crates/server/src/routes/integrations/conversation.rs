@@ -12,49 +12,19 @@ use db::models::{
 };
 use deployment::Deployment;
 use executors::runtime::{AgentRunPort, AgentRunPortCommand};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use services::services::container::ContainerService;
-use utils::response::ApiResponse;
+use utils::{
+    auto_merge::{
+        ContextInput, Operation as WorkerOperation, Section, WorkerCall as WorkerRequest,
+        WriteInput,
+    },
+    response::ApiResponse,
+};
 use uuid::Uuid;
 
 use super::{admission, runtime, support};
 use crate::{DeploymentImpl, error::ApiError};
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct WorkerRequest {
-    workspace_id: Uuid,
-    agent_run_id: Uuid,
-    #[serde(flatten)]
-    operation: WorkerOperation,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
-enum WorkerOperation {
-    GetAutoMergeContext {
-        #[serde(default)]
-        section: Section,
-        offset: Option<u32>,
-        limit: Option<u64>,
-        expected_revision: Option<String>,
-    },
-    PrepareWiki {
-        request_id: String,
-    },
-    PublishAutoMerge {
-        request_id: String,
-    },
-}
-
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Section {
-    #[default]
-    Status,
-    Issues,
-    ChangeManifests,
-}
 
 pub(crate) async fn worker(
     State(deployment): State<DeploymentImpl>,
@@ -273,10 +243,7 @@ pub(crate) async fn action(
         .bind(request.workspace_id)
         .fetch_one(pool)
         .await?;
-    let _guard = if matches!(
-        request.operation,
-        WorkerOperation::GetAutoMergeContext { .. }
-    ) {
+    let _guard = if matches!(request.operation, WorkerOperation::GetAutoMergeContext(_)) {
         None
     } else {
         Some(runtime::reserve_action(id)?)
@@ -291,12 +258,12 @@ pub(crate) async fn action(
     )
     .await?;
     let (action, raw) = match &request.operation {
-        WorkerOperation::GetAutoMergeContext {
+        WorkerOperation::GetAutoMergeContext(ContextInput {
             section,
             offset,
             limit,
             expected_revision,
-        } => {
+        }) => {
             return context_page(
                 &run,
                 *section,
@@ -305,8 +272,10 @@ pub(crate) async fn action(
                 expected_revision.as_deref(),
             );
         }
-        WorkerOperation::PrepareWiki { request_id } => ("prepare_wiki", request_id),
-        WorkerOperation::PublishAutoMerge { request_id } => ("publish_auto_merge", request_id),
+        WorkerOperation::PrepareWiki(WriteInput { request_id }) => ("prepare_wiki", request_id),
+        WorkerOperation::PublishAutoMerge(WriteInput { request_id }) => {
+            ("publish_auto_merge", request_id)
+        }
     };
     require_code_worker(pool, agent.id).await?;
     let request_id =
@@ -342,7 +311,7 @@ pub(crate) async fn action(
     let (_, workspace, session, root) = runtime::context(deployment, &run).await?;
     support::require_private_branch(&root, &workspace.branch, &run.target_ref)?;
     let head = support::git(&root, &["rev-parse", "HEAD"])?;
-    let prepare = matches!(request.operation, WorkerOperation::PrepareWiki { .. });
+    let prepare = matches!(request.operation, WorkerOperation::PrepareWiki(_));
     if !prepare && run.payload.wiki_enabled {
         deployment.git().require_wiki_output_commit(&root, &head)?;
     } else {
@@ -452,16 +421,6 @@ pub(super) async fn advance(
 ) -> anyhow::Result<()> {
     let pool = &deployment.db().pool;
     if run.cancel_requested {
-        let latest: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM agent_runs WHERE session_id=? ORDER BY created_at DESC,id DESC LIMIT 1",
-        )
-        .bind(run.session_id)
-        .fetch_optional(pool)
-        .await?;
-        if latest.is_some() {
-            run.agent_run_id = latest;
-            run.save(pool).await?;
-        }
         return runtime::cancel(deployment, run).await;
     }
     if matches!(run.status.as_str(), "publishing" | "post_processing") {

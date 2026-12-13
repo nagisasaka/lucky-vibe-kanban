@@ -144,7 +144,14 @@ describe('projectCanonicalAgentConversation', () => {
           delivery(3, 'accepted'),
           delivery(4, 'attempted'),
           delivery(5, 'accepted', 'delivery-2'),
-          delivery(6, 'accepted', 'delivery-3', 'Another saved body'),
+          event('instructions', 6, {
+            type: 'provider_extension',
+            data: {
+              provider_namespace: 'lvk',
+              provider_event: 'instruction_delivery',
+              payload: { status: 'accepted', content: 'Another saved body' },
+            },
+          }),
           delivery(
             7,
             'accepted',

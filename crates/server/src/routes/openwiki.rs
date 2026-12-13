@@ -48,12 +48,16 @@ use uuid::Uuid;
 
 use crate::{DeploymentImpl, error::ApiError};
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize, TS, schemars::JsonSchema)]
+#[schemars(inline)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigureRepositoryMemory {
+    #[schemars(description = "Select disabled, openwiki or general for this repository.")]
     pub documentation_mode: DocumentationMode,
+    #[schemars(description = "Local branch for OpenWiki. Omit to keep the saved branch.")]
     #[ts(optional)]
     pub target_branch: Option<String>,
+    #[schemars(description = "BCP 47 language tag for OpenWiki. Omit to keep the saved language.")]
     #[ts(optional)]
     pub output_language: Option<String>,
 }

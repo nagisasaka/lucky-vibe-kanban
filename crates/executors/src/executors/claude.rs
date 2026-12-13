@@ -804,10 +804,6 @@ impl ClaudeCode {
                     .trim_end(),
             );
         }
-        let session = args
-            .windows(2)
-            .find(|pair| pair[0] == "--resume")
-            .map(|pair| pair[1].clone());
         // Claude consumes leading slashes even with slash commands disabled.
         // Quote only the Help question on the wire, before any profile suffix.
         let combined_prompt =
@@ -943,23 +939,14 @@ impl ClaudeCode {
                             protocol::ControlFailureKind::from_error(&e),
                         )
                     })?;
-                let mut delivery = crate::instruction_delivery::InstructionDelivery::new(
-                    "--append-system-prompt",
-                    "system",
-                    if session.is_some() {
-                        "resume"
-                    } else {
-                        "initial"
-                    },
-                    session.as_deref(),
-                    instructions,
-                );
-                delivery.finish(&log_writer, true).await.map_err(|e| {
-                    (
-                        "instruction_record",
-                        protocol::ControlFailureKind::from_error(&e),
-                    )
-                })?;
+                crate::instruction_delivery::record_accepted(&log_writer, &instructions)
+                    .await
+                    .map_err(|e| {
+                        (
+                            "instruction_record",
+                            protocol::ControlFailureKind::from_error(&e),
+                        )
+                    })?;
                 protocol_peer
                     .send_user_message(combined_prompt)
                     .await
