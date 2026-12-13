@@ -648,7 +648,7 @@ mod tests {
             (
                 3,
                 format!(
-                    "Question: Choose\nAnswer: private\n\nLVK question: {first}\nLVK question answer: {request}"
+                    "Question: Choose\nAnswer: private\0青色🔵\n\nLVK question: {first}\nLVK question answer: {request}"
                 ),
             ),
         ] {

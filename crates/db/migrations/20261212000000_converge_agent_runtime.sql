@@ -56,10 +56,11 @@ INSERT INTO runtime_cutover SELECT
                 AND hex(t.id)=upper(replace(substr(a.question_id,1,36),'-',''))
             WHERE c.command_id=a.request_id AND r.session_id=a.session_id
               AND json_extract(c.command_envelope,'$.command.type')='steer'
-              AND substr(json_extract(c.command_envelope,'$.command.data.content'),
-                         -length(char(10)||'LVK question: '||a.question_id||char(10)||'LVK question answer: ')-36)
-                  = char(10)||'LVK question: '||a.question_id||char(10)||'LVK question answer: '||
-                    json_extract(c.command_envelope,'$.command_id')
+              -- TEXT substr stops at embedded NULs in the answer. Match the suffix in bytes.
+              AND substr(CAST(json_extract(c.command_envelope,'$.command.data.content') AS BLOB),
+                         -length(CAST(char(10)||'LVK question: '||a.question_id||char(10)||'LVK question answer: ' AS BLOB))-36)
+                  = CAST(char(10)||'LVK question: '||a.question_id||char(10)||'LVK question answer: '||
+                    json_extract(c.command_envelope,'$.command_id') AS BLOB)
         )
     ),
     NOT EXISTS (

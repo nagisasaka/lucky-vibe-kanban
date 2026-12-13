@@ -540,7 +540,7 @@ mod tests {
             "receipt",
         ] {
             let request = Uuid::new_v4();
-            let question = format!("{attempt}:{evidence}:0");
+            let question = format!("{attempt}:質問📩-{evidence}:0");
             sqlx::query("INSERT INTO agent_question_answers VALUES(?,?,?,?)")
                 .bind(&question)
                 .bind(session)
@@ -557,7 +557,7 @@ mod tests {
                     .bind(evidence)
                     .bind(run)
                     .bind(format!("question:{question}"))
-                    .bind(json!({"command_id":request,"command":{"type":"steer","data":{"content":format!("Answer\nLVK question: {question}\nLVK question answer: {request}")}}}).to_string())
+                    .bind(json!({"command_id":request,"command":{"type":"steer","data":{"content":format!("Answer: 青\0色🔵\n\nLVK question: {question}\nLVK question answer: {request}")}}}).to_string())
                     .execute(&pool)
                     .await
                     .unwrap();

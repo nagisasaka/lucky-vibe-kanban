@@ -44,9 +44,10 @@
             AND m.sequence>q.question_sequence
             AND json_extract(m.event_envelope,'$.payload.type')='message'
             AND json_extract(m.event_envelope,'$.payload.data.message.role')='user'
-            AND substr(json_extract(m.event_envelope,'$.payload.data.message.content'),
-                       -length(char(10)||'LVK question: '||q.id||char(10)||'LVK question answer: ')-36)
-                = char(10)||'LVK question: '||q.id||char(10)||'LVK question answer: '||
-                  json_extract(m.event_envelope,'$.payload.data.message.message_id')
+            -- TEXT substr stops at embedded NULs in the answer. Match the suffix in bytes.
+            AND substr(CAST(json_extract(m.event_envelope,'$.payload.data.message.content') AS BLOB),
+                       -length(CAST(char(10)||'LVK question: '||q.id||char(10)||'LVK question answer: ' AS BLOB))-36)
+                = CAST(char(10)||'LVK question: '||q.id||char(10)||'LVK question answer: '||
+                  json_extract(m.event_envelope,'$.payload.data.message.message_id') AS BLOB)
       )
 )

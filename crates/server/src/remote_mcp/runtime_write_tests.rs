@@ -836,7 +836,7 @@ async fn stranded_delivering_question_can_only_be_retried_explicitly() {
     let initial = service::AnswerAgentQuestion {
         request_id: Uuid::new_v4(),
         question_id: question.clone(),
-        answer: "Blue".into(),
+        answer: "Blue\0test".into(),
         retry_unconfirmed: false,
     };
     let first = initial.request_id;
@@ -860,7 +860,7 @@ async fn stranded_delivering_question_can_only_be_retried_explicitly() {
     let retry = service::AnswerAgentQuestion {
         request_id: Uuid::new_v4(),
         question_id: question,
-        answer: "Blue".into(),
+        answer: "Blue\0test".into(),
         retry_unconfirmed: true,
     };
     service::answer_with_dispatch(pool, &fixture.queue, session, retry, "fixture", &deliver)

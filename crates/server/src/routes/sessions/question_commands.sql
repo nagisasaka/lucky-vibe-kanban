@@ -12,8 +12,9 @@ WITH question_commands AS (
            OR c.idempotency_key = 'question:' || a.question_id || ':' || json_extract(c.command_envelope,'$.command_id'))
       AND lower(hex(c.command_id)) = replace(json_extract(c.command_envelope,'$.command_id'), '-', '')
       AND json_extract(c.command_envelope,'$.command.type') = 'steer'
-      AND substr(json_extract(c.command_envelope,'$.command.data.content'),
-                 -length(char(10)||'LVK question: '||a.question_id||char(10)||'LVK question answer: ')-36)
-          = char(10)||'LVK question: '||a.question_id||char(10)||'LVK question answer: '||
-            json_extract(c.command_envelope,'$.command_id')
+      -- TEXT substr stops at embedded NULs in the answer. Match the suffix in bytes.
+      AND substr(CAST(json_extract(c.command_envelope,'$.command.data.content') AS BLOB),
+                 -length(CAST(char(10)||'LVK question: '||a.question_id||char(10)||'LVK question answer: ' AS BLOB))-36)
+          = CAST(char(10)||'LVK question: '||a.question_id||char(10)||'LVK question answer: '||
+            json_extract(c.command_envelope,'$.command_id') AS BLOB)
 )
