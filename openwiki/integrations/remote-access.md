@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T12:25:58.609Z
+    at: 2026-12-13T14:37:33.934Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -59,6 +59,8 @@ sources:
     resource: repo://crates/server/src/remote_mcp/run_events.rs
   - id: openwiki-source-8a84890d0ca9e2d7a26015b7
     resource: repo://crates/server/src/remote_mcp/run_evidence.rs
+  - id: openwiki-source-eb32bd5746ca9a785ba1b6b5
+    resource: repo://crates/server/src/remote_mcp/run_input.rs
   - id: openwiki-source-3651b7ce4535b584634e8bc8
     resource: repo://crates/server/src/remote_mcp/runtime_read.rs
   - id: openwiki-source-b8d968c49ef2f35fc1a18cce
@@ -111,7 +113,7 @@ sources:
     resource: repo://README.md
   - id: openwiki-source-f17e2acfff254661c2f44b19
     resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-13T12:25:58.609Z" }
+generated: { by: "codex", at: "2026-12-13T14:37:33.934Z" }
 ---
 
 # 外部アクセス・MCP
@@ -142,7 +144,7 @@ LOCAL-692 で、remote と stdio の公開 MCP から Help の `ask_help`、`get
 
 ## ページサイズと一覧の範囲
 
-remote と stdio は同じページサイズの契約を公開する。通常の `limit` は正の整数で、各操作の上限を超える値をその上限へ丸める。上限と単位は引数説明にあり、公開 schema の `maximum` は使わない。既定値、認可、並び順、カーソルと個別の返却バイト予算は操作ごとに扱う。例えば `get_issue`・`get_run`・`get_issue_comment` の文字ページは最大16,000 Unicode文字、[Notes の本文](../concepts/design-notes.md#読取と削除後)は最大4,000文字である。[共通の丸め](../../crates/server/src/remote_mcp/read.rs)・[Run の引数](../../crates/server/src/remote_mcp/runtime_read.rs)
+remote と stdio は同じページサイズの契約を公開する。通常の `limit` は正の整数で、各操作の上限を超える値をその上限へ丸める。上限と単位は引数説明にあり、公開 schema の `maximum` は使わない。既定値、認可、並び順、カーソルと個別の返却バイト予算は操作ごとに扱う。例えば `get_issue`・`get_run`・`get_run_result`・`get_issue_comment` の文字ページは最大16,000 Unicode文字、[Notes の本文](../concepts/design-notes.md#読取と削除後)は最大4,000文字である。[共通の丸め](../../crates/server/src/remote_mcp/read.rs)・[Run の引数](../../crates/server/src/remote_mcp/runtime_read.rs)
 
 `list_merge_statuses` の `archived` は Workspace の状態を選ぶ。省略または `false` で未アーカイブ、`true` でアーカイブ済み、`"all"` で両方を対象とする。Project だけを指定した場合にも SQL で先に絞り込み、ページの対象についてローカルの Git 状態を確認する。同じ絞り込みでカーソルを続ける。[マージ状態一覧](../../crates/server/src/remote_mcp/merge_read.rs)
 
@@ -204,9 +206,27 @@ Codex は作業ディレクトリに対応する設定とモデル一覧から�
 
 `get_settings(scope="session")` は保存済み設定を返す。`include_capabilities: true` を指定すると、対象 Workspace の cwd と権限で次 Run の候補を確認できる。`continue_session` は同じ provider・profile・native 会話で次 Run を受け付ける。`overrides.model_id` の省略は明示値を継承し、`null` は上書きを解除し、文字列は指定モデルを検証する。明示モデル・`null` には native 会話との紐付けが必要で、native-adopted Session はモデル上書きを受け付けない。実効モデルが変わると省略した `reasoning_id` を解除し、明示した値は変更後のモデルで検証する。受付後は元の receipt と Run の状態を確認する。[設定読取](../../crates/server/src/remote_mcp/runtime_read.rs)・[継続受付](../../crates/server/src/remote_mcp/runtime_write.rs)・[上書きの検証](../../crates/server/src/routes/sessions/executor_config.rs)
 
-### Codex PLAN の計画を取得する
+<a id="codex-plan-の計画を取得する"></a>
 
-`get_run` に Project、Workspace、Run の ID を渡す。`section` を省略すると、PLAN は直近 Attempt の保存済み計画、REVIEW・CODE・GOAL は最終応答を返す。特定の成果を読むには `section: "plan"` または `"final_response"` を明示する。応答の `section` と `content_status` を確認し、続きには解決した section、`next_offset` と revision を `expected_revision` として渡す。進捗の計画更新は保存済み計画の本文には含まれない。計画を受け取った後で実装に進む場合は `continue_session` で CODE または GOAL と今回の実装指示を明示する。[計画の読取](../../crates/server/src/remote_mcp/runtime_read.rs)・[後続 Run](../../crates/server/src/remote_mcp/runtime_write.rs)
+### 保存済みの Run 成果を取得する
+
+通常は `get_run_result` に `run_id` だけを渡す。事前の `get_run` 呼び出しは不要で、Run の所属と読取権限はサーバーが確認する。[Run の所属解決](../../crates/server/src/remote_mcp/run_input.rs)・[成果の読取](../../crates/server/src/remote_mcp/runtime_read.rs)
+
+| 操作 | `section` 省略時 | 明示できる `section` |
+| --- | --- | --- |
+| `get_run` | 状態、使用量、子の観測、構造化された Goal、エラーなどを返す。成果本文の検索は行わない。 | `input`（初回指示）、`goal`（Goal の目標本文）、`wiki_result`（Wiki 公開証拠）、`evidence`（イベント・ホストログの証跡） |
+| `get_run_result` | PLAN は `plan`、モード不明を含むそれ以外は `final_response` を選ぶ。 | `plan`（保存済み Codex 計画）、`final_response`（保存済み最終応答） |
+
+成果は最新の投影済み Attempt の保存内容から読み取る。実行中や失敗・中断後でも、本文が保存されていれば取得できる。進捗中の計画更新は、保存済み計画として扱わない。Run の成否は `status`、本文の保存状態は `content_status` で確認する。[本文の取得と状態判定](../../crates/server/src/remote_mcp/runtime_read.rs)
+
+| `content_status` | 意味 |
+| --- | --- |
+| `available` | 本文を取得できる。 |
+| `empty` | 空の本文が保存されている。 |
+| `pending` | Run は終端前で、本文がまだ保存されていない。 |
+| `not_recorded` | Run は終端済みで、本文の記録がない。 |
+
+成果本文のページは既定8,000 Unicode文字、最大16,000文字である。`has_more` が true なら、同じ `run_id` と応答の `section` を使い、`next_offset` を `offset` に、`revision` を `expected_revision` に渡す。revision が変わったら同じ section の先頭から取り直す。計画を受け取った後で実装に進む場合は、`continue_session` で CODE または GOAL と今回の実装指示を明示する。[本文のページング](../../crates/server/src/remote_mcp/runtime_read.rs)・[後続 Run](../../crates/server/src/remote_mcp/runtime_write.rs)
 
 `start_session` は新しい Session と、その初回 Run の受付に使う。既存 Session の続行は `continue_session` の `overrides` で次回のモードと設定を選ぶ。新しい Run を開始する場合は TODO 由来の REVIEW 限定が適用される。[新規](../../crates/server/src/remote_mcp/launch.rs)・[継続](../../crates/server/src/remote_mcp/runtime_write.rs)
 
@@ -284,7 +304,7 @@ remote・stdio の Issue、コメント、タグ、関係、Notes などの短�
 
 `list_runs` は保存済みの実効モード、初回 Attempt の要求モデルと推論設定、実際の開始証拠の最初の時刻、終端 Run の最後の Attempt の終了時刻を返す。観測や明示設定がない欄は null になる。要求モデルは provider の採用を証明しない。[Run の一覧](../../crates/server/src/remote_mcp/runtime_read.rs)
 
-`list_run_events` は Codex と Claude Code の保存済み公開イベントから commentary、System Message、安全な診断、ツール入力と結果、子の活動を返す。最初の要求は冒頭または `start: "latest"` で最新側を選ぶ。続きは UUID の `next_cursor` を使い、`has_more: false` の後に追加されたイベントも取得できる。ページは件数と返却量で区切る。長いイベントに `evidence_ref` がある場合は詳細を取得できる。commentary が 1 MiB を超える場合は、一覧が切り詰めと元のバイト数を示す。最終応答は `get_run` で読む。[保存済みイベント](../../crates/server/src/remote_mcp/run_events.rs)
+`list_run_events` は Codex と Claude Code の保存済み公開イベントから commentary、System Message、安全な診断、ツール入力と結果、子の活動を返す。最初の要求は冒頭または `start: "latest"` で最新側を選ぶ。続きは UUID の `next_cursor` を使い、`has_more: false` の後に追加されたイベントも取得できる。ページは件数と返却量で区切る。長いイベントに `evidence_ref` がある場合は詳細を取得できる。commentary が 1 MiB を超える場合は、一覧が切り詰めと元のバイト数を示す。一覧の `final_response_tool` が示す `get_run_result` に同じ `run_id` を渡し、`section: "final_response"` を選ぶと保存済み最終応答を読める。[保存済みイベント](../../crates/server/src/remote_mcp/run_events.rs)
 
 保存済みの System Message は `system_message` として返る。本文には commentary と同じ公開判定を適用し、公開できない本文は `content_withheld` で示す。再試行通知もこの経路で観測できる。Run の終端診断は `get_run` のエラー欄で確認する。[公開投影](../../crates/server/src/remote_mcp/run_events.rs)・[再試行通知の正規化](../../crates/executors/src/executors/provider_adapter.rs)
 
