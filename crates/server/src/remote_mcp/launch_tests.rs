@@ -933,7 +933,7 @@ async fn integration_validation_choice_survives_retry_and_reconnection() {
                 .await
                 .unwrap();
             assert_eq!(first, replay);
-            for section in ["summary", "validation", "sources"] {
+            for section in ["summary", "sources"] {
                 let read = super::integration_read::call(
                     &reconnected,
                     "get_auto_merge",
@@ -942,10 +942,9 @@ async fn integration_validation_choice_survives_retry_and_reconnection() {
                 .await
                 .unwrap();
                 assert_eq!(read["skip_validation"], expected);
-                if section == "summary" {
-                    assert_eq!(read["validation"]["recorded"], 0);
-                    assert!(read["validation"].get("passed").is_none());
-                }
+                assert!(read.get("validation").is_none());
+                assert!(read.get("pending_validation").is_none());
+                assert!(read["conversation"].get("evidence_count").is_none());
             }
             let mut mismatch = input.clone();
             mismatch["skip_validation"] = json!(!expected);

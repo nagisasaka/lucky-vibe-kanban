@@ -64,4 +64,11 @@ it('shows an LVK summary with original instructions and saved input in collapsed
   expect(html.match(/<details>/g)).toHaveLength(2);
   expect(html).not.toContain('<details open');
   expect(html).not.toContain('あなた');
+  expect(html).toContain('省略指定なし');
+  run.payload.skip_validation = true;
+  const skipped = renderToStaticMarkup(
+    createElement(IntegrationInitialMessage, { run })
+  );
+  expect(skipped).toContain('追加検証の省略指定あり');
+  expect(skipped).not.toContain('省略指定なし');
 });

@@ -1,5 +1,5 @@
-//! Build a Wiki publication object without moving a ref or modifying the writer's index.
-use std::{ffi::OsString, path::Path};
+//! Build publication objects without moving a ref or modifying the writer's index.
+use std::{collections::BTreeMap, ffi::OsString, path::Path};
 
 use git2::{Oid, RepositoryState};
 
@@ -9,6 +9,13 @@ use crate::{GitCli, GitService, GitServiceError};
 // Apply the same pathspec to tracked, untracked, and committed input.
 const WIKI: &str = ":(top,literal)openwiki";
 const EXCLUDE_INSTRUCTIONS: &str = ":(top,exclude,literal)openwiki/INSTRUCTIONS.md";
+
+fn projection_index(temp: &tempfile::TempDir) -> [(OsString, OsString); 1] {
+    [(
+        OsString::from("GIT_INDEX_FILE"),
+        temp.path().join("index").into_os_string(),
+    )]
+}
 
 impl GitService {
     pub fn require_wiki_output_commit(
@@ -74,10 +81,7 @@ impl GitService {
         }
 
         let temp = tempfile::tempdir()?;
-        let env = [(
-            OsString::from("GIT_INDEX_FILE"),
-            temp.path().join("index").into_os_string(),
-        )];
+        let env = projection_index(&temp);
         let git = GitCli::new();
         let index = |args: &[&str]| git.git_with_env(root, args, &env);
         let output_tree = if result.is_some() {
@@ -157,7 +161,76 @@ impl GitService {
         if projected.trim() == parent.tree_id().to_string() {
             return Ok(base.into());
         }
+        self.commit_projected_tree(root, base, projected.trim(), message)
+    }
+
+    /// Append only new, frozen archive blobs to the supplied publication parent.
+    /// Never run worktree filters or stage files from the writer's checkout.
+    pub fn project_issue_archive(
+        &self,
+        root: &Path,
+        base: &str,
+        files: &BTreeMap<String, String>,
+        message: &str,
+    ) -> Result<String, GitServiceError> {
+        let repo = self.open_repo(root)?;
+        let parent = repo.find_commit(Oid::from_str(base)?)?;
+        if repo.state() != RepositoryState::Clean || repo.index()?.has_conflicts() {
+            return Err(GitServiceError::InvalidRepository(
+                "Unfinished Git operation during Issue archive projection".into(),
+            ));
+        }
+        if files.is_empty() {
+            return Ok(base.into());
+        }
+        let tree = parent.tree()?;
+        for directory in ["docs", "docs/changes"] {
+            if tree
+                .get_path(Path::new(directory))
+                .is_ok_and(|entry| entry.filemode() != 0o040000)
+            {
+                return Err(GitServiceError::InvalidRepository(format!(
+                    "Issue archive directory is occupied: {directory}"
+                )));
+            }
+        }
+        let mut entries = Vec::new();
+        for (path, content) in files {
+            if !path
+                .strip_prefix("docs/changes/")
+                .is_some_and(|file| file.ends_with(".md") && !file.contains(['/', '\\', '\0']))
+                || tree.get_path(Path::new(path)).is_ok()
+            {
+                return Err(GitServiceError::InvalidRepository(format!(
+                    "Invalid or occupied Issue archive path: {path}"
+                )));
+            }
+            let oid = repo.blob(content.as_bytes())?;
+            entries.extend_from_slice(format!("100644 {oid}\t{path}\0").as_bytes());
+        }
+        let temp = tempfile::tempdir()?;
+        let env = projection_index(&temp);
+        let git = GitCli::new();
+        git.git_with_env(root, ["read-tree", base], &env)?;
+        git.git_with_stdin(
+            root,
+            ["update-index", "--add", "-z", "--index-info"],
+            Some(&env),
+            &entries,
+        )?;
+        let projected = git.git_with_env(root, ["write-tree"], &env)?;
+        self.commit_projected_tree(root, base, projected.trim(), message)
+    }
+
+    fn commit_projected_tree(
+        &self,
+        root: &Path,
+        base: &str,
+        tree: &str,
+        message: &str,
+    ) -> Result<String, GitServiceError> {
         self.require_commit_identity(root, false)?;
+        let git = GitCli::new();
         // commit-tree requires an explicit signing flag even with commit.gpgSign enabled.
         let signing = git.git(
             root,
@@ -173,7 +246,7 @@ impl GitService {
             "-c",
             "user.useConfigOnly=true",
             "commit-tree",
-            projected.trim(),
+            tree,
             "-p",
             base,
             "-m",
@@ -254,7 +327,18 @@ mod tests {
             git(root, &["verify-commit", &signed]);
             assert_eq!(git(root, &["rev-parse", &format!("{signed}^")]), base);
         }
+        let files = BTreeMap::from([("docs/changes/adopted.md".into(), "frozen body".into())]);
+        let archive = service
+            .project_issue_archive(root, &writer, &files, "archive")
+            .unwrap();
+        git(root, &["verify-commit", &archive]);
+        assert_eq!(git(root, &["rev-parse", &format!("{archive}^")]), writer);
         git(root, &["config", "user.signingKey", "missing-key"]);
+        assert!(
+            service
+                .project_issue_archive(root, &writer, &files, "archive")
+                .is_err()
+        );
         assert!(
             service
                 .project_wiki_commit(root, &base, Some(&writer), "wiki")

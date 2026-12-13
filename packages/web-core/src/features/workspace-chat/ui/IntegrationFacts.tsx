@@ -1,3 +1,4 @@
+import { IntegrationCandidateCommits } from '@/shared/components/IntegrationCandidateCommits';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { Workspace } from 'shared/types';
@@ -22,39 +23,15 @@ export function IntegrationFacts({ workspace }: { workspace: Workspace }) {
       <p>
         {t('integrationFacts.target')}: {run.target_ref}
       </p>
-      {run.payload.result_commit && (
-        <p>
+      <IntegrationCandidateCommits payload={run.payload} />
+      {!run.payload.published && run.payload.result_commit && (
+        <p className="break-all">
           {t('integrationFacts.candidate')}:{' '}
           <code>{run.payload.result_commit}</code>
         </p>
       )}
-      {run.payload.evidence.map((e) => (
-        <p key={e.request_id}>
-          {e.result === 'passed'
-            ? t('integrationFacts.passed')
-            : e.result === 'failed'
-              ? t('integrationFacts.failed')
-              : e.result === 'skipped'
-                ? t('integrationFacts.skipped')
-                : e.result}
-          : <code>{e.code_commit}</code>
-          {' · '}
-          {e.command ?? t('integrationFacts.validation')}
-          {' · '}
-          {e.actor}
-          {' · '}
-          {e.reason}
-          {e.remaining_risk && ` · ${e.remaining_risk}`}
-        </p>
-      ))}
-      {run.payload.publication_request?.wiki_commit && (
-        <p>
-          {t('integrationFacts.wiki')}:{' '}
-          <code>{run.payload.publication_request.wiki_commit}</code>
-        </p>
-      )}
       {run.payload.published ? (
-        <p className="font-bold text-success">
+        <p className="font-bold text-success break-all">
           {t('integrationFacts.published')}:{' '}
           <code>{run.payload.result_commit}</code>
         </p>

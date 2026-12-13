@@ -73,8 +73,7 @@ export function integrationCanCancel(
   publicationIntent = false
 ): boolean {
   return (
-    !publicationIntent &&
-    ['queued', 'integrating', 'validating', 'blocked'].includes(status)
+    !publicationIntent && ['queued', 'integrating', 'blocked'].includes(status)
   );
 }
 
@@ -141,6 +140,14 @@ export function integrationWikiLabel(
   );
 }
 
+// An explicit null means Wiki maintenance started but its pre-Wiki commit
+// could not be confirmed. Only ordinary sources use the observed HEAD.
+export function integrationSelectionCommit(activity: WorkspaceActivity) {
+  return activity.integration_code_commit === undefined
+    ? activity.observed_head_oid
+    : activity.integration_code_commit;
+}
+
 export function integrationSelectionIsCurrent(
   selected: IntegrationSelection[],
   activities: WorkspaceActivity[],
@@ -156,7 +163,7 @@ export function integrationSelectionIsCurrent(
             (!targetBranch || a.target_branch === targetBranch) &&
             a.current_issue_id === s.card_id &&
             a.workspace_id === s.workspace_id &&
-            a.observed_head_oid === s.expected_commit
+            integrationSelectionCommit(a) === s.expected_commit
         )
     )
   );

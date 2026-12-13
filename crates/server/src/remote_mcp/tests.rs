@@ -340,6 +340,18 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
                 required,
                 BTreeSet::from(["confirmation_token", "request_id"])
             );
+            let detail = body["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|tool| tool["name"] == "get_auto_merge")
+                .unwrap();
+            let description = detail["description"].as_str().unwrap();
+            assert!(!description.contains("validation"));
+            assert!(!detail["inputSchema"].to_string().contains("validation"));
+            for reader in ["get_run_result", "list_run_events", "get_run"] {
+                assert!(description.split_whitespace().any(|word| word == reader));
+            }
             let integration = body["result"]["tools"]
                 .as_array()
                 .unwrap()
@@ -349,7 +361,7 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
             let schema = &integration["inputSchema"];
             assert_eq!(
                 schema["properties"]["skip_validation"]["description"],
-                "Optional user instruction to omit additional validation. The assigned agent records actual executions/skips and risk.\nThis flag does not indicate whether validation evidence already exists.\nOmit or null to inherit the server integration_skip_validation preference."
+                "True requests skipping additional verification. False leaves the scope to the assigned agent based on integration risk.\nOmit or null to inherit the server integration_skip_validation preference."
             );
             assert_eq!(
                 schema["properties"]["skip_validation"]["type"],
@@ -1255,7 +1267,7 @@ async fn assert_activity_reads(remote: &Remote, project: Uuid, workspace: Uuid, 
 }
 
 #[tokio::test]
-async fn integration_reads_separate_validation_publication_and_current_wiki_evidence() {
+async fn integration_reads_preserve_history_and_separate_wiki_from_publication() {
     use db::models::integration::IntegrationPayload;
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
         .max_connections(1)
@@ -1310,36 +1322,78 @@ async fn integration_reads_separate_validation_publication_and_current_wiki_evid
         .unwrap();
     assert_eq!(summary["status"], "blocked");
     assert_eq!(summary["published"], false);
-    assert_eq!(summary["validation"]["recorded"], 0);
-    let evidence = vec![
-        json!({"request_id":Uuid::new_v4(),"agent_run_id":Uuid::new_v4(),"code_commit":"R1","command":"test","process_id":null,"result":"failed","actor":"host_execution","reason":"failed check","remaining_risk":"failure retained"}),
-        json!({"request_id":Uuid::new_v4(),"agent_run_id":Uuid::new_v4(),"code_commit":"R2","command":null,"process_id":null,"result":"skipped","actor":"agent","reason":"existing evidence","remaining_risk":"no rerun"}),
-    ];
-    sqlx::query("UPDATE integration_runs SET payload=json_set(payload,'$.evidence',json(?),'$.result_commit','WIKI') WHERE id=?")
-        .bind(serde_json::to_string(&evidence).unwrap()).bind(id).execute(&pool).await.unwrap();
-    let conversation = integration_read::call(
-        &remote,
-        "get_auto_merge",
-        json!({"auto_merge_id":id,"section":"summary"}),
-    )
-    .await
-    .unwrap();
-    assert_eq!(conversation["conversation"]["candidate_commit"], "WIKI");
-    assert_eq!(conversation["validation"]["recorded"], 2);
-    let first = integration_read::call(
-        &remote,
-        "get_auto_merge",
-        json!({"auto_merge_id":id,"section":"validation","limit":1}),
-    )
-    .await
-    .unwrap();
-    assert_eq!(first["items"][0]["code_commit"], "R1");
-    assert_eq!(first["items"][0]["result"], "failed");
+    assert!(summary["wiki"]["commit"].is_null());
+    let mut saved = serde_json::to_value(&payload).unwrap();
+    saved["evidence"] = json!([{
+        "request_id":Uuid::new_v4(),"agent_run_id":Uuid::new_v4(),"code_commit":"R1",
+        "command":"test","process_id":null,"result":"failed","actor":"host_execution",
+        "reason":"failed check","remaining_risk":"failure retained"
+    }]);
+    saved["semantic_summary"] = json!("legacy report");
+    saved["publication_request"] = json!({
+        "request_id":Uuid::new_v4(),"agent_run_id":Uuid::new_v4(),
+        "code_commit":"CODE","wiki_commit":"WIKI","candidate_commit":"CANDIDATE"
+    });
+    saved["sources"] = json!(["A", "B"].map(|commit| json!({
+        "selection":{"card_id":Uuid::new_v4(),"workspace_id":Uuid::new_v4(),"expected_commit":commit},
+        "branch":"source","commit":commit,"title":"Title","status_id":Uuid::new_v4(),
+        "requirements_revision":2,"event_ids":[],"related_workspaces":[]
+    })));
+    saved["result_commit"] = json!("PUBLISHED");
+    saved["wiki_enabled"] = json!(true);
+    saved["publication_intent"] = json!(true);
+    saved["published"] = json!(true);
+    sqlx::query("UPDATE integration_runs SET status='succeeded',payload=? WHERE id=?")
+        .bind(saved.to_string())
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let summary = integration_read::call(&remote, "get_auto_merge", summary_args)
+        .await
+        .unwrap();
+    assert_eq!(summary["published"], true);
+    assert_eq!(summary["result_commit"], "PUBLISHED");
+    assert_eq!(summary["conversation"]["candidate_commit"], "CANDIDATE");
+    assert_eq!(summary["wiki"]["published"], true);
+    assert_eq!(summary["wiki"]["commit"], "WIKI");
+    assert!(summary.get("validation").is_none());
+    assert!(summary["conversation"].get("evidence_count").is_none());
+    assert!(!summary.to_string().contains("legacy report"));
+    assert!(
+        integration_read::call(
+            &remote,
+            "get_auto_merge",
+            json!({"auto_merge_id":id,"section":"validation"}),
+        )
+        .await
+        .is_err()
+    );
+    let mut page = json!({"auto_merge_id":id,"section":"sources","limit":1});
+    let first = integration_read::call(&remote, "get_auto_merge", page.clone())
+        .await
+        .unwrap();
+    assert_eq!(first["items"][0]["frozen_commit"], "A");
     assert_eq!(first["next_offset"], 1);
-    let second=integration_read::call(&remote,"get_auto_merge",json!({"auto_merge_id":id,"section":"validation","limit":1,"offset":1,"expected_revision":first["revision"]})).await.unwrap();
-    assert_eq!(second["items"][0]["code_commit"], "R2");
-    assert_eq!(second["items"][0]["result"], "skipped");
+    page["offset"] = first["next_offset"].clone();
+    page["expected_revision"] = json!("stale");
+    assert!(
+        integration_read::call(&remote, "get_auto_merge", page.clone())
+            .await
+            .is_err()
+    );
+    page["expected_revision"] = first["revision"].clone();
+    let second = integration_read::call(&remote, "get_auto_merge", page)
+        .await
+        .unwrap();
+    assert_eq!(second["items"][0]["frozen_commit"], "B");
     assert_eq!(second["has_more"], false);
+    let unchanged: String = sqlx::query_scalar("SELECT payload FROM integration_runs WHERE id=?")
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(unchanged, saved.to_string());
 
     assert!(
         integration_read::call(
@@ -2132,7 +2186,15 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         }
         assert!(!publishes("read_runtime_path") && !publishes("change_runtime_path"));
         assert_eq!(publishes("self_restart"), has_restart);
-        assert!(publishes("decide_approval") && !publishes("auto_merge_action"));
+        assert!(publishes("decide_approval"));
+        for worker_tool in [
+            "auto_merge_action",
+            "get_auto_merge_context",
+            "prepare_wiki",
+            "publish_auto_merge",
+        ] {
+            assert!(!publishes(worker_tool), "{face} published {worker_tool}");
+        }
         let definitions: Vec<_> = [
             "create_issue",
             "diff_issue_versions",

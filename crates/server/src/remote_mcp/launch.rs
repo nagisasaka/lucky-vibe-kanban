@@ -209,7 +209,7 @@ struct Selection {
 #[serde(deny_unknown_fields)]
 struct MergeArgs {
     project_id: Uuid,
-    /// Keep the original key and input on retry. Admission starts Auto-merge. Check get_operation for admission and get_auto_merge for the merge, validation, and Wiki outcomes.
+    /// Keep the original key and input on retry. Check get_operation for admission and get_auto_merge for publication and Wiki status.
     request_id: Uuid,
     repository_id: Uuid,
     target_branch: String,
@@ -217,8 +217,7 @@ struct MergeArgs {
     expected_target_commit: String,
     #[schemars(length(min = 1, max = 100))]
     selections: Vec<Selection>,
-    /// Optional user instruction to omit additional validation. The assigned agent records actual executions/skips and risk.
-    /// This flag does not indicate whether validation evidence already exists.
+    /// True requests skipping additional verification. False leaves the scope to the assigned agent based on integration risk.
     /// Omit or null to inherit the server integration_skip_validation preference.
     skip_validation: Option<bool>,
     instructions: Option<String>,
@@ -464,7 +463,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     start["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     start["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
-    let mut merge=serde_json::to_value(definition::<MergeArgs>("start_auto_merge","Start Auto-merge to integrate work from one or more Workspaces into the target branch. The assigned agent merges the changes, performs required validation, and updates documentation. You can request that additional validation be skipped or give the agent additional instructions.")).unwrap();
+    let mut merge=serde_json::to_value(definition::<MergeArgs>("start_auto_merge","Start Auto-merge to integrate work from one or more Workspaces into the target branch. The assigned agent assesses verification needs and updates documentation as configured. You can request skipping additional verification or give the agent additional instructions.")).unwrap();
     merge["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     merge["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:merge"]}]});

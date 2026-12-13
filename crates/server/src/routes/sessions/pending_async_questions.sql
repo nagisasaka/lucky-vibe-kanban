@@ -17,12 +17,10 @@
            CASE WHEN q.type='object' THEN CASE WHEN json_type(q.value,'$.options')='array'
                 THEN json_extract(q.value,'$.options') ELSE '[]' END END AS options
     FROM agent_runs r
-    JOIN agent_run_attempts a ON a.agent_run_id=r.id
+    JOIN question_attempts a ON a.agent_run_id=r.id
     JOIN agent_events e ON e.agent_run_id=r.id AND e.run_attempt_id=a.id
     JOIN json_each(e.event_envelope,'$.payload.data.payload.questions') q
-    WHERE r.status IN ('pending','starting','running','awaiting_input','awaiting_approval')
-      AND a.status IN ('pending','starting','running','awaiting_input','awaiting_approval')
-      AND NOT EXISTS(SELECT 1 FROM agent_run_attempts newer
+    WHERE NOT EXISTS(SELECT 1 FROM agent_run_attempts newer
                      WHERE newer.agent_run_id=r.id AND newer.attempt_number>a.attempt_number)
       AND json_extract(e.event_envelope,'$.payload.type')='provider_extension'
       AND json_extract(e.event_envelope,'$.payload.data.provider_namespace')='codex'

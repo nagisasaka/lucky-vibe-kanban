@@ -4,7 +4,11 @@ export const useProjectContext = () => ({
   projectId: "project",
   issues: [{ id: "card", simple_id: "LVK-1", title: "Example change" }],
 });
-export const useAppNavigation = () => ({ goToWorkspace: () => {} });
+export const useAppNavigation = () => ({
+  goToWorkspace: (id: string) => {
+    location.hash = id;
+  },
+});
 export const useUserSystem = () => {
   const client = useQueryClient();
   const { data: config } = useQuery({

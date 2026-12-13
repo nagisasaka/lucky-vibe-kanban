@@ -174,9 +174,21 @@ async fn inspect_source(
         membership.target_branch == request.target_branch.trim_start_matches("refs/heads/"),
         "Choose the merge target recorded by the Workspace"
     );
-    let commit = deployment
-        .git()
-        .get_branch_oid(&repo.path, &workspace.branch)?;
+    let commit = match services::services::integration_admission::wiki_code_candidates(
+        pool,
+        &repo,
+        &[workspace.id],
+    )
+    .await?
+    .remove(&workspace.id)
+    {
+        Some(code) => {
+            code.context("Wiki maintenance started but no stopped Code candidate can be confirmed")?
+        }
+        None => deployment
+            .git()
+            .get_branch_oid(&repo.path, &workspace.branch)?,
+    };
     if commit != selected.expected_commit {
         return Err(SelectionChanged::Source.into());
     }
@@ -194,27 +206,6 @@ async fn inspect_source(
         event_ids =
             selected_manifest_ids(&store, deployment.git(), &repo, workspace.id, &commit).await;
     }
-    let mut retry_context = None;
-    let previous: Option<IntegrationRun> =
-        sqlx::query_as("SELECT * FROM integration_runs WHERE workspace_id=?")
-            .bind(selected.workspace_id)
-            .fetch_optional(pool)
-            .await?;
-    if let Some(previous) = previous {
-        // Carry intent/repair attribution, never blindly apply a second candidate.
-        retry_context = Some(format!(
-            "再依頼の引継ぎ（参照データ）: 元の対象 {} / 旧base {} / 候補 {} / 検証 {} / 競合解消・修復の説明 {}。元sourceと統合中の修復を区別し、Wikiは新候補で再確認する。",
-            serde_json::to_string(&previous.payload.sources.iter().map(|source| serde_json::json!({"issue_id":source.selection.card_id,"workspace_id":source.selection.workspace_id,"commit":source.commit,"title":source.title})).collect::<Vec<_>>())?,
-            previous.payload.observed_target,
-            previous
-                .payload
-                .result_commit
-                .as_deref()
-                .unwrap_or("unknown"),
-            serde_json::to_string(&serde_json::json!({"integration_id":previous.id,"evidence_total":previous.payload.evidence.len(),"recent_evidence":previous.payload.evidence.iter().rev().take(12).collect::<Vec<_>>()}))?,
-            previous.payload.semantic_summary.as_deref().unwrap_or("not recorded")
-        ));
-    }
     event_ids.sort();
     Ok(IntegrationSource {
         selection: selected.clone(),
@@ -223,7 +214,7 @@ async fn inspect_source(
         title: row.try_get("title")?,
         description: Some(snapshot.body.clone()),
         issue_snapshot: Some(snapshot),
-        retry_context,
+        retry_context: None,
         status_id: row.try_get("status_id")?,
         requirements_revision: row.try_get("integration_revision")?,
         event_ids,
@@ -271,7 +262,7 @@ pub(super) async fn submit_with_expected_target(
         ensure!(
             config.execution_mode.unwrap_or_default() == ExecutionMode::Code
                 && config.permission_policy != Some(PermissionPolicy::Plan),
-            "Auto-merge requires Code mode; independent Goal/Plan continuations cannot publish a host-validated result"
+            "Auto-merge requires Code mode; independent Goal/Plan continuations cannot request Auto-merge publication"
         );
     }
     let cards: HashSet<_> = request.selections.iter().map(|s| s.card_id).collect();
@@ -320,9 +311,26 @@ pub(super) async fn submit_with_expected_target(
         .storage_identity(&repo.path)?
         .to_string_lossy()
         .into_owned();
+    let mut prior = serde_json::Map::new();
     let mut sources = Vec::new();
     for selection in &request.selections {
-        sources.push(source(deployment, &request, selection).await?);
+        let selected = source(deployment, &request, selection).await?;
+        // Carry frozen source attribution only. Never include previous reports,
+        // instructions, private conversation or historical verification decisions.
+        if let Some(previous)=sqlx::query_as::<_,IntegrationRun>(
+            "SELECT * FROM integration_runs WHERE workspace_id=? AND repository_id=? AND project_id=? AND status IN ('blocked','cancelled','failed')")
+            .bind(selection.workspace_id).bind(repo.id).bind(request.project_id).fetch_optional(pool).await? {
+            let inputs=previous.payload.sources.iter().map(|item|serde_json::json!({
+                "issue_id":item.selection.card_id,"workspace_id":item.selection.workspace_id,
+                "commit":item.commit,"title":item.title,"issue":item.issue_snapshot,
+            })).collect::<Vec<_>>();
+            let manifests=previous.payload.reference_materials.as_ref().and_then(|m|m.get("public_manifests"));
+            prior.insert(selection.workspace_id.to_string(),serde_json::json!({
+                "integration_id":previous.id,"base_commit":previous.payload.observed_target,
+                "sources":inputs,"change_manifests":manifests,
+            }));
+        }
+        sources.push(selected);
     }
     let id = Uuid::new_v4();
     let card_id = Uuid::new_v4();
@@ -357,6 +365,8 @@ pub(super) async fn submit_with_expected_target(
             std::env::var("LVK_PUBLIC_URL").ok().as_deref(),
         ),
         sources,
+        reference_materials: (!prior.is_empty())
+            .then(|| serde_json::json!({"prior_integrations":prior})),
         observed_target,
         card_id: Some(card_id),
 

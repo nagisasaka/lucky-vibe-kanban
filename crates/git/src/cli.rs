@@ -1022,7 +1022,7 @@ impl GitCli {
         Ok(String::from_utf8_lossy(&out).to_string())
     }
 
-    fn git_with_stdin<I, S>(
+    pub(crate) fn git_with_stdin<I, S>(
         &self,
         repo_path: &Path,
         args: I,

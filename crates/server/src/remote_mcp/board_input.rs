@@ -3,8 +3,10 @@ use std::sync::Arc;
 
 use rmcp::model::Tool;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use utils::mcp_error::Category;
+use utils::{
+    mcp_error::Category,
+    mcp_request::{REQUEST_ID, request_uuid},
+};
 use uuid::Uuid;
 
 use super::{Remote, errors, native_issue::Binding};
@@ -87,8 +89,6 @@ fn accepts_request_key(name: &str) -> bool {
                 | "decide_approval"
         )
 }
-
-const REQUEST_ID: &str = "Use a stable UUID for new requests outside a managed Run. A bare Run-local key works only within a valid managed Run.";
 
 pub(super) fn describe(tool: &mut Tool) {
     if !accepts_keys(&tool.name) && !accepts_request_key(&tool.name) {
@@ -174,25 +174,6 @@ fn missing() -> anyhow::Error {
     errors::rejection(Category::NotFound)
 }
 
-fn request_uuid(run: Uuid, key: &str) -> anyhow::Result<Uuid> {
-    anyhow::ensure!(
-        !key.is_empty()
-            && key.len() <= 128
-            && key
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)),
-        invalid()
-    );
-    let mut hash = Sha256::new();
-    hash.update(b"lvk:mcp:request:v1\0");
-    hash.update(run.as_bytes());
-    hash.update(key.as_bytes());
-    let mut bytes: [u8; 16] = hash.finalize()[..16].try_into().unwrap();
-    bytes[6] = (bytes[6] & 0x0f) | 0x80;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    Ok(Uuid::from_bytes(bytes))
-}
-
 async fn issue(
     remote: &Remote,
     conn: &mut sqlx::SqliteConnection,
@@ -246,8 +227,8 @@ pub(super) async fn request_key(
         if let Ok(id) = raw.parse::<Uuid>() {
             input["request_id"] = json!(id);
         } else {
-            let (origin, short) = if let Some((prefix, short)) = raw.split_once('/') {
-                (prefix.parse::<Uuid>().map_err(|_| invalid())?, short)
+            let run = if raw.contains('/') {
+                None
             } else {
                 let b = binding.ok_or_else(|| {
                     errors::rejection_with_message(
@@ -256,9 +237,9 @@ pub(super) async fn request_key(
                     )
                 })?;
                 b.linked_issue(&mut *remote.pool.acquire().await?).await?;
-                (b.run(), raw)
+                Some(b.run())
             };
-            let id = request_uuid(origin, short)?;
+            let id = request_uuid(raw, run).ok_or_else(invalid)?;
             key = Some(raw.to_owned());
             input["request_id"] = json!(id);
         }
@@ -445,7 +426,7 @@ mod tests {
             .unwrap();
         assert_eq!(short, original);
         assert_ne!(
-            request_uuid(Uuid::new_v4(), "create.1")
+            request_uuid("create.1", Uuid::new_v4())
                 .unwrap()
                 .to_string(),
             short["request_id"].as_str().unwrap()

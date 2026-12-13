@@ -29,58 +29,41 @@ beforeEach(() => {
     target_ref: 'refs/heads/main',
     payload: {
       result_commit: 'R2',
-      evidence: [
-        {
-          request_id: 'failed',
-          code_commit: 'R1',
-          result: 'failed',
-          actor: 'host_execution',
-          reason: 'test failure',
-          remaining_risk: 'old candidate',
-          command: 'test',
-        },
-        {
-          request_id: 'skip',
-          code_commit: 'R2',
-          result: 'skipped',
-          actor: 'agent',
-          reason: 'tested source adopted',
-          remaining_risk: 'no fresh environment test',
-          command: null,
-        },
-      ],
       published: false,
       publication_intent: false,
     },
   } as IntegrationRun;
 });
-it('keeps failures and reasoned skips with their code SHA without claiming a pass or publication', () => {
+it('shows Git facts without presenting legacy verification records as a Run report', () => {
+  Object.assign(fixture.run!.payload, {
+    evidence: [{ code_commit: 'R1', result: 'failed', reason: 'old check' }],
+    semantic_summary: 'old report',
+  });
   const html = render();
-  expect(html).toContain('R1');
+  expect(html).toContain('refs/heads/main');
   expect(html).toContain('R2');
-  expect(html).toContain('integrationFacts.failed');
-  expect(html).toContain('integrationFacts.skipped');
-  expect(html).toContain('no fresh environment test');
-  expect(html).not.toContain('integrationFacts.passed');
-  expect(html).not.toContain('integrationFacts.published');
-  fixture.run!.payload.evidence[0].result = 'Original {{value}} 日本語';
-  const unknown = render();
-  expect(unknown).toContain('Original {{value}} 日本語');
-  expect(unknown).not.toContain('integrationFacts.Original');
+  expect(html).toContain('integrationFacts.unpublished');
+  expect(html).not.toContain('R1');
+  expect(html).not.toContain('old check');
+  expect(html).not.toContain('old report');
 });
 it('uses the host publication receipt, distinguishing intent and Wiki commit', () => {
   fixture.run!.payload.publication_intent = true;
   expect(render()).toContain('integrationFacts.reconciling');
-  fixture.run!.payload.published = true;
   fixture.run!.payload.publication_request = {
     wiki_commit: 'WIKI',
-    code_commit: 'R2',
-    candidate_commit: 'WIKI',
+    code_commit: 'CODE',
+    candidate_commit: 'WORKER',
   } as IntegrationRun['payload']['publication_request'];
+  fixture.run!.payload.published = true;
   const html = render();
   expect(html).toContain('integrationFacts.published');
   expect(html).toContain('font-bold text-success');
-  expect(html).toContain('WIKI');
+  expect(html).toContain('integrationFacts.code: <code>CODE</code>');
+  expect(html).toContain('integrationFacts.wiki: <code>WIKI</code>');
+  expect(html).toContain('integrationFacts.published: <code>R2</code>');
+  expect(html).not.toContain('WORKER');
+  expect(html).not.toContain('integrationFacts.candidate');
   expect(html).not.toContain('integrationFacts.reconciling');
 });
 
@@ -106,7 +89,9 @@ it.each(['succeeded', 'blocked', 'recovery_required'] as const)(
     fixture.run!.payload.publication_request = {
       code_commit: 'R2',
       candidate_commit: 'R2',
+      wiki_commit: 'LEGACY-WORKER',
     } as IntegrationRun['payload']['publication_request'];
     expect(render()).toContain('integrationFacts.pendingSettlement');
+    expect(render()).not.toContain('LEGACY-WORKER');
   }
 );

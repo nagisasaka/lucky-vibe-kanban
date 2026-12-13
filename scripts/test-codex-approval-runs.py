@@ -2,7 +2,7 @@
 """Isolated real LVK normal/Auto-merge admission + native Codex, offline model.
 
 Requires checkout-local server, agent-process-host, lvk-mcp and lvk-auto-merge-mcp builds.
-Never requests auto_merge_action/publication, merges, pushes or restarts.
+Never requests publication, merges, pushes or restarts.
 All instance/config/Git/wire data is disposable; only concise results print.
 """
 import http.server
@@ -145,7 +145,7 @@ def main():
                     api(f'/api/workspaces/{workspace["id"]}/links', {"project_id": project["id"], "issue_id": issue["id"]})
                     offline.Responses.issued = False
                     before = wire.stat().st_size
-                    integration = api("/api/integrations", {"request_id": str(uuid.uuid4()), "project_id": project["id"], "repository_id": registered["id"], "target_branch": "main", "selections": [{"card_id": issue["id"], "workspace_id": workspace["id"], "expected_commit": source}], "executor_config": {"executor": "CODEX", "variant": variant}, "skip_validation": True, "instructions": "Call auto_merge_action with action=inspect and a new request_id once, then finish. Never request publication. Do not modify files or publish."})
+                    integration = api("/api/integrations", {"request_id": str(uuid.uuid4()), "project_id": project["id"], "repository_id": registered["id"], "target_branch": "main", "selections": [{"card_id": issue["id"], "workspace_id": workspace["id"], "expected_commit": source}], "executor_config": {"executor": "CODEX", "variant": variant}, "skip_validation": True, "instructions": "Call get_auto_merge_context with section=status once, then finish. Never request publication. Do not modify files or publish."})
                     run = poll(lambda: api(f'/api/integrations/{integration["id"]}'), lambda r: r.get("agent_run_id") is not None or r["status"] == "blocked")
                     assert run.get("agent_run_id"), run.get("error")
                     agent = run["agent_run_id"]
@@ -190,7 +190,7 @@ def verify_wire(wire, offset, policy, kind, expected, variant):
         events = [json.loads(line) for line in file]
     effective = [e["result"]["approvalPolicy"] for e in events if "approvalPolicy" in e.get("result", {})]
     assert effective == [expected], effective
-    tool = "auto_merge_action" if kind=="formal-auto-merge" else "get_resource_observation"
+    tool = "get_auto_merge_context" if kind=="formal-auto-merge" else "get_resource_observation"
     calls = [e for e in events if e.get("method") == "item/completed" and e.get("params", {}).get("item", {}).get("type") == "mcpToolCall" and e["params"]["item"].get("tool") == tool]
     assert calls and calls[-1]["params"]["item"]["status"] == "completed", f"{tool} did not complete"
     assert not any(e.get("method") == "mcpServer/elicitation/request" for e in events)

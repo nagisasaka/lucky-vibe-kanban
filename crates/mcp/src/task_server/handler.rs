@@ -63,6 +63,5 @@ impl ServerHandler for McpServer {
         ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("lvk-auto-merge-mcp", "1.0.0"))
             .with_protocol_version(ProtocolVersion::V_2025_03_26)
-            .with_instructions("Assigned Auto-merge worker. Inspect frozen targets before verification. Publication requests settle after writer exit.")
     }
 }

@@ -16,6 +16,7 @@ import {
   integrationStatusLabel,
   integrationWikiLabel,
   integrationDoneLabel,
+  integrationSelectionCommit,
   integrationSelectionIsCurrent,
 } from './integrationApi';
 
@@ -84,6 +85,34 @@ describe('formal Integration selection and controls', () => {
     ).toBe(false);
     expect(integrationSelectionIsCurrent([selection], [])).toBe(false);
   });
+  it('pins an explicitly chosen pre-Wiki commit independently of the worker HEAD', () => {
+    const code = 'c'.repeat(40);
+    const candidate = { ...activity, integration_code_commit: code };
+    const adopted = { ...selection, expected_commit: code };
+    expect(integrationSelectionCommit(activity)).toBe(
+      selection.expected_commit
+    );
+    expect(integrationSelectionCommit(candidate)).toBe(code);
+    expect(integrationSelectionIsCurrent([selection], [candidate])).toBe(false);
+    expect(integrationSelectionIsCurrent([adopted], [candidate])).toBe(true);
+    expect(
+      integrationSelectionIsCurrent(
+        [adopted],
+        [{ ...candidate, observed_head_oid: 'b'.repeat(40) }]
+      )
+    ).toBe(true);
+    for (const replacement of [null, 'd'.repeat(40)]) {
+      const updated = { ...candidate, integration_code_commit: replacement };
+      expect(integrationSelectionIsCurrent([adopted], [updated])).toBe(false);
+      expect(integrationSelectionIsCurrent([selection], [updated])).toBe(false);
+    }
+    expect(
+      integrationSelectionCommit({
+        ...candidate,
+        integration_code_commit: null,
+      })
+    ).toBeNull();
+  });
   it('limits Auto-merge to the Workspace recorded merge target', () => {
     const recorded = { ...activity, target_branch: 'stable' };
     expect(
@@ -94,9 +123,10 @@ describe('formal Integration selection and controls', () => {
     );
   });
   it('never exposes cancel as Git undo during or after publication', () => {
-    for (const state of ['queued', 'integrating', 'validating', 'blocked'])
+    for (const state of ['queued', 'integrating', 'blocked'])
       expect(integrationCanCancel(state)).toBe(true);
     for (const state of [
+      'validating',
       'publishing',
       'post_processing',
       'succeeded',

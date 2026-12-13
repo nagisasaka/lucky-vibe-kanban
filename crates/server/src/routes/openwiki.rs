@@ -1097,7 +1097,8 @@ pub async fn confirm_startup(deployment: &DeploymentImpl) -> anyhow::Result<()> 
     match services::services::workspace_usage::release_completed(pool).await {
         Ok(workspaces) => {
             for workspace in workspaces {
-                super::local_remote::issue_archive::archive_generated(deployment, workspace).await;
+                super::local_remote::issue_archive::archive_released_wiki(deployment, workspace)
+                    .await;
             }
         }
         Err(error) => tracing::warn!(%error, "Completed Workspace cleanup deferred at startup"),

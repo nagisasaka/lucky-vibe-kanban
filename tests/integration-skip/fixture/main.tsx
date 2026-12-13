@@ -9,10 +9,12 @@ import { IntegrationPanel } from "../../../packages/web-core/src/features/kanban
 import "../../../packages/web-core/src/app/styles/new/index.css";
 import enCatalog from "../../../packages/web-core/src/i18n/locales/en.json";
 
-const common = enCatalog.translations.common;
-i18n
-  .use(initReactI18next)
-  .init({ lng: "en", resources: { en: { common } }, defaultNS: "common" });
+const { common, settings } = enCatalog.translations;
+i18n.use(initReactI18next).init({
+  lng: "en",
+  resources: { en: { common, settings } },
+  defaultNS: "common",
+});
 createRoot(document.getElementById("root")!).render(
   <QueryClientProvider
     client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -28,6 +30,17 @@ createRoot(document.getElementById("root")!).render(
             }
           >
             Integrate / Auto Merge
+          </button>
+          <button
+            onClick={() =>
+              useProjectViewStore.getState().openWorkspaceIntegration({
+                projectId: "project",
+                repositoryId: "repo",
+                workspaceId: "stopped",
+              })
+            }
+          >
+            Open stopped Workspace
           </button>
           <IntegrationPanel focusedRunId={null} onClearFocus={() => {}} />
         </>

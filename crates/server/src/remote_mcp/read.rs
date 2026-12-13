@@ -109,7 +109,7 @@ pub(super) async fn call_with_context(
     }
 }
 
-pub(super) fn page_limit(limit: u64, cap: u32) -> anyhow::Result<u32> {
+pub(crate) fn page_limit(limit: u64, cap: u32) -> anyhow::Result<u32> {
     ensure!(
         limit > 0,
         super::errors::rejection_with_message(Category::Validation, "limit must be positive")
@@ -490,7 +490,7 @@ pub(super) fn text_page<R: PartialEq + serde::Serialize>(
     Ok(output)
 }
 
-pub(super) fn page_metadata(offset: u32, limit: u32, total: usize) -> anyhow::Result<Value> {
+pub(crate) fn page_metadata(offset: u32, limit: u32, total: usize) -> anyhow::Result<Value> {
     ensure!(
         offset as usize <= total,
         super::errors::rejection_with_message(

@@ -41,7 +41,6 @@ pub(super) struct EvidencePage<'a> {
 
 pub(super) async fn read(
     remote: &Remote,
-    project: Option<Uuid>,
     workspace: Uuid,
     run: Uuid,
     page: EvidencePage<'_>,
@@ -64,23 +63,14 @@ pub(super) async fn read(
     let event = run_events::evidence(&mut db, run, session, &provider, id).await?;
     db.commit().await?;
 
-    let process = ExecutionProcess::find_by_id(&remote.pool, id).await?;
-    let process = match process {
-        Some(process) if process.session_id == session => {
-            let linked = match process.run_reason {
-                ExecutionProcessRunReason::SetupScript => {
-                    setup_id(&remote.pool, run).await? == Some(id)
-                }
-                ExecutionProcessRunReason::IntegrationValidation => {
-                    auto_merge_id(&remote.pool, project, workspace, session, run, Some(id))
-                        .await?
-                        .is_some()
-                }
-                _ => false,
-            };
-            linked.then_some(process)
-        }
-        _ => None,
+    let process = if setup_id(&remote.pool, run).await? == Some(id) {
+        ExecutionProcess::find_by_id(&remote.pool, id)
+            .await?
+            .filter(|p| {
+                p.session_id == session && p.run_reason == ExecutionProcessRunReason::SetupScript
+            })
+    } else {
+        None
     };
     let mut response = match (event, process) {
         (Some(event), None) => event_page(event, &page)?,
@@ -305,49 +295,18 @@ pub(super) async fn links(
     session: Uuid,
     run: Uuid,
 ) -> anyhow::Result<(Option<Uuid>, Option<Uuid>)> {
-    Ok((
-        auto_merge_id(pool, project, workspace, session, run, None).await?,
-        setup_id(pool, run).await?,
-    ))
-}
-
-// A historical Run may still own evidence after a different Run takes over
-// the Auto-merge. Match the individual receipt or evidence in that case.
-async fn auto_merge_id(
-    pool: &SqlitePool,
-    project: Option<Uuid>,
-    workspace: Uuid,
-    session: Uuid,
-    run: Uuid,
-    process: Option<Uuid>,
-) -> anyhow::Result<Option<Uuid>> {
-    let Some(project) = project else {
-        return Ok(None);
-    };
-    Ok(sqlx::query_scalar(
-        "SELECT id FROM integration_runs i
-         WHERE i.project_id=?1 AND i.workspace_id=?2 AND i.session_id=?3
-           AND ((?5 IS NULL AND i.agent_run_id=?4)
-             OR EXISTS (SELECT 1 FROM json_each(i.payload,'$.evidence') e
-                  WHERE e.value ->> 'agent_run_id'=?6
-                    AND (?5 IS NULL OR e.value ->> 'process_id'=?5))
-             OR EXISTS (SELECT 1 FROM json_each(i.payload,'$.history') h
-                  WHERE h.value ->> '$.input.action'='verify'
-                    AND h.value ->> '$.input.workspace_id'=?7
-                    AND h.value ->> '$.input.agent_run_id'=?6
-                    AND h.value ->> 'process_id' IS NOT NULL
-                    AND (?5 IS NULL OR h.value ->> 'process_id'=?5)))
-         ORDER BY i.updated_at DESC,i.id LIMIT 1",
+    let integration = sqlx::query_scalar(
+        "SELECT id FROM integration_runs
+         WHERE project_id=? AND workspace_id=? AND session_id=? AND agent_run_id=?
+         ORDER BY updated_at DESC,id LIMIT 1",
     )
     .bind(project)
     .bind(workspace)
     .bind(session)
     .bind(run)
-    .bind(process.map(|id| id.to_string()))
-    .bind(run.to_string())
-    .bind(workspace.to_string())
     .fetch_optional(pool)
-    .await?)
+    .await?;
+    Ok((integration, setup_id(pool, run).await?))
 }
 
 /// Only metadata leaves SQLite, even for large canonical activity bodies.
@@ -539,7 +498,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn host_references_follow_setup_gate_and_individual_validation_receipt() {
+    async fn auto_merge_links_to_run_report_and_only_grants_gated_setup_logs() {
         let (remote, _, _, target, _) = fixture().await;
         let pool = &remote.pool;
         let other_run = Uuid::new_v4();
@@ -561,84 +520,57 @@ mod tests {
         let repo = Uuid::new_v4();
         sqlx::query("INSERT INTO repos(id,path,name,display_name) VALUES(?,'/fixture/host-proof','host-proof','Test')")
             .bind(repo).execute(pool).await.unwrap();
+        emit_questions(pool, &target).await;
         let integration = Uuid::new_v4();
         let request = Uuid::new_v4();
-        let mut payload = db::models::integration::IntegrationPayload::default();
-        payload.history.push(json!({
+        let mut payload =
+            serde_json::to_value(db::models::integration::IntegrationPayload::default()).unwrap();
+        payload["history"] = json!([{
             "request_id":request,"process_id":validation,"candidate_commit":"fixed",
-            "input":{"action":"verify","workspace_id":target.workspace_id,"agent_run_id":target.agent_run_id,"command":"do not publish the receipt body"}
-        }));
+            "input":{"action":"verify","workspace_id":target.workspace_id,"agent_run_id":other_run,"command":"private receipt"}
+        }]);
+        payload["evidence"] = json!([{
+            "request_id":request,"process_id":validation,"agent_run_id":other_run,
+            "code_commit":"fixed","command":null,"result":"failed","actor":"host_execution",
+            "reason":"private receipt","remaining_risk":"failed check"
+        }]);
         sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,workspace_id,session_id,agent_run_id,payload)
-                    VALUES(?,?,?,?,'storage','refs/heads/main','validating',?,?,?,?)")
+                    VALUES(?,?,?,?,'storage','refs/heads/main','failed',?,?,?,?)")
             .bind(integration).bind(integration.to_string()).bind(target.project_id).bind(repo)
-            .bind(target.workspace_id).bind(target.session_id).bind(other_run)
-            .bind(serde_json::to_string(&payload).unwrap()).execute(pool).await.unwrap();
-        sqlx::query("UPDATE execution_processes SET status='running',exit_code=NULL WHERE id=?")
-            .bind(validation)
+            .bind(target.workspace_id).bind(target.session_id).bind(target.agent_run_id)
+            .bind(payload.to_string()).execute(pool).await.unwrap();
+        let summary = integration_read::call(
+            &remote,
+            "get_auto_merge",
+            json!({"auto_merge_id":integration}),
+        )
+        .await
+        .unwrap();
+        assert!(!summary.to_string().contains("private receipt"));
+        let assigned = &summary["conversation"];
+        assert_eq!(assigned["agent_run_id"], json!(target.agent_run_id));
+        let run_args = json!({"project_id":summary["project_id"],"workspace_id":assigned["workspace_id"],"agent_run_id":assigned["agent_run_id"]});
+        sqlx::query("UPDATE agent_runs SET execution_mode='code',status='succeeded' WHERE id=?")
+            .bind(target.agent_run_id)
             .execute(pool)
             .await
             .unwrap();
-        let validation_page = integration_read::call(
-            &remote,
-            "get_auto_merge",
-            json!({"auto_merge_id":integration,"section":"validation"}),
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            validation_page["pending_validation"][0]["process_id"],
-            json!(validation)
-        );
-        assert_eq!(
-            validation_page["pending_validation"][0]["agent_run_id"],
-            json!(target.agent_run_id)
-        );
-        assert!(!validation_page.to_string().contains("do not publish"));
-        // Cancellation is recorded before the process has stopped.
-        for (status, cancelled) in [("validating", true), ("cancelled", true), ("failed", false)] {
-            sqlx::query("UPDATE integration_runs SET status=?,cancel_requested=? WHERE id=?")
-                .bind(status)
-                .bind(cancelled)
-                .bind(integration)
-                .execute(pool)
-                .await
-                .unwrap();
-            let page = integration_read::call(
-                &remote,
-                "get_auto_merge",
-                json!({"auto_merge_id":integration,"section":"validation"}),
-            )
+        sqlx::query("UPDATE agent_run_state SET state_json=json_set(state_json,'$.terminal_output',json_object('content','Agent report')) WHERE agent_run_id=?")
+            .bind(target.agent_run_id).execute(pool).await.unwrap();
+        let mut event_args = run_args.clone();
+        event_args["session_id"] = assigned["session_id"].clone();
+        let progress = run_events::call(&remote, event_args).await.unwrap();
+        assert_eq!(progress["run_id"], assigned["agent_run_id"]);
+        assert_eq!(progress["final_response_tool"], "get_run_result");
+        let report = runtime_read::call(&remote, "get_run_result", run_args.clone())
             .await
             .unwrap();
-            assert_eq!(page["pending_validation"], json!([]), "{status}");
-        }
-        sqlx::query(
-            "UPDATE integration_runs SET status='integrating',cancel_requested=0 WHERE id=?",
-        )
-        .bind(integration)
-        .execute(pool)
-        .await
-        .unwrap();
-        for status in ["completed", "killed", "failed"] {
-            sqlx::query("UPDATE execution_processes SET status=?,exit_code=101 WHERE id=?")
-                .bind(status)
-                .bind(validation)
-                .execute(pool)
-                .await
-                .unwrap();
-            let page = integration_read::call(
-                &remote,
-                "get_auto_merge",
-                json!({"auto_merge_id":integration,"section":"validation"}),
-            )
-            .await
-            .unwrap();
-            assert_eq!(page["pending_validation"], json!([]), "{status}");
-        }
+        assert_eq!(report["section"], "final_response");
+        assert_eq!(report["content"], "Agent report");
 
         for (run, id, allowed) in [
             (target.agent_run_id, setup, true),
-            (target.agent_run_id, validation, true),
+            (target.agent_run_id, validation, false),
             (target.agent_run_id, unrelated, false),
             (other_run, validation, false),
             (other_run, setup, false),
@@ -653,55 +585,17 @@ mod tests {
                 assert_eq!(result["source"], "execution_process");
             }
         }
-        let detail = runtime_read::call(&remote,"get_run",json!({
-            "project_id":target.project_id,"workspace_id":target.workspace_id,"agent_run_id":target.agent_run_id
-        })).await.unwrap();
-        assert_eq!(detail["setup_process_id"], json!(setup));
-        assert_eq!(detail["auto_merge_id"], json!(integration));
-
-        // The recorded evidence remains discoverable if the running receipt is absent.
-        payload.history.clear();
-        payload
-            .evidence
-            .push(db::models::integration::IntegrationEvidence {
-                request_id: request,
-                agent_run_id: target.agent_run_id,
-                process_id: Some(validation),
-                code_commit: "fixed".into(),
-                command: None,
-                result: "failed".into(),
-                actor: "host_execution".into(),
-                reason: String::new(),
-                remaining_risk: String::new(),
-            });
-        sqlx::query("UPDATE integration_runs SET payload=? WHERE id=?")
-            .bind(serde_json::to_string(&payload).unwrap())
-            .bind(integration)
-            .execute(pool)
+        let detail = runtime_read::call(&remote, "get_run", run_args.clone())
             .await
             .unwrap();
-        let stored = integration_read::call(
-            &remote,
-            "get_auto_merge",
-            json!({"auto_merge_id":integration,"section":"validation"}),
-        )
-        .await
-        .unwrap();
-        assert_eq!(stored["items"][0]["process_id"], json!(validation));
-        assert_eq!(stored["pending_validation"], json!([]));
-        assert_eq!(
-            auto_merge_id(
-                pool,
-                Some(target.project_id),
-                target.workspace_id,
-                target.session_id,
-                target.agent_run_id,
-                Some(validation)
-            )
+        assert_eq!(detail["setup_process_id"], json!(setup));
+        assert_eq!(detail["auto_merge_id"], json!(integration));
+        let mut historical = run_args;
+        historical["agent_run_id"] = json!(other_run);
+        let previous = runtime_read::call(&remote, "get_run", historical)
             .await
-            .unwrap(),
-            Some(integration)
-        );
+            .unwrap();
+        assert!(previous["auto_merge_id"].is_null());
     }
 
     #[tokio::test]
@@ -824,31 +718,10 @@ mod tests {
             .await
             .unwrap();
         tokio::fs::copy(path, saved_path).await.unwrap();
-        sqlx::query("INSERT INTO execution_processes(id,session_id,run_reason,status,exit_code) VALUES(?,?,'integrationvalidation','failed',101)")
+        sqlx::query("INSERT INTO execution_processes(id,session_id,run_reason,status,exit_code) VALUES(?,?,'setupscript','failed',101)")
             .bind(process).bind(target.session_id).execute(&remote.pool).await.unwrap();
-        let repository = Uuid::new_v4();
-        sqlx::query("INSERT INTO repos(id,path,name,display_name) VALUES(?,'/fixture/local-722','local-722','Test')")
-            .bind(repository).execute(&remote.pool).await.unwrap();
-        let integration = Uuid::new_v4();
-        let payload = db::models::integration::IntegrationPayload {
-            evidence: vec![db::models::integration::IntegrationEvidence {
-                request_id: Uuid::new_v4(),
-                agent_run_id: target.agent_run_id,
-                process_id: Some(process),
-                code_commit: "fixture".into(),
-                command: Some("backend:test".into()),
-                result: "failed".into(),
-                actor: "host_execution".into(),
-                reason: String::new(),
-                remaining_risk: String::new(),
-            }],
-            ..Default::default()
-        };
-        sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,workspace_id,session_id,agent_run_id,payload)
-                    VALUES(?,?,?,?,'fixture','refs/heads/main','failed',?,?,?,?)")
-            .bind(integration).bind(integration.to_string()).bind(target.project_id).bind(repository)
-            .bind(target.workspace_id).bind(target.session_id).bind(target.agent_run_id)
-            .bind(serde_json::to_string(&payload).unwrap()).execute(&remote.pool).await.unwrap();
+        sqlx::query("INSERT INTO agent_run_launch_gates (agent_run_id,setup_action,setup_execution_process_id,gate_status) VALUES(?,'{}',?,'waiting_setup')")
+            .bind(target.agent_run_id).bind(process).execute(&remote.pool).await.unwrap();
         let mut cursor = LogCursor::default();
         let mut actual: Vec<(String, String)> = Vec::new();
         loop {

@@ -26,7 +26,7 @@ struct ListArgs {
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1))]
     limit: u64,
-    /// Pass next_cursor with the same filters. Supply at least one of project_id, issue_id, workspace_id or repository_id. Evidence is local and does not use a remote fetch. Publication, validation and Wiki results are separate.
+    /// Pass next_cursor with the same filters. Supply at least one of project_id, issue_id, workspace_id or repository_id. Evidence is local and does not use a remote fetch. For a stopped Wiki writer, source_commit is the reusable pre-maintenance Code commit, or null when unavailable.
     cursor: Option<Uuid>,
 }
 const MEMBERS: &str = "SELECT wr.id,wr.workspace_id,wr.repo_id,l.project_id FROM workspace_repos wr JOIN workspaces w ON w.id=wr.workspace_id JOIN local_workspace_links l ON l.workspace_id=wr.workspace_id JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE lower(hex(l.project_id)) IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR l.project_id=?2) AND (?3 IS NULL OR i.id=?3) AND (?4 IS NULL OR wr.workspace_id=?4) AND (?5 IS NULL OR wr.repo_id=?5) AND (?6 IS NULL OR w.archived=?6)";
@@ -65,8 +65,32 @@ impl Remote {
             }
             None => None,
         };
-        let mut result = json!({"workspace_id":target.workspace_id,"repository_id":target.repository_id,"issue_id":issue,"target_branch":target_branch,"status":"unknown","reason":"Checkout, refs or status unavailable, changed, or unsupported","target_observation":"local_refs_without_fetch","verification":"not_observed","wiki":"not_observed"});
-        if let (Some(observation), Some(root)) = (observation, root) {
+        let mut result = json!({"workspace_id":target.workspace_id,"repository_id":target.repository_id,"issue_id":issue,"target_branch":target_branch,"status":"unknown","reason":"Checkout, refs or status unavailable, changed, or unsupported","target_observation":"local_refs_without_fetch","wiki":"not_observed"});
+        let code = services::services::integration_admission::wiki_code_candidates(
+            &self.pool,
+            &source.repo,
+            &[target.workspace_id],
+        )
+        .await?
+        .remove(&target.workspace_id);
+        if let Some(code) = code {
+            let head = git::GitService::new()
+                .get_branch_oid(&source.repo.path, &target_branch)
+                .ok();
+            result["source_commit"] = json!(code);
+            result["target_commit"] = json!(head);
+            result["git"] = json!(observation);
+            result["reason"] = json!(
+                "Wiki writer HEAD is not reusable. Select the recorded pre-maintenance Code commit explicitly."
+            );
+            if let (Some(code), Some(head)) = (code, head) {
+                if let Ok(included) =
+                    git::GitService::new().is_ancestor(&source.repo.path, &code, &head)
+                {
+                    result["status"] = json!(if included { "included" } else { "unmerged" });
+                }
+            }
+        } else if let (Some(observation), Some(root)) = (observation, root) {
             let rows=sqlx::query("SELECT DISTINCT r.id,json_extract(r.payload,'$.result_commit') AS result_commit FROM integration_runs r,json_each(r.payload,'$.sources') s WHERE r.project_id=? AND r.repository_id=? AND r.target_ref=? AND json_extract(r.payload,'$.published')=1 AND json_extract(s.value,'$.selection.workspace_id')=? AND json_extract(s.value,'$.selection.card_id')=? AND json_extract(s.value,'$.commit')=? ORDER BY r.updated_at DESC,r.id DESC LIMIT 51")
                 .bind(target.project_id).bind(target.repository_id).bind(format!("refs/heads/{target_branch}")).bind(target.workspace_id.to_string()).bind(issue.to_string()).bind(&observation.source_head).fetch_all(&self.pool).await?;
             let more = rows.len() > 50;
@@ -316,6 +340,38 @@ mod tests {
             issue,
         )
     }
+    #[tokio::test]
+    async fn wiki_writer_head_is_never_substituted_for_the_recorded_code() {
+        let (temp, remote, target, _) = fixture().await;
+        let code = git(temp.path(), &["rev-parse", "HEAD"]);
+        git(
+            temp.path(),
+            &["commit", "--allow-empty", "-m", "private Wiki setup"],
+        );
+        let writer = git(temp.path(), &["rev-parse", "HEAD"]);
+        let id = Uuid::new_v4();
+        let history =
+            json!([{"input":{"action":"prepare_wiki"},"state":"recorded","candidate_commit":code}]);
+        sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,workspace_id,payload)
+            VALUES(?,?,?,?,'fixture','refs/heads/main','blocked',?,?)")
+            .bind(id).bind(id.to_string()).bind(target.project_id).bind(target.repository_id)
+            .bind(target.workspace_id).bind(json!({"history":history,"wiki_enabled":true}).to_string())
+            .execute(&remote.pool).await.unwrap();
+        let page = call(
+            &remote,
+            "list_merge_statuses",
+            json!({"workspace_id":target.workspace_id}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(page["items"][0]["source_commit"], code);
+        assert_eq!(page["items"][0]["git"]["source_head"], writer);
+        sqlx::query("UPDATE integration_runs SET payload=json_remove(payload,'$.history[0].candidate_commit') WHERE id=?").bind(id).execute(&remote.pool).await.unwrap();
+        let missing = remote.merge_status(target).await.unwrap();
+        assert_eq!(missing["status"], "unknown");
+        assert!(missing["source_commit"].is_null());
+    }
+
     #[tokio::test]
     async fn merge_reads_pin_current_heads_and_preserve_dirty_unknown_and_publication_states() {
         let (temp, remote, target, issue) = fixture().await;

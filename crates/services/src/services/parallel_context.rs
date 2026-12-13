@@ -36,6 +36,10 @@ pub struct WorkspaceActivity {
     #[sqlx(skip)]
     pub observed_head_oid: Option<String>,
     #[sqlx(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub integration_code_commit: Option<Option<String>>,
+    #[sqlx(skip)]
     pub observation_error: Option<String>,
 }
 
@@ -75,6 +79,15 @@ pub async fn discover(
         .bind((limit + 1) as i64).fetch_all(pool).await?;
     let next_workspace = (activities.len() > limit).then(|| activities[limit - 1].workspace_id);
     activities.truncate(limit);
+    let ids = activities
+        .iter()
+        .map(|activity| activity.workspace_id)
+        .collect::<Vec<_>>();
+    let mut candidates =
+        super::integration_admission::wiki_code_candidates(pool, repo, &ids).await?;
+    for activity in &mut activities {
+        activity.integration_code_commit = candidates.remove(&activity.workspace_id);
+    }
     let path = repo.path.clone();
     // Resolve the branch in the common repository, never ensure a peer container.
     let activities = tokio::task::spawn_blocking(move || {

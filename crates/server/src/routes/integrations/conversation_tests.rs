@@ -49,6 +49,15 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
     for (index, mode) in [
         "success",
         "archive-success",
+        "archive-receipt-crash",
+        "wiki-archive-receipt-crash",
+        "archive-after-publication",
+        "head-changed",
+        "wiki-head-changed",
+        "wiki-drift",
+        "queued",
+        "late-question",
+        "late-steer",
         "archive-off",
         "target-change",
         "archive-collision",
@@ -67,7 +76,6 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         "wiki-noop",
         "wiki-unsettled",
         "wiki-missing-preparation",
-        "wiki-interrupted-preparation",
         "wiki-before-preparation",
         "wiki-receipt-crash",
         "cancel",
@@ -84,7 +92,18 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             continue;
         }
         eprintln!("isolated integration scenario: {mode}");
-        let drift = mode == "drift";
+        let drift = matches!(mode, "drift" | "wiki-drift");
+        let blocked = drift
+            || matches!(
+                mode,
+                "late-question"
+                    | "late-steer"
+                    | "wiki-error"
+                    | "wiki-before-preparation"
+                    | "archive-collision"
+                    | "head-changed"
+                    | "wiki-head-changed"
+            );
         let wiki_error = mode == "wiki-error";
         let wiki_resume = mode == "wiki-resume";
         let target_busy = mode == "wiki-target-busy";
@@ -412,21 +431,25 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         } else {
             source
         };
-        let call = |request_id, action: &str, sha: &str, command: Option<&str>| WorkerRequest {
+        let call = |operation| WorkerRequest {
             workspace_id: workspace,
             agent_run_id: agent,
-            request_id,
-            action: action.into(),
-            reference_section: None,
-            expected_commit: Some(sha.into()),
-            code_commit: None,
-            wiki_commit: None,
-            command: command.map(str::to_owned),
-            decision_actor: None,
-            reason: "fixture decision".into(),
-            remaining_risk: "fixture only".into(),
+            operation,
         };
-        let source = if mode.contains("archive") {
+        let status_call = || {
+            call(WorkerOperation::GetAutoMergeContext {
+                section: Section::Status,
+                offset: None,
+                limit: None,
+                expected_revision: None,
+            })
+        };
+        let publication = |key: &str| {
+            call(WorkerOperation::PublishAutoMerge {
+                request_id: key.into(),
+            })
+        };
+        if mode.contains("archive") {
             // Changes after admission do not replace the frozen input or its ON/OFF choice.
             deployment.config().write().await.issue_archive_enabled =
                 !run.payload.issue_archive_enabled;
@@ -441,103 +464,40 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             .bind(selected)
             .execute(pool)
             .await?;
-            if mode == "archive-off" {
-                ensure!(!checkout.join("docs/changes").exists());
-                source
-            } else {
-                ensure!(
-                    action(deployment, call(Uuid::new_v4(), "skip", &source, None))
-                        .await
-                        .is_err()
-                );
-                if mode == "archive-collision" {
-                    let snapshot = run.payload.sources[0].issue_snapshot.as_ref().unwrap();
-                    let date = &snapshot.frozen_at[..10];
-                    let path = format!(
-                        "docs/changes/{date}-{}-{}.md",
-                        snapshot.simple_id,
-                        &snapshot.issue_id.simple().to_string()[..8]
-                    );
-                    std::fs::create_dir_all(checkout.join("docs/changes"))?;
-                    std::fs::write(checkout.join(path), "collision")?;
-                    ensure!(
-                        action(
-                            deployment,
-                            call(Uuid::new_v4(), "prepare_archive", &source, None)
-                        )
-                        .await
-                        .is_err()
-                    );
-                    let mut publish = call(Uuid::new_v4(), "publish", &source, None);
-                    publish.code_commit = Some(source.clone());
-                    ensure!(action(deployment, publish).await.is_err());
-                    ensure!(git(&["rev-parse", "main"])? == base);
-                    sqlx::query("UPDATE agent_runs SET status='failed' WHERE id=?")
-                        .bind(agent)
-                        .execute(pool)
-                        .await?;
-                    sqlx::query(
-                        "UPDATE agent_run_attempts SET status='failed' WHERE agent_run_id=?",
-                    )
-                    .bind(agent)
-                    .execute(pool)
-                    .await?;
-                    sqlx::query("UPDATE agent_process_registry SET registry_status='not_started' WHERE run_attempt_id=?").bind(attempt.run_attempt_id).execute(pool).await?;
-                    continue;
-                }
-                let source = if mode.ends_with("archive-unchanged") {
-                    let mut prior = run.clone();
-                    prior.id = Uuid::new_v4();
-                    super::super::issue_archive::prepare(
-                        pool,
-                        deployment.git(),
-                        &mut prior,
-                        &checkout,
-                        Uuid::new_v4(),
-                        &source,
-                    )
-                    .await?
-                } else {
-                    source
-                };
-                let prepare = call(Uuid::new_v4(), "prepare_archive", &source, None);
-                let result = action(deployment, prepare.clone()).await?;
-                ensure!(action(deployment, prepare).await? == result);
-                let candidate = result["candidate_commit"]
-                    .as_str()
-                    .context("Archive SHA missing")?
-                    .to_owned();
-                if mode.ends_with("archive-unchanged") {
-                    ensure!(
-                        candidate == source,
-                        "Unchanged body created an archive commit"
-                    );
-                }
-                let archived = IntegrationRun::find(pool, id).await?;
-                super::super::issue_archive::verify(&archived, &checkout, &candidate)?;
-                let directory = checkout.join("docs/changes");
-                let entries = std::fs::read_dir(directory)?.collect::<Result<Vec<_>, _>>()?;
-                ensure!(entries.len() == 1);
-                let document = std::fs::read_to_string(entries[0].path())?;
-                ensure!(document.contains("original saved body"));
-                ensure!(document.contains("## Acceptance Criteria\n\nfrozen criteria"));
-                ensure!(document.contains("## Acceptance Result\n\nfrozen result"));
-                ensure!(!document.contains("later edited"));
-                ensure!(!document.contains("wrong tab"));
-                candidate
+            if mode.ends_with("archive-unchanged") {
+                // Adopt a branch whose tree already contains the identical archive.
+                let mut prior = run.clone();
+                let archived = super::super::issue_archive::project(
+                    deployment.git(),
+                    &mut prior,
+                    &checkout,
+                    Uuid::new_v4(),
+                    &source,
+                )?;
+                support::git(&checkout, &["merge", "--ff-only", &archived])?;
             }
-        } else {
-            source
-        };
+            if mode == "archive-collision" {
+                let snapshot = run.payload.sources[0].issue_snapshot.as_ref().unwrap();
+                let date = &snapshot.frozen_at[..10];
+                let path = format!(
+                    "docs/changes/{date}-{}-{}.md",
+                    snapshot.simple_id,
+                    &snapshot.issue_id.simple().to_string()[..8]
+                );
+                std::fs::create_dir_all(checkout.join("docs/changes"))?;
+                std::fs::write(checkout.join(path), "collision")?;
+            }
+        }
         if mode == "success" {
             support::git(&checkout, &["checkout", "--detach"])?;
-            let diagnostic =
-                action(deployment, call(Uuid::new_v4(), "inspect", &source, None)).await?;
-            ensure!(diagnostic["candidate_branch"] == format!("refs/heads/{}", ws.branch));
-            ensure!(diagnostic["repository_path"] == checkout.to_string_lossy().as_ref());
-            ensure!(diagnostic["branch_error"].is_string());
+            let diagnostic = action(deployment, status_call()).await?;
             ensure!(
-                action(deployment, call(Uuid::new_v4(), "skip", &source, None))
+                diagnostic["status"] == "integrating"
+                    && diagnostic.get("repository_path").is_none()
+            );
+            ensure!(inspection(pool, &run).await?["branch_error"].is_string());
+            ensure!(
+                action(deployment, publication("wrong-branch"))
                     .await
                     .unwrap_err()
                     .to_string()
@@ -545,29 +505,11 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             );
             support::git(&checkout, &["checkout", &ws.branch])?;
         }
-        let failed = call(Uuid::new_v4(), "verify", &source, Some("test -f repaired"));
-        action(deployment, failed).await?;
-        ensure!(IntegrationRun::find(pool, id).await?.payload.evidence[0].result == "failed");
         std::fs::write(checkout.join("repaired"), "repair")?;
         support::git(&checkout, &["add", "."])?;
         support::git(&checkout, &["commit", "-m", "repair"])?;
         let candidate = support::git(&checkout, &["rev-parse", "HEAD"])?;
-        let passed = call(
-            Uuid::new_v4(),
-            "verify",
-            &candidate,
-            Some("test -f repaired"),
-        );
-        action(deployment, passed.clone()).await?;
-        action(deployment, passed.clone()).await?; // no second command
-        let mut wrong = passed;
-        wrong.command = Some("exit 9".into());
-        ensure!(action(deployment, wrong).await.is_err());
-        let observed = IntegrationRun::find(pool, id).await?;
-        ensure!(
-            observed.payload.evidence.len() == 2 && observed.payload.evidence[1].result == "passed"
-        );
-        let mut outside = call(Uuid::new_v4(), "skip", &candidate, None);
+        let mut outside = publication("foreign");
         outside.agent_run_id = Uuid::new_v4();
         ensure!(action(deployment, outside).await.is_err());
         if drift {
@@ -614,27 +556,14 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 )
                 .await?;
             }
-            // Neither a failed old code SHA nor a later Wiki HEAD is an origin.
-            let rejected = call(Uuid::new_v4(), "prepare_wiki", &source, None);
-            ensure!(action(deployment, rejected).await.is_err());
-
-            let prepare = call(Uuid::new_v4(), "prepare_wiki", &code_candidate, None);
             if mode != "wiki-missing-preparation" {
-                action(deployment, prepare.clone()).await?;
-                if matches!(mode, "wiki-success" | "wiki-interrupted-preparation") {
-                    // Retry an interrupted preparation using the saved frozen input.
-                    let mut interrupted = IntegrationRun::find(pool, id).await?;
-                    interrupted
-                        .payload
-                        .history
-                        .iter_mut()
-                        .find(|v| v["request_id"] == prepare.request_id.to_string())
-                        .unwrap()["state"] = serde_json::json!("accepted");
-                    interrupted.save(pool).await?;
-                }
-                if mode != "wiki-interrupted-preparation" {
-                    action(deployment, prepare).await?;
-                }
+                let prepare = call(WorkerOperation::PrepareWiki {
+                    request_id: "wiki".into(),
+                });
+                let receipt = action(deployment, prepare.clone()).await?;
+                ensure!(receipt["candidate_commit"] == code_candidate);
+                ensure!(action(deployment, prepare).await? == receipt);
+                ensure!(action(deployment, publication("wiki")).await.is_err());
                 if mode == "wiki-success" {
                     ensure!(
                         std::fs::read_to_string(checkout.join("openwiki/INSTRUCTIONS.md"))?
@@ -678,15 +607,8 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         } else {
             candidate
         };
-        let mut publish = call(Uuid::new_v4(), "publish", &candidate, None);
-        publish.code_commit = Some(code_candidate.clone());
-        if wiki {
-            publish.wiki_commit = Some(candidate.clone());
-        }
-        if matches!(
-            mode,
-            "wiki-missing-preparation" | "wiki-interrupted-preparation"
-        ) {
+        let publish = publication("publish");
+        if mode == "wiki-missing-preparation" {
             ensure!(action(deployment, publish).await.is_err());
             ensure!(
                 std::fs::read_to_string(checkout.join("AGENTS.md"))? == "temporary writer setup"
@@ -702,41 +624,49 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 .execute(pool)
                 .await?;
             sqlx::query("UPDATE agent_process_registry SET registry_status='not_started' WHERE run_attempt_id=?").bind(attempt.run_attempt_id).execute(pool).await?;
-            if mode == "wiki-interrupted-preparation" {
-                advance(deployment, IntegrationRun::find(pool, id).await?).await?;
-                let stopped = IntegrationRun::find(pool, id).await?;
-                ensure!(stopped.status == "blocked" && !stopped.payload.published);
-                ensure!(stopped.error.unwrap().contains("Wiki準備の途中"));
-                ensure!(
-                    stopped
-                        .payload
-                        .stop
-                        .as_ref()
-                        .unwrap()
-                        .next_action
-                        .contains("新しいAuto-merge")
-                );
-            }
             continue;
         }
         if !wiki_resume {
-            if mode == "wiki-success" {
-                // Crash between the initial receipt and complete publication
-                // request: replay must finish admission, without a second entry.
-                let mut interrupted = IntegrationRun::find(pool, id).await?;
-                interrupted.payload.history.push(serde_json::json!({"request_id":publish.request_id,"input":publish,"state":"accepted","candidate_commit":candidate}));
-                interrupted.payload.result_commit = Some(candidate.clone());
-                interrupted.save(pool).await?;
+            let receipt = if mode == "success" {
+                let (first, second) = tokio::join!(
+                    action(deployment, publish.clone()),
+                    action(deployment, publish)
+                );
+                let receipt = first.or(second)?;
+                let current = IntegrationRun::find(pool, id).await?;
+                ensure!(
+                    current
+                        .payload
+                        .history
+                        .iter()
+                        .filter(|e| e["input"]["action"] == "publish_auto_merge")
+                        .count()
+                        == 1
+                );
+                receipt
+            } else {
+                action(deployment, publish).await?
+            };
+            ensure!(receipt["candidate_commit"] == candidate);
+            if mode.ends_with("head-changed") {
+                support::git(&checkout, &["commit", "--allow-empty", "-m", "late writer"])?;
             }
-            action(deployment, publish.clone()).await?;
-            ensure!(
-                IntegrationRun::find(pool, id)
-                    .await?
-                    .payload
-                    .publication_request
-                    .is_some()
-            );
-            action(deployment, publish).await?;
+            let normalized = receipt["request_id"].as_str().unwrap();
+            ensure!(action(deployment, publication(normalized)).await? == receipt);
+            ensure!(action(deployment, publication(&format!("{agent}/publish"))).await? == receipt);
+            ensure!(action(deployment, publication("second")).await.is_err());
+            if wiki {
+                ensure!(
+                    action(
+                        deployment,
+                        call(WorkerOperation::PrepareWiki {
+                            request_id: "wiki".into()
+                        })
+                    )
+                    .await?["candidate_commit"]
+                        == code_candidate
+                );
+            }
         }
         ensure!(git(&["rev-parse", "main"])? != candidate); // acceptance never publishes while worker lives
         if mode == "wiki-unsettled" {
@@ -827,7 +757,9 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 // A target writer appears between attempts. Exercise the real
                 // target-workspace idle guard before host publication.
                 use db::models::{
-                    execution_process::CreateExecutionProcess,
+                    execution_process::{
+                        CreateExecutionProcess, ExecutionProcess, ExecutionProcessRunReason,
+                    },
                     workspace::CreateWorkspace,
                     workspace_repo::{CreateWorkspaceRepo, WorkspaceRepo},
                 };
@@ -860,6 +792,10 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                     target_ws.id,
                 )
                 .await?;
+                use executors::actions::{
+                    ExecutorAction, ExecutorActionType,
+                    script::{ScriptContext, ScriptRequest, ScriptRequestLanguage},
+                };
                 let target_writer = ExecutionProcess::create(
                     pool,
                     &CreateExecutionProcess {
@@ -868,12 +804,12 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                             ExecutorActionType::ScriptRequest(ScriptRequest {
                                 script: "fixture writer (not launched)".into(),
                                 language: ScriptRequestLanguage::Bash,
-                                context: ScriptContext::IntegrationValidation,
+                                context: ScriptContext::SetupScript,
                                 working_dir: None,
                             }),
                             None,
                         ),
-                        run_reason: ExecutionProcessRunReason::IntegrationValidation,
+                        run_reason: ExecutionProcessRunReason::SetupScript,
                     },
                     Uuid::new_v4(),
                     &[],
@@ -925,10 +861,8 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 support::git(&checkout, &["commit", "-m", "continued Wiki phase"])?;
                 candidate = support::git(&checkout, &["rev-parse", "HEAD"])?;
             }
-            let mut publish = call(Uuid::new_v4(), "publish", &candidate, None);
+            let mut publish = publication("continued");
             publish.agent_run_id = followup.agent_run_id;
-            publish.code_commit = Some(code_candidate.clone());
-            publish.wiki_commit = Some(candidate.clone());
             action(deployment, publish).await?;
             sqlx::query("UPDATE agent_runs SET status='succeeded' WHERE id=?")
                 .bind(followup.agent_run_id)
@@ -970,10 +904,34 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             )
             .await?;
         }
+        if mode == "queued" {
+            deployment.queued_message_service().queue_message(
+                session.id,
+                db::models::scratch::DraftFollowUpData {
+                    message: "new instruction".into(),
+                    executor_config: ExecutorConfig::new(BaseCodingAgent::Codex),
+                    selected_skills: None,
+                },
+            );
+            advance(deployment, IntegrationRun::find(pool, id).await?).await?;
+            let stopped = IntegrationRun::find(pool, id).await?;
+            ensure!(stopped.status == "blocked" && stopped.payload.publication_request.is_none());
+            ensure!(git(&["rev-parse", "main"])? == base);
+            continue;
+        }
+        if mode == "late-question" {
+            let event = json!({"payload":{"type":"provider_extension","data":{"provider_namespace":"codex","provider_event":"async_questions","payload":{"schema_version":1,"message_id":"pending","questions":[{"title":"Continue?"}]}}}});
+            sqlx::query("INSERT INTO agent_events(event_id,session_id,agent_run_id,turn_id,run_attempt_id,run_attempt_number,sequence,correlation_id,schema_version,payload_version,event_envelope) VALUES(?,?,?,?,?,1,4,?,1,1,?)")
+                .bind(Uuid::new_v4()).bind(session.id).bind(agent).bind(request.turn_id).bind(attempt.run_attempt_id).bind(id).bind(event.to_string()).execute(pool).await?;
+        }
+        if mode == "late-steer" {
+            let cmd = Uuid::new_v4();
+            sqlx::query("INSERT INTO agent_run_commands(command_id,agent_run_id,idempotency_key,command_schema_version,command_envelope,delivery_status) VALUES(?,?,?,1,?,'delivered')")
+                .bind(cmd).bind(agent).bind(cmd.to_string()).bind(json!({"command_id":cmd,"command":{"type":"steer","data":{"content":"Stop and check the new instructions"}}}).to_string()).execute(pool).await?;
+        }
         let mut next = IntegrationRun::find(pool, id).await?;
         if mode == "intent-crash" {
-            next.status = "validating".into();
-            next.save(pool).await?;
+            next.payload.result_commit = Some(candidate.clone());
             next.payload.publication_intent = true;
             next.status = "publishing".into();
             let mut tx = pool.begin().await?;
@@ -997,6 +955,9 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 .bind(source_workspace.id)
                 .execute(pool)
                 .await?;
+        }
+        if mode == "archive-after-publication" {
+            sqlx::query("CREATE TRIGGER fixture_finish_failure BEFORE UPDATE ON integration_runs WHEN NEW.status='succeeded' BEGIN SELECT RAISE(FAIL,'injected finish failure'); END").execute(pool).await?;
         }
         let result = advance(deployment, next).await;
         if let Some(call) = cancellation {
@@ -1023,20 +984,29 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             }
             runtime::recover_publication(deployment, uncertain).await?;
             ensure!(!root.join("openwiki/after-intent.md").exists());
-        } else if drift || wiki_error || mode == "wiki-before-preparation" {
+        } else if mode == "archive-after-publication" {
             ensure!(result.is_err());
-            stop(
-                deployment,
-                IntegrationRun::find(pool, id).await?,
-                "main更新により未反映".into(),
-            )
-            .await?;
+            let pending = IntegrationRun::find(pool, id).await?;
+            ensure!(pending.payload.published && pending.status == "post_processing");
+            sqlx::query("DROP TRIGGER fixture_finish_failure")
+                .execute(pool)
+                .await?;
+            runtime::request_recovery(deployment, pending).await?;
+        } else if blocked {
+            let reason = result.unwrap_err().to_string();
+            if mode == "late-steer" {
+                ensure!(reason.contains("Instructions changed"), "{reason}");
+            }
+            if mode == "late-question" {
+                ensure!(reason.contains("unanswered questions"), "{reason}");
+            }
+            stop(deployment, IntegrationRun::find(pool, id).await?, reason).await?;
         } else {
             result?;
         }
         let end = IntegrationRun::find(pool, id).await?;
-        ensure!(end.payload.evidence[0].result == "failed");
-        if drift || wiki_error || mode == "wiki-before-preparation" {
+        ensure!(!end.payload.retained.contains_key("evidence"));
+        if blocked {
             ensure!(
                 end.status == "blocked"
                     && !end.payload.published
@@ -1044,6 +1014,51 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             );
             let ws = Workspace::find_by_id(pool, workspace).await?.unwrap();
             ensure!(!ws.archived);
+            if mode == "wiki-drift" {
+                let target = git(&["rev-parse", "main"])?;
+                let mut retry = super::super::CreateIntegrationRequest {
+                    request_id: Uuid::new_v4(),
+                    project_id: project,
+                    repository_id: repo.id,
+                    target_branch: "main".into(),
+                    executor_config: None,
+                    skip_validation: None,
+                    instructions: None,
+                    selections: vec![IntegrationSelection {
+                        card_id: end.payload.card_id.unwrap(),
+                        workspace_id: workspace,
+                        expected_commit: candidate.clone(),
+                    }],
+                };
+                ensure!(
+                    admission::submit_with_expected_target(
+                        deployment,
+                        retry.clone(),
+                        Some(&target)
+                    )
+                    .await
+                    .is_err()
+                );
+                retry.selections[0].expected_commit = code_candidate.clone();
+                let queued = admission::submit_with_expected_target(
+                    deployment,
+                    retry.clone(),
+                    Some(&target),
+                )
+                .await?;
+                let replay =
+                    admission::submit_with_expected_target(deployment, retry, Some(&target))
+                        .await?;
+                ensure!(
+                    queued.id == replay.id
+                        && queued.payload.observed_target == target
+                        && queued.payload.sources[0].commit == code_candidate
+                );
+                ensure!(git(&["show", &format!("{code_candidate}:AGENTS.md")])? == "# User rules");
+                let issue = context_page(&queued, Section::Issues, None, None, None)?;
+                ensure!(issue["content"].as_str().unwrap().contains(&source));
+                ensure!(support::git(&checkout, &["rev-parse", "HEAD"])? == candidate);
+            }
         } else if cancel {
             if wiki {
                 ensure!(
@@ -1078,6 +1093,43 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             );
         } else {
             let published = end.payload.result_commit.as_deref().unwrap();
+            let request = end.payload.publication_request.as_ref().unwrap();
+            ensure!(request.candidate_commit == candidate && request.code_commit == code_candidate);
+            ensure!(support::git(&checkout, &["rev-parse", "HEAD"])? == candidate);
+            ensure!(end.payload.base_commit.as_ref() == Some(&base));
+            ensure!(
+                end.payload.cas_expected.as_ref()
+                    == Some(if mode == "safe-drift" { &source } else { &base })
+            );
+            let parent = request.wiki_commit.as_deref().unwrap_or(&candidate);
+            if end.payload.issue_archive_enabled {
+                let archive = end
+                    .payload
+                    .archive_publication
+                    .as_ref()
+                    .context("Missing archive receipt")?;
+                ensure!(
+                    archive.parent_commit == parent && archive.commit.as_deref() == Some(published)
+                );
+                if mode.ends_with("archive-unchanged") {
+                    ensure!(published == parent);
+                } else {
+                    ensure!(git(&["show", "-s", "--format=%P", published])? == parent);
+                    ensure!(!checkout.join("docs/changes").exists());
+                }
+                let docs =
+                    std::fs::read_dir(root.join("docs/changes"))?.collect::<Result<Vec<_>, _>>()?;
+                ensure!(docs.len() == 1);
+                let doc = std::fs::read_to_string(docs[0].path())?;
+                ensure!(
+                    doc.contains("original saved body")
+                        && doc.contains("frozen criteria")
+                        && doc.contains("frozen result")
+                        && !doc.contains("later edited")
+                );
+            } else {
+                ensure!(published == parent && end.payload.archive_publication.is_none());
+            }
             if adopted_wiki {
                 ensure!(
                     std::fs::read_to_string(root.join("openwiki/adopted.md"))? == "selected Wiki"
@@ -1090,21 +1142,24 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             }
             if wiki {
                 let request = end.payload.publication_request.as_ref().unwrap();
-                ensure!(request.wiki_commit.as_deref() == Some(published));
+                let projected = request
+                    .wiki_commit
+                    .as_deref()
+                    .context("Missing projected Wiki commit")?;
                 ensure!(
-                    request.candidate_commit == published && request.code_commit == code_candidate
+                    request.candidate_commit == candidate && request.code_commit == code_candidate
                 );
                 ensure!(
                     end.payload
                         .history
                         .iter()
-                        .any(|entry| entry["input"]["wiki_commit"] == candidate.as_str())
+                        .any(|entry| entry["candidate_commit"] == candidate.as_str())
                 );
                 ensure!(!root.join("unknown-setup").exists());
                 if mode == "wiki-noop" {
                     ensure!(published == code_candidate && published != candidate);
                 } else {
-                    ensure!(git(&["show", "-s", "--format=%P", published])? == code_candidate);
+                    ensure!(git(&["show", "-s", "--format=%P", projected])? == code_candidate);
                     ensure!(
                         std::fs::read_to_string(root.join("openwiki/index.md"))? == "fixture Wiki"
                     );
@@ -1189,11 +1244,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                         .await?;
                 ensure!(actual == end.payload.sources[1].status_id);
             }
-            let diagnostic = action(
-                deployment,
-                call(Uuid::new_v4(), "inspect", &candidate, None),
-            )
-            .await?;
+            let diagnostic = action(deployment, status_call()).await?;
             ensure!(diagnostic["published"] == true);
             if mode == "success" {
                 use tower::ServiceExt;
@@ -1210,11 +1261,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 ensure!(read["data"]["candidate_branch"] == format!("refs/heads/{}", ws.branch));
                 ensure!(read["data"]["published"] == true);
             }
-            ensure!(
-                action(deployment, call(Uuid::new_v4(), "skip", &candidate, None))
-                    .await
-                    .is_err()
-            );
+            ensure!(action(deployment, publication("late")).await.is_err());
             let ws = Workspace::find_by_id(pool, workspace).await?.unwrap();
             let detail: Option<String> = sqlx::query_scalar(
                 "SELECT attempt_result FROM generated_issue_workspaces WHERE workspace_id=?",
@@ -1222,7 +1269,13 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             .bind(workspace)
             .fetch_one(pool)
             .await?;
-            ensure!(ws.archived, "archive receipt: {detail:?}");
+            ensure!(
+                !ws.archived && detail.is_none(),
+                "Unexpected automatic archive: {detail:?}"
+            );
+            let done:bool=sqlx::query_scalar("SELECT s.kind='done' AND i.archived=0 FROM local_issues i JOIN local_project_statuses s ON s.id=i.status_id WHERE i.id=?")
+                .bind(end.payload.card_id).fetch_one(pool).await?;
+            ensure!(done && checkout.exists());
             if let Some((commit, _)) = &second_source {
                 ensure!(deployment.git().is_ancestor(&root, commit, &candidate)?);
                 ensure!(std::fs::read_to_string(root.join("second-code"))? == "second source");

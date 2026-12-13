@@ -140,7 +140,7 @@ struct ExecutionArgs {
     /// Context occupancy differs from cumulative usage. Parent thread totals may include earlier Runs.
     section: Option<ExecutionSection>,
     /// Required for evidence. Use the event UUID from list_run_events for projected JSON text,
-    /// or an associated ExecutionProcess UUID for separate stdout/stderr records.
+    /// or setup_process_id from get_run for separate stdout/stderr records.
     evidence_ref: Option<Uuid>,
     /// For ExecutionProcess evidence only. Pass next_cursor even at the current saved end.
     cursor: Option<super::run_evidence::LogCursor>,
@@ -413,7 +413,6 @@ impl Remote {
         if args.section == Some(ExecutionSection::Evidence) {
             return super::run_evidence::read(
                 self,
-                project,
                 args.workspace_id,
                 args.agent_run_id,
                 super::run_evidence::EvidencePage {

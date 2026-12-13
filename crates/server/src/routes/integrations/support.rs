@@ -65,43 +65,35 @@ pub(crate) async fn validation_suggestions(
                     settings.revision
                 ),
                 environment_requirements:
-                    "Repository-configured environment; missing prerequisites fail validation"
-                        .into(),
+                    "Check repository prerequisites before using this suggestion".into(),
             })
             .collect(),
     ))
 }
 
 /// Shared UI/MCP input: the immutable dispatch retains this exact text. Full
-/// adopted reference material stays in the existing payload, readable by inspect.
-pub(super) fn worker_content(run: &IntegrationRun, identity: &str) -> anyhow::Result<String> {
-    let targets = run
+/// adopted reference material stays in the existing payload, available via get_auto_merge_context.
+pub(super) fn worker_content(run: &IntegrationRun) -> String {
+    let issues = run
         .payload
         .sources
         .iter()
         .map(|source| {
-            serde_json::json!({
-                "issue_id":source.selection.card_id,"workspace_id":source.selection.workspace_id,
-                "commit":source.commit,"branch":source.branch,"title":source.title
-            })
+            source
+                .issue_snapshot
+                .as_ref()
+                .map(|issue| issue.simple_id.clone())
+                .unwrap_or_else(|| source.selection.card_id.to_string())
         })
-        .collect::<Vec<_>>();
-    let skill = run
-        .payload
-        .reference_materials
-        .as_ref()
-        .and_then(|materials| materials.get("auto_merge_skill"))
-        .and_then(serde_json::Value::as_str)
-        .context("Missing adopted Auto-merge Skill")?;
-    Ok(format!(
-        "{skill}\n{identity}\n固定対象: {}\n追加指示（依頼経路から保存した原文）:\n{}\n検証省略の指定: {} / 参考検証: {} / OpenWiki有効: {} / Issueアーカイブ有効: {}",
-        serde_json::to_string(&targets)?,
-        run.payload.instructions,
-        run.payload.skip_validation,
-        serde_json::to_string(&run.payload.validation_suggestions)?,
-        run.payload.wiki_enabled,
-        run.payload.issue_archive_enabled
-    ))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let target = run.target_ref.trim_start_matches("refs/heads/");
+    let mut content = format!("Execute Auto-merge for {issues} into `{target}`.");
+    if !run.payload.instructions.is_empty() {
+        content.push_str("\n\n");
+        content.push_str(&run.payload.instructions);
+    }
+    content
 }
 
 pub(super) fn worker_request(

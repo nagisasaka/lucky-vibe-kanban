@@ -1,12 +1,13 @@
 use db::models::integration::{IntegrationPayload, IntegrationSelection, IntegrationSource};
 
-use super::*;
+use super::{super::support, *};
 
-async fn fixture() -> anyhow::Result<(tempfile::TempDir, sqlx::SqlitePool, IntegrationRun)> {
+fn fixture() -> anyhow::Result<(tempfile::TempDir, IntegrationRun)> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     for args in [
         vec!["init", "-b", "candidate"],
+        vec!["config", "commit.gpgSign", "false"],
         vec!["config", "user.name", "Fixture"],
         vec!["config", "user.email", "fixture@example.invalid"],
     ] {
@@ -17,12 +18,6 @@ async fn fixture() -> anyhow::Result<(tempfile::TempDir, sqlx::SqlitePool, Integ
     support::git(root, &["add", "."])?;
     support::git(root, &["commit", "-m", "source"])?;
     let head = support::git(root, &["rev-parse", "HEAD"])?;
-    // Task-owned SQLite receipt fixture: no running service, provider, or live DB.
-    let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
-        .await?;
-    sqlx::query("CREATE TABLE integration_runs(id BLOB PRIMARY KEY,status TEXT,workspace_id BLOB,session_id BLOB,agent_run_id BLOB,payload TEXT,error TEXT,updated_at TEXT)").execute(&pool).await?;
     let issue_id = Uuid::new_v4();
     let snapshot = IntegrationIssueSnapshot {
         issue_id,
@@ -74,149 +69,176 @@ async fn fixture() -> anyhow::Result<(tempfile::TempDir, sqlx::SqlitePool, Integ
         created_at: String::new(),
         updated_at: String::new(),
     };
-    sqlx::query("INSERT INTO integration_runs(id) VALUES(?)")
-        .bind(run.id)
-        .execute(&pool)
-        .await?;
-    run.save(&pool).await?;
-    Ok((dir, pool, run))
+    Ok((dir, run))
 }
 
-#[tokio::test]
-async fn archive_exact_body_retry_and_git_receipt_recovery() -> anyhow::Result<()> {
-    let (dir, pool, mut run) = fixture().await?;
+fn archives(root: &Path, commit: &str) -> anyhow::Result<BTreeMap<String, git2::Oid>> {
+    let repo = git2::Repository::open(root)?;
+    let tree = repo.find_commit(git2::Oid::from_str(commit)?)?.tree()?;
+    let dir = repo.find_tree(tree.get_path(Path::new("docs/changes"))?.id())?;
+    Ok(dir
+        .iter()
+        .map(|e| (e.name().unwrap().to_owned(), e.id()))
+        .collect())
+}
+
+#[test]
+fn archive_projects_onto_wiki_without_touching_writer_and_replays_receipt() -> anyhow::Result<()> {
+    let (dir, mut run) = fixture()?;
     let root = dir.path();
     let git = git::GitService::new();
-    let parent = run.payload.observed_target.clone();
+    let base = run.payload.observed_target.clone();
     let request = Uuid::new_v4();
-    assert!(verify(&run, root, &parent).is_err()); // publication is blocked until prepared
-    let commit = prepare(&pool, &git, &mut run, root, request, &parent).await?;
+    std::fs::create_dir(root.join("openwiki"))?;
+    std::fs::write(root.join("openwiki/index.md"), "published Wiki")?;
+    std::fs::write(root.join("openwiki/INSTRUCTIONS.md"), "private setup")?;
+    std::fs::write(root.join("AGENTS.md"), "private setup")?;
+    support::git(root, &["add", "."])?;
+    support::git(root, &["commit", "-m", "worker"])?;
+    let writer = support::git(root, &["rev-parse", "HEAD"])?;
+    let parent = git.project_wiki_commit(root, &base, Some(&writer), "wiki")?;
+    assert_ne!(parent, writer);
+    assert_ne!(parent, base);
     let (path, content) = document(
         run.payload.sources[0].issue_snapshot.as_ref().unwrap(),
         &Projection::new(&run),
     )?;
+    // Unrelated staged, dirty and ignored worker files remain private.
+    std::fs::write(root.join("code"), "unrelated staged")?;
+    support::git(root, &["add", "code"])?;
+    std::fs::write(root.join("code"), "unrelated dirty")?;
+    std::fs::create_dir_all(root.join("docs/changes"))?;
+    std::fs::write(root.join(&path), "ignored worker file")?;
+    let index = std::fs::read(root.join(".git/index"))?;
+    let refs = support::git(root, &["show-ref"])?;
+    let commit = project(&git, &mut run, root, request, &parent)?;
+    let repo = git2::Repository::open(root)?;
+    let object = repo.find_commit(git2::Oid::from_str(&commit)?)?;
+    assert_eq!(object.parent_count(), 1);
+    assert_eq!(object.parent_id(0)?.to_string(), parent);
+    let tree = object.tree()?;
+    let entry = tree.get_path(Path::new(&path))?;
+    assert_eq!(entry.filemode(), 0o100644);
+    assert_eq!(repo.find_blob(entry.id())?.content(), content.as_bytes());
+    assert_eq!(
+        support::git(root, &["diff", "--name-only", &parent, &commit])?,
+        path
+    );
+    assert_eq!(
+        support::git(root, &["show", &format!("{commit}:openwiki/index.md")])?,
+        "published Wiki"
+    );
+    assert!(tree.get_path(Path::new("AGENTS.md")).is_err());
+    assert!(
+        tree.get_path(Path::new("openwiki/INSTRUCTIONS.md"))
+            .is_err()
+    );
     assert!(path.starts_with("docs/changes/2026-11-16-LOCAL-399-"));
-    assert_eq!(std::fs::read(root.join(&path))?, content.as_bytes());
     assert!(!content.contains("DO NOT ARCHIVE"));
     assert!(!content.contains("compatibility field"));
     assert!(content.ends_with(&run.payload.sources[0].issue_snapshot.as_ref().unwrap().body));
-    assert_eq!(support::git(root, &["rev-list", "--count", "HEAD"])?, "2");
-    let log = support::git(root, &["log", "-1", "--format=%B"])?;
+    let log = object.message().unwrap();
     assert!(log.contains("LVK-Issue: LOCAL-399"));
     assert!(log.contains(&format!(
         "LVK-Issue-UUID: {}",
         run.payload.sources[0].selection.card_id
     )));
-    // Later Issue edits/settings are absent from this serialized adopted payload.
-    let saved = serde_json::to_string(&run)?;
-    run = serde_json::from_str(&saved)?;
+    run = serde_json::from_str(&serde_json::to_string(&run)?)?;
+    let receipt = run.payload.archive_publication.as_ref().unwrap();
+    assert_eq!(receipt.request_id, request);
+    assert_eq!(receipt.parent_commit, parent);
+    assert_eq!(receipt.tree, Some(object.tree_id().to_string()));
+    assert_eq!(receipt.commit.as_deref(), Some(commit.as_str()));
+    assert_eq!(project(&git, &mut run, root, request, &parent)?, commit);
+    assert!(project(&git, &mut run, root, request, &writer).is_err());
+    assert!(project(&git, &mut run, root, Uuid::new_v4(), &parent).is_err());
+    assert_eq!(std::fs::read(root.join(".git/index"))?, index);
+    assert_eq!(support::git(root, &["show-ref"])?, refs);
+    assert_eq!(support::git(root, &["rev-parse", "HEAD"])?, writer);
     assert_eq!(
-        prepare(&pool, &git, &mut run, root, request, &parent).await?,
-        commit
+        std::fs::read_to_string(root.join("code"))?,
+        "unrelated dirty"
     );
-    // Git succeeded but the DB receipt did not. A follow-up Run may use a new
-    // request ID; it still recovers only the saved parent/tree/message.
-    run.payload.archive_publication.as_mut().unwrap().commit = None;
     assert_eq!(
-        prepare(&pool, &git, &mut run, root, Uuid::new_v4(), &parent).await?,
-        commit
+        std::fs::read_to_string(root.join(path))?,
+        "ignored worker file"
     );
-    assert_eq!(support::git(root, &["rev-list", "--count", "HEAD"])?, "2");
-    verify(&run, root, &commit)?;
-    assert!(support::git(root, &["status", "--porcelain"])?.is_empty());
-    // A later commit must not silently edit the archive before publication.
-    std::fs::write(root.join(&path), "changed")?;
-    support::git(root, &["add", "-f", "--", &path])?;
-    support::git(root, &["commit", "-m", "tampered archive"])?;
-    assert!(verify(&run, root, &support::git(root, &["rev-parse", "HEAD"])?).is_err());
     Ok(())
 }
 
-#[tokio::test]
-async fn archive_off_wrong_selection_collision_and_other_repo() -> anyhow::Result<()> {
-    let (dir, pool, mut run) = fixture().await?;
+#[test]
+fn archive_off_wrong_selection_and_tracked_collision() -> anyhow::Result<()> {
+    let (dir, mut run) = fixture()?;
     let root = dir.path();
     let git = git::GitService::new();
     let parent = run.payload.observed_target.clone();
     run.payload.issue_archive_enabled = false;
-    assert!(
-        prepare(&pool, &git, &mut run, root, Uuid::new_v4(), &parent)
-            .await
-            .is_err()
+    assert_eq!(
+        project(&git, &mut run, root, Uuid::new_v4(), &parent)?,
+        parent
     );
-    verify(&run, root, &parent)?;
+    assert!(run.payload.archive_publication.is_none());
     assert!(!root.join("docs").exists());
     run.payload.issue_archive_enabled = true;
     let original_id = run.payload.sources[0].selection.card_id;
     run.payload.sources[0].selection.card_id = Uuid::new_v4();
-    assert!(
-        prepare(&pool, &git, &mut run, root, Uuid::new_v4(), &parent)
-            .await
-            .is_err()
-    );
+    assert!(project(&git, &mut run, root, Uuid::new_v4(), &parent).is_err());
     run.payload.sources[0].selection.card_id = original_id;
-    let other = tempfile::tempdir()?;
-    std::fs::write(other.path().join("keep"), "other repository")?;
+    let duplicate = run.payload.sources[0].clone();
+    run.payload.sources.push(duplicate);
+    assert!(project(&git, &mut run, root, Uuid::new_v4(), &parent).is_err());
+    run.payload.sources.pop();
     let (path, _) = document(
         run.payload.sources[0].issue_snapshot.as_ref().unwrap(),
         &Projection::new(&run),
     )?;
     std::fs::create_dir_all(root.join("docs/changes"))?;
     std::fs::write(root.join(&path), "existing content")?;
-    assert!(
-        prepare(&pool, &git, &mut run, root, Uuid::new_v4(), &parent)
-            .await
-            .is_err()
-    );
+    support::git(root, &["add", "-f", "--", &path])?;
+    support::git(root, &["commit", "-m", "user file"])?;
+    let parent = support::git(root, &["rev-parse", "HEAD"])?;
+    assert!(project(&git, &mut run, root, Uuid::new_v4(), &parent).is_err());
+    assert!(run.payload.archive_publication.is_none());
     assert_eq!(
         std::fs::read_to_string(root.join(&path))?,
         "existing content"
     );
     assert_eq!(support::git(root, &["rev-parse", "HEAD"])?, parent);
-    assert!(verify(&run, root, &parent).is_err());
-    assert!(!other.path().join("docs").exists());
-    assert_eq!(
-        std::fs::read_to_string(other.path().join("keep"))?,
-        "other repository"
-    );
     Ok(())
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn archive_refuses_symlink_and_unrelated_index() -> anyhow::Result<()> {
-    for symlink in [false, true] {
-        let (dir, pool, mut run) = fixture().await?;
+#[test]
+fn archive_refuses_committed_symlink_ancestors() -> anyhow::Result<()> {
+    for path in ["docs", "docs/changes"] {
+        let (dir, mut run) = fixture()?;
         let root = dir.path();
         let outside = tempfile::tempdir()?;
-        if symlink {
-            std::os::unix::fs::symlink(outside.path(), root.join("docs"))?;
-        } else {
-            std::fs::write(root.join("unrelated"), "not archive")?;
-            support::git(root, &["add", "unrelated"])?;
-        }
-        let parent = run.payload.observed_target.clone();
+        std::fs::create_dir_all(root.join(path).parent().unwrap())?;
+        std::os::unix::fs::symlink(outside.path(), root.join(path))?;
+        support::git(root, &["add", "-f", "--", path])?;
+        support::git(root, &["commit", "-m", "user symlink"])?;
+        let parent = support::git(root, &["rev-parse", "HEAD"])?;
         assert!(
-            prepare(
-                &pool,
+            project(
                 &git::GitService::new(),
                 &mut run,
                 root,
                 Uuid::new_v4(),
                 &parent
             )
-            .await
             .is_err()
         );
+        assert!(run.payload.archive_publication.is_none());
         assert_eq!(std::fs::read_dir(outside.path())?.count(), 0);
         assert_eq!(support::git(root, &["rev-parse", "HEAD"])?, parent);
     }
     Ok(())
 }
 
-#[tokio::test]
-async fn archive_multiple_issues_once_and_skip_unchanged() -> anyhow::Result<()> {
-    let (dir, pool, mut run) = fixture().await?;
+#[test]
+fn archive_multiple_issues_once_and_skip_unchanged() -> anyhow::Result<()> {
+    let (dir, mut run) = fixture()?;
     let root = dir.path();
     let mut second = run.payload.sources[0].clone();
     second.selection.card_id = Uuid::new_v4();
@@ -227,47 +249,41 @@ async fn archive_multiple_issues_once_and_skip_unchanged() -> anyhow::Result<()>
     snapshot.frozen_at = "2026-11-17T00:30:00+01:00".into();
     run.payload.sources.push(second);
     let parent = run.payload.observed_target.clone();
-    let commit = prepare(
-        &pool,
+    let commit = project(
         &git::GitService::new(),
         &mut run,
         root,
         Uuid::new_v4(),
         &parent,
-    )
-    .await?;
-    let files = documents(&run, &Projection::new(&run))?;
+    )?;
+    let files = planned_documents(&run, &git2::Repository::open(root)?, &parent)?;
     assert_eq!(files.len(), 2);
     assert!(
         files
             .keys()
             .all(|p| p.starts_with("docs/changes/2026-11-16-"))
     );
-    let trailers = support::git(root, &["log", "-1", "--format=%B"])?;
+    let trailers = support::git(root, &["log", "-1", "--format=%B", &commit])?;
     assert!(trailers.contains("LVK-Issue: LOCAL-399"));
     assert!(trailers.contains("LVK-Issue: LOCAL-400"));
-    assert_eq!(support::git(root, &["rev-list", "--count", "HEAD"])?, "2");
+    assert_eq!(support::git(root, &["rev-list", "--count", &commit])?, "2");
     // A new Integration/day with unchanged bodies reuses the existing archives.
     run.payload.archive_publication = None;
     for source in &mut run.payload.sources {
         source.issue_snapshot.as_mut().unwrap().frozen_at = "2026-11-18T00:00:00Z".into();
     }
     assert!(
-        prepare(
-            &pool,
+        project(
             &git::GitService::new(),
             &mut run,
             root,
             Uuid::new_v4(),
             &commit
-        )
-        .await?
-            == commit
+        )? == commit
     );
-    assert_eq!(std::fs::read_dir(root.join("docs/changes"))?.count(), 2);
-    assert_eq!(support::git(root, &["rev-parse", "HEAD"])?, commit);
-    verify(&run, root, &commit)?;
-    // One unchanged Issue and one changed Issue share a single preparation.
+    assert_eq!(archives(root, &commit)?.len(), 2);
+    assert_eq!(support::git(root, &["rev-parse", "HEAD"])?, parent);
+    // One unchanged Issue and one changed Issue share a single projection.
     run.payload.archive_publication = None;
     run.payload.sources[1]
         .issue_snapshot
@@ -275,44 +291,36 @@ async fn archive_multiple_issues_once_and_skip_unchanged() -> anyhow::Result<()>
         .unwrap()
         .body
         .push_str("updated");
-    let updated = prepare(
-        &pool,
+    let updated = project(
         &git::GitService::new(),
         &mut run,
         root,
         Uuid::new_v4(),
         &commit,
-    )
-    .await?;
+    )?;
     assert_ne!(updated, commit);
-    assert_eq!(std::fs::read_dir(root.join("docs/changes"))?.count(), 3);
-    verify(&run, root, &updated)?;
+    assert_eq!(archives(root, &updated)?.len(), 3);
     Ok(())
 }
 
-#[tokio::test]
-async fn archive_multiple_issues_and_one_archive_per_issue() -> anyhow::Result<()> {
-    let (dir, pool, mut run) = fixture().await?;
+#[test]
+fn archive_multiple_issues_and_one_archive_per_issue() -> anyhow::Result<()> {
+    let (dir, mut run) = fixture()?;
     let mut second = run.payload.sources[0].clone();
     second.selection.card_id = Uuid::new_v4();
     second.issue_snapshot.as_mut().unwrap().issue_id = second.selection.card_id;
     // Same instance-local display number, different UUID: no filename collision.
     run.payload.sources.push(second);
     let parent = run.payload.observed_target.clone();
-    let commit = prepare(
-        &pool,
+    let commit = project(
         &git::GitService::new(),
         &mut run,
         dir.path(),
         Uuid::new_v4(),
         &parent,
-    )
-    .await?;
-    assert_eq!(
-        std::fs::read_dir(dir.path().join("docs/changes"))?.count(),
-        2
-    );
-    let log = support::git(dir.path(), &["log", "-1", "--format=%B"])?;
+    )?;
+    assert_eq!(archives(dir.path(), &commit)?.len(), 2);
+    let log = support::git(dir.path(), &["log", "-1", "--format=%B", &commit])?;
     assert_eq!(log.matches("LVK-Issue: LOCAL-399").count(), 2);
     assert_eq!(log.matches("LVK-Issue-UUID:").count(), 2);
     // A separate admission of unchanged bodies needs no new commit.
@@ -321,77 +329,39 @@ async fn archive_multiple_issues_and_one_archive_per_issue() -> anyhow::Result<(
         source.issue_snapshot.as_mut().unwrap().frozen_at = "2026-11-17T00:00:01Z".into();
     }
     assert!(
-        prepare(
-            &pool,
+        project(
             &git::GitService::new(),
             &mut run,
             dir.path(),
             Uuid::new_v4(),
             &commit
-        )
-        .await?
-            == commit
+        )? == commit
     );
-    assert_eq!(
-        std::fs::read_dir(dir.path().join("docs/changes"))?.count(),
-        2
-    );
-    assert_eq!(support::git(dir.path(), &["rev-parse", "HEAD"])?, commit);
+    assert_eq!(archives(dir.path(), &commit)?.len(), 2);
+    assert_eq!(support::git(dir.path(), &["rev-parse", "HEAD"])?, parent);
     Ok(())
 }
 
-#[cfg(unix)]
-#[tokio::test]
-async fn archive_commit_failure_retries_only_saved_tree() -> anyhow::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let (dir, pool, mut run) = fixture().await?;
+#[test]
+fn archive_signing_failure_leaves_writer_and_receipt_untouched() -> anyhow::Result<()> {
+    let (dir, mut run) = fixture()?;
     let root = dir.path();
-    let hook = root.join(".git/hooks/pre-commit");
-    std::fs::write(&hook, "#!/bin/sh\nexit 1\n")?;
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))?;
     let parent = run.payload.observed_target.clone();
+    let git = git::GitService::new();
+    support::git(root, &["config", "commit.gpgSign", "true"])?;
+    support::git(root, &["config", "gpg.format", "ssh"])?;
+    support::git(root, &["config", "user.signingKey", "missing-key"])?;
+    let index = std::fs::read(root.join(".git/index"))?;
     let request = Uuid::new_v4();
-    assert!(
-        prepare(
-            &pool,
-            &git::GitService::new(),
-            &mut run,
-            root,
-            request,
-            &parent
-        )
-        .await
-        .is_err()
-    );
-    assert!(
-        run.payload
-            .archive_publication
-            .as_ref()
-            .unwrap()
-            .tree
-            .is_some()
-    );
-    assert!(
-        run.payload
-            .archive_publication
-            .as_ref()
-            .unwrap()
-            .commit
-            .is_none()
-    );
-    assert!(verify(&run, root, &parent).is_err());
-    std::fs::remove_file(hook)?;
-    let commit = prepare(
-        &pool,
-        &git::GitService::new(),
-        &mut run,
-        root,
-        request,
-        &parent,
-    )
-    .await?;
-    verify(&run, root, &commit)?;
-    assert_eq!(support::git(root, &["rev-list", "--count", "HEAD"])?, "2");
+    assert!(project(&git, &mut run, root, request, &parent).is_err());
+    assert_eq!(std::fs::read(root.join(".git/index"))?, index);
+    assert!(run.payload.archive_publication.is_none());
+    assert!(!root.join("docs").exists());
+    assert_eq!(support::git(root, &["rev-parse", "HEAD"])?, parent);
+    support::git(root, &["config", "commit.gpgSign", "false"])?;
+    let commit = project(&git, &mut run, root, request, &parent)?;
+    assert_ne!(commit, parent);
+    assert_eq!(support::git(root, &["rev-list", "--count", &commit])?, "2");
     Ok(())
 }
 
@@ -518,48 +488,41 @@ fn archive_date_uses_frozen_utc_day() {
     );
 }
 
-#[tokio::test]
-async fn archive_body_mentions_do_not_claim_another_issue_identity() -> anyhow::Result<()> {
-    let (dir, pool, mut run) = fixture().await?;
+#[test]
+fn archive_body_mentions_do_not_claim_another_issue_identity() -> anyhow::Result<()> {
+    let (dir, mut run) = fixture()?;
     let first = run.payload.sources[0].selection.card_id;
     let second = Uuid::new_v4();
     run.payload.sources[0].issue_snapshot.as_mut().unwrap().body =
         format!("Example only:\nissue_id: {second}\n");
     let parent = run.payload.observed_target.clone();
-    let commit = prepare(
-        &pool,
+    let commit = project(
         &git::GitService::new(),
         &mut run,
         dir.path(),
         Uuid::new_v4(),
         &parent,
-    )
-    .await?;
+    )?;
     run.payload.archive_publication = None;
     run.payload.sources[0].selection.card_id = second;
     let snapshot = run.payload.sources[0].issue_snapshot.as_mut().unwrap();
     snapshot.issue_id = second;
     snapshot.body = format!("References first Issue {first}");
-    let second_commit = prepare(
-        &pool,
+    let second_commit = project(
         &git::GitService::new(),
         &mut run,
         dir.path(),
         Uuid::new_v4(),
         &commit,
-    )
-    .await?;
+    )?;
     assert_ne!(second_commit, commit);
-    assert_eq!(
-        std::fs::read_dir(dir.path().join("docs/changes"))?.count(),
-        2
-    );
+    assert_eq!(archives(dir.path(), &second_commit)?.len(), 2);
     Ok(())
 }
 
-#[tokio::test]
-async fn archive_remerge_latest_body_same_day_revert_and_metadata() -> anyhow::Result<()> {
-    let (dir, pool, mut run) = fixture().await?;
+#[test]
+fn archive_remerge_latest_body_same_day_revert_and_metadata() -> anyhow::Result<()> {
+    let (dir, mut run) = fixture()?;
     let root = dir.path();
     let git = git::GitService::new();
     let mut parent = run.payload.observed_target.clone();
@@ -577,41 +540,29 @@ async fn archive_remerge_latest_body_same_day_revert_and_metadata() -> anyhow::R
         (original, 3),
     ] {
         run.id = Uuid::new_v4();
-        sqlx::query("INSERT INTO integration_runs(id) VALUES(?)")
-            .bind(run.id)
-            .execute(&pool)
-            .await?;
         run.payload.archive_publication = None;
         let snapshot = run.payload.sources[0].issue_snapshot.as_mut().unwrap();
         snapshot.body = body;
         snapshot.title.push_str(" changed metadata");
         snapshot.version_id = Uuid::new_v4();
         snapshot.version_revision += 1;
-        let commit = prepare(&pool, &git, &mut run, root, Uuid::new_v4(), &parent).await?;
-        verify(&run, root, &commit)?;
-        assert_eq!(std::fs::read_dir(root.join("docs/changes"))?.count(), count);
-        // DB receipt serialization and a fresh operation ID cannot duplicate the commit.
-        run = serde_json::from_str(&serde_json::to_string(&run)?)?;
-        assert_eq!(
-            prepare(&pool, &git, &mut run, root, Uuid::new_v4(), &parent).await?,
-            commit
-        );
-        for entry in std::fs::read_dir(root.join("docs/changes"))? {
-            let path = entry?.path();
-            let bytes = std::fs::read(&path)?;
-            if let Some(old) = preserved.insert(path, bytes.clone()) {
-                assert_eq!(old, bytes);
+        let commit = project(&git, &mut run, root, Uuid::new_v4(), &parent)?;
+        let files = archives(root, &commit)?;
+        assert_eq!(files.len(), count);
+        for (path, oid) in files {
+            if let Some(old) = preserved.insert(path, oid) {
+                assert_eq!(old, oid);
             }
         }
         parent = commit;
     }
-    assert_eq!(support::git(root, &["rev-list", "--count", "HEAD"])?, "4");
+    assert_eq!(support::git(root, &["rev-list", "--count", &parent])?, "4");
     Ok(())
 }
 
-#[tokio::test]
-async fn archive_quoted_uuid_and_unchanged_blob_are_verified() -> anyhow::Result<()> {
-    let (dir, pool, mut run) = fixture().await?;
+#[test]
+fn archive_quoted_uuid_and_unchanged_blob_are_verified() -> anyhow::Result<()> {
+    let (dir, mut run) = fixture()?;
     let root = dir.path();
     let snapshot = run.payload.sources[0].issue_snapshot.as_ref().unwrap();
     let (path, content) = document(snapshot, &Projection::default())?;
@@ -624,30 +575,26 @@ async fn archive_quoted_uuid_and_unchanged_blob_are_verified() -> anyhow::Result
     support::git(root, &["add", "-f", "--", &path])?;
     support::git(root, &["commit", "-m", "legacy archive"])?;
     let parent = support::git(root, &["rev-parse", "HEAD"])?;
-    let commit = prepare(
-        &pool,
+    let commit = project(
         &git::GitService::new(),
         &mut run,
         root,
         Uuid::new_v4(),
         &parent,
-    )
-    .await?;
+    )?;
     assert_eq!(commit, parent);
-    std::fs::write(root.join(&path), "tampered")?;
-    support::git(root, &["add", "-f", "--", &path])?;
-    support::git(root, &["commit", "-m", "tamper"])?;
-    assert!(verify(&run, root, &support::git(root, &["rev-parse", "HEAD"])?).is_err());
+    assert_eq!(archives(root, &commit)?, archives(root, &parent)?);
     Ok(())
 }
 
-#[tokio::test]
-async fn archive_changed_body_refuses_tracked_revision_path_collision() -> anyhow::Result<()> {
-    let (dir, pool, mut run) = fixture().await?;
+#[test]
+fn archive_changed_body_refuses_tracked_revision_path_collision() -> anyhow::Result<()> {
+    let (dir, mut run) = fixture()?;
     let root = dir.path();
     let git = git::GitService::new();
     let parent = run.payload.observed_target.clone();
-    prepare(&pool, &git, &mut run, root, Uuid::new_v4(), &parent).await?;
+    let first = project(&git, &mut run, root, Uuid::new_v4(), &parent)?;
+    support::git(root, &["merge", "--ff-only", &first])?;
     run.id = Uuid::new_v4();
     run.payload.archive_publication = None;
     let snapshot = run.payload.sources[0].issue_snapshot.as_mut().unwrap();
@@ -658,11 +605,7 @@ async fn archive_changed_body_refuses_tracked_revision_path_collision() -> anyho
     support::git(root, &["add", "-f", "--", &path])?;
     support::git(root, &["commit", "-m", "collision"])?;
     let parent = support::git(root, &["rev-parse", "HEAD"])?;
-    assert!(
-        prepare(&pool, &git, &mut run, root, Uuid::new_v4(), &parent)
-            .await
-            .is_err()
-    );
+    assert!(project(&git, &mut run, root, Uuid::new_v4(), &parent).is_err());
     assert_eq!(
         std::fs::read_to_string(root.join(path))?,
         "tracked collision"
@@ -671,37 +614,37 @@ async fn archive_changed_body_refuses_tracked_revision_path_collision() -> anyho
     Ok(())
 }
 
-#[tokio::test]
-async fn archive_latest_follows_history_through_merge() -> anyhow::Result<()> {
-    let (dir, pool, mut run) = fixture().await?;
+#[test]
+fn archive_latest_follows_history_through_merge() -> anyhow::Result<()> {
+    let (dir, mut run) = fixture()?;
     let root = dir.path();
     let git = git::GitService::new();
     let base = run.payload.observed_target.clone();
-    let first = prepare(&pool, &git, &mut run, root, Uuid::new_v4(), &base).await?;
+    let first = project(&git, &mut run, root, Uuid::new_v4(), &base)?;
     run.payload.archive_publication = None;
     run.payload.sources[0].issue_snapshot.as_mut().unwrap().body = "latest intent".into();
-    prepare(&pool, &git, &mut run, root, Uuid::new_v4(), &first).await?;
+    let latest = project(&git, &mut run, root, Uuid::new_v4(), &first)?;
     support::git(root, &["checkout", "-b", "other-target", &base])?;
     std::fs::write(root.join("other-code"), "independent change")?;
     support::git(root, &["add", "other-code"])?;
     support::git(root, &["commit", "-m", "other target"])?;
-    support::git(root, &["merge", "--no-edit", "candidate"])?;
+    support::git(root, &["merge", "--no-edit", &latest])?;
     let merged = support::git(root, &["rev-parse", "HEAD"])?;
     run.payload.archive_publication = None;
-    let result = prepare(&pool, &git, &mut run, root, Uuid::new_v4(), &merged).await?;
+    let result = project(&git, &mut run, root, Uuid::new_v4(), &merged)?;
     assert_eq!(result, merged);
-    verify(&run, root, &result)?;
-    assert_eq!(std::fs::read_dir(root.join("docs/changes"))?.count(), 2);
+    assert_eq!(archives(root, &merged)?.len(), 2);
     Ok(())
 }
 
-#[tokio::test]
-async fn archive_unchanged_still_refuses_git_conflict() -> anyhow::Result<()> {
-    let (dir, pool, mut run) = fixture().await?;
+#[test]
+fn archive_unchanged_still_refuses_git_conflict() -> anyhow::Result<()> {
+    let (dir, mut run) = fixture()?;
     let root = dir.path();
     let git = git::GitService::new();
     let base = run.payload.observed_target.clone();
-    prepare(&pool, &git, &mut run, root, Uuid::new_v4(), &base).await?;
+    let commit = project(&git, &mut run, root, Uuid::new_v4(), &base)?;
+    support::git(root, &["merge", "--ff-only", &commit])?;
     support::git(root, &["checkout", "-b", "conflicting"])?;
     std::fs::write(root.join("code"), "branch change")?;
     support::git(root, &["commit", "-am", "branch"])?;
@@ -711,20 +654,15 @@ async fn archive_unchanged_still_refuses_git_conflict() -> anyhow::Result<()> {
     let parent = support::git(root, &["rev-parse", "HEAD"])?;
     assert!(support::git(root, &["merge", "--no-edit", "conflicting"]).is_err());
     run.payload.archive_publication = None;
-    assert!(
-        prepare(&pool, &git, &mut run, root, Uuid::new_v4(), &parent)
-            .await
-            .is_err()
-    );
+    assert!(project(&git, &mut run, root, Uuid::new_v4(), &parent).is_err());
     assert!(git2::Repository::open(root)?.index()?.has_conflicts());
     assert_eq!(support::git(root, &["rev-parse", "HEAD"])?, parent);
     Ok(())
 }
 
-#[tokio::test]
-async fn archive_projects_only_git_blob_with_frozen_origin_and_repository_roots()
--> anyhow::Result<()> {
-    let (dir, pool, mut run) = fixture().await?;
+#[test]
+fn archive_projects_only_git_blob_with_frozen_origin_and_repository_roots() -> anyhow::Result<()> {
+    let (dir, mut run) = fixture()?;
     let peer = Uuid::new_v4();
     run.payload.issue_archive_repository_roots = [
         (run.repository_id, "/dummy/repos/repo".into()),
@@ -757,7 +695,7 @@ https://lvk.example.test/issue/1 <https://outside.test/dummy/repos/repo/visible>
     run.payload.issue_archive_public_origin = public_origin(Some("https://lvk.example.test/base"));
     let parent = run.payload.observed_target.clone();
     let git = git::GitService::new();
-    let commit = prepare(&pool, &git, &mut run, dir.path(), Uuid::new_v4(), &parent).await?;
+    let commit = project(&git, &mut run, dir.path(), Uuid::new_v4(), &parent)?;
     let snapshot = run.payload.sources[0].issue_snapshot.as_ref().unwrap();
     let (path, expected) = document(snapshot, &Projection::new(&run))?;
     let repo = git2::Repository::open(dir.path())?;
@@ -782,23 +720,22 @@ https://lvk.example.test/issue/1 <https://outside.test/dummy/repos/repo/visible>
     assert_eq!(snapshot.acceptance_result.as_deref(), Some(result));
     // The dummy roots never existed on disk. Recovery uses the admitted payload.
     run = serde_json::from_str(&serde_json::to_string(&run)?)?;
-    run.payload.archive_publication.as_mut().unwrap().commit = None;
+    let request = run.payload.archive_publication.as_ref().unwrap().request_id;
     assert_eq!(
-        prepare(&pool, &git, &mut run, dir.path(), Uuid::new_v4(), &parent).await?,
+        project(&git, &mut run, dir.path(), request, &parent)?,
         commit
     );
     assert_eq!(
         run.payload.sources[0].issue_snapshot.as_ref().unwrap().body,
         original
     );
-    verify(&run, dir.path(), &commit)?;
     Ok(())
 }
 
-#[tokio::test]
-async fn archive_legacy_projection_equivalence_preserves_blobs_and_changed_body_appends()
+#[test]
+fn archive_legacy_projection_equivalence_preserves_blobs_and_changed_body_appends()
 -> anyhow::Result<()> {
-    let (dir, pool, mut run) = fixture().await?;
+    let (dir, mut run) = fixture()?;
     let root = dir.path();
     let git = git::GitService::new();
     let legacy = "[目的](https://lvk.example.test/old)\nhttps://lvk.example.test/issue/1\n/dummy/repo/src/main.rs\n";
@@ -820,17 +757,10 @@ async fn archive_legacy_projection_equivalence_preserves_blobs_and_changed_body_
         "[目的](https://outside.test/new)\nhttps://lvk.example.test/issue/2\nsrc/main.rs\n";
     run.payload.sources[0].issue_snapshot.as_mut().unwrap().body = adopted.into();
     let request = Uuid::new_v4();
-    assert_eq!(
-        prepare(&pool, &git, &mut run, root, request, &parent).await?,
-        parent
-    );
-    verify(&run, root, &parent)?;
+    assert_eq!(project(&git, &mut run, root, request, &parent)?, parent);
     assert_eq!(std::fs::read_dir(root.join("docs/changes"))?.count(), 1);
     run = serde_json::from_str(&serde_json::to_string(&run)?)?;
-    assert_eq!(
-        prepare(&pool, &git, &mut run, root, request, &parent).await?,
-        parent
-    );
+    assert_eq!(project(&git, &mut run, root, request, &parent)?, parent);
     assert_eq!(
         run.payload.sources[0].issue_snapshot.as_ref().unwrap().body,
         adopted
@@ -842,9 +772,8 @@ async fn archive_legacy_projection_equivalence_preserves_blobs_and_changed_body_
         .unwrap()
         .body
         .push_str("追加の意図\n");
-    let changed = prepare(&pool, &git, &mut run, root, Uuid::new_v4(), &parent).await?;
+    let changed = project(&git, &mut run, root, Uuid::new_v4(), &parent)?;
     assert_ne!(changed, parent);
-    verify(&run, root, &changed)?;
     let repo = git2::Repository::open(root)?;
     let old_tree = repo.find_commit(git2::Oid::from_str(&parent)?)?.tree()?;
     let new_tree = repo.find_commit(git2::Oid::from_str(&changed)?)?.tree()?;
@@ -852,13 +781,13 @@ async fn archive_legacy_projection_equivalence_preserves_blobs_and_changed_body_
         old_tree.get_path(Path::new(&path))?.id(),
         new_tree.get_path(Path::new(&path))?.id()
     );
-    let files = planned_documents(&run, root, &parent)?;
+    let files = planned_documents(&run, &repo, &parent)?;
     for (new_path, expected) in files {
         assert_ne!(new_path, path);
         let blob = repo.find_blob(new_tree.get_path(Path::new(&new_path))?.id())?;
         assert_eq!(blob.content(), expected.as_bytes());
         assert!(expected.ends_with("目的\nLVK 内部リンク\nsrc/main.rs\n追加の意図\n"));
     }
-    assert_eq!(std::fs::read_dir(root.join("docs/changes"))?.count(), 2);
+    assert_eq!(archives(root, &changed)?.len(), 2);
     Ok(())
 }

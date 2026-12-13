@@ -53,6 +53,7 @@ async fn pending_snapshot(
     };
     Ok(sqlx::query_as(concat!(
         include_str!("question_commands.sql"),
+        include_str!("active_question_attempts.sql"),
         include_str!("pending_async_questions.sql"),
         "SELECT id, agent_run_id, workspace_id, title, options,
                 CASE WHEN request_id IS NOT NULL AND EXISTS(
@@ -71,6 +72,20 @@ async fn pending_snapshot(
     .bind(message)
     .fetch_all(pool)
     .await?)
+}
+
+/// A terminal Run is no longer answerable in the UI. Publication still needs
+/// the delivery evidence for questions asked just before the worker exited.
+pub(crate) async fn unanswered_at_exit(pool: &SqlitePool, run: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(concat!(
+        include_str!("question_commands.sql"),
+        ", question_attempts AS (SELECT * FROM agent_run_attempts WHERE agent_run_id=?) ",
+        include_str!("pending_async_questions.sql"),
+        "SELECT EXISTS(SELECT 1 FROM pending_async_questions WHERE title IS NOT NULL)"
+    ))
+    .bind(run)
+    .fetch_one(pool)
+    .await
 }
 
 pub(crate) async fn pending_batch(
@@ -411,6 +426,56 @@ mod tests {
             .await
             .unwrap();
         (run, attempt)
+    }
+
+    #[tokio::test]
+    async fn publication_checks_each_terminal_question_and_its_delivery() {
+        let pool = database().await;
+        let session = Uuid::new_v4();
+        let (run, attempt) = add_run(&pool, session).await;
+        let envelope = json!({"payload":{"type":"provider_extension","data":{
+            "provider_namespace":"codex","provider_event":"async_questions",
+            "payload":{"schema_version":1,"message_id":"later","questions":[{"title":"同じ質問"},{"title":"同じ質問"}]}
+        }}});
+        sqlx::query("INSERT INTO agent_events VALUES(?,?,?,?,'now',1)")
+            .bind(attempt)
+            .bind(run)
+            .bind(session)
+            .bind(envelope.to_string())
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::raw_sql("UPDATE agent_runs SET status='succeeded'; UPDATE agent_run_attempts SET status='succeeded'").execute(&pool).await.unwrap();
+        assert!(pending(&pool, session).await.unwrap().is_empty());
+        for ordinal in 0..2 {
+            let question = format!("{attempt}:later:{ordinal}");
+            let id = Uuid::new_v4();
+            sqlx::query("INSERT INTO agent_question_answers VALUES(?,?,?,NULL)")
+                .bind(&question)
+                .bind(session)
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let command = json!({"command_id":id,"command":{"type":"steer","data":{"content":format!("Answer\nLVK question: {question}\nLVK question answer: {id}")}}});
+            sqlx::query("INSERT INTO agent_run_commands VALUES(?,'pending',?,?,?,'now')")
+                .bind(id)
+                .bind(format!("question:{question}"))
+                .bind(run)
+                .bind(command.to_string())
+                .execute(&pool)
+                .await
+                .unwrap();
+            assert!(unanswered_at_exit(&pool, run).await.unwrap());
+            sqlx::query(
+                "UPDATE agent_run_commands SET delivery_status='delivered' WHERE command_id=?",
+            )
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        assert!(!unanswered_at_exit(&pool, run).await.unwrap());
     }
 
     #[tokio::test]

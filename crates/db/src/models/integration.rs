@@ -52,7 +52,8 @@ pub struct IntegrationSource {
     pub description: Option<String>,
     #[serde(default)]
     pub issue_snapshot: Option<IntegrationIssueSnapshot>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
     pub retry_context: Option<String>,
     pub status_id: Uuid,
     pub requirements_revision: i64,
@@ -76,21 +77,6 @@ pub struct IntegrationStop {
     pub stage: String,
     pub category: String,
     pub next_action: String,
-}
-
-/// One immutable observation/decision on a code candidate. Results on earlier
-/// candidates remain history, never a pass on a later repaired candidate.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct IntegrationEvidence {
-    pub request_id: Uuid,
-    pub agent_run_id: Uuid,
-    pub code_commit: String,
-    pub command: Option<String>,
-    pub process_id: Option<Uuid>,
-    pub result: String,
-    pub actor: String,
-    pub reason: String,
-    pub remaining_risk: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -121,8 +107,10 @@ pub struct IntegrationPayload {
     /// Repository policy at admission. wiki_enabled additionally respects explicit deletion.
     #[serde(default)]
     pub documentation_mode: utils::repository_memory::DocumentationMode,
-    #[serde(default)]
-    pub evidence: Vec<IntegrationEvidence>,
+    /// Round-trip historical fields (including verification records and reports) on recovery.
+    #[serde(flatten)]
+    #[ts(skip)]
+    pub retained: BTreeMap<String, serde_json::Value>,
     #[serde(default)]
     pub publication_request: Option<IntegrationPublicationRequest>,
     #[serde(default)]
@@ -130,10 +118,10 @@ pub struct IntegrationPayload {
     /// Immutable initial worker Create envelope for restart/redelivery.
     #[serde(default)]
     pub worker_dispatch: Option<serde_json::Value>,
-    /// Adopted reference Skill and public Manifests, saved alongside the initial dispatch.
+    /// Adopted public Manifests, saved alongside the initial dispatch.
     #[serde(default)]
     pub reference_materials: Option<serde_json::Value>,
-    /// Initial user instruction to omit validation; actual decisions are recorded in evidence.
+    /// Resolved request to omit additional verification.
     #[serde(default)]
     pub skip_validation: bool,
     #[serde(default)]
@@ -147,13 +135,16 @@ pub struct IntegrationPayload {
     pub sources: Vec<IntegrationSource>,
     pub observed_target: String,
     pub base_commit: Option<String>,
+    /// Actual target observed before publication. Older intents used base_commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub cas_expected: Option<String>,
     pub result_commit: Option<String>,
     #[serde(default)]
     pub validation_suggestions: Vec<IntegrationValidationSuggestion>,
     /// DB revision fixed at admission; absent on historical Git-backed runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub validation_settings_revision: Option<String>,
-    pub semantic_summary: Option<String>,
     pub publication_intent: bool,
     pub published: bool,
     pub executor_config: Option<serde_json::Value>,
@@ -290,7 +281,7 @@ impl IntegrationRun {
             .collect::<Vec<_>>()
             .join("\n");
         let description = if self.payload.skip_validation {
-            format!("Validation skipped by explicit request — unverified.\n\n{description}")
+            format!("Omission of additional verification requested.\n\n{description}")
         } else {
             description
         };
@@ -374,7 +365,7 @@ impl IntegrationRun {
         if !run.payload.publication_intent || run.payload.published {
             return Err(sqlx::Error::Protocol("Invalid publication intent".into()));
         }
-        let changed=sqlx::query("UPDATE integration_runs SET status='publishing',payload=?,updated_at=datetime('now','subsec') WHERE id=? AND cancel_requested=0 AND status='validating'")
+        let changed=sqlx::query("UPDATE integration_runs SET status='publishing',payload=?,updated_at=datetime('now','subsec') WHERE id=? AND cancel_requested=0 AND status IN ('integrating','validating')")
             .bind(&run.payload).bind(run.id).execute(connection).await?.rows_affected();
         if changed != 1 {
             return Err(sqlx::Error::Protocol(
@@ -1385,7 +1376,7 @@ pub(crate) mod tests {
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-        assert!(description.contains("unverified"));
+        assert!(description.contains("additional verification"));
         assert!(description.contains(&run.payload.sources[0].commit));
         let indexed: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM issue_search_fts
@@ -1393,7 +1384,7 @@ pub(crate) mod tests {
              WHERE k.issue_id=? AND issue_search_fts MATCH ?)",
         )
         .bind(saved.payload.card_id)
-        .bind(crate::issue_search::keyword_match(&["unverified".into()], false).unwrap())
+        .bind(crate::issue_search::keyword_match(&["omission".into()], false).unwrap())
         .fetch_one(&pool)
         .await
         .unwrap();

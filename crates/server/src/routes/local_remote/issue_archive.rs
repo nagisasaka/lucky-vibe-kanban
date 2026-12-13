@@ -528,8 +528,8 @@ pub(crate) fn router() -> Router<DeploymentImpl> {
         .route("/issue-archive-operations/{request_id}", get(receipt))
 }
 
-/// One best-effort attempt at the existing owner-release boundary. This is an
-/// internal authority, independent of the human confirmation-token protocol.
+/// Release any settled execution-only reservation. Only standalone Wiki Sync
+/// opts into automatic archival, including when release happens at startup.
 pub(crate) async fn release_generated(deployment: &DeploymentImpl, id: Uuid) {
     match services::services::workspace_usage::release_completed_workspace(
         &deployment.db().pool,
@@ -537,13 +537,13 @@ pub(crate) async fn release_generated(deployment: &DeploymentImpl, id: Uuid) {
     )
     .await
     {
-        Ok(Some(workspace)) => archive_generated(deployment, workspace).await,
+        Ok(Some(workspace)) => archive_released_wiki(deployment, workspace).await,
         Ok(None) => {}
         Err(error) => tracing::warn!(workspace_id = %id, %error, "Workspace release failed"),
     }
 }
 
-pub(crate) async fn archive_generated(deployment: &DeploymentImpl, released: Workspace) {
+pub(crate) async fn archive_released_wiki(deployment: &DeploymentImpl, released: Workspace) {
     let pool = &deployment.db().pool;
     let result = archive_generated_for_pool(pool, &released, || async {
         Ok(deployment.container().scripts_settled(released.id).await?)
@@ -563,6 +563,17 @@ where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<bool, ApiError>>,
 {
+    use db::models::workspace_usage::{OPENWIKI_SYNC, WorkspaceExecutionTerminalStatus};
+
+    // Historical Auto-merge reservations become interactive again. Never
+    // claim their generated archive record or touch the Issue or worktree.
+    if !released
+        .execution_owner
+        .as_ref()
+        .is_some_and(|owner| owner.kind == OPENWIKI_SYNC)
+    {
+        return Ok(());
+    }
     let Some((issue, project, kind, repo, run_id, revision)) = sqlx::query_as::<_, (Uuid, Uuid, String, Uuid, Option<String>, i64)>(
         "SELECT issue_id,project_id,owner_kind,repository_id,owner_run_id,eligibility_revision FROM generated_issue_workspaces WHERE workspace_id=? AND attempt_result IS NULL"
     ).bind(released.id).fetch_optional(pool).await? else { return Ok(()); };
@@ -605,18 +616,11 @@ where
         let linked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_workspace_links l JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE l.workspace_id=? AND l.issue_id=? AND l.project_id=? AND i.archived=0)")
             .bind(ws.id).bind(issue).bind(project).fetch_one(&mut *tx).await?;
         if !linked { return Err(failure("Generated Issue link changed")); }
-        use db::models::workspace_usage::{INTEGRATION, OPENWIKI_SYNC, WorkspaceExecutionTerminalStatus};
-        let successful: bool = match kind.as_str() {
-            INTEGRATION => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM integration_runs WHERE id=? AND workspace_id=? AND repository_id=? AND project_id=? AND status='succeeded' AND json_extract(payload,'$.published')=1 AND json_extract(payload,'$.card_id')=?)")
-                .bind(owner.run_id).bind(ws.id).bind(repo).bind(project).bind(issue.to_string()).fetch_one(&mut *tx).await?,
-            OPENWIKI_SYNC => {
-                let run_matches: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE id=? AND workspace_id=? AND status='succeeded')")
-                    .bind(owner.run_id).bind(ws.id).fetch_one(&mut *tx).await?;
-                run_matches && owner.result.as_ref().is_some_and(|r| r.status == WorkspaceExecutionTerminalStatus::Succeeded)
-            }
-            _ => false,
-        };
-        if !successful { return Err(failure("Generated product has no matching success")); }
+        let run_matches: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE id=? AND workspace_id=? AND status='succeeded')")
+            .bind(owner.run_id).bind(ws.id).fetch_one(&mut *tx).await?;
+        if !run_matches || !owner.result.as_ref().is_some_and(|r| r.status == WorkspaceExecutionTerminalStatus::Succeeded) {
+            return Err(failure("Generated product has no matching success"));
+        }
         let cancelled: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_issues i JOIN local_project_statuses s ON s.id=i.status_id WHERE i.id=? AND s.kind='cancelled')")
             .bind(issue).fetch_one(&mut *tx).await?;
         if cancelled { return Err(failure("Issue was cancelled by operator; automatic archive refused")); }
@@ -667,7 +671,13 @@ where
 #[cfg(test)]
 mod tests {
     use api_types::ProjectStatusKind;
-    use db::models::workspace::CreateWorkspace;
+    use db::models::{
+        workspace::CreateWorkspace,
+        workspace_usage::{
+            INTEGRATION, OPENWIKI_SYNC, WorkspaceExecutionOwner, WorkspaceExecutionResult,
+            WorkspaceExecutionTerminalStatus,
+        },
+    };
 
     use super::*;
     use crate::routes::workspaces::archive::tests::fixture;
@@ -727,27 +737,38 @@ mod tests {
         assert_eq!(value.status_id, status);
         assert_eq!(value.archived, archived);
     }
-    async fn generated_fixture() -> (tempfile::TempDir, SqlitePool, Workspace, Uuid, Uuid, Uuid) {
-        let (root, pool, ws, repo, _) = fixture().await;
+    async fn generated_fixture(
+        kind: &str,
+    ) -> (tempfile::TempDir, SqlitePool, Workspace, Uuid, Uuid, Uuid) {
+        let (root, pool, ws, repo, session) = fixture().await;
         let (project, id, _) = issue(&pool, ProjectStatusKind::Ready).await;
         link(&pool, ws.id, project, id).await;
         let run = Uuid::new_v4();
-        let owner = db::models::workspace_usage::WorkspaceExecutionOwner::new(
-            "integration",
-            repo.id,
-            Some(run),
-        );
+        let mut owner = WorkspaceExecutionOwner::new(kind, repo.id, Some(run));
+        if kind == OPENWIKI_SYNC {
+            owner.result = Some(WorkspaceExecutionResult {
+                status: WorkspaceExecutionTerminalStatus::Succeeded,
+                completed_at: chrono::Utc::now(),
+                error: None,
+                wiki_commit: Some("published-wiki-commit".into()),
+                no_op: false,
+            });
+            sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope,execution_mode) VALUES(?,?,?,?,?,?,1,1,'fixture','codex','isolated_worktree','/fixture','succeeded','{}','code')")
+                .bind(run).bind(session.id).bind(ws.id).bind(Uuid::new_v4()).bind(run.to_string()).bind(run).execute(&pool).await.unwrap();
+        } else {
+            assert_eq!(kind, INTEGRATION);
+            sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,workspace_id,payload) VALUES(?,?,?,?,?,'refs/heads/main','succeeded',?,?)")
+                .bind(run).bind(run.to_string()).bind(project).bind(repo.id).bind(run.to_string()).bind(ws.id)
+                .bind(serde_json::to_string(&db::models::integration::IntegrationPayload { published: true, card_id: Some(id), ..Default::default() }).unwrap()).execute(&pool).await.unwrap();
+        }
         sqlx::query("UPDATE workspaces SET execution_owner=? WHERE id=?")
             .bind(sqlx::types::Json(&owner))
             .bind(ws.id)
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,workspace_id,payload) VALUES(?,?,?,?,?,'refs/heads/main','succeeded',?,?)")
-            .bind(run).bind(run.to_string()).bind(project).bind(repo.id).bind(run.to_string()).bind(ws.id)
-            .bind(serde_json::to_string(&db::models::integration::IntegrationPayload { published: true, card_id: Some(id), ..Default::default() }).unwrap()).execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO generated_issue_workspaces(workspace_id,issue_id,project_id,owner_kind,repository_id,owner_run_id) VALUES(?,?,?,'integration',?,?)")
-            .bind(ws.id).bind(id).bind(project).bind(repo.id).bind(run.to_string()).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO generated_issue_workspaces(workspace_id,issue_id,project_id,owner_kind,repository_id,owner_run_id) VALUES(?,?,?,?,?,?)")
+            .bind(ws.id).bind(id).bind(project).bind(kind).bind(repo.id).bind(run.to_string()).execute(&pool).await.unwrap();
         let status: Uuid = sqlx::query_scalar("SELECT i.status_id FROM local_issues i JOIN local_project_statuses s ON s.id=i.status_id WHERE i.id=? AND s.kind='done'")
             .bind(id).fetch_one(&pool).await.unwrap();
         let released = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
@@ -757,7 +778,7 @@ mod tests {
     #[tokio::test]
     async fn generated_archive_preserves_operator_cancelled_or_reopened_issue() {
         for name in ["Cancelled", "In Review"] {
-            let (_root, pool, ws, project, id, _) = generated_fixture().await;
+            let (_root, pool, ws, project, id, _) = generated_fixture(OPENWIKI_SYNC).await;
             let status: Uuid = sqlx::query_scalar(
                 "SELECT id FROM local_project_statuses WHERE project_id=? AND name=?",
             )
@@ -801,8 +822,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn generated_integration_retains_done_issue_and_worktree_on_release_and_startup() {
+        use services::services::workspace_usage::{release_completed, release_completed_workspace};
+
+        for startup in [false, true] {
+            let (_root, pool, ws, _, id, status) = generated_fixture(INTEGRATION).await;
+            // Current Auto-merge workspaces are already interactive.
+            assert!(
+                release_completed_workspace(&pool, ws.id)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            sqlx::query("UPDATE workspaces SET usage='execution_only' WHERE id=?")
+                .bind(ws.id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let released = if startup {
+                release_completed(&pool).await.unwrap().pop().unwrap()
+            } else {
+                release_completed_workspace(&pool, ws.id)
+                    .await
+                    .unwrap()
+                    .unwrap()
+            };
+            archive_generated_for_pool(&pool, &released, || async {
+                panic!("Auto-merge cannot claim archive eligibility")
+            })
+            .await
+            .unwrap();
+            let retained = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
+            assert!(
+                !retained.is_execution_only() && !retained.archived && !retained.worktree_deleted
+            );
+            assert_eq!(retained.execution_owner, ws.execution_owner);
+            assert!(std::path::Path::new(ws.container_ref.as_ref().unwrap()).exists());
+            assert_issue(&pool, id, status, false).await;
+            let archive_attempt: Option<String> = sqlx::query_scalar(
+                "SELECT attempt_result FROM generated_issue_workspaces WHERE workspace_id=?",
+            )
+            .bind(ws.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert!(archive_attempt.is_none());
+            assert!(release_completed(&pool).await.unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
     async fn generated_archive_runs_only_on_owner_release_transition() {
-        let (_root, pool, ws, _, id, status) = generated_fixture().await;
+        let (_root, pool, ws, _, id, status) = generated_fixture(OPENWIKI_SYNC).await;
         sqlx::query("UPDATE workspaces SET usage='execution_only' WHERE id=?")
             .bind(ws.id)
             .execute(&pool)
@@ -932,11 +1003,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn generated_mechanical_success_replay_and_manual_unarchive() {
+    async fn generated_wiki_success_replay_and_manual_unarchive() {
         if !archive::tests::in_retry_test_instance() {
             return;
         }
-        let (_root, pool, ws, project, id, status) = generated_fixture().await;
+        let (_root, pool, ws, project, id, status) = generated_fixture(OPENWIKI_SYNC).await;
         let files = services::services::file::FileService::new(pool.clone());
         let original = files
             .store_issue_file(b"evidence", "auto.txt", project, id)
@@ -964,7 +1035,6 @@ mod tests {
         assert_eq!(revision, "2100-01-01 00:00:00.001");
         let archived = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
         assert!(archived.archived && archived.worktree_deleted);
-        // Mechanical publication has no AgentRun; downstream Wiki is irrelevant.
         unarchive(&pool, project, id, None).await.unwrap();
         Workspace::set_archived(&pool, ws.id, false).await.unwrap();
         archive_generated_for_pool(&pool, &ws, || async {
@@ -984,7 +1054,7 @@ mod tests {
 
     #[tokio::test]
     async fn generated_archive_revision_overflow_preserves_issue_and_worktree() {
-        let (_root, pool, ws, _, id, status) = generated_fixture().await;
+        let (_root, pool, ws, _, id, status) = generated_fixture(OPENWIKI_SYNC).await;
         sqlx::query(
             "UPDATE local_issues SET updated_at='9999-12-31T23:59:59.999+00:00' WHERE id=?",
         )
@@ -1004,53 +1074,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn generated_wiki_success_and_noop_require_matching_run() {
-        for no_op in [false, true] {
-            let (_root, pool, ws, _, id, status) = generated_fixture().await;
-            // The shared setup creates a mechanical Integration. A Sync
-            // fixture must not retain that unrelated dispatch authority.
-            sqlx::query("DELETE FROM integration_runs WHERE workspace_id=?")
-                .bind(ws.id)
-                .execute(&pool)
+    async fn generated_wiki_noop_releases_and_archives_with_matching_run() {
+        let (_root, pool, ws, _, id, status) = generated_fixture(OPENWIKI_SYNC).await;
+        let mut owner = ws.execution_owner.unwrap();
+        let result = owner.result.as_mut().unwrap();
+        result.wiki_commit = None;
+        result.no_op = true;
+        sqlx::query("UPDATE workspaces SET execution_owner=?, usage='execution_only' WHERE id=?")
+            .bind(owner)
+            .bind(ws.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let released =
+            services::services::workspace_usage::release_completed_workspace(&pool, ws.id)
                 .await
+                .unwrap()
                 .unwrap();
-            let mut owner = ws.execution_owner.clone().unwrap();
-            owner.kind = "openwiki_sync".into();
-            owner.result = Some(db::models::workspace_usage::WorkspaceExecutionResult {
-                status: db::models::workspace_usage::WorkspaceExecutionTerminalStatus::Succeeded,
-                completed_at: chrono::Utc::now(),
-                error: None,
-                wiki_commit: if no_op {
-                    None
-                } else {
-                    Some("published-wiki-commit".into())
-                },
-                no_op,
-            });
-            let session: Uuid = sqlx::query_scalar("SELECT id FROM sessions WHERE workspace_id=?")
-                .bind(ws.id)
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-            let run = owner.run_id.unwrap();
-            sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope,execution_mode) VALUES(?,?,?,?,?,?,1,1,'fixture','codex','isolated_worktree','/fixture','succeeded','{}','code')")
-                .bind(run).bind(session).bind(ws.id).bind(Uuid::new_v4()).bind(run.to_string()).bind(run).execute(&pool).await.unwrap();
-            sqlx::query("UPDATE workspaces SET execution_owner=? WHERE id=?")
-                .bind(sqlx::types::Json(&owner))
-                .bind(ws.id)
-                .execute(&pool)
-                .await
-                .unwrap();
-            sqlx::query("UPDATE generated_issue_workspaces SET owner_kind='openwiki_sync'")
-                .execute(&pool)
-                .await
-                .unwrap();
-            let released = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
-            archive_generated_for_pool(&pool, &released, || async { Ok(true) })
-                .await
-                .unwrap();
-            assert_issue(&pool, id, status, true).await;
-        }
+        archive_generated_for_pool(&pool, &released, || async { Ok(true) })
+            .await
+            .unwrap();
+        assert_issue(&pool, id, status, true).await;
     }
 
     #[tokio::test]
@@ -1064,16 +1108,16 @@ mod tests {
             "aba",
             "manual",
             "ordinary",
-            "unpublished",
+            "failed_run",
         ] {
-            let (_root, pool, ws, project, id, status) = generated_fixture().await;
+            let (_root, pool, ws, project, id, status) = generated_fixture(OPENWIKI_SYNC).await;
             match case {
                 "db_busy" => {
                     sqlx::query("INSERT INTO execution_processes(id,session_id,run_reason,status) SELECT ?,id,'devserver','running' FROM sessions WHERE workspace_id=?")
                         .bind(Uuid::new_v4()).bind(ws.id).execute(&pool).await.unwrap();
                 }
                 "owner" => {
-                    sqlx::query("UPDATE workspaces SET execution_owner=json_set(execution_owner,'$.kind','openwiki_sync') WHERE id=?").bind(ws.id).execute(&pool).await.unwrap();
+                    sqlx::query("UPDATE workspaces SET execution_owner=json_set(execution_owner,'$.kind','integration') WHERE id=?").bind(ws.id).execute(&pool).await.unwrap();
                 }
                 "run" => {
                     sqlx::query("UPDATE generated_issue_workspaces SET owner_run_id=?")
@@ -1111,13 +1155,12 @@ mod tests {
                         .await
                         .unwrap();
                 }
-                "unpublished" => {
-                    sqlx::query(
-                        "UPDATE integration_runs SET payload=json_set(payload,'$.published',0)",
-                    )
-                    .execute(&pool)
-                    .await
-                    .unwrap();
+                "failed_run" => {
+                    sqlx::query("UPDATE agent_runs SET status='failed' WHERE workspace_id=?")
+                        .bind(ws.id)
+                        .execute(&pool)
+                        .await
+                        .unwrap();
                 }
                 _ => {}
             }
@@ -1144,7 +1187,7 @@ mod tests {
             "owner_aba",
             "path_aba",
         ] {
-            let (_root, pool, ws, project, id, status) = generated_fixture().await;
+            let (_root, pool, ws, project, id, status) = generated_fixture(OPENWIKI_SYNC).await;
             let result = archive_generated_for_pool(&pool, &ws, || async {
                 let started: String = sqlx::query_scalar(
                     "SELECT attempt_result FROM generated_issue_workspaces WHERE workspace_id=?",
@@ -1225,7 +1268,7 @@ mod tests {
 
     #[tokio::test]
     async fn generated_archive_preserves_other_workspace_and_issue_status() {
-        let (_root, pool, ws, project, id, status) = generated_fixture().await;
+        let (_root, pool, ws, project, id, status) = generated_fixture(OPENWIKI_SYNC).await;
         let other = Workspace::create(
             &pool,
             &CreateWorkspace {

@@ -137,7 +137,7 @@ export type ManifestDiscoveryError = { filename: string, error: string, };
 
 export type ManifestDiscoveryPage = { records: Array<ManifestReference>, errors: Array<ManifestDiscoveryError>, next_after: string | null, };
 
-export type WorkspaceActivity = { workspace_id: string, branch: string, target_branch: string, name: string | null, archived: boolean, worktree_deleted: boolean, current_issue_id: string | null, current_issue_title: string | null, current_issue_status: string | null, latest_session_id: string | null, latest_agent_run_id: string | null, latest_agent_status: string | null, active_agent_runs: bigint, active_scripts: bigint, observed_head_oid: string | null, observation_error: string | null, };
+export type WorkspaceActivity = { workspace_id: string, branch: string, target_branch: string, name: string | null, archived: boolean, worktree_deleted: boolean, current_issue_id: string | null, current_issue_title: string | null, current_issue_status: string | null, latest_session_id: string | null, latest_agent_run_id: string | null, latest_agent_status: string | null, active_agent_runs: bigint, active_scripts: bigint, observed_head_oid: string | null, integration_code_commit?: string | null, observation_error: string | null, };
 
 export type ParallelContextPage = { repository_id: string, observed_at: string, activities: Array<WorkspaceActivity>, next_workspace: string | null, manifests: ManifestDiscoveryPage, memory_available: boolean, memory_error: string | null, wiki_target: string | null, };
 
@@ -161,11 +161,9 @@ export type IntegrationSource = { selection: IntegrationSelection, branch: strin
 /**
  * Compatibility copy for older readers; archive generation uses issue_snapshot only.
  */
-description: string | null, issue_snapshot: IntegrationIssueSnapshot | null, retry_context: string | null, status_id: string, requirements_revision: bigint, event_ids: Array<string>, related_workspaces: Array<string>, done_result: string | null, };
+description: string | null, issue_snapshot: IntegrationIssueSnapshot | null, status_id: string, requirements_revision: bigint, event_ids: Array<string>, related_workspaces: Array<string>, done_result: string | null, };
 
 export type IntegrationValidationSuggestion = { command: string, cwd: string, evidence: string, environment_requirements: string, };
-
-export type IntegrationEvidence = { request_id: string, agent_run_id: string, code_commit: string, command: string | null, process_id: string | null, result: string, actor: string, reason: string, remaining_risk: string, };
 
 export type IntegrationPublicationRequest = { request_id: string, agent_run_id: string, code_commit: string, wiki_commit: string | null, candidate_commit: string, };
 
@@ -177,23 +175,23 @@ issue_archive_public_origin: string | null, archive_publication: IntegrationArch
 /**
  * Repository policy at admission. wiki_enabled additionally respects explicit deletion.
  */
-documentation_mode: DocumentationMode, evidence: Array<IntegrationEvidence>, publication_request: IntegrationPublicationRequest | null, instructions: string,
+documentation_mode: DocumentationMode, publication_request: IntegrationPublicationRequest | null, instructions: string,
 /**
  * Immutable initial worker Create envelope for restart/redelivery.
  */
 worker_dispatch: JsonValue | null,
 /**
- * Adopted reference Skill and public Manifests, saved alongside the initial dispatch.
+ * Adopted public Manifests, saved alongside the initial dispatch.
  */
 reference_materials: JsonValue | null,
 /**
- * Initial user instruction to omit validation; actual decisions are recorded in evidence.
+ * Resolved request to omit additional verification.
  */
 skip_validation: boolean, card_id: string | null, card_done_result: string | null, stop: IntegrationStop | null, history: Array<JsonValue>, sources: Array<IntegrationSource>, observed_target: string, base_commit: string | null, result_commit: string | null, validation_suggestions: Array<IntegrationValidationSuggestion>,
 /**
  * DB revision fixed at admission; absent on historical Git-backed runs.
  */
-validation_settings_revision?: string | null, semantic_summary: string | null, publication_intent: boolean, published: boolean, executor_config: JsonValue | null, };
+validation_settings_revision?: string | null, publication_intent: boolean, published: boolean, executor_config: JsonValue | null, };
 
 export type IntegrationStop = { stage: string, category: string, next_action: string, };
 

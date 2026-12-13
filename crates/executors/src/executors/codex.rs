@@ -1146,10 +1146,16 @@ impl Codex {
                 "mcp_servers.lvk_worker.env.VK_AGENT_RUN_ID".into(),
                 Value::String(agent.clone()),
             );
-            config.insert(
-                "mcp_servers.lvk_worker.tools.auto_merge_action.approval_mode".into(),
-                Value::String("approve".into()),
-            );
+            for tool in [
+                "get_auto_merge_context",
+                "prepare_wiki",
+                "publish_auto_merge",
+            ] {
+                config.insert(
+                    format!("mcp_servers.lvk_worker.tools.{tool}.approval_mode"),
+                    Value::String("approve".into()),
+                );
+            }
         }
         if let Some(memory) = env.repository_memory_instructions() {
             params.developer_instructions = Some(match params.developer_instructions.take() {
@@ -3153,7 +3159,11 @@ mod integration_worker_tests {
         approval_keys.sort_unstable();
         assert_eq!(
             approval_keys,
-            ["mcp_servers.lvk_worker.tools.auto_merge_action.approval_mode",]
+            [
+                "mcp_servers.lvk_worker.tools.get_auto_merge_context.approval_mode",
+                "mcp_servers.lvk_worker.tools.prepare_wiki.approval_mode",
+                "mcp_servers.lvk_worker.tools.publish_auto_merge.approval_mode",
+            ]
         );
         for key in &approval_keys {
             assert_eq!(config[*key], "approve");

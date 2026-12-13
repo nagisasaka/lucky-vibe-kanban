@@ -1,3 +1,4 @@
+import { IntegrationCandidateCommits } from '@/shared/components/IntegrationCandidateCommits';
 import { readUtility } from '@/shared/lib/projectUtilitiesApi';
 import { formatUtcDateTime } from '@/shared/lib/date';
 import { useTranslation } from 'react-i18next';
@@ -33,6 +34,7 @@ import {
   integrationDoneLabel,
   integrationStatusLabel,
   integrationWikiLabel,
+  integrationSelectionCommit,
   integrationSelectionIsCurrent,
 } from '@/shared/lib/integrationApi';
 import type {
@@ -145,20 +147,21 @@ export function IntegrationPanel({
     const activity = activities.data.find(
       (a) => a.workspace_id === workspaceSelection.workspaceId
     );
-    if (
-      activity?.current_issue_id &&
-      activity.observed_head_oid &&
-      activity.target_branch
-    ) {
+    if (activity?.current_issue_id && activity.target_branch) {
       pendingRequest.current = null;
       setError(null);
       setErrorDetail(null);
       setTarget(activity.target_branch);
+      // A Workspace shortcut does not confirm reuse of a pre-Wiki candidate.
+      const head =
+        activity.integration_code_commit === undefined
+          ? activity.observed_head_oid
+          : null;
       setSelected({
         [activity.current_issue_id]: {
           card_id: activity.current_issue_id,
-          workspace_id: activity.workspace_id,
-          expected_commit: activity.observed_head_oid,
+          workspace_id: head ? activity.workspace_id : '',
+          expected_commit: head ?? '',
         },
       });
       clearWorkspaceSelection();
@@ -273,8 +276,8 @@ export function IntegrationPanel({
               </p>
             )}
             <p className="text-low">{t('integrationPanel.help')}</p>
-            <div className="flex gap-base">
-              <label className="flex-1">
+            <div className="flex flex-col gap-base sm:flex-row">
+              <label className="min-w-0 sm:flex-1">
                 {t('integrationPanel.repository')}
                 <select
                   aria-label={t('integrationPanel.repositoryLabel')}
@@ -298,7 +301,7 @@ export function IntegrationPanel({
                   ))}
                 </select>
               </label>
-              <label className="flex-1">
+              <label className="min-w-0 sm:flex-1">
                 {t('integrationPanel.branch')}
                 <select
                   aria-label={t('integrationPanel.branchLabel')}
@@ -387,12 +390,19 @@ export function IntegrationPanel({
                       a.target_branch === target
                   ) ?? [];
                 if (!candidates.length) return null;
+                const selection = selected[issue.id];
+                const changed =
+                  !!selection?.expected_commit &&
+                  !integrationSelectionIsCurrent([selection], candidates);
+                const selectedSource = candidates.find(
+                  (a) => a.workspace_id === selection?.workspace_id
+                );
                 return (
                   <div
                     key={issue.id}
-                    className="border p-half flex items-center gap-base"
+                    className="border p-half flex flex-col gap-base sm:flex-row sm:flex-wrap sm:items-center"
                   >
-                    <label className="flex-1">
+                    <label className="sm:flex-1">
                       <input
                         type="checkbox"
                         checked={issue.id in selected}
@@ -417,19 +427,21 @@ export function IntegrationPanel({
                       aria-label={t('integrationPanel.adopted', {
                         title: issue.title,
                       })}
-                      className="max-w-[55%] bg-secondary border p-half"
+                      className="w-full bg-secondary border p-half sm:w-auto sm:max-w-[55%]"
                       disabled={!(issue.id in selected)}
-                      value={selected[issue.id]?.workspace_id ?? ''}
+                      value={changed ? '' : (selection?.workspace_id ?? '')}
                       onChange={(e) => {
+                        const source = candidates.find(
+                          (a) => a.workspace_id === e.target.value
+                        );
                         setSelected((old) => ({
                           ...old,
                           [issue.id]: {
                             card_id: issue.id,
-                            workspace_id: e.target.value,
-                            expected_commit:
-                              candidates.find(
-                                (a) => a.workspace_id === e.target.value
-                              )?.observed_head_oid ?? '',
+                            workspace_id: source?.workspace_id ?? '',
+                            expected_commit: source
+                              ? (integrationSelectionCommit(source) ?? '')
+                              : '',
                           },
                         }));
                         resetRequest();
@@ -442,11 +454,20 @@ export function IntegrationPanel({
                         <option
                           key={ws.workspace_id}
                           value={ws.workspace_id}
-                          disabled={!ws.observed_head_oid}
+                          disabled={!integrationSelectionCommit(ws)}
                         >
                           {ws.name ?? ws.branch} ·{' '}
-                          {ws.observed_head_oid?.slice(0, 10) ??
-                            t('integrationPanel.unknownHead')}
+                          {ws.integration_code_commit === undefined
+                            ? (ws.observed_head_oid?.slice(0, 10) ??
+                              t('integrationPanel.unknownHead'))
+                            : ws.integration_code_commit
+                              ? t('integrationPanel.preWikiCode', {
+                                  commit: ws.integration_code_commit.slice(
+                                    0,
+                                    10
+                                  ),
+                                })
+                              : t('integrationPanel.preWikiUnavailable')}
                           {Number(ws.active_agent_runs) ||
                           Number(ws.active_scripts)
                             ? t('integrationPanel.busy')
@@ -454,15 +475,17 @@ export function IntegrationPanel({
                         </option>
                       ))}
                     </select>
-                    {selected[issue.id]?.expected_commit &&
-                      !integrationSelectionIsCurrent(
-                        [selected[issue.id]],
-                        candidates
-                      ) && (
-                        <span className="text-error">
-                          {t('integrationPanel.selectionChanged')}
-                        </span>
-                      )}
+                    {changed ? (
+                      <span className="sm:basis-full text-error">
+                        {t('integrationPanel.selectionChanged')}
+                      </span>
+                    ) : selectedSource?.integration_code_commit ? (
+                      <p className="sm:basis-full break-all">
+                        {t('integrationPanel.preWikiCode', {
+                          commit: selection.expected_commit,
+                        })}
+                      </p>
+                    ) : null}
                   </div>
                 );
               })}
@@ -617,24 +640,21 @@ export function IntegrationPanel({
                           : t('integrationPanel.stopUnknown')}
                     </p>
                   )}
-                  {run.payload.semantic_summary && (
-                    <div>
-                      <p className="text-low">
-                        {t('integrationPanel.candidate')}
-                      </p>
-                      <p>{run.payload.semantic_summary}</p>
-                    </div>
-                  )}
                   <IntegrationDiagnostics id={run.id} />
                   <details>
                     <summary>{t('integrationPanel.candidateDetails')}</summary>
                     <p className="break-all">
                       {t('integrationPanel.baseCommit')}:{' '}
-                      {run.payload.base_commit ?? t('integrationPanel.waiting')}{' '}
-                      → {t('integrationPanel.resultCommit')}:{' '}
-                      {run.payload.result_commit ??
-                        t('integrationPanel.notPrepared')}
+                      {run.payload.base_commit ?? t('integrationPanel.waiting')}
                     </p>
+                    <IntegrationCandidateCommits payload={run.payload} />
+                    {!run.payload.published && (
+                      <p className="break-all">
+                        {t('integrationPanel.resultCommit')}:{' '}
+                        {run.payload.result_commit ??
+                          t('integrationPanel.notPrepared')}
+                      </p>
+                    )}
                   </details>
                   <p>
                     Git:{' '}
@@ -647,7 +667,7 @@ export function IntegrationPanel({
                   </p>
                   {run.payload.published && (
                     <p className="break-all">
-                      {t('integrationPanel.resultCommit')}:{' '}
+                      {t('integrationFacts.published')}:{' '}
                       <code>{run.payload.result_commit}</code>
                     </p>
                   )}

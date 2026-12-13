@@ -67,6 +67,7 @@ async fn page(pool: &SqlitePool, project: Uuid, after: Option<i64>) -> Result<Pa
         .bind(project).fetch_all(&mut *tx).await?;
     let pending_rows: Vec<(i64, Uuid, String, String, Uuid, bool)> = sqlx::query_as(concat!(
         include_str!("sessions/question_commands.sql"),
+        include_str!("sessions/active_question_attempts.sql"),
         include_str!("sessions/pending_async_questions.sql"),
         r#"SELECT e.rowid, e.agent_run_id, i.simple_id,
            COALESCE(json_extract(e.event_envelope,'$.payload.data.input_id'),json_extract(e.event_envelope,'$.payload.data.approval_id')), r.workspace_id, false

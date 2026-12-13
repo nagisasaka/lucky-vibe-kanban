@@ -50,24 +50,17 @@ pub(super) async fn request_recovery(
     deployment: &DeploymentImpl,
     run: IntegrationRun,
 ) -> anyhow::Result<()> {
+    let _guard = reserve_action(run.id)?;
+    let run = IntegrationRun::find(&deployment.db().pool, run.id).await?;
     ensure!(
-        IN_FLIGHT
-            .lock()
-            .expect("Auto-merge task set")
-            .insert(run.id),
-        "This Auto-merge is already being reconciled"
+        matches!(run.status.as_str(), "post_processing" | "recovery_required"),
+        "Recovery is already settled"
     );
-    let id = run.id;
-    let result = async {
-        if run.payload.published {
-            finish(deployment, run).await
-        } else {
-            recover_publication(deployment, run).await
-        }
+    if run.payload.published {
+        finish(deployment, run).await
+    } else {
+        recover_publication(deployment, run).await
     }
-    .await;
-    IN_FLIGHT.lock().expect("Auto-merge task set").remove(&id);
-    result
 }
 
 // Admission freezes event IDs after checking source ancestry. Resolve only those
@@ -96,12 +89,13 @@ pub(super) async fn integration_memory(
                 unavailable.push(*id);
             }
         }
-        records.push(serde_json::json!({
+        let record = serde_json::json!({
             "workspace_id": source.selection.workspace_id,
             "selected_commit": source.commit,
             "events": events,
             "unavailable_event_ids": unavailable,
-        }));
+        });
+        records.push(record);
     }
     Ok(serde_json::json!(records))
 }
@@ -113,16 +107,33 @@ pub fn spawn_monitor(deployment: DeploymentImpl) {
             match runs {
                 Ok(runs) => {
                     for run in runs {
-                        if !IN_FLIGHT
-                            .lock()
-                            .expect("Auto-merge task set")
-                            .insert(run.id)
-                        {
+                        let id = run.id;
+                        let Ok(guard) = reserve_action(id) else {
                             continue;
-                        }
+                        };
                         let deployment = deployment.clone();
                         tokio::spawn(async move {
-                            let id = run.id;
+                            let _guard = guard;
+                            // The scan can predate a worker receipt or a concurrent recovery.
+                            let run = match IntegrationRun::find(&deployment.db().pool, id).await {
+                                Ok(run)
+                                    if !matches!(
+                                        run.status.as_str(),
+                                        "succeeded"
+                                            | "blocked"
+                                            | "failed"
+                                            | "cancelled"
+                                            | "recovery_required"
+                                    ) =>
+                                {
+                                    run
+                                }
+                                Ok(_) => return,
+                                Err(error) => {
+                                    tracing::warn!(run_id=%id,%error,"Auto-merge refresh failed");
+                                    return;
+                                }
+                            };
                             if let Err(error) = super::conversation::advance(&deployment, run).await
                             {
                                 tracing::warn!(run_id=%id,%error,"Auto-merge held");
@@ -132,7 +143,6 @@ pub fn spawn_monitor(deployment: DeploymentImpl) {
                                     tracing::error!(run_id=%id,%error,"Auto-merge recovery required; reservations retained");
                                 }
                             }
-                            IN_FLIGHT.lock().expect("Auto-merge task set").remove(&id);
                         });
                     }
                 }
@@ -180,9 +190,9 @@ pub(super) async fn context(
     Ok((repo, workspace, session, root))
 }
 
-async fn stop_validation(deployment: &DeploymentImpl, run: &IntegrationRun) -> anyhow::Result<()> {
+async fn stop_scripts(deployment: &DeploymentImpl, run: &IntegrationRun) -> anyhow::Result<()> {
     if let Some(workspace) = run.workspace_id {
-        let ids:Vec<Uuid>=sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=? AND (p.status='running' OR p.run_reason='integrationvalidation')").bind(workspace).fetch_all(&deployment.db().pool).await?;
+        let ids:Vec<Uuid>=sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=? AND p.status='running'").bind(workspace).fetch_all(&deployment.db().pool).await?;
         for id in ids {
             if let Some(process) = ExecutionProcess::find_by_id(&deployment.db().pool, id).await? {
                 if process.status != ExecutionProcessStatus::Running
@@ -216,7 +226,7 @@ pub(super) async fn cancel(
     .fetch_optional(&deployment.db().pool)
     .await?;
     run.save(&deployment.db().pool).await?;
-    stop_validation(deployment, &run).await?;
+    stop_scripts(deployment, &run).await?;
     if let Some(agent) = run.agent_run_id {
         let accepted =
             db::models::agent_runtime::AgentRunRecord::find(&deployment.db().pool, agent)
@@ -277,6 +287,8 @@ async fn hold(deployment: &DeploymentImpl, id: Uuid, error: String) -> anyhow::R
         return match recover_publication(deployment, conversation.clone()).await {
             Ok(()) => Ok(()),
             Err(recovery) => {
+                // Reconciliation may have committed publication or card receipts before failing.
+                conversation = IntegrationRun::find(&deployment.db().pool, id).await?;
                 conversation.status = "recovery_required".into();
                 conversation.error = Some(format!(
                     "公開結果の照合が必要です。未公開とは判定できないため、Gitの再実行や予約解放は行いません。{recovery:#}"
@@ -338,17 +350,43 @@ pub(super) async fn publish(
     super::support::require_private_branch(&root, &workspace.branch, &run.target_ref)?;
     admission::verify_sources(deployment, &run).await?;
     admission::idle(deployment, run.workspace_id.unwrap()).await?;
-    super::conversation::verify_evidence(pool, &run).await?;
     let request = run
         .payload
         .publication_request
         .as_ref()
         .context("Missing publication request")?;
-    let result = if run.payload.wiki_enabled {
-        let writer = request
-            .wiki_commit
-            .as_deref()
-            .context("Missing Wiki writer commit")?;
+    ensure!(
+        Some(request.agent_run_id) == run.agent_run_id,
+        "Publication belongs to an earlier worker"
+    );
+    ensure!(
+        !deployment
+            .queued_message_service()
+            .has_queued(run.session_id.context("Session missing")?),
+        "A new instruction is queued; resume before publication"
+    );
+    ensure!(
+        !crate::routes::sessions::questions::unanswered_at_exit(pool, request.agent_run_id).await?,
+        "The worker ended with unanswered questions; resume before publication"
+    );
+    let request_id = request.request_id;
+    if let Some(last) = run
+        .payload
+        .history
+        .iter()
+        .find(|entry| entry["request_id"] == request_id.to_string())
+        .and_then(|entry| entry.get("last_steer"))
+    {
+        ensure!(
+            *last
+                == serde_json::json!(
+                    super::conversation::latest_steer(pool, request.agent_run_id).await?
+                ),
+            "Instructions changed after publication request; resume before publication"
+        );
+    }
+    let projected = if run.payload.wiki_enabled {
+        let writer = request.candidate_commit.as_str();
         super::conversation::validate_prepared_wiki_proof(pool, &run, &request.code_commit).await?;
         deployment.git().project_wiki_commit(
             &root,
@@ -362,43 +400,40 @@ pub(super) async fn publish(
             .require_clean_source(&root, &request.code_commit)?;
         request.code_commit.clone()
     };
-    super::issue_archive::verify(&run, &root, &result)?;
     let current = deployment
         .git()
         .get_branch_oid(&repo.path, short_target(&run))?;
     if !deployment
         .git()
-        .is_ancestor(&repo.path, &current, &result)?
+        .is_ancestor(&repo.path, &current, &projected)?
     {
-        run.payload.stop=Some(db::models::integration::IntegrationStop {stage:"publication".into(),category:"target_changed".into(),next_action:"main更新により未反映です。候補と検証記録を保持しました。新たな指示でまとめ直すか、同じ会話を再開できます。".into()});
+        run.payload.stop=Some(db::models::integration::IntegrationStop {stage:"publication".into(),category:"target_changed".into(),next_action:"統合先の更新により未反映です。候補と会話を保持しました。新たな指示でまとめ直すか、同じ会話を再開できます。".into()});
         run.save(pool).await?;
-        bail!("main更新により未反映。候補を保存しました。");
+        bail!("統合先の更新により未反映。候補を保存しました。");
     }
-    // Publish the unchanged candidate using CAS against the observed current target.
-    run.payload.base_commit = Some(current);
-    let base = run.payload.base_commit.clone().context("Missing B")?;
+    // H remains the worker HEAD. Only W (or H without Wiki) is eligible
+    // as the archive parent. Neither projection updates the worker branch.
+    if run.payload.wiki_enabled {
+        run.payload
+            .publication_request
+            .as_mut()
+            .unwrap()
+            .wiki_commit = Some(projected.clone());
+    }
+    let result =
+        super::issue_archive::project(deployment.git(), &mut run, &root, request_id, &projected)?;
+    run.payload.cas_expected = Some(current.clone());
+    run.payload.result_commit = Some(result);
 
     let (targets, target_writers) = managed_targets(&deployment.db().pool, &repo, &run).await?;
     for ws in &target_writers {
         admission::idle(deployment, *ws).await?;
     }
-    // The worker request retains its input in history. Bind the durable publication
-    // intent and its result fields to the exact projected commit before CAS.
-    let request = run
-        .payload
-        .publication_request
-        .as_mut()
-        .context("Missing publication request")?;
-    request.candidate_commit = result.clone();
-    if request.wiki_commit.is_some() {
-        request.wiki_commit = Some(result.clone());
-    }
-    run.payload.result_commit = Some(result);
     ensure!(
         deployment
             .git()
             .get_branch_oid(&repo.path, short_target(&run))?
-            == base,
+            == current,
         "TARGET_CHANGED: target advanced; start a new Auto-merge against it"
     );
     run.payload.publication_intent = true;
@@ -448,7 +483,11 @@ async fn publish_candidate(
     git.promote_exact(
         &repo.path,
         &run.target_ref,
-        run.payload.base_commit.as_deref().context("Missing B")?,
+        run.payload
+            .cas_expected
+            .as_deref()
+            .or(run.payload.base_commit.as_deref())
+            .context("Missing expected target")?,
         run.payload.result_commit.as_deref().context("Missing R")?,
         targets,
         &run.id.to_string(),
@@ -475,15 +514,17 @@ pub(super) async fn recover_publication(
     let repo = Repo::find_by_id(&deployment.db().pool, run.repository_id)
         .await?
         .context("Repository missing")?;
-    let base = run.payload.base_commit.as_deref().context("Missing B")?;
+    let base = run
+        .payload
+        .cas_expected
+        .as_deref()
+        .or(run.payload.base_commit.as_deref())
+        .context("Missing expected target")?;
     let result = run.payload.result_commit.as_deref().context("Missing R")?;
-    super::conversation::verify_evidence(&deployment.db().pool, &run).await?;
     let (targets, writers) = managed_targets(&deployment.db().pool, &repo, &run).await?;
     if !run.payload.published {
-        if !run.payload.wiki_enabled {
-            let (_, _, _, root) = context(deployment, &run).await?;
-            deployment.git().require_clean_source(&root, result)?;
-        }
+        // The durable intent pins R. A private checkout can still be at H
+        // (or be edited later) and is never the authority for the target.
         admission::idle(
             deployment,
             run.workspace_id.context("Missing Auto-merge Workspace")?,
@@ -503,11 +544,7 @@ pub(super) async fn recover_publication(
     )? {
         git::publication::ExactPublicationState::Applied => {}
         git::publication::ExactPublicationState::NotApplied => {
-            let request = run.payload.publication_request.clone();
-            let event = serde_json::json!({"event":"publication_not_applied","request":request,"base":base,"candidate":result});
-            run.payload.history.push(event);
             run.payload.publication_intent = false;
-            run.payload.publication_request = None;
             return Box::pin(super::conversation::stop(
                     deployment,
                     run,
@@ -533,15 +570,8 @@ async fn finish(deployment: &DeploymentImpl, mut run: IntegrationRun) -> anyhow:
     run = complete_cards(deployment, run).await?;
     run.status = "succeeded".into();
     run.save(pool).await?;
-    if let Some(id) = run.workspace_id
-        && let Some(workspace) = Workspace::find_by_id(pool, id).await?
-    {
-        use crate::routes::local_remote::issue_archive;
-        if workspace.is_execution_only() {
-            issue_archive::release_generated(deployment, id).await;
-        } else {
-            issue_archive::archive_generated(deployment, workspace).await;
-        }
+    if let Some(id) = run.workspace_id {
+        crate::routes::local_remote::issue_archive::release_generated(deployment, id).await;
     }
     Ok(())
 }

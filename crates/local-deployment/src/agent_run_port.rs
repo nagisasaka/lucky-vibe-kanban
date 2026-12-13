@@ -979,28 +979,21 @@ impl LocalAgentRunPort {
                     )
                 })?;
             let root = repository.worktree_dir(Path::new(&request.workspace.path));
+            let wiki_skill = if product.payload.wiki_enabled {
+                openwiki_maintenance = true;
+                Some(
+                    services::services::openwiki::OpenWikiAdapter::packaged_skill_path()
+                        .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?,
+                )
+            } else {
+                None
+            };
             memory_instructions.push(services::services::integration_admission::worker_context(
                 product,
                 &workspace.branch,
                 &root,
+                wiki_skill.as_deref(),
             ));
-            use utils::repository_memory::DocumentationMode;
-            let documentation = if product.payload.wiki_enabled {
-                openwiki_maintenance = true;
-                let skill = services::services::openwiki::OpenWikiAdapter::packaged_skill_path()
-                    .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
-                let instructions = include_str!("../../../assets/instructions/auto-merge/wiki.md")
-                    .replace("{openwiki_skill_path}", &skill.to_string_lossy());
-                format!(
-                    "{instructions}\n{}",
-                    services::services::openwiki::AUTHORING_GUIDELINES
-                )
-            } else if product.payload.documentation_mode == DocumentationMode::General {
-                include_str!("../../../assets/instructions/auto-merge/general.md").to_owned()
-            } else {
-                include_str!("../../../assets/instructions/auto-merge/disabled.md").to_owned()
-            };
-            memory_instructions.push(documentation);
         }
         let source_completion_allowed = !workspace.is_execution_only()
             && integration.is_none()

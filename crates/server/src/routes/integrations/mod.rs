@@ -1,4 +1,4 @@
-//! Conversation-owned Auto-merge admission, execution evidence and safe publication.
+//! Conversation-owned Auto-merge admission, execution and safe publication.
 mod admission;
 pub(crate) mod conversation;
 mod issue_archive;

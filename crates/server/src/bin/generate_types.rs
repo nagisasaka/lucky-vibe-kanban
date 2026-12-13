@@ -73,7 +73,6 @@ fn generate_types_content() -> String {
         db::models::integration::IntegrationArchivePublication::decl(),
         db::models::integration::IntegrationSource::decl(),
         db::models::integration::IntegrationValidationSuggestion::decl(),
-        db::models::integration::IntegrationEvidence::decl(),
         db::models::integration::IntegrationPublicationRequest::decl(),
         db::models::integration::IntegrationPayload::decl(),
         db::models::integration::IntegrationStop::decl(),
