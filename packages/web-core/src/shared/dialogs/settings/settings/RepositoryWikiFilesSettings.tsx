@@ -10,13 +10,11 @@ function FileEditor({
   file,
   disabled,
   onSave,
-  onClear,
   onDirty,
 }: {
   file: RepositoryWikiFile;
   disabled: boolean;
   onSave: (path: string, value: string) => Promise<void>;
-  onClear: () => Promise<void>;
   onDirty: (path: string, dirty: boolean) => void;
 }) {
   const { t } = useTranslation('settings');
@@ -35,11 +33,9 @@ function FileEditor({
         label={file.path}
         htmlFor={`wiki-file-${file.path}`}
         description={
-          file.override_saved
-            ? t('repositoryMemory.files.savedOverride')
-            : file.exists && file.path !== 'openwiki/INSTRUCTIONS.md'
-              ? t('repositoryMemory.files.existing')
-              : t('repositoryMemory.files.defaultValue')
+          file.exists
+            ? t('repositoryMemory.files.existing')
+            : t('repositoryMemory.files.defaultValue')
         }
       >
         <textarea
@@ -48,33 +44,10 @@ function FileEditor({
           value={value}
           readOnly={!editing || disabled}
           onChange={(event) => setValue(event.target.value)}
-          rows={file.path.endsWith('.md') ? 12 : 5}
+          rows={5}
           className="w-full rounded border border-border bg-primary p-base font-ibm-plex-mono text-sm text-normal focus:outline-none focus:ring-1 focus:ring-brand"
         />
       </SettingsField>
-      {file.path === 'openwiki/INSTRUCTIONS.md' && file.exists && (
-        <div className="space-y-base">
-          <p className="text-sm text-normal">
-            {t('repositoryMemory.files.importHint')}
-          </p>
-          <PrimaryButton
-            value={t('repositoryMemory.files.import')}
-            variant="tertiary"
-            disabled={disabled || dirty || file.repository_content == null}
-            onClick={() => {
-              if (file.repository_content != null) {
-                setEditing(true);
-                setValue(file.repository_content);
-              }
-            }}
-          />
-          {file.repository_content == null && (
-            <p role="alert" className="text-sm text-error">
-              {t('repositoryMemory.files.importUnavailable')}
-            </p>
-          )}
-        </div>
-      )}
       <div className="flex flex-wrap gap-base">
         <PrimaryButton
           value={t('repositoryMemory.files.edit')}
@@ -82,31 +55,18 @@ function FileEditor({
           disabled={disabled || editing}
           onClick={() => setEditing(true)}
         />
-        {file.path === 'openwiki/INSTRUCTIONS.md' ? (
-          <PrimaryButton
-            value={t('repositoryMemory.files.clearOverride')}
-            variant="tertiary"
-            disabled={disabled || !file.override_saved}
-            onClick={() => void onClear()}
-          />
-        ) : (
-          <PrimaryButton
-            value={t('repositoryMemory.files.reset')}
-            variant="tertiary"
-            disabled={disabled}
-            onClick={() => {
-              setEditing(true);
-              setValue(file.default_content);
-            }}
-          />
-        )}
+        <PrimaryButton
+          value={t('repositoryMemory.files.reset')}
+          variant="tertiary"
+          disabled={disabled}
+          onClick={() => {
+            setEditing(true);
+            setValue(file.default_content);
+          }}
+        />
         <PrimaryButton
           value={t('repositoryMemory.save')}
-          disabled={
-            disabled ||
-            (!dirty &&
-              (file.exists || file.path === 'openwiki/INSTRUCTIONS.md'))
-          }
+          disabled={disabled || (!dirty && file.exists)}
           onClick={() => void onSave(file.path, value)}
         />
       </div>
@@ -120,7 +80,6 @@ export function RepositoryWikiFilesSettings({
   disabled,
   active,
   wikiExists,
-  enabled,
   branch,
   projectId,
   onDirtyChange,
@@ -131,7 +90,6 @@ export function RepositoryWikiFilesSettings({
   disabled: boolean;
   active: boolean;
   wikiExists: boolean;
-  enabled: boolean;
   branch: string | null | undefined;
   projectId?: string;
   onDirtyChange: (dirty: boolean) => void;
@@ -169,12 +127,11 @@ export function RepositoryWikiFilesSettings({
   const data = query.data;
   const blocked = disabled || busy || !data || query.isError;
   const perform = async (
-    action: 'save' | 'clear' | 'delete' | 'rebuild',
+    action: 'save' | 'delete' | 'rebuild',
     path?: string,
     content?: string
   ) => {
-    if (blocked || !data || (action !== 'save' && action !== 'clear' && dirty))
-      return;
+    if (blocked || !data || (action !== 'save' && dirty)) return;
     if (action === 'delete' && confirmation !== `${repo.name}/openwiki`) return;
     setBusy(true);
     setError(null);
@@ -186,15 +143,6 @@ export function RepositoryWikiFilesSettings({
           source: data.source,
           path,
           content,
-        });
-        queryClient.setQueryData(key, saved);
-      } else if (action === 'clear') {
-        const saved = await client.saveRepositoryWikiFile(repo.id, {
-          branch: data.branch,
-          source: data.source,
-          path: 'openwiki/INSTRUCTIONS.md',
-          content: '',
-          clear_override: true,
         });
         queryClient.setQueryData(key, saved);
       } else if (action === 'delete') {
@@ -229,12 +177,9 @@ export function RepositoryWikiFilesSettings({
         <FileEditor
           key={`${repo.id}/${file.path}`}
           file={file}
-          disabled={
-            blocked || (active && file.path !== 'openwiki/INSTRUCTIONS.md')
-          }
+          disabled={blocked || active}
           onDirty={recordDirty}
           onSave={(path, value) => perform('save', path, value)}
-          onClear={() => perform('clear')}
         />
       ))}
       <p className="text-sm text-low">
@@ -257,7 +202,7 @@ export function RepositoryWikiFilesSettings({
             </p>
             <PrimaryButton
               value={t('repositoryMemory.files.rebuild')}
-              disabled={blocked || active || dirty || !enabled}
+              disabled={blocked || active || dirty}
               onClick={() => void perform('rebuild')}
             />
           </div>

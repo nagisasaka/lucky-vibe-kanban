@@ -6,7 +6,7 @@ use db::models::agent_runtime::{
     AgentProcessRegistryRecord, AgentRunAttemptRecord, AgentRunRecord, NativeAuditStreamRecord,
 };
 use executors::runtime::{AgentRunStatus, NativeAuditReader};
-use services::services::openwiki::completion::{WikiCompletionProof, CompletionPolicy};
+use services::services::openwiki::completion::{CompletionPolicy, WikiCompletionProof};
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
@@ -83,34 +83,7 @@ pub(crate) async fn ensure_processes_exited(
     Ok(exited)
 }
 
-/// Reuse the cleanup snapshot, but require confirmed exit and audited operations
-/// for every attempt; an unspawned failed host is cleanup evidence only.
-pub(crate) async fn writer_completion_proof(
-    pool: &SqlitePool,
-    run: &AgentRunRecord,
-    attempts: &[(AgentRunAttemptRecord, AgentProcessRegistryRecord)],
-    workspace_id: Uuid,
-    workspace_path: &Path,
-    root: &Path,
-    policy: CompletionPolicy,
-) -> anyhow::Result<WikiCompletionProof> {
-    let mut proof = WikiCompletionProof::new(policy);
-    replay_writer_run(
-        pool,
-        run,
-        attempts,
-        workspace_id,
-        workspace_path,
-        root,
-        &mut proof,
-        false,
-    )
-    .await?;
-    proof.validate()?;
-    Ok(proof)
-}
-
-/// A frozen-instruction Sync can resume the same audited OpenWiki operation
+/// A maintenance writer can resume the same audited OpenWiki operation
 /// across attempts. Ownership, non-overlap and explicit resumption of the same
 /// Wiki run remain mandatory; an unfinished final operation still fails.
 pub(crate) async fn resumable_writer_completion_proof(
@@ -138,7 +111,6 @@ pub(crate) async fn resumable_writer_completion_proof(
         workspace_path,
         root,
         &mut proof,
-        true,
     )
     .await?;
     proof.validate()?;
@@ -202,7 +174,6 @@ pub(crate) async fn conversation_completion_proof(
             Path::new(&latest.workspace_path),
             root,
             &mut proof,
-            true,
         )
         .await?;
         previous_exit = attempts
@@ -213,7 +184,6 @@ pub(crate) async fn conversation_completion_proof(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn replay_writer_run(
     pool: &SqlitePool,
     run: &AgentRunRecord,
@@ -222,18 +192,12 @@ async fn replay_writer_run(
     workspace_path: &Path,
     root: &Path,
     proof: &mut WikiCompletionProof,
-    continuation: bool,
 ) -> anyhow::Result<()> {
     ensure!(
-        run.workspace_id == workspace_id
-            && (continuation || run.status == AgentRunStatus::Succeeded),
-        "OpenWiki AgentRun is not a successful delegated workspace run"
+        run.workspace_id == workspace_id,
+        "OpenWiki AgentRun outside the assigned workspace"
     );
     ensure!(!attempts.is_empty(), "OpenWiki has no RunAttempts");
-    ensure!(
-        continuation || attempts.last().unwrap().0.status == AgentRunStatus::Succeeded,
-        "Latest OpenWiki attempt did not succeed"
-    );
 
     let mut previous_exit = None;
     for (index, (attempt, process)) in attempts.iter().enumerate() {
@@ -262,13 +226,10 @@ async fn replay_writer_run(
             "OpenWiki attempt {} process exit is unconfirmed",
             attempt.id
         );
-        if continuation {
-            ensure!(
-                process.process_started_at.is_some(),
-                "OpenWiki writer start missing"
-            );
-        }
-        if let (Some(previous), Some(started)) = (previous_exit, process.process_started_at) {
+        let started = process
+            .process_started_at
+            .context("OpenWiki writer start missing")?;
+        if let Some(previous) = previous_exit {
             ensure!(previous <= started, "OpenWiki attempts overlapped");
         }
         previous_exit = process.observed_exited_at;
@@ -303,12 +264,9 @@ async fn replay_writer_run(
                     == workspace_path.canonicalize()?,
             "OpenWiki Native Audit identity does not match the delegated attempt"
         );
-        let root_observed = if continuation {
-            proof.replay_continuation(&audit, root)
-        } else {
-            proof.replay_attempt(&audit, root)
-        }
-        .with_context(|| format!("OpenWiki attempt {} operation proof failed", attempt.id))?;
+        let root_observed = proof
+            .replay_continuation(&audit, root)
+            .with_context(|| format!("OpenWiki attempt {} operation proof failed", attempt.id))?;
         ensure!(
             attempt.status != AgentRunStatus::Succeeded || root_observed,
             "Successful OpenWiki attempt has no audited root thread"
@@ -498,7 +456,7 @@ mod tests {
                 .await?
                 .unwrap();
             let attempts = ensure_processes_exited(&self.pool, &run).await?;
-            writer_completion_proof(
+            resumable_writer_completion_proof(
                 &self.pool,
                 &run,
                 &attempts,
@@ -815,7 +773,7 @@ mod tests {
                         .await
                         .unwrap()
                         .unwrap();
-                    // Safe to restore instructions, insufficient to publish Wiki.
+                    // Safe to clean up, insufficient to publish Wiki.
                     ensure_processes_exited(&f.pool, &run).await.unwrap();
                 }
                 "not_started" => {

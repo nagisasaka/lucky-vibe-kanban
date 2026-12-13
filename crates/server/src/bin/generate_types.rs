@@ -39,6 +39,7 @@ fn generate_types_content() -> String {
         db::models::design_note::DesignNoteResult::decl(),
         db::models::design_note::DesignNoteDetail::decl(),
         db::models::repo::Repo::decl(),
+        utils::repository_memory::DocumentationMode::decl(),
         utils::repository_memory::RepositoryMemoryState::decl(),
         utils::repository_memory::RepositoryWikiFileOperation::decl(),
         server::routes::openwiki::management::RepositoryWikiFile::decl(),

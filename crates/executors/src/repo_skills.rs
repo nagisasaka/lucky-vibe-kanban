@@ -39,11 +39,47 @@ pub fn retarget_selected_skills(
     }
 }
 
-pub fn codex_roots(repos: &[PathBuf]) -> Vec<PathBuf> {
+/// Use the canonical skill in the image-owned source checkout or local build tree.
+/// Never use the external-client plugin, which also registers a remote MCP.
+pub(crate) fn lvk_skill_source() -> Option<PathBuf> {
+    let source = std::env::var_os("LVK_SOURCE_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .canonicalize()
+        .ok()?;
+    source
+        .join("skills/lvk-orchestration/SKILL.md")
+        .is_file()
+        .then_some(source)
+}
+
+pub(crate) fn claude_plugin_root() -> Option<PathBuf> {
+    lvk_skill_source().filter(|source| {
+        [
+            ".mcp.json",
+            ".claude-plugin/plugin.json",
+            "hooks",
+            "agents",
+            "commands",
+            "settings.json",
+            "output-styles",
+            ".lsp.json",
+        ]
+        .iter()
+        .all(|name| matches!(source.join(name).try_exists(), Ok(false)))
+    })
+}
+
+pub(crate) fn codex_roots(repos: &[PathBuf], include_lvk: bool) -> Vec<PathBuf> {
     repos
         .iter()
         .map(|r| r.join(".agents/skills"))
         .filter(|p| p.is_dir())
+        .chain(if include_lvk {
+            lvk_skill_source().map(|source| source.join("skills"))
+        } else {
+            None
+        })
         .collect()
 }
 
@@ -215,8 +251,20 @@ mod tests {
         let repos = workspace_repos(tmp.path(), &names);
         assert_eq!(repos, vec![tmp.path().join("a"), tmp.path().join("b")]);
         std::fs::create_dir_all(repos[0].join(".agents/skills")).unwrap();
-        assert_eq!(codex_roots(&repos), vec![repos[0].join(".agents/skills")]);
-        assert!(codex_roots(&workspace_repos(tmp.path(), &["other".into()])).is_empty());
+        assert_eq!(
+            codex_roots(&repos, false),
+            vec![repos[0].join(".agents/skills")]
+        );
+        assert!(codex_roots(&workspace_repos(tmp.path(), &["other".into()]), false).is_empty());
+    }
+
+    #[test]
+    fn common_skill_is_loaded_from_the_same_source_without_an_external_mcp() {
+        let source =
+            claude_plugin_root().expect("LVK distribution must expose a skills-only plugin root");
+        assert!(!source.join(".mcp.json").exists());
+        assert_eq!(codex_roots(&[], true), vec![source.join("skills")]);
+        assert!(codex_roots(&[], false).is_empty());
     }
 
     #[test]

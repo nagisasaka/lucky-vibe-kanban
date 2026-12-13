@@ -82,18 +82,6 @@ impl WikiCompletionProof {
         }
     }
 
-    /// Legacy standalone runs require every attempt to close its operations.
-    pub fn replay_attempt(
-        &mut self,
-        audit: &NativeAuditReader,
-        root: &Path,
-    ) -> anyhow::Result<bool> {
-        self.ensure_closed()?;
-        let observed = self.replay_continuation(audit, root)?;
-        self.ensure_closed()?;
-        Ok(observed)
-    }
-
     /// The caller must verify durable ownership, ordering and writer exit for
     /// every attempt in the same operation. Only a fully audited begin may
     /// survive a boundary; unresolved calls cannot be guessed or discarded.
@@ -150,7 +138,7 @@ impl WikiCompletionProof {
         Ok(thread.is_some())
     }
 
-    pub fn ensure_closed(&self) -> anyhow::Result<()> {
+    fn ensure_closed(&self) -> anyhow::Result<()> {
         ensure!(
             self.pending.is_empty(),
             "OpenWiki has unresolved OpenWiki MCP calls: {:?}",
@@ -535,18 +523,6 @@ mod tests {
         assert!(proof.validate().is_err());
         feed(&mut proof, tmp.path(), finish(id)).unwrap();
         proof.validate().unwrap();
-        let skill = tmp
-            .path()
-            .join("installed package/integrations/openwiki/SKILL.md");
-        let prompt =
-            super::super::OpenWikiAdapter::sync_prompt(tmp.path(), &skill, "ja", "frozen scope");
-        assert!(prompt.contains(&format!(
-            "Read the packaged OpenWiki Skill at {}",
-            skill.display()
-        )));
-        assert!(prompt.contains("force=true"));
-        assert!(prompt.contains("empty plan"));
-        assert!(!prompt.contains("A begin status=noop is successful"));
     }
 
     #[test]
@@ -715,13 +691,14 @@ mod tests {
             .collect();
         let (_second, second) = audited(tmp.path(), sequence, 2);
         let mut proof = WikiCompletionProof::new(CompletionPolicy::Initialize);
-        proof.replay_attempt(&first, tmp.path()).unwrap();
-        proof.replay_attempt(&second, tmp.path()).unwrap();
+        proof.replay_continuation(&first, tmp.path()).unwrap();
+        proof.replay_continuation(&second, tmp.path()).unwrap();
         proof.validate().unwrap();
         let (_bad, bad) = audited(tmp.path(), begin(tmp.path(), "init", Uuid::new_v4()), 1);
         let mut proof = WikiCompletionProof::new(CompletionPolicy::Initialize);
-        assert!(proof.replay_attempt(&bad, tmp.path()).is_err());
-        assert!(proof.replay_attempt(&second, tmp.path()).is_err());
+        proof.replay_continuation(&bad, tmp.path()).unwrap();
+        assert!(proof.validate().is_err());
+        assert!(proof.replay_continuation(&second, tmp.path()).is_err());
     }
 
     #[test]
@@ -944,7 +921,7 @@ mod tests {
         }
         let mut proof = WikiCompletionProof::new(CompletionPolicy::Sync);
         let (_tmp, audit) = audited(tmp.path(), vec![], 1);
-        proof.replay_attempt(&audit, tmp.path()).unwrap();
+        proof.replay_continuation(&audit, tmp.path()).unwrap();
         assert!(proof.validate().is_err()); // prose/custom stdio bridge is not MCP evidence
     }
     fn read(root: &Path, tool: &str, failed: bool) -> Vec<Value> {
@@ -1048,7 +1025,7 @@ mod tests {
             let (_dir, audit) = audited(tmp.path(), input, 1);
             let mut proof = WikiCompletionProof::new(CompletionPolicy::ForcedUpdate);
             assert!(
-                proof.replay_attempt(&audit, tmp.path()).is_err(),
+                proof.replay_continuation(&audit, tmp.path()).is_err(),
                 "{mutation}"
             );
         }

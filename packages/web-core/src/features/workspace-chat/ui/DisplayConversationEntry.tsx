@@ -95,7 +95,6 @@ type Props = {
   pendingDelivery?: PatchTypeWithKey['pendingDelivery'];
   providerText?: PatchTypeWithKey['providerText'];
   instructionDelivery?: PatchTypeWithKey['instructionDelivery'];
-  instructionRecordMissing?: boolean;
   toolOutput?: PatchTypeWithKey['toolOutput'];
   workspaceWithSession: WorkspaceWithSession;
   repos: RepoWithTargetBranch[];
@@ -641,23 +640,18 @@ function DisplayConversationEntry(props: Props) {
         return <IntegrationInitialMessage run={integration.data} />;
       }
       return (
-        <>
-          <UserMessageEntry
-            pendingDelivery={props.pendingDelivery}
-            canonicalEntryKey={props.canonicalEntryKey ?? expansionKey}
-            content={entry.content}
-            expansionKey={expansionKey}
-            workspaceId={workspaceWithSession?.id}
-            sessionId={sessionId}
-            executionProcessId={executionProcessId}
-            executorCanFork={
-              executorCanFork && workspaceWithSession?.usage === 'interactive'
-            }
-          />
-          {props.instructionRecordMissing && (
-            <LvkInstructionsEntry runId={props.agentRunId} />
-          )}
-        </>
+        <UserMessageEntry
+          pendingDelivery={props.pendingDelivery}
+          canonicalEntryKey={props.canonicalEntryKey ?? expansionKey}
+          content={entry.content}
+          expansionKey={expansionKey}
+          workspaceId={workspaceWithSession?.id}
+          sessionId={sessionId}
+          executionProcessId={executionProcessId}
+          executorCanFork={
+            executorCanFork && workspaceWithSession?.usage === 'interactive'
+          }
+        />
       );
 
     case 'assistant_message':
@@ -671,12 +665,7 @@ function DisplayConversationEntry(props: Props) {
 
     case 'system_message':
       if (props.instructionDelivery) {
-        return (
-          <LvkInstructionsEntry
-            delivery={props.instructionDelivery}
-            runId={props.agentRunId}
-          />
-        );
+        return <LvkInstructionsEntry delivery={props.instructionDelivery} />;
       }
       return (
         <SystemMessageEntry

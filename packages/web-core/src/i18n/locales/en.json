@@ -1642,16 +1642,7 @@
         }
       },
       "lvkInstructions": {
-        "title": "System additional instruction details",
-        "attempted": "Attempted · receipt unconfirmed",
-        "accepted": "CLI acknowledged",
-        "unconfirmed": "Receipt unknown",
-        "scope": "Only LVK additions are recorded. CLI acknowledgment does not prove model visibility or compliance. CLI-loaded and private internal instructions are outside this record. A reference does not prove its contents were read.",
-        "route": "Route · role · reason",
-        "runNativeSession": "Run / native Session",
-        "timing": "Attempted → last observed",
-        "missing": "No delivery record",
-        "missingExplanation": "This run has no instruction delivery record."
+        "title": "LVK system instructions"
       },
       "projectTransfer": {
         "settingsHint": "Select a project above to export it. Import adds a new Project regardless of the selection.",
@@ -2702,9 +2693,23 @@
         "forbidden": "Authentication management access is required to change or check GitHub credentials."
       },
       "repositoryMemory": {
-        "title": "OpenWiki",
-        "description": "Auto-merge updates openwiki/ in its integration candidate. Standalone updates and initial generation require an explicit request and use a dedicated workspace; publication and pending changes never start one automatically. Initialization and rebuild run as Codex Goals. Successful coding Runs automatically commit source changes and publish Change Manifests, even with OpenWiki disabled.",
-        "enabled": "Enable OpenWiki",
+        "title": "Documentation",
+        "description": "Choose how LVK maintains documentation during Auto-merge. The setting does not restrict manual edits or affect automatic source commits and Change Manifests.",
+        "mode": "Automated documentation maintenance",
+        "modes": {
+          "disabled": {
+            "label": "Disabled",
+            "description": "LVK does not perform a separate documentation update."
+          },
+          "openwiki": {
+            "label": "OpenWiki",
+            "description": "LVK updates OpenWiki in the integration candidate. You can also request a standalone update. Initialization and rebuild run as Codex Goals."
+          },
+          "general": {
+            "label": "General documentation",
+            "description": "LVK reviews existing documentation and updates it as needed, following this repository’s conventions."
+          }
+        },
         "targetBranch": "Integrated local branch",
         "outputLanguage": "Output language (BCP 47)",
         "scope": "Reconciliation scope",
@@ -2726,7 +2731,7 @@
         "unverifiedBefore": "Only changes after {{commit}} have been reconciled. Earlier Wiki content has not been verified. Choose Compare with current branch to review it.",
         "workspace": "Maintenance workspace: {{id}}",
         "operationUnconfirmed": "The operation result could not be confirmed. Saved source changes are retained. Check the current status and workspace record before making another change.",
-        "loadFailed": "Unable to load repository memory settings.",
+        "loadFailed": "Unable to load documentation settings.",
         "maintenanceError": "Wiki maintenance needs attention. Source changes are retained. Inspect the maintenance workspace record.",
         "checkpoint": "A source checkpoint needs attention. Source files are retained. Inspect the workspace record and resolve draft or unexpected Wiki changes before merging or pushing.",
         "checkpointIdentified": "Source checkpoint for workspace {{workspace}} / run {{run}} needs attention. Source files are retained. Inspect that workspace record before merging or pushing.",
@@ -2746,17 +2751,11 @@
           "edit": "Edit",
           "reset": "Restore LVK default in editor",
           "target": "Repository: {{repository}} · Branch: {{branch}}",
-          "saveHint": "Wiki instructions are saved in settings and apply on the next update. Exclusion rules are saved to the repository.",
-          "importHint": "This repository’s openwiki/INSTRUCTIONS.md is not used.",
-          "import": "Import contents",
-          "importUnavailable": "The file could not be read and cannot be imported.",
-          "savedOverride": "Saved in repository settings",
-          "clearOverride": "Use repository or default instructions",
-          "pendingInstructions": "Saved instructions have not yet been applied to the published Wiki.",
+          "saveHint": "Exclusion rules are saved to the repository. To customize the authoring guidelines, edit openwiki/INSTRUCTIONS.md in Git.",
           "ignoreHint": "Specify paths to exclude from discovery.",
           "danger": "Danger Zone",
           "rebuild": "Rebuild using existing Wiki",
-          "rebuildHint": "Uses saved instructions, exclusions and a fixed previous Wiki as reference. Reconsiders structure against current source and documents. The current Wiki stays published until the new version is published. Save edits before starting.",
+          "rebuildHint": "Reconsiders the Wiki structure using the current code and documentation, the previous Wiki and the exclusion rules. The current Wiki stays published until the new version is published. Save edits before starting.",
           "delete": "Delete generated Wiki",
           "deleteHint": "Delete content, indexes and generated metadata under openwiki/ on {{repository}} / {{branch}}. Instructions (INSTRUCTIONS.md), ignore rules (.openwikiignore) and Git history remain. This does not delete the repository or erase history, and does not start regeneration. Automatic Wiki generation stays off until you explicitly initialize again.",
           "confirm": "Type {{target}} exactly to delete"

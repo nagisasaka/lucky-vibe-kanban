@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 async function fixture(page: Page) {
   const state = {
-    enabled: true,
+    documentation_mode: "openwiki",
     status: "available",
     wiki_exists: true,
     target_branch: "main",
@@ -17,14 +17,6 @@ async function fixture(page: Page) {
     branch: "main",
     source: "a".repeat(40),
     files: [
-      {
-        path: "openwiki/INSTRUCTIONS.md",
-        content: "Repository-specific instructions",
-        repository_content: "Legacy repository instructions",
-        override_saved: true,
-        default_content: "LVK default instructions",
-        exists: true,
-      },
       {
         path: ".openwikiignore",
         content: "# existing exclusions",
@@ -84,10 +76,12 @@ async function fixture(page: Page) {
     if (path.endsWith("/files")) {
       const file = files.files.find((file) => file.path === body.path)!;
       file.content = body.content;
-      if (file.path === "openwiki/INSTRUCTIONS.md") file.override_saved = true;
       file.exists = true;
-      if (file.path !== "openwiki/INSTRUCTIONS.md")
-        files.source = "b".repeat(40);
+      files.source = "b".repeat(40);
+    } else if (path.endsWith("/memory")) {
+      state.documentation_mode = body.documentation_mode;
+      state.status =
+        body.documentation_mode === "openwiki" ? "available" : "disabled";
     } else if (path.endsWith("/delete")) {
       state.wiki_exists = false;
       state.status = "uninitialized";
@@ -105,9 +99,9 @@ async function fixture(page: Page) {
       window as unknown as { __setUiLanguage: (s: string) => Promise<void> }
     ).__setUiLanguage("en"),
   );
-  await expect(
-    page.getByLabel("openwiki/INSTRUCTIONS.md", { exact: true }),
-  ).toHaveValue("Repository-specific instructions");
+  await expect(page.getByLabel(".openwikiignore", { exact: true })).toHaveValue(
+    "# existing exclusions",
+  );
   return {
     mutations,
     fail: () => {
@@ -119,30 +113,53 @@ async function fixture(page: Page) {
   };
 }
 
-test("imports instructions and saves exclusion rules without starting generation", async ({
+test("saves all three documentation modes without launching maintenance", async ({
   page,
 }) => {
   const { mutations } = await fixture(page);
-  const instructions = page.getByLabel("openwiki/INSTRUCTIONS.md", {
-    exact: true,
-  });
-  await expect(instructions).toHaveJSProperty("readOnly", true);
-  await page
-    .getByRole("button", { name: "Import contents", exact: true })
-    .click();
-  await expect(instructions).toHaveValue("Legacy repository instructions");
+  const mode = page.locator("#documentation-mode-wiki-fixture");
+  for (const [label, value] of [
+    ["General documentation", "general"],
+    ["Disabled", "disabled"],
+    ["OpenWiki", "openwiki"],
+  ]) {
+    await mode.click();
+    await page.getByRole("menuitem", { name: label, exact: true }).click();
+    await expect(mode).toContainText(label);
+    await page
+      .getByRole("button", { name: "Save settings", exact: true })
+      .first()
+      .click();
+    await expect
+      .poll(() => mutations.at(-1)?.body.documentation_mode)
+      .toBe(value);
+    await expect(mode).toBeEnabled();
+    await expect(
+      page.getByRole("button", { name: "Sync Wiki", exact: true }),
+    ).toHaveCount(value === "openwiki" ? 1 : 0);
+  }
+  expect(mutations.map(({ body }) => body)).toEqual([
+    { documentation_mode: "general" },
+    { documentation_mode: "disabled" },
+    {
+      documentation_mode: "openwiki",
+      target_branch: "main",
+      output_language: "en",
+    },
+  ]);
+});
+
+test("saves only exclusion rules and leaves Git instructions unmanaged", async ({
+  page,
+}) => {
+  const { mutations } = await fixture(page);
+  await expect(
+    page.getByLabel("openwiki/INSTRUCTIONS.md", { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Import contents" }),
+  ).toHaveCount(0);
   expect(mutations).toEqual([]);
-  await instructions.fill("New saved instructions");
-  await page
-    .getByRole("button", { name: "Save settings", exact: true })
-    .nth(1)
-    .click();
-  await expect.poll(() => mutations.length).toBe(1);
-  expect(mutations[0].body).toMatchObject({
-    path: "openwiki/INSTRUCTIONS.md",
-    content: "New saved instructions",
-    source: "a".repeat(40),
-  });
   await page
     .getByRole("button", { name: "Restore LVK default in editor", exact: true })
     .click();
@@ -151,10 +168,10 @@ test("imports instructions and saves exclusion rules without starting generation
   await ignore.fill("# comment\nprivate/");
   await page
     .getByRole("button", { name: "Save settings", exact: true })
-    .nth(2)
+    .nth(1)
     .click();
-  await expect.poll(() => mutations.length).toBe(2);
-  expect(mutations[1].body).toMatchObject({
+  await expect.poll(() => mutations.length).toBe(1);
+  expect(mutations[0].body).toMatchObject({
     path: ".openwikiignore",
     content: "# comment\nprivate/",
     source: "a".repeat(40),
@@ -205,16 +222,16 @@ test("rebuild uses saved source and remains a running operation until publicatio
   const api = await fixture(page);
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   await page
-    .getByLabel("openwiki/INSTRUCTIONS.md", { exact: true })
-    .fill("unsaved instructions");
+    .getByLabel(".openwikiignore", { exact: true })
+    .fill("unsaved exclusions");
   const button = page.getByRole("button", {
     name: "Rebuild using existing Wiki",
     exact: true,
   });
   await expect(button).toBeDisabled();
   await page
-    .getByLabel("openwiki/INSTRUCTIONS.md", { exact: true })
-    .fill("Repository-specific instructions");
+    .getByLabel(".openwikiignore", { exact: true })
+    .fill("# existing exclusions");
   api.fail();
   await button.click();
   await expect(page.getByRole("alert")).toContainText(

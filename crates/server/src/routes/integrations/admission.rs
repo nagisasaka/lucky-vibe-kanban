@@ -47,6 +47,34 @@ pub(crate) enum AdmissionFailure {
     Uncertain,
 }
 
+pub(super) async fn freeze_documentation(
+    pool: &SqlitePool,
+    repo: &Repo,
+    payload: &mut IntegrationPayload,
+) -> anyhow::Result<()> {
+    payload.wiki_enabled =
+        match RepositoryMemoryStore::read_only_configured_for_repository(pool, &repo.name, repo.id)
+            .await?
+        {
+            Some(store) => {
+                let state = store.state().await?;
+                ensure!(
+                    state.file_operation.is_none()
+                        && state.active_source_commit.is_none()
+                        && state.active_run_id.is_none(),
+                    "Repository Wiki maintenance is active"
+                );
+                payload.documentation_mode = state.documentation_mode;
+                state.openwiki_enabled() && !state.generation_suppressed
+            }
+            None => {
+                payload.documentation_mode = Default::default();
+                false
+            }
+        };
+    Ok(())
+}
+
 pub(super) async fn idle(deployment: &DeploymentImpl, workspace: Uuid) -> anyhow::Result<()> {
     let pool = &deployment.db().pool;
     let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE workspace_id=? AND status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed')) OR EXISTS(SELECT 1 FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=? AND p.status='running') OR EXISTS(SELECT 1 FROM agent_process_registry p JOIN agent_run_attempts a ON a.id=p.run_attempt_id JOIN agent_runs r ON r.id=a.agent_run_id WHERE r.workspace_id=? AND (p.registry_status IN ('spawned','running','unreachable') OR (p.registry_status='reserved' AND (p.host_endpoint IS NOT NULL OR p.host_token IS NOT NULL OR p.host_pid IS NOT NULL OR p.pid IS NOT NULL))))")
@@ -350,25 +378,7 @@ pub(super) async fn submit_with_expected_target(
         .await
         .unwrap_or_default();
     payload.instructions = request.instructions.clone().unwrap_or_default();
-    payload.wiki_enabled = match RepositoryMemoryStore::read_only_configured_for_repository(
-        &deployment.db().pool,
-        &repo.name,
-        repo.id,
-    )
-    .await?
-    {
-        Some(store) => {
-            let state = store.state().await?;
-            ensure!(
-                state.file_operation.is_none()
-                    && state.active_source_commit.is_none()
-                    && state.active_run_id.is_none(),
-                "Repository Wiki maintenance is active"
-            );
-            state.enabled && !state.generation_suppressed
-        }
-        None => false,
-    };
+    freeze_documentation(&deployment.db().pool, &repo, &mut payload).await?;
     let run = IntegrationRun {
         id,
         request_key: key,

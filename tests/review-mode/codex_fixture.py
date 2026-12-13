@@ -57,7 +57,7 @@ for line in sys.stdin:
     if not method or 'id' not in value:
         continue
     params = value.get('params', {})
-    review_requested = 'LVK REVIEW mode applies to this Run only:' in params.get('developerInstructions', '')
+    review_requested = 'Review and investigate the requested scope, report your findings, and stop.' in params.get('developerInstructions', '')
     input_text = next((item['text'] for item in params.get('input', []) if item['type'] == 'text'), '')
     # Never record inherited credentials, full prompts or developer context.
     trace.write(json.dumps({'method': method, 'review': review_requested,
@@ -69,6 +69,8 @@ for line in sys.stdin:
         result = {'config': {}, 'origins': {}, 'layers': []}
     elif method == 'account/read':
         result = {'account': None, 'requiresOpenaiAuth': False}
+    elif method == 'skills/extraRoots/set':
+        result = {}
     elif method in ('model/list', 'skills/list'):
         result = {'data': [], 'nextCursor': None}
     elif method == 'account/rateLimits/read':

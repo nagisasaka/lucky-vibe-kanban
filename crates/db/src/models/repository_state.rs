@@ -37,12 +37,7 @@ fn invalid(error: impl std::fmt::Display) -> io::Error {
 fn state_json(state: &RepositoryMemoryState) -> io::Result<String> {
     let mut payload = serde_json::to_value(state).map_err(invalid)?;
     if let Some(fields) = payload.as_object_mut() {
-        for field in [
-            "status",
-            "wiki_exists",
-            "wiki_instructions_pending",
-            "coding_errors",
-        ] {
+        for field in ["status", "wiki_exists", "coding_errors"] {
             fields.remove(field);
         }
     }
@@ -217,7 +212,7 @@ impl RepositoryMemoryStore {
     pub async fn initialize_defaults(&self, target: Option<String>) -> io::Result<()> {
         let _lock = self.try_lock()?;
         let mut conn = self.connection().await?;
-        sqlx::query("INSERT INTO repository_wiki_state(repository_id,payload) VALUES(?,?) ON CONFLICT(repository_id) DO NOTHING").bind(self.repository_id).bind(state_json(&RepositoryMemoryState::enabled_defaults(target))?).execute(&mut *conn).await.map_err(invalid)?;
+        sqlx::query("INSERT INTO repository_wiki_state(repository_id,payload) VALUES(?,?) ON CONFLICT(repository_id) DO NOTHING").bind(self.repository_id).bind(state_json(&RepositoryMemoryState::defaults_for_branch(target))?).execute(&mut *conn).await.map_err(invalid)?;
         Ok(())
     }
 
@@ -324,6 +319,8 @@ impl RepositoryMemoryStore {
 
 #[cfg(test)]
 mod tests {
+    use utils::repository_memory::DocumentationMode;
+
     use super::*;
     #[test]
     fn reads_legacy_state_and_omits_retired_fields_on_save() {
@@ -335,19 +332,26 @@ mod tests {
         }))
         .unwrap();
         assert!(state.generation_suppressed);
-        assert_eq!(state.wiki_instructions.as_deref(), Some("keep"));
+        assert_eq!(state.documentation_mode, DocumentationMode::Disabled);
         assert!(matches!(
             state.active_sync_scope,
             utils::repository_memory::RepositoryWikiSyncScope::PendingChanges
         ));
         let stored: serde_json::Value = serde_json::from_str(&state_json(&state).unwrap()).unwrap();
-        for retired in ["status", "source_commit", "last_success", "wiki_exists"] {
+        for retired in [
+            "status",
+            "source_commit",
+            "last_success",
+            "wiki_exists",
+            "enabled",
+            "wiki_instructions",
+        ] {
             assert!(stored.get(retired).is_none());
         }
     }
 
     #[tokio::test]
-    async fn new_repository_memory_is_enabled_without_starting_maintenance_and_preserves_opt_out() {
+    async fn new_repository_defaults_to_disabled_and_reinitializing_preserves_explicit_settings() {
         let temp = tempfile::tempdir().unwrap();
         let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
         store
@@ -355,20 +359,23 @@ mod tests {
             .await
             .unwrap();
         let state = store.state().await.unwrap();
-        assert!(state.enabled);
+        assert_eq!(state.documentation_mode, DocumentationMode::Disabled);
         assert_eq!(state.target_branch.as_deref(), Some("main"));
         assert!(state.active_run_id.is_none());
-        let opted_out = RepositoryMemoryState {
+        let configured = RepositoryMemoryState {
+            documentation_mode: DocumentationMode::General,
+            generation_suppressed: true,
             target_branch: Some("custom".into()),
             ..Default::default()
         };
-        store.save_state(&opted_out).await.unwrap();
+        store.save_state(&configured).await.unwrap();
         store
             .initialize_defaults(Some("main".into()))
             .await
             .unwrap();
         let state = store.state().await.unwrap();
-        assert!(!state.enabled);
+        assert_eq!(state.documentation_mode, DocumentationMode::General);
+        assert!(state.generation_suppressed);
         assert_eq!(state.target_branch.as_deref(), Some("custom"));
     }
 }

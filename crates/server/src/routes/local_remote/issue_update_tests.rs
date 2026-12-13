@@ -386,8 +386,7 @@ async fn workspace_prefill_uses_one_selected_specification_at_admission() {
     crate::routes::issue_goal::prepare_workspace_prompt(&f.pool, &mut payload)
         .await
         .unwrap();
-    assert!(payload.prompt.starts_with("Explicit instructions\n\n"));
-    assert!(payload.prompt.contains("stdio MCP get_issue"));
+    assert_eq!(payload.prompt, "Explicit instructions");
     assert!(!payload.prompt.contains("new body"));
     assert!(!payload.prompt.contains("new criteria"));
     assert!(!payload.prompt.contains("archived evidence"));
@@ -397,11 +396,7 @@ async fn workspace_prefill_uses_one_selected_specification_at_admission() {
     crate::routes::issue_goal::prepare_workspace_prompt(&f.pool, &mut payload)
         .await
         .unwrap();
-    assert!(
-        payload
-            .prompt
-            .contains("current specification (body and acceptance criteria)")
-    );
+    assert!(payload.prompt.starts_with("Implement the agreed Issue"));
     assert!(!payload.prompt.contains("new body"));
     assert!(!payload.prompt.contains("Explicit instructions"));
 }

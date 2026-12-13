@@ -99,19 +99,24 @@ function projectRuns(
 
 describe('projectCanonicalAgentConversation', () => {
   it('keeps human input intact and folds delivery attempts and ACKs without inventing missing content', () => {
-    const delivery = (sequence: number, status: string) =>
+    const delivery = (
+      sequence: number,
+      status: string,
+      id = 'delivery-1',
+      content = 'RUN=current draft_path=current.json'
+    ) =>
       event('instructions', sequence, {
         type: 'provider_extension',
         data: {
           provider_namespace: 'lvk',
           provider_event: 'instruction_delivery',
           payload: {
-            id: 'delivery-1',
+            id,
             route: 'thread/inject_items',
             role: 'developer',
             reason: 'current_values',
             native_session_id: 'native-1',
-            content: 'RUN=current draft_path=current.json',
+            content,
             status,
           },
         },
@@ -136,17 +141,17 @@ describe('projectCanonicalAgentConversation', () => {
           delivery(2, 'attempted'),
           delivery(3, 'accepted'),
           delivery(4, 'attempted'),
+          delivery(5, 'accepted', 'delivery-2'),
+          delivery(6, 'accepted', 'delivery-3', 'Another saved body'),
         ],
       },
     ]);
     const rows = result.entries.filter((row) => row.instructionDelivery);
     expect(rows).toHaveLength(1);
-    expect(rows[0].instructionDelivery).toMatchObject({
-      status: 'accepted',
-      content: 'RUN=current draft_path=current.json',
-      attemptedAt: '2026-08-14T00:00:02Z',
-      updatedAt: '2026-08-14T00:00:03Z',
-    });
+    expect(rows[0].instructionDelivery).toEqual([
+      'RUN=current draft_path=current.json',
+      'Another saved body',
+    ]);
     expect(
       result.entries.find(
         (row) =>
@@ -163,16 +168,10 @@ describe('projectCanonicalAgentConversation', () => {
         events: [human, delivery(2, 'attempted')],
       },
     ]);
-    expect(
-      unknown.entries.find((row) => row.instructionDelivery)
-        ?.instructionDelivery?.status
-    ).toBe('unconfirmed');
+    expect(unknown.entries.some((row) => row.instructionDelivery)).toBe(false);
     const old = projectRuns([
       { runId: 'instructions', status: 'succeeded', events: [human] },
     ]);
-    expect(
-      old.entries.find((row) => row.instructionRecordMissing)?.content
-    ).toMatchObject({ content: 'あなたの原文\n```text\n引用\n```' });
     expect(old.entries.some((row) => row.instructionDelivery)).toBe(false);
   });
   it('stores a final snapshot without displaying an identical assistant answer twice', () => {

@@ -229,7 +229,7 @@ fn identity_fixture() {
             service
                 .commit_identity_instructions(&root)
                 .unwrap()
-                .contains("explicit Git")
+                .is_none()
         );
         let wt = temp.path().join("linked");
         git(&root, &["branch", "linked"]);

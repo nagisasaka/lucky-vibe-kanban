@@ -274,11 +274,6 @@ mod auth_tests {
                 ))?;
             ensure!(setup_app.oneshot(request).await?.status() == axum::http::StatusCode::OK);
             let token_path = instance.join("data/access-internal.token");
-            let guide = utils::agent_guides::parallel_guide()?;
-            ensure!(
-                guide.contains(token_path.to_str().unwrap())
-                    && guide.contains("X-LVK-Internal-Token")
-            );
             let token = std::fs::read_to_string(token_path)?;
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
             let address = listener.local_addr()?;

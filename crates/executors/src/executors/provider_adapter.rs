@@ -2621,28 +2621,6 @@ pub fn encode_stdio_rpc(request: &Value) -> Result<Vec<u8>, serde_json::Error> {
     Ok(bytes)
 }
 
-/// Provider-neutral repository guidance. Codex receives this through
-/// persistent developer instructions; other providers receive a self-contained
-/// prompt suffix. Do not change slash-command parsing or Codex Goal objectives.
-pub fn prompt_with_repository_memory(
-    provider: DirectProvider,
-    prompt: &str,
-    env: &crate::env::ExecutionEnv,
-) -> String {
-    let prompt = if env.get("LVK_SAVED_ISSUE_INPUT").is_some_and(|v| v == "1") {
-        saved_issue_description_for_prompt(prompt)
-    } else {
-        prompt.to_owned()
-    };
-    if provider != DirectProvider::Codex
-        && !prompt.trim_start().starts_with('/')
-        && let Some(instructions) = env.repository_memory_instructions()
-    {
-        return format!("{prompt}\n\n{instructions}");
-    }
-    prompt
-}
-
 // Saved descriptions stay untouched and visible in the ordinary editor. Only
 // byte-exact LVK-generated shared blocks are omitted at the send boundary.
 // Only the five lvk-marker revisions are targeted; older evk text is ordinary body.
@@ -2763,9 +2741,7 @@ pub fn validate_goal_prompt(
             }
             agent.prepare_execution_prompt(prompt)
         }
-        _ if config.execution_mode == Some(ExecutionMode::Goal) => {
-            goal::compose_prompt(prompt, None, config.goal_max_concurrent_agents)
-        }
+        _ if config.execution_mode == Some(ExecutionMode::Goal) => prompt.to_owned(),
         _ => return Ok(()),
     };
     goal::validate_objective(
@@ -2873,11 +2849,7 @@ mod tests {
             assert_eq!(strip(&text), text);
         }
         assert_eq!(strip(&wrap(&shared.replace('\n', "\r\n"))).trim(), "Task");
-        for provider in [DirectProvider::Codex, DirectProvider::ClaudeCode] {
-            let env =
-                crate::env::ExecutionEnv::new(crate::env::RepoContext::new("/tmp".into(), vec![]));
-            assert!(prompt_with_repository_memory(provider, &wrap(custom), &env).contains(custom));
-        }
+        assert!(saved_issue_description_for_prompt(&wrap(custom)).contains(custom));
     }
 
     #[test]
@@ -2931,36 +2903,6 @@ mod tests {
                 .durable_events
                 .is_empty()
         );
-    }
-
-    #[test]
-    fn shared_storage_guidance_reaches_non_codex_prompts_without_saved_card_context() {
-        let mut env = crate::env::ExecutionEnv::new(crate::env::RepoContext::default());
-        env.insert("LVK_PROJECT_SHARED", "1");
-        env.insert("LVK_SHARED_RESOURCE_ROOTS", r#"["/shared/project/cache"]"#);
-        for prompt in ["Initial task", "Continue the task"] {
-            let actual = prompt_with_repository_memory(DirectProvider::ClaudeCode, prompt, &env);
-            assert!(actual.starts_with(prompt));
-            assert!(actual.contains(".lvk/shared/cache/"));
-            assert!(actual.contains("survives Workspace deletion"));
-            assert!(actual.contains("persistent for user-retained data"));
-        }
-        assert_eq!(
-            prompt_with_repository_memory(DirectProvider::ClaudeCode, "/compact", &env),
-            "/compact"
-        );
-        assert_eq!(
-            prompt_with_repository_memory(DirectProvider::Codex, "task", &env),
-            "task"
-        );
-        env.insert(
-            "LVK_REPOSITORY_MEMORY_INSTRUCTIONS",
-            "CURRENT Manifest identity",
-        );
-        let actual = prompt_with_repository_memory(DirectProvider::ClaudeCode, "task", &env);
-        assert!(actual.contains("CURRENT Manifest identity"));
-        assert!(actual.contains(".lvk/shared/cache/"));
-        assert!(!actual.to_lowercase().contains("openwiki"));
     }
 
     #[test]
@@ -3300,7 +3242,7 @@ mod tests {
             let delivery = crate::instruction_delivery::InstructionDelivery::new(
                 "native.route",
                 "developer",
-                "current_values",
+                "resume",
                 Some("native-1"),
                 "RUN=2 draft_path=2.json".into(),
             );
@@ -3321,7 +3263,7 @@ mod tests {
     }
 
     #[test]
-    fn failed_compact_instruction_delivery_cannot_be_certified_by_success_subtype() {
+    fn failed_compact_is_not_masked_by_success_subtype() {
         let provider = DirectProvider::ClaudeCode;
         let raw = frame(
             provider,

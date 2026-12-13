@@ -11,8 +11,6 @@ pub struct RepositoryWikiFile {
     pub content: String,
     pub default_content: String,
     pub exists: bool,
-    pub override_saved: bool,
-    pub repository_content: Option<String>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -30,9 +28,6 @@ pub struct SaveRepositoryWikiFile {
     pub source: String,
     pub path: String,
     pub content: String,
-    #[serde(default)]
-    #[ts(optional)]
-    pub clear_override: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -110,66 +105,36 @@ pub async fn get_files(
     let source = deployment.git().get_branch_oid(&repo.path, &branch)?;
     let snapshot = deployment.git().snapshot(&repo.path, &source)?;
     let entries = snapshot.entries()?;
-    let mut values = Vec::new();
-    for (path, default) in [
-        (files::INSTRUCTIONS, files::DEFAULT_INSTRUCTIONS),
-        (files::IGNORE, files::DEFAULT_IGNORE),
-    ] {
-        let entry = entries.iter().find(|entry| entry.path == path);
-        // Instructions are imported explicitly from the selected branch. A broken
-        // legacy file must not prevent settings or generation status from loading.
-        let repository_content = if path == files::INSTRUCTIONS {
-            entry
-                .and_then(|entry| snapshot.read_blob(entry, 1024 * 1024).ok().flatten())
-                .and_then(|bytes| String::from_utf8(bytes).ok())
-        } else {
-            None
-        };
-        let actual = if path != files::INSTRUCTIONS
-            && deployment.git().get_head_info(&repo.path)?.oid == source
-        {
-            worktree_content(&repo.path, path).map_err(api_error)?
-        } else {
-            None
-        };
-        let exists = if path == files::INSTRUCTIONS {
-            entry.is_some()
-        } else {
-            actual.is_some() || entry.is_some()
-        };
-        let override_saved = path == files::INSTRUCTIONS && state.wiki_instructions.is_some();
-        let content = if path == files::INSTRUCTIONS {
-            state
-                .wiki_instructions
-                .clone()
-                .unwrap_or_else(|| default.into())
-        } else if let Some(actual) = actual {
-            actual
-        } else if let Some(entry) = entry {
-            String::from_utf8(
-                snapshot
-                    .read_blob(entry, 1024 * 1024)?
-                    .context("Configuration file too large")
-                    .map_err(api_error)?,
-            )
-            .map_err(api_error)?
-        } else {
-            default.into()
-        };
-        values.push(RepositoryWikiFile {
-            path: path.into(),
-            content,
-            default_content: default.into(),
-            repository_content,
-            exists,
-            override_saved,
-        });
-    }
+    let entry = entries.iter().find(|entry| entry.path == files::IGNORE);
+    let actual = if deployment.git().get_head_info(&repo.path)?.oid == source {
+        worktree_content(&repo.path, files::IGNORE).map_err(api_error)?
+    } else {
+        None
+    };
+    let exists = actual.is_some() || entry.is_some();
+    let content = if let Some(actual) = actual {
+        actual
+    } else if let Some(entry) = entry {
+        String::from_utf8(
+            snapshot
+                .read_blob(entry, 1024 * 1024)?
+                .context("Configuration file too large")
+                .map_err(api_error)?,
+        )
+        .map_err(api_error)?
+    } else {
+        files::DEFAULT_IGNORE.into()
+    };
     Ok(Json(ApiResponse::success(RepositoryWikiFiles {
         repository_id: id,
         branch,
         source,
-        files: values,
+        files: vec![RepositoryWikiFile {
+            path: files::IGNORE.into(),
+            content,
+            default_content: files::DEFAULT_IGNORE.into(),
+            exists,
+        }],
     })))
 }
 
@@ -178,66 +143,20 @@ pub async fn save_file(
     Path(id): Path<Uuid>,
     Json(request): Json<SaveRepositoryWikiFile>,
 ) -> Result<Json<ApiResponse<RepositoryWikiFiles>>, ApiError> {
-    if !files::configuration_path(&request.path) || request.content.len() > 1024 * 1024 {
+    if request.path != files::IGNORE || request.content.len() > 1024 * 1024 {
         return Err(api_error("Invalid OpenWiki configuration file or size"));
-    }
-    if request.path == files::INSTRUCTIONS {
-        save_instructions(&deployment, id, request, None).await?;
-        return get_files(State(deployment), Path(id)).await;
     }
     mutate(
         &deployment,
         id,
         &request.branch,
         &request.source,
-        Some((&request.path, &request.content)),
+        Some(&request.content),
         None,
     )
     .await
     .map_err(api_error)?;
     get_files(State(deployment), Path(id)).await
-}
-
-pub(crate) fn instruction_token(value: Option<&str>) -> String {
-    instructions_digest(&serde_json::json!(value).to_string())
-}
-pub(crate) async fn save_instructions(
-    deployment: &DeploymentImpl,
-    id: Uuid,
-    request: SaveRepositoryWikiFile,
-    token: Option<&str>,
-) -> Result<(), ApiError> {
-    if request.content.len() > 1024 * 1024 {
-        return Err(ApiError::PayloadTooLarge);
-    }
-    let repo = repo(deployment, id).await?;
-    let store = RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, id)
-        .map_err(api_error)?;
-    let _lock = store.try_lock().map_err(api_error)?;
-    let mut state = store.state().await.map_err(api_error)?;
-    if token.is_some_and(|t| t != instruction_token(state.wiki_instructions.as_deref())) {
-        return Err(ApiError::Conflict(
-            "Wiki instructions changed; reload".into(),
-        ));
-    }
-    if state.target_branch.as_deref() != Some(&request.branch)
-        || deployment
-            .git()
-            .get_branch_oid(&repo.path, &request.branch)?
-            != request.source
-    {
-        return Err(api_error(
-            "Repository target changed; reload settings before saving",
-        ));
-    }
-    state.wiki_instructions = if request.clear_override.unwrap_or(false) {
-        None
-    } else {
-        Some(request.content)
-    };
-    store.save_state(&state).await.map_err(api_error)?;
-    drop(_lock);
-    Ok(())
 }
 
 pub async fn delete_wiki(
@@ -263,7 +182,7 @@ async fn mutate(
     id: Uuid,
     branch: &str,
     source: &str,
-    save: Option<(&str, &str)>,
+    save: Option<&str>,
     confirmation: Option<&str>,
 ) -> anyhow::Result<()> {
     let _admission = services::services::integration_admission::MUTATIONS
@@ -297,8 +216,8 @@ async fn mutate(
         !deployment.git().is_remote_branch(&repo.path, branch)?,
         "Select a local integrated branch"
     );
-    if let Some((path, _)) = save {
-        ensure_configuration_clean(deployment, &repo, source, &[path])?;
+    if save.is_some() {
+        ensure_configuration_clean(deployment, &repo, source, &[files::IGNORE])?;
     }
     let storage = deployment
         .git()
@@ -348,8 +267,8 @@ async fn mutate(
                     .is_empty(),
             "Repository setup changed the maintenance snapshot"
         );
-        let paths = if let Some((path, content)) = save {
-            let destination = root.join(path);
+        let paths = if let Some(content) = save {
+            let destination = root.join(files::IGNORE);
             reject_symlinks(&destination)?;
             std::fs::create_dir_all(
                 destination
@@ -357,7 +276,7 @@ async fn mutate(
                     .context("Missing configuration parent")?,
             )?;
             std::fs::write(destination, content)?;
-            vec![path.into()]
+            vec![files::IGNORE.into()]
         } else {
             let paths = files::remove_generated(&root, source)?;
             anyhow::ensure!(!paths.is_empty(), "No generated Wiki to delete");
@@ -494,8 +413,6 @@ pub(super) async fn finish_file_operation(
         no_op: result.as_ref().is_ok_and(|(_, no_op)| *no_op),
     };
     if operation.delete && result.is_ok() {
-        state.applied_wiki_instructions_digest = None;
-        state.applied_wiki_instructions_override = None;
         state.unverified_before = None;
         state.generation_suppressed = true;
         state.quality_warnings.clear();
@@ -591,13 +508,43 @@ mod tests {
         git(&root, &["add", "."]);
         git(&root, &["commit", "-m", "fixture source"]);
         let repo = Repo::find_or_create(&deployment.db().pool, &root, "Fixture").await?;
+        use utils::repository_memory::DocumentationMode;
+        let before = saved_state(&deployment.db().pool, &repo).await?;
+        assert_eq!(before.documentation_mode, DocumentationMode::Disabled);
+        let token = settings_token(&before);
+        let request = |documentation_mode| ConfigureRepositoryMemory {
+            documentation_mode,
+            target_branch: None,
+            output_language: None,
+        };
+        configure_checked(
+            deployment,
+            repo.id,
+            request(DocumentationMode::General),
+            Some(&token),
+        )
+        .await?;
+        assert!(matches!(
+            configure_checked(
+                deployment,
+                repo.id,
+                request(DocumentationMode::Disabled),
+                Some(&token)
+            )
+            .await,
+            Err(ApiError::Conflict(_))
+        ));
+        let general = saved_state(&deployment.db().pool, &repo).await?;
+        assert_eq!(general.documentation_mode, DocumentationMode::General);
+        assert_eq!(general.target_branch, before.target_branch);
+        assert_eq!(general.output_language, before.output_language);
         let _ = configure(
             State(deployment.clone()),
             Path(repo.id),
             Json(ConfigureRepositoryMemory {
-                enabled: true,
-                target_branch: "main".into(),
-                output_language: "en".into(),
+                documentation_mode: DocumentationMode::OpenWiki,
+                target_branch: Some("main".into()),
+                output_language: Some("en".into()),
             }),
         )
         .await?;
@@ -605,157 +552,51 @@ mod tests {
         let initial = response
             .into_data()
             .context("Missing configuration response")?;
-        assert!(initial.files.iter().all(|file| !file.exists));
-        assert!(initial.files[1].content.is_empty());
+        assert_eq!(initial.files.len(), 1);
+        assert_eq!(initial.files[0].path, files::IGNORE);
+        assert!(!initial.files[0].exists);
+        assert!(initial.files[0].content.is_empty());
         assert!(!root.join(files::INSTRUCTIONS).exists());
-        let source = initial.source.clone();
-        let published_before = std::fs::read(root.join("openwiki/index.md"))?;
-        let request = |content: &str, clear| SaveRepositoryWikiFile {
+        let request = |path: &str| SaveRepositoryWikiFile {
             branch: "main".into(),
-            source: source.clone(),
-            path: files::INSTRUCTIONS.into(),
-            content: content.into(),
-            clear_override: Some(clear),
+            source: initial.source.clone(),
+            path: path.into(),
+            content: "replacement".into(),
         };
-        let _ = save_file(
-            State(deployment.clone()),
-            Path(repo.id),
-            Json(request("A", false)),
-        )
-        .await?;
-        assert_eq!(git(&root, &["rev-parse", "HEAD"]), source);
-        assert!(!root.join(files::INSTRUCTIONS).exists());
-        assert_eq!(
-            std::fs::read(root.join("openwiki/index.md"))?,
-            published_before
-        );
-        let store =
-            RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, repo.id)?;
-        let mut state = store.state().await?;
-        assert_eq!(state.wiki_instructions.as_deref(), Some("A"));
-        state.active_wiki_instructions = Some("A".into());
-        state.active_wiki_instructions_digest = Some(super::super::instructions_digest("A"));
-        state.active_run_id = Some(Uuid::new_v4());
-        store.save_state(&state).await?;
-        let _ = save_file(
-            State(deployment.clone()),
-            Path(repo.id),
-            Json(request("B", false)),
-        )
-        .await?;
-        let state = store.state().await?;
-        assert_eq!(state.wiki_instructions.as_deref(), Some("B"));
-        assert_eq!(state.active_wiki_instructions.as_deref(), Some("A"));
-        let Json(cleared) = save_file(
-            State(deployment.clone()),
-            Path(repo.id),
-            Json(request("", true)),
-        )
-        .await?;
-        let cleared = cleared
-            .into_data()
-            .context("Missing cleared instructions")?;
-        assert_eq!(cleared.files[0].content, files::DEFAULT_INSTRUCTIONS);
-        assert!(!cleared.files[0].override_saved);
-        let mut state = store.state().await?;
-        assert_eq!(state.wiki_instructions, None);
-        assert_eq!(state.active_wiki_instructions.as_deref(), Some("A"));
-        state.active_run_id = None;
-        state.active_wiki_instructions = None;
-        state.active_wiki_instructions_digest = None;
-        store.save_state(&state).await?;
-        assert_eq!(git(&root, &["rev-parse", "HEAD"]), source);
-        assert!(!root.join(files::INSTRUCTIONS).exists());
-        assert_eq!(
-            std::fs::read(root.join("openwiki/index.md"))?,
-            published_before
-        );
-        std::fs::write(
-            root.join(files::INSTRUCTIONS),
-            "uncommitted user instructions",
-        )?;
-        let Json(actual) = get_files(State(deployment.clone()), Path(repo.id)).await?;
-        assert_eq!(
-            actual.into_data().unwrap().files[0].content,
-            files::DEFAULT_INSTRUCTIONS
-        );
         assert!(
-            mutate(
-                deployment,
-                repo.id,
-                "main",
-                &source,
-                Some((files::INSTRUCTIONS, "replacement")),
-                None
+            save_file(
+                State(deployment.clone()),
+                Path(repo.id),
+                Json(request(files::INSTRUCTIONS)),
             )
             .await
             .is_err()
         );
-        assert_eq!(
-            std::fs::read_to_string(root.join(files::INSTRUCTIONS))?,
-            "uncommitted user instructions"
-        );
-        std::fs::remove_file(root.join(files::INSTRUCTIONS))?;
-        mutate(
-            deployment,
-            repo.id,
-            "main",
-            &source,
-            Some((files::INSTRUCTIONS, "new saved instructions")),
-            None,
-        )
-        .await?;
+        assert_eq!(git(&root, &["rev-parse", "HEAD"]), initial.source);
+        assert!(!root.join(files::INSTRUCTIONS).exists());
+        std::fs::write(root.join(files::INSTRUCTIONS), "user instructions")?;
+        git(&root, &["add", files::INSTRUCTIONS]);
+        git(&root, &["commit", "-m", "user supplied instructions"]);
         let source = git(&root, &["rev-parse", "HEAD"]);
-        let Json(importable) = get_files(State(deployment.clone()), Path(repo.id)).await?;
-        let importable = importable.into_data().unwrap();
-        assert_eq!(importable.files[0].content, files::DEFAULT_INSTRUCTIONS);
-        assert_eq!(
-            importable.files[0].default_content,
-            files::DEFAULT_INSTRUCTIONS
+        assert!(
+            save_file(
+                State(deployment.clone()),
+                Path(repo.id),
+                Json(SaveRepositoryWikiFile {
+                    source: source.clone(),
+                    ..request(files::INSTRUCTIONS)
+                }),
+            )
+            .await
+            .is_err()
         );
-        assert_eq!(
-            importable.files[0].repository_content.as_deref(),
-            Some("new saved instructions")
-        );
-        assert!(importable.files[0].exists);
-        assert_eq!(store.state().await?.wiki_instructions, None);
-        let _ = save_file(
-            State(deployment.clone()),
-            Path(repo.id),
-            Json(SaveRepositoryWikiFile {
-                branch: "main".into(),
-                source: source.clone(),
-                path: files::INSTRUCTIONS.into(),
-                content: "database override".into(),
-                clear_override: Some(false),
-            }),
-        )
-        .await?;
-        assert_eq!(git(&root, &["rev-parse", "HEAD"]), source);
+        let Json(files) = get_files(State(deployment.clone()), Path(repo.id)).await?;
+        let files = files.into_data().unwrap();
+        assert_eq!(files.files.len(), 1);
+        assert_eq!(files.files[0].path, files::IGNORE);
         assert_eq!(
             std::fs::read_to_string(root.join(files::INSTRUCTIONS))?,
-            "new saved instructions"
-        );
-        let Json(cleared) = save_file(
-            State(deployment.clone()),
-            Path(repo.id),
-            Json(SaveRepositoryWikiFile {
-                branch: "main".into(),
-                source: source.clone(),
-                path: files::INSTRUCTIONS.into(),
-                content: String::new(),
-                clear_override: Some(true),
-            }),
-        )
-        .await?;
-        assert_eq!(
-            cleared.into_data().unwrap().files[0].content,
-            files::DEFAULT_INSTRUCTIONS
-        );
-        assert_eq!(git(&root, &["rev-parse", "HEAD"]), source);
-        assert_eq!(
-            std::fs::read_to_string(root.join(files::INSTRUCTIONS))?,
-            "new saved instructions"
+            "user instructions"
         );
         assert_eq!(
             std::fs::read_to_string(root.join("openwiki/old.md"))?,
@@ -767,7 +608,7 @@ mod tests {
                 repo.id,
                 "main",
                 &initial.source,
-                Some((files::IGNORE, "secret/")),
+                Some("secret/"),
                 None
             )
             .await
@@ -778,7 +619,7 @@ mod tests {
             repo.id,
             "main",
             &source,
-            Some((files::IGNORE, "# saved exclusions\n")),
+            Some("# saved exclusions\n"),
             None,
         )
         .await?;
@@ -932,7 +773,7 @@ mod tests {
         assert!(state.file_operation.is_none());
         assert_eq!(
             std::fs::read_to_string(root.join(files::INSTRUCTIONS))?,
-            "new saved instructions"
+            "user instructions"
         );
         assert_eq!(
             std::fs::read_to_string(root.join(files::IGNORE))?,

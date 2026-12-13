@@ -1,8 +1,12 @@
 import { WikiQualityWarnings } from '@/features/wiki/ui/WikiQualityWarnings';
 import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import type { Repo, RepositoryWikiStatus } from 'shared/types';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  DocumentationMode,
+  Repo,
+  RepositoryWikiStatus,
+} from 'shared/types';
 import type { MachineClient } from '@/shared/lib/machineClient';
 import { RepositoryWikiFilesSettings } from './RepositoryWikiFilesSettings';
 import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
@@ -10,7 +14,6 @@ import {
   SettingsCard,
   SettingsField,
   SettingsInput,
-  SettingsCheckbox,
   SettingsSelect,
 } from './SettingsComponents';
 
@@ -24,6 +27,7 @@ export function RepositoryMemorySettings({
   client: MachineClient;
 }) {
   const { t } = useTranslation('settings');
+  const queryClient = useQueryClient();
   const statuses: Record<RepositoryWikiStatus, string> = {
     disabled: t('repositoryMemory.status.disabled'),
     uninitialized: t('repositoryMemory.status.uninitialized'),
@@ -48,7 +52,10 @@ export function RepositoryMemorySettings({
     queryFn: () => client.getRepositoryMemory(repo.id),
     refetchInterval: 15000,
   });
-  const [enabled, setEnabled] = useState(query.data?.enabled ?? true);
+  const [mode, setMode] = useState<DocumentationMode>(
+    query.data?.documentation_mode ?? 'disabled'
+  );
+  const openwiki = mode === 'openwiki';
   const [branch, setBranch] = useState(
     query.data?.target_branch ?? repo.default_target_branch ?? 'main'
   );
@@ -59,17 +66,17 @@ export function RepositoryMemorySettings({
   const [scope, setScope] = useState<'current' | 'since'>('current');
   const [fromCommit, setFromCommit] = useState('');
   const state = query.data;
-  const savedEnabled = state?.enabled;
+  const savedMode = state?.documentation_mode;
   const savedBranch = state?.target_branch;
   const savedLanguage = state?.output_language;
   useEffect(() => {
-    if (savedEnabled !== undefined && savedLanguage !== undefined) {
-      setEnabled(savedEnabled);
+    if (savedMode !== undefined && savedLanguage !== undefined) {
+      setMode(savedMode);
       setBranch(savedBranch ?? repo.default_target_branch ?? 'main');
       setLanguage(savedLanguage);
     }
   }, [
-    savedEnabled,
+    savedMode,
     savedBranch,
     savedLanguage,
     repo.id,
@@ -83,17 +90,18 @@ export function RepositoryMemorySettings({
       state?.file_operation != null);
   const unsaved =
     state != null &&
-    (enabled !== state.enabled ||
-      branch !==
-        (state.target_branch ?? repo.default_target_branch ?? 'main') ||
-      language !== state.output_language);
+    (mode !== state.documentation_mode ||
+      (openwiki &&
+        (branch !==
+          (state.target_branch ?? repo.default_target_branch ?? 'main') ||
+          language !== state.output_language)));
   const needsCommit = state?.wiki_exists && scope === 'since';
   const invalidCommit =
     needsCommit && !/^[a-fA-F0-9]{4,40}$/.test(fromCommit.trim());
   const cannotStart =
     busy ||
     active ||
-    !state?.enabled ||
+    state?.documentation_mode !== 'openwiki' ||
     unsaved ||
     filesDirty ||
     query.isError ||
@@ -110,12 +118,20 @@ export function RepositoryMemorySettings({
           from_commit: needsCommit ? fromCommit.trim() : null,
           ...(!state?.wiki_exists ? { initialize: true } : {}),
         });
-      else
+      else {
         await client.configureRepositoryMemory(repo.id, {
-          enabled,
-          target_branch: branch,
-          output_language: language,
+          documentation_mode: mode,
+          ...(openwiki
+            ? { target_branch: branch, output_language: language }
+            : {}),
         });
+        void queryClient.invalidateQueries({
+          queryKey: ['repository-wiki-enabled', repo.id],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ['project-main-utilities'],
+        });
+      }
       await query.refetch();
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
@@ -129,86 +145,115 @@ export function RepositoryMemorySettings({
       title={t('repositoryMemory.title')}
       description={t('repositoryMemory.description')}
     >
-      <p className="text-sm text-normal" role="status">
-        {t('repositoryMemory.state', {
-          status: state
-            ? statuses[state.status]
-            : t('repositoryMemory.loading'),
-        })}
-      </p>
-      <SettingsCheckbox
-        id={`openwiki-enabled-${repo.id}`}
-        label={t('repositoryMemory.enabled')}
-        checked={enabled}
-        onChange={setEnabled}
-        disabled={busy || active || filesDirty}
-      />
       <SettingsField
-        label={t('repositoryMemory.targetBranch')}
-        htmlFor={`openwiki-branch-${repo.id}`}
+        label={t('repositoryMemory.mode')}
+        htmlFor={`documentation-mode-${repo.id}`}
+        description={t(`repositoryMemory.modes.${mode}.description`)}
       >
-        <SettingsInput
-          id={`openwiki-branch-${repo.id}`}
-          value={branch}
-          onChange={setBranch}
-          disabled={busy || active || filesDirty}
+        <SettingsSelect<DocumentationMode>
+          id={`documentation-mode-${repo.id}`}
+          value={mode}
+          onChange={setMode}
+          disabled={busy || active || filesDirty || !state}
+          options={[
+            {
+              value: 'disabled',
+              label: t('repositoryMemory.modes.disabled.label'),
+            },
+            {
+              value: 'openwiki',
+              label: t('repositoryMemory.modes.openwiki.label'),
+            },
+            {
+              value: 'general',
+              label: t('repositoryMemory.modes.general.label'),
+            },
+          ]}
         />
       </SettingsField>
-      <SettingsField
-        label={t('repositoryMemory.outputLanguage')}
-        htmlFor={`openwiki-language-${repo.id}`}
-      >
-        <SettingsInput
-          id={`openwiki-language-${repo.id}`}
-          value={language}
-          onChange={setLanguage}
-          placeholder="en, ja, fr, zh-Hans"
-          disabled={busy || active || filesDirty}
-        />
-      </SettingsField>
-      {state?.wiki_exists && (
+      {openwiki && (
         <>
-          <p className="text-sm text-low">
-            {t('repositoryMemory.existingWiki', {
-              branch: state.target_branch,
+          <p className="text-sm text-normal" role="status">
+            {t('repositoryMemory.state', {
+              status: state
+                ? statuses[state.status]
+                : t('repositoryMemory.loading'),
             })}
           </p>
           <SettingsField
-            label={t('repositoryMemory.scope')}
-            htmlFor={`openwiki-scope-${repo.id}`}
+            label={t('repositoryMemory.targetBranch')}
+            htmlFor={`openwiki-branch-${repo.id}`}
           >
-            <SettingsSelect
-              id={`openwiki-scope-${repo.id}`}
-              value={scope}
-              onChange={setScope}
+            <SettingsInput
+              id={`openwiki-branch-${repo.id}`}
+              value={branch}
+              onChange={setBranch}
               disabled={busy || active || filesDirty}
-              options={[
-                {
-                  value: 'current',
-                  label: t('repositoryMemory.compareCurrent', {
-                    branch: state.target_branch ?? t('repositoryMemory.branch'),
-                  }),
-                },
-                { value: 'since', label: t('repositoryMemory.sinceCommit') },
-              ]}
             />
           </SettingsField>
-          {needsCommit && (
-            <SettingsField
-              label={t('repositoryMemory.startingCommit')}
-              htmlFor={`openwiki-commit-${repo.id}`}
-              description={t('repositoryMemory.startingCommitHint')}
-              error={invalidCommit ? t('repositoryMemory.invalidCommit') : null}
-            >
-              <SettingsInput
-                id={`openwiki-commit-${repo.id}`}
-                error={Boolean(invalidCommit)}
-                value={fromCommit}
-                onChange={setFromCommit}
-                placeholder={t('repositoryMemory.commitPlaceholder')}
-                disabled={busy || active || filesDirty}
-              />
-            </SettingsField>
+          <SettingsField
+            label={t('repositoryMemory.outputLanguage')}
+            htmlFor={`openwiki-language-${repo.id}`}
+          >
+            <SettingsInput
+              id={`openwiki-language-${repo.id}`}
+              value={language}
+              onChange={setLanguage}
+              placeholder="en, ja, fr, zh-Hans"
+              disabled={busy || active || filesDirty}
+            />
+          </SettingsField>
+          {state?.wiki_exists && (
+            <>
+              <p className="text-sm text-low">
+                {t('repositoryMemory.existingWiki', {
+                  branch: state.target_branch,
+                })}
+              </p>
+              <SettingsField
+                label={t('repositoryMemory.scope')}
+                htmlFor={`openwiki-scope-${repo.id}`}
+              >
+                <SettingsSelect
+                  id={`openwiki-scope-${repo.id}`}
+                  value={scope}
+                  onChange={setScope}
+                  disabled={busy || active || filesDirty}
+                  options={[
+                    {
+                      value: 'current',
+                      label: t('repositoryMemory.compareCurrent', {
+                        branch:
+                          state.target_branch ?? t('repositoryMemory.branch'),
+                      }),
+                    },
+                    {
+                      value: 'since',
+                      label: t('repositoryMemory.sinceCommit'),
+                    },
+                  ]}
+                />
+              </SettingsField>
+              {needsCommit && (
+                <SettingsField
+                  label={t('repositoryMemory.startingCommit')}
+                  htmlFor={`openwiki-commit-${repo.id}`}
+                  description={t('repositoryMemory.startingCommitHint')}
+                  error={
+                    invalidCommit ? t('repositoryMemory.invalidCommit') : null
+                  }
+                >
+                  <SettingsInput
+                    id={`openwiki-commit-${repo.id}`}
+                    error={Boolean(invalidCommit)}
+                    value={fromCommit}
+                    onChange={setFromCommit}
+                    placeholder={t('repositoryMemory.commitPlaceholder')}
+                    disabled={busy || active || filesDirty}
+                  />
+                </SettingsField>
+              )}
+            </>
           )}
         </>
       )}
@@ -218,35 +263,33 @@ export function RepositoryMemorySettings({
           disabled={busy || active || !state}
           onClick={() => void perform(false)}
         />
-        <PrimaryButton
-          value={
-            state?.wiki_exists
-              ? t('repositoryMemory.sync')
-              : t('repositoryMemory.initialize')
-          }
-          disabled={cannotStart}
-          onClick={() => void perform(true)}
-        />
+        {openwiki && (
+          <PrimaryButton
+            value={
+              state?.wiki_exists
+                ? t('repositoryMemory.sync')
+                : t('repositoryMemory.initialize')
+            }
+            disabled={cannotStart}
+            onClick={() => void perform(true)}
+          />
+        )}
       </div>
-      <RepositoryWikiFilesSettings
-        key={`${repo.id}/${state?.target_branch}`}
-        repo={repo}
-        client={client}
-        disabled={busy || unsaved || !state}
-        active={active}
-        wikiExists={state?.wiki_exists ?? false}
-        enabled={state?.enabled ?? false}
-        branch={state?.target_branch}
-        projectId={projectId}
-        onDirtyChange={setFilesDirty}
-        refresh={() => query.refetch()}
-      />
-      {state?.wiki_instructions_pending && (
-        <p className="text-sm text-low" role="status">
-          {t('repositoryMemory.files.pendingInstructions')}
-        </p>
+      {openwiki && savedMode === 'openwiki' && (
+        <RepositoryWikiFilesSettings
+          key={`${repo.id}/${state?.target_branch}`}
+          repo={repo}
+          client={client}
+          disabled={busy || unsaved || !state}
+          active={active}
+          wikiExists={state?.wiki_exists ?? false}
+          branch={state?.target_branch}
+          projectId={projectId}
+          onDirtyChange={setFilesDirty}
+          refresh={() => query.refetch()}
+        />
       )}
-      {unsaved && (
+      {unsaved && openwiki && (
         <p className="text-sm text-low" role="status">
           {t('repositoryMemory.unsaved')}
         </p>

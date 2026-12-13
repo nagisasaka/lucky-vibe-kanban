@@ -32,13 +32,13 @@ describe('Goal objective validation', () => {
     ).toBeNull();
     expect(goalPromptError('/goal resume', config)).toBeNull();
   });
-  it('counts the adapter concurrency instructions too', () => {
+  it('keeps native concurrency settings outside the objective', () => {
     expect(
       goalPromptError('a'.repeat(4000), {
         ...config,
         goal_max_concurrent_agents: 3,
       })
-    ).toMatchObject({ code: 'goal_objective_too_long', maximum: 4000 });
+    ).toBeNull();
     expect(
       goalPromptError('a'.repeat(3800), {
         ...config,

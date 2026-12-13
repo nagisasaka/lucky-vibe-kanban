@@ -1630,16 +1630,7 @@
         }
       },
       "lvkInstructions": {
-        "title": "システム追加指示の詳細",
-        "attempted": "送信試行・受付未確認",
-        "accepted": "CLI 受付確認",
-        "unconfirmed": "受付結果不明",
-        "scope": "LVK が渡した追加指示の記録です。CLI 受付はモデル到達・遵守の証明ではありません。CLI 独自の読込や非公開の内部指示は対象外です。参照先の内容を読んだことも意味しません。",
-        "route": "配信経路・ロール・理由",
-        "runNativeSession": "Run / ネイティブセッション",
-        "timing": "送信試行 → 最終観測",
-        "missing": "配信記録なし",
-        "missingExplanation": "この Run には追加指示の配信記録がありません。"
+        "title": "LVK システム指示"
       },
       "projectTransfer": {
         "settingsHint": "エクスポートするには、上でプロジェクトを選択してください。インポートは選択に関係なく、新規Projectとして追加します。",
@@ -2689,9 +2680,23 @@
         "forbidden": "GitHub認証情報の変更・接続確認には認証管理の権限が必要です。"
       },
       "repositoryMemory": {
-        "title": "OpenWiki",
-        "description": "自動マージは統合候補内のopenwiki/を更新します。単独の更新と初期生成には明示的な依頼が必要で、専用ワークスペースを使用します。公開や未反映の変更だけで自動的に開始されることはありません。初期生成と全面再構成はCodexのGoalとして実行します。正常終了したコーディングRunのソース変更は自動コミットされ、Change Manifestを保存します。OpenWikiが無効でも有効です。",
-        "enabled": "OpenWikiを有効化",
+        "title": "ドキュメント",
+        "description": "自動マージ時の文書管理方法を選択します。手動での文書編集は制限されず、ソースの自動コミットとChange Manifestの保存にも影響しません。",
+        "mode": "文書の自動管理",
+        "modes": {
+          "disabled": {
+            "label": "無効",
+            "description": "LVKは文書更新のための追加作業を行いません。"
+          },
+          "openwiki": {
+            "label": "OpenWiki",
+            "description": "統合候補内のOpenWikiを更新します。単独の更新も依頼できます。初期生成と全面再構成はCodexのGoalとして実行します。"
+          },
+          "general": {
+            "label": "一般文書",
+            "description": "既存の文書を確認し、リポジトリの慣例に従って必要な箇所を更新します。"
+          }
+        },
         "targetBranch": "統合先のローカルブランチ",
         "outputLanguage": "出力言語（BCP 47）",
         "scope": "同期の対象範囲",
@@ -2713,7 +2718,7 @@
         "unverifiedBefore": "{{commit}} より後の変更のみ同期済みです。それ以前のWiki内容は未検証です。確認するには、現在のブランチとの比較を選択してください。",
         "workspace": "保守ワークスペース: {{id}}",
         "operationUnconfirmed": "操作結果を確認できませんでした。保存済みのソース変更は保持されています。別の変更を行う前に、現在の状態とワークスペースの記録を確認してください。",
-        "loadFailed": "リポジトリメモリ設定を読み込めませんでした。",
+        "loadFailed": "文書管理設定を読み込めませんでした。",
         "maintenanceError": "Wiki保守に対応が必要です。ソース変更は保持されています。保守ワークスペースの記録を確認してください。",
         "checkpoint": "開発変更の記録に対応が必要です。ソースファイルは保持されています。ワークスペースの記録を確認し、下書きや意図しないWiki変更を解消してからマージ・Pushしてください。",
         "checkpointIdentified": "ワークスペース {{workspace}} / 実行 {{run}} の開発変更の記録に対応が必要です。ソースファイルは保持されています。マージ・Pushの前に、そのワークスペースの記録を確認してください。",
@@ -2733,17 +2738,11 @@
           "edit": "編集",
           "reset": "LVKの既定を編集欄に戻す",
           "target": "対象: {{repository}} · ブランチ: {{branch}}",
-          "saveHint": "Wiki指示は設定に保存され、次回の更新で適用されます。除外ルールはリポジトリに保存されます。",
-          "importHint": "このリポジトリの openwiki/INSTRUCTIONS.md は使われません。",
-          "import": "内容を取り込む",
-          "importUnavailable": "ファイルを読み取れないため、取り込めません。",
-          "savedOverride": "リポジトリ設定に保存済み",
-          "clearOverride": "リポジトリまたは既定の指示に戻す",
-          "pendingInstructions": "保存した指示は公開済みWikiにまだ反映されていません。",
+          "saveHint": "除外ルールはリポジトリに保存されます。執筆方針を指定する場合は、Git管理の openwiki/INSTRUCTIONS.md を編集してください。",
           "ignoreHint": "検索対象から除外するパスを指定します。",
           "danger": "Danger Zone",
           "rebuild": "既存Wikiを参考に作り直す",
-          "rebuildHint": "保存済みの指示・除外設定と、開始時点で固定した旧Wikiを参考に、現在のコードや文書と照合して構成から見直します。新しい版が公開されるまで現行Wikiを残します。編集内容は先に保存してください。",
+          "rebuildHint": "現在のコードや文書、開始時点の旧Wiki、除外設定をもとに構成から見直します。新しい版が公開されるまで現行Wikiを残します。編集内容は先に保存してください。",
           "delete": "生成済みWikiを削除する",
           "deleteHint": "{{repository}} / {{branch}} の openwiki/ 配下の本文・index・生成管理データを削除します。執筆指示（INSTRUCTIONS.md）・除外設定（.openwikiignore）・Git履歴は保持します。リポジトリ全体の削除や履歴消去ではありません。再生成は開始せず、明示的に初期生成するまで自動生成も停止します。",
           "confirm": "削除するには {{target}} を完全入力"

@@ -352,6 +352,7 @@ impl ClaudeCode {
         let conflicts = crate::repo_skills::ambiguous_claude_names(repository_roots);
         let paths = crate::repo_skills::claude_skills(repository_roots);
         let mut discovered_skills = Self::map_discovered_skills(current_dir, skills);
+        let lvk = crate::repo_skills::claude_plugin_root();
         for skill in &mut discovered_skills {
             // Native user/project precedence wins over an added directory.
             // Replace the placeholder only when there is no native local file.
@@ -359,6 +360,14 @@ impl ClaudeCode {
                 && let Some(path) = paths.get(&skill.name).and_then(|p| p.first())
             {
                 skill.path = path.clone();
+            }
+            if let Some(source) = &lvk
+                && plugins.iter().any(|plugin| {
+                    plugin.path == *source
+                        && skill.name == format!("{}:lvk-orchestration", plugin.name)
+                })
+            {
+                skill.path = source.join("skills/lvk-orchestration/SKILL.md");
             }
             if conflicts.contains(&skill.name) {
                 skill.enabled = false;

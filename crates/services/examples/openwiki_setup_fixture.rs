@@ -22,12 +22,7 @@ fn main() -> anyhow::Result<()> {
     );
     let source = &args[2];
     match args[0].as_str() {
-        "prepare" => {
-            let file = std::env::var_os("OPENWIKI_FIXTURE_INSTRUCTIONS")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| root.join(management::INSTRUCTIONS));
-            setup::prepare(&root, &std::fs::read_to_string(file)?)?;
-        }
+        "prepare" => setup::prepare(&root)?,
         "remove-generated" => {
             management::remove_generated(&root, source)?;
         }

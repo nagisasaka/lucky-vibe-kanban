@@ -142,25 +142,29 @@ async fn latest_canonical_executor_config(
         .transpose()
 }
 
+fn pr_description_prompt(custom: Option<&str>, number: i64, url: &str) -> String {
+    custom
+        .unwrap_or(DEFAULT_PR_DESCRIPTION_PROMPT)
+        .replace("{pr_number}", &number.to_string())
+        .replace("{pr_url}", url)
+}
+
 async fn trigger_pr_description_follow_up(
     deployment: &DeploymentImpl,
     workspace: &Workspace,
     pr_number: i64,
     pr_url: &str,
 ) -> Result<(), ApiError> {
-    // Get the custom prompt from config, or use default
-    let config = deployment.config().read().await;
-    let prompt_template = config
-        .pr_auto_description_prompt
-        .as_deref()
-        .unwrap_or(DEFAULT_PR_DESCRIPTION_PROMPT);
-
-    // Replace placeholders in prompt
-    let prompt = prompt_template
-        .replace("{pr_number}", &pr_number.to_string())
-        .replace("{pr_url}", pr_url);
-
-    drop(config); // Release the lock before async operations
+    let prompt = pr_description_prompt(
+        deployment
+            .config()
+            .read()
+            .await
+            .pr_auto_description_prompt
+            .as_deref(),
+        pr_number,
+        pr_url,
+    );
 
     // Get or create a session for this follow-up
     let session =
@@ -817,6 +821,21 @@ mod tests {
 
     use super::{CanonicalAgentProfileContext, resolve_canonical_executor_config};
     use crate::error::ApiError;
+
+    #[test]
+    fn description_follow_up_uses_default_or_saved_template() {
+        let url = "https://example.test/pr/7";
+        let default = super::pr_description_prompt(None, 7, url);
+        assert!(default.contains("#7") && default.contains(url));
+        assert!(default.contains("purpose and rationale"));
+        assert!(default.contains("verification results"));
+        assert!(!default.contains("Vibe Kanban") && !default.contains("LVK"));
+        let custom = "  Edit {pr_url}: {pr_number}  ";
+        assert_eq!(
+            super::pr_description_prompt(Some(custom), 7, url),
+            format!("  Edit {url}: 7  ")
+        );
+    }
 
     fn canonical_profile_context(executor_config: ExecutorConfig) -> CanonicalAgentProfileContext {
         let provider = DirectProvider::from_base_agent(executor_config.executor).unwrap();

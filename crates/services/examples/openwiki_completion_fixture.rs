@@ -1,7 +1,7 @@
 //! Read-only protocol diagnostic; DB ownership/publication gates are not run.
 use anyhow::{Context, ensure};
 use executors::runtime::NativeAuditReader;
-use services::services::openwiki::completion::{WikiCompletionProof, CompletionPolicy};
+use services::services::openwiki::completion::{CompletionPolicy, WikiCompletionProof};
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
@@ -11,14 +11,13 @@ fn main() -> anyhow::Result<()> {
     );
     let policy = match args[1].as_str() {
         "init" => CompletionPolicy::Initialize,
-        "rebuild" => CompletionPolicy::ForcedUpdate,
-        "sync" => CompletionPolicy::Sync,
+        "rebuild" | "sync" => CompletionPolicy::ForcedUpdate,
         _ => anyhow::bail!("policy must be init, rebuild or sync"),
     };
     let mut proof = WikiCompletionProof::new(policy);
     for directory in &args[3..] {
         let audit = NativeAuditReader::read(directory).context("Native Audit integrity")?;
-        proof.replay_attempt(&audit, std::path::Path::new(&args[2]))?;
+        proof.replay_continuation(&audit, std::path::Path::new(&args[2]))?;
     }
     proof.validate()?;
     println!(

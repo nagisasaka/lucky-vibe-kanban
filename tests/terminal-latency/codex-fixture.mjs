@@ -138,6 +138,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     case "account/read":
       reply({ account: null, requiresOpenaiAuth: false });
       break;
+    case "skills/extraRoots/set":
     case "thread/inject_items":
     case "thread/injectItems":
       reply({});

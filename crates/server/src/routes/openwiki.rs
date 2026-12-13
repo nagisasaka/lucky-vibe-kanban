@@ -39,7 +39,7 @@ use sha2::{Digest, Sha256};
 use ts_rs::TS;
 use utils::{
     repository_memory::{
-        RepositoryMemoryState, RepositoryWikiOperation, RepositoryWikiStatus,
+        DocumentationMode, RepositoryMemoryState, RepositoryWikiOperation, RepositoryWikiStatus,
         RepositoryWikiSyncScope,
     },
     response::ApiResponse,
@@ -49,10 +49,13 @@ use uuid::Uuid;
 use crate::{DeploymentImpl, error::ApiError};
 
 #[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct ConfigureRepositoryMemory {
-    pub enabled: bool,
-    pub target_branch: String,
-    pub output_language: String,
+    pub documentation_mode: DocumentationMode,
+    #[ts(optional)]
+    pub target_branch: Option<String>,
+    #[ts(optional)]
+    pub output_language: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, TS)]
@@ -71,35 +74,6 @@ pub struct SyncRepositoryMemory {
 
 fn api_error(error: impl std::fmt::Display) -> ApiError {
     ApiError::BadRequest(error.to_string())
-}
-
-pub(crate) fn instructions_digest(text: &str) -> String {
-    format!("{:x}", Sha256::digest(text.as_bytes()))
-}
-
-pub(crate) fn select_wiki_instructions(
-    _root: &FsPath,
-    saved: Option<&str>,
-) -> anyhow::Result<String> {
-    if let Some(saved) = saved {
-        anyhow::ensure!(
-            saved.len() <= 1024 * 1024,
-            "OpenWiki instructions exceed size limit"
-        );
-        return Ok(saved.into());
-    }
-    Ok(include_str!("../../../../assets/openwiki-instructions.md").into())
-}
-
-pub(crate) fn validate_frozen_instructions(state: &RepositoryMemoryState) -> anyhow::Result<()> {
-    match (
-        &state.active_wiki_instructions,
-        &state.active_wiki_instructions_digest,
-    ) {
-        (None, None) => Ok(()), // Legacy in-flight run.
-        (Some(text), Some(digest)) if *digest == instructions_digest(text) => Ok(()),
-        _ => anyhow::bail!("Frozen OpenWiki instructions do not match their checkpoint"),
-    }
 }
 
 async fn repo(deployment: &DeploymentImpl, id: Uuid) -> Result<Repo, ApiError> {
@@ -133,25 +107,31 @@ pub(crate) async fn status_snapshot(
     if let Some(store) = &store {
         state.coding_errors = store.coding_errors().await?;
     }
-    let mut current_source = None;
-    if let Some(branch) = &state.target_branch {
-        let head = deployment.git().get_branch_oid(&repo.path, branch)?;
-        let effective = select_wiki_instructions(&repo.path, state.wiki_instructions.as_deref())
-            .map_err(api_error)?;
-        state.wiki_instructions_pending = match &state.applied_wiki_instructions_digest {
-            Some(digest) => *digest != instructions_digest(&effective),
-            None => state.wiki_instructions.is_some(),
-        };
+    // A removed Wiki branch must remain editable, even when the new
+    // documentation mode no longer uses a Wiki target.
+    let current_source = if let Some(branch) = &state.target_branch {
+        match deployment.git().get_branch_oid(&repo.path, branch) {
+            Ok(head) => Some(head),
+            Err(error @ git::GitServiceError::BranchNotFound(_)) => {
+                if state.openwiki_enabled() {
+                    state.error = Some(error.to_string());
+                }
+                None
+            }
+            Err(error) => return Err(error.into()),
+        }
+    } else {
+        None
+    };
+    if let Some(head) = current_source.as_deref() {
         let exists = if state.generation_suppressed {
-            !services::services::openwiki::management::generated_paths(&repo.path, &head)
+            !services::services::openwiki::management::generated_paths(&repo.path, head)
                 .map_err(api_error)?
                 .is_empty()
         } else {
-            services::services::openwiki::has_canonical_wiki(&repo.path, &head)
-                .map_err(api_error)?
+            services::services::openwiki::has_canonical_wiki(&repo.path, head).map_err(api_error)?
         };
         state.wiki_exists = exists;
-        current_source = Some(head);
     }
     let pool = &deployment.db().pool;
     let result = match state.maintenance_workspace_id {
@@ -167,7 +147,7 @@ pub(crate) async fn status_snapshot(
             .is_none_or(|run| run.status.is_terminal() || run.status == AgentRunStatus::Pending),
         None => state.file_operation.is_some() || state.active_source_commit.is_some(),
     };
-    state.status = if !state.enabled {
+    state.status = if !state.openwiki_enabled() {
         RepositoryWikiStatus::Disabled
     } else if interrupted || (state.active_run_id.is_some() && state.error.is_some()) {
         RepositoryWikiStatus::Unconfirmed
@@ -197,7 +177,7 @@ pub(crate) async fn canonical_snapshot(
 ) -> Result<services::services::wiki::WikiSnapshot, ApiError> {
     let repo = repo(deployment, id).await?;
     let (state, _) = status_snapshot(deployment, id).await?;
-    if !state.enabled {
+    if !state.openwiki_enabled() {
         return Err(api_error("OpenWiki disabled"));
     }
     if !state.wiki_exists {
@@ -235,7 +215,7 @@ pub(crate) async fn saved_state(
         RepositoryMemoryStore::state_on(&mut *pool.acquire().await?, repo.id)
             .await?
             .unwrap_or_else(|| {
-                RepositoryMemoryState::enabled_defaults(
+                RepositoryMemoryState::defaults_for_branch(
                     workspace_manager::shared_resources::default_memory_target_branch(repo),
                 )
             }),
@@ -243,9 +223,12 @@ pub(crate) async fn saved_state(
 }
 
 pub(crate) fn settings_token(state: &RepositoryMemoryState) -> String {
-    instructions_digest(
-        &serde_json::json!([state.enabled, state.target_branch, state.output_language]).to_string(),
-    )
+    let settings = serde_json::json!([
+        state.documentation_mode,
+        state.target_branch,
+        state.output_language
+    ]);
+    format!("{:x}", Sha256::digest(settings.to_string().as_bytes()))
 }
 pub(crate) async fn configure_checked(
     deployment: &DeploymentImpl,
@@ -253,20 +236,14 @@ pub(crate) async fn configure_checked(
     request: ConfigureRepositoryMemory,
     expected: Option<&str>,
 ) -> Result<(), ApiError> {
-    let repo = repo(&deployment, id).await?;
-    deployment
-        .git()
-        .get_branch_oid(&repo.path, &request.target_branch)?;
-    if !services::services::wiki::is_valid_language_tag(&request.output_language) {
-        return Err(api_error("Use a valid BCP 47 language code"));
-    }
+    let repo = repo(deployment, id).await?;
     let store = RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, repo.id)?;
     let _lock = store.try_lock()?;
     let mut state = saved_state(&deployment.db().pool, &repo).await?;
     if expected.is_some_and(|v| v != settings_token(&state)) {
         return Err(ApiError::Conflict("Wiki settings changed; reload".into()));
     }
-    confirm_interrupted(&deployment, &repo, &store, &mut state, false)
+    confirm_interrupted(deployment, &repo, &store, &mut state, false)
         .await
         .map_err(api_error)?;
     if state.active_run_id.is_some()
@@ -277,15 +254,27 @@ pub(crate) async fn configure_checked(
             "Repository maintenance is active; stop or finish that AgentRun before changing configuration",
         ));
     }
-    let branch_changed = state.target_branch.as_deref() != Some(&request.target_branch);
-    if branch_changed {
+    let openwiki = request.documentation_mode == DocumentationMode::OpenWiki;
+    let branch = request
+        .target_branch
+        .as_ref()
+        .or(state.target_branch.as_ref());
+    if openwiki || request.target_branch.is_some() {
+        let target = branch.ok_or_else(|| api_error("Choose an integration branch"))?;
+        deployment.git().get_branch_oid(&repo.path, target)?;
+    }
+    let language = request.output_language.unwrap_or(state.output_language);
+    if !services::services::wiki::is_valid_language_tag(&language) {
+        return Err(api_error("Use a valid BCP 47 language code"));
+    }
+    if branch != state.target_branch.as_ref() {
         state.unverified_before = None;
         state.quality_warnings.clear();
         state.maintenance_workspace_id = None;
     }
-    state.enabled = request.enabled;
-    state.target_branch = Some(request.target_branch);
-    state.output_language = request.output_language;
+    state.documentation_mode = request.documentation_mode;
+    state.target_branch = branch.cloned();
+    state.output_language = language;
     state.error = None;
     store.save_state(&state).await?;
     drop(_lock);
@@ -349,7 +338,7 @@ pub(crate) async fn sync_checked(
 }
 
 fn check_sync_available(state: &RepositoryMemoryState) -> anyhow::Result<()> {
-    if !state.enabled {
+    if !state.openwiki_enabled() {
         bail!("Enable OpenWiki first");
     }
     if state.active_run_id.is_some()
@@ -522,6 +511,7 @@ async fn prepare_run(
     OpenWikiAdapter::default()
         .verify_version(&repo.path)
         .await?;
+    OpenWikiAdapter::packaged_skill_path()?;
     let owner_kind = db::models::workspace_usage::OPENWIKI_SYNC;
     let operation_name = match state.active_operation {
         RepositoryWikiOperation::Initialize => "Initialize OpenWiki",
@@ -566,29 +556,20 @@ async fn prepare_run(
             "Maintenance setup changed repository files before OpenWiki started. Inspect startup/copy settings; no model run was started."
         );
     }
-    let skill_path = OpenWikiAdapter::packaged_skill_path()?;
-    let instructions = select_wiki_instructions(&root, state.wiki_instructions.as_deref())?;
-    services::services::openwiki::setup::prepare(&root, &instructions)?;
-    state.active_wiki_instructions_digest = Some(instructions_digest(&instructions));
-    state.active_wiki_instructions_override = state.wiki_instructions.is_some();
-    state.active_wiki_instructions = Some(instructions);
+    services::services::openwiki::setup::prepare(&root)?;
     state.active_sync_scope = scope;
     if state.active_operation == RepositoryWikiOperation::Rebuild {
         services::services::openwiki::management::remove_generated(&root, &source)?;
     }
-    let (prompt, input_digest) = match state.active_operation {
-        RepositoryWikiOperation::Sync => {
-            let events = services::services::openwiki::sync_scope::manifest_hints(
-                store, &repo.path, &source, &state.active_sync_scope,
-            ).await;
-            let (digest, hints) = services::services::openwiki::sync_input::prepare(
-                store, repo.id, workspace.id, &source, &branch, &events, &state.active_sync_scope,
-            )?;
-            (OpenWikiAdapter::sync_prompt(&root, &skill_path, &state.output_language, &hints), Some(digest))
-        }
-        operation => (OpenWikiAdapter::generation_objective(
-            &root, &source, &state.output_language, operation == RepositoryWikiOperation::Rebuild,
-        ), None),
+    let input_digest = if state.active_operation == RepositoryWikiOperation::Sync {
+        let events = services::services::openwiki::sync_scope::manifest_hints(
+            store, &repo.path, &source, &state.active_sync_scope,
+        ).await;
+        Some(services::services::openwiki::sync_input::prepare(
+            store, repo.id, workspace.id, &source, &branch, &events, &state.active_sync_scope,
+        )?)
+    } else {
+        None
     };
     let session = Session::create(
         &deployment.db().pool,
@@ -609,11 +590,8 @@ async fn prepare_run(
     let snapshot = super::sessions::reserve_coding_agent_execution_for_session(
         deployment,
         session,
-        prompt,
-        Some(vec![executors::actions::SelectedSkill {
-            name: "openwiki".into(),
-            path: skill_path,
-        }]),
+        OpenWikiAdapter::maintenance_request(state.active_operation).into(),
+        None,
         ExecutorConfig { execution_mode: (state.active_operation != RepositoryWikiOperation::Sync).then_some(ExecutionMode::Goal), ..ExecutorConfig::new(BaseCodingAgent::Codex) },
         None,
         None,
@@ -921,7 +899,7 @@ async fn settle_sync(
         wiki_commit: result.as_ref().ok().and_then(|(commit, _)| commit.clone()),
         no_op: result.as_ref().is_ok_and(|(_, no_op)| *no_op),
     };
-    finish_state(state, result.is_ok())?;
+    finish_state(state, result.is_ok());
     let pool = &deployment.db().pool;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     Workspace::save_execution_result_on(&mut tx, workspace_id, OPENWIKI_SYNC, run_id, &outcome)
@@ -945,27 +923,20 @@ pub(crate) async fn record_reconciliation_result(
     state: &mut RepositoryMemoryState,
     result: anyhow::Result<(Option<String>, bool)>,
 ) -> anyhow::Result<()> {
-    finish_state(state, result.is_ok())?;
+    finish_state(state, result.is_ok());
     state.error = result.err().map(|error| format!("{error:#}"));
     store.save_state(state).await?;
     Ok(())
 }
 
-fn finish_state(state: &mut RepositoryMemoryState, succeeded: bool) -> anyhow::Result<()> {
+fn finish_state(state: &mut RepositoryMemoryState, succeeded: bool) {
     if succeeded {
-        validate_frozen_instructions(state)?;
         match &state.active_sync_scope {
             RepositoryWikiSyncScope::CurrentSource => state.unverified_before = None,
             RepositoryWikiSyncScope::SinceCommit { base_commit } => {
                 state.unverified_before = Some(base_commit.clone())
             }
             RepositoryWikiSyncScope::PendingChanges => {}
-        }
-        if let Some(instructions) = state.active_wiki_instructions.as_ref() {
-            state.applied_wiki_instructions_digest = Some(instructions_digest(instructions));
-            state.applied_wiki_instructions_override = state
-                .active_wiki_instructions_override
-                .then(|| instructions.clone());
         }
         if state.active_operation != RepositoryWikiOperation::Sync {
             state.quality_warnings.clear();
@@ -976,13 +947,9 @@ fn finish_state(state: &mut RepositoryMemoryState, succeeded: bool) -> anyhow::R
     state.active_sync_input_digest = None;
     state.active_source_commit = None;
     state.maintenance_session_id = None;
-    state.active_wiki_instructions = None;
-    state.active_wiki_instructions_digest = None;
-    state.active_wiki_instructions_override = false;
     state.active_sync_scope = RepositoryWikiSyncScope::default();
     state.active_operation = RepositoryWikiOperation::Sync;
     state.error = None;
-    Ok(())
 }
 
 pub(crate) async fn finish_run(
@@ -1001,9 +968,6 @@ pub(crate) async fn finish_run(
     {
         return Err(completion::MaintenanceFenced("Sync ownership mismatch".into()).into());
     }
-    validate_frozen_instructions(state).map_err(|error| {
-        completion::MaintenanceFenced(format!("Frozen instruction checkpoint invalid: {error:#}"))
-    })?;
     let attempts = completion::ensure_processes_exited(&deployment.db().pool, run)
         .await
         .map_err(|error| {
@@ -1035,49 +999,28 @@ pub(crate) async fn finish_run(
         ))
     })?;
     if publication.is_none() {
-        let completion = if run.status == AgentRunStatus::Succeeded {
-            let policy = match state.active_operation {
-                RepositoryWikiOperation::Initialize => CompletionPolicy::Initialize,
-                RepositoryWikiOperation::Rebuild | RepositoryWikiOperation::Sync => {
-                    CompletionPolicy::ForcedUpdate
-                }
-            };
-            let proof = if state.active_wiki_instructions.is_some() {
-                completion::resumable_writer_completion_proof(
-                    &deployment.db().pool,
-                    run,
-                    &attempts,
-                    run.workspace_id,
-                    FsPath::new(&run.workspace_path),
-                    &root,
-                    policy,
-                )
-                .await
-            } else {
-                completion::writer_completion_proof(
-                    &deployment.db().pool,
-                    run,
-                    &attempts,
-                    run.workspace_id,
-                    FsPath::new(&run.workspace_path),
-                    &root,
-                    policy,
-                )
-                .await
-            };
-            proof.and_then(|_| {
-                services::services::openwiki::sync_input::validate(store, repo.id, state)
-            })
-        } else {
-            Err(anyhow::anyhow!(
-                "OpenWiki AgentRun ended {:?}; generated files remain in its workspace for inspection",
-                run.status
-            ))
+        anyhow::ensure!(
+            run.status == AgentRunStatus::Succeeded,
+            "OpenWiki AgentRun ended {:?}; generated files remain in its workspace for inspection",
+            run.status
+        );
+        let policy = match state.active_operation {
+            RepositoryWikiOperation::Initialize => CompletionPolicy::Initialize,
+            RepositoryWikiOperation::Rebuild | RepositoryWikiOperation::Sync => {
+                CompletionPolicy::ForcedUpdate
+            }
         };
-        completion?;
-        if let Some(text) = state.active_wiki_instructions.as_deref() {
-            services::services::openwiki::setup::verify_instructions(&root, text)?;
-        }
+        completion::resumable_writer_completion_proof(
+            &deployment.db().pool,
+            run,
+            &attempts,
+            run.workspace_id,
+            FsPath::new(&run.workspace_path),
+            &root,
+            policy,
+        )
+        .await?;
+        services::services::openwiki::sync_input::validated_paths(store, repo.id, state)?;
     } else if run.status != AgentRunStatus::Succeeded {
         bail!("A failed AgentRun cannot publish an OpenWiki checkpoint");
     }
@@ -1223,7 +1166,8 @@ mod adoption_tests {
 
     #[test]
     fn checked_sync_rejects_stale_target_missing_wiki_and_existing_owner() {
-        let mut state = RepositoryMemoryState::enabled_defaults(Some("main".into()));
+        let mut state = RepositoryMemoryState::defaults_for_branch(Some("main".into()));
+        state.documentation_mode = DocumentationMode::OpenWiki;
         let source = "a".repeat(40);
         assert!(check_sync_available(&state).is_ok());
         assert!(check_sync_target(&state, &source, false, Some(("main", &source))).is_ok());
@@ -1243,93 +1187,10 @@ mod adoption_tests {
         state.error = Some("retained failure".into());
         assert!(check_sync_available(&state).is_ok());
         assert_eq!(state.error.as_deref(), Some("retained failure"));
-        state.enabled = false;
+        state.documentation_mode = DocumentationMode::General;
         assert!(check_sync_available(&state).is_err());
-    }
-
-    #[test]
-    fn instruction_selection_is_single_value_with_explicit_fallback() {
-        let temp = tempfile::tempdir().unwrap();
-        std::fs::create_dir(temp.path().join("openwiki")).unwrap();
-        let default = include_str!("../../../../assets/openwiki-instructions.md");
-        assert_eq!(
-            select_wiki_instructions(temp.path(), None).unwrap(),
-            default
-        );
-        std::fs::write(temp.path().join("openwiki/INSTRUCTIONS.md"), "repo\n").unwrap();
-        assert_eq!(
-            select_wiki_instructions(temp.path(), None).unwrap(),
-            include_str!("../../../../assets/openwiki-instructions.md")
-        );
-        assert_eq!(
-            select_wiki_instructions(temp.path(), Some("db\n")).unwrap(),
-            "db\n"
-        );
-        assert_eq!(select_wiki_instructions(temp.path(), Some("")).unwrap(), "");
-    }
-
-    #[tokio::test]
-    async fn instruction_checkpoint_advances_only_on_success() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        let mut state = RepositoryMemoryState {
-            active_source_commit: Some("b".repeat(40)),
-            wiki_instructions: Some("B".into()),
-            active_wiki_instructions: Some("A".into()),
-            active_wiki_instructions_digest: Some(instructions_digest("A")),
-            active_wiki_instructions_override: true,
-            applied_wiki_instructions_digest: Some(instructions_digest("old")),
-            applied_wiki_instructions_override: Some("old".into()),
-            ..RepositoryMemoryState::enabled_defaults(Some("main".into()))
-        };
-        assert!(validate_frozen_instructions(&state).is_ok());
-        state.active_wiki_instructions_digest = Some(instructions_digest("tampered"));
-        assert!(validate_frozen_instructions(&state).is_err());
-        state.active_wiki_instructions_digest = Some(instructions_digest("A"));
-        record_reconciliation_result(&store, &mut state, Err(anyhow::anyhow!("failed")))
-            .await
-            .unwrap();
-        assert_eq!(
-            state.applied_wiki_instructions_digest,
-            Some(instructions_digest("old"))
-        );
-        assert_eq!(
-            state.applied_wiki_instructions_override.as_deref(),
-            Some("old")
-        );
-        state.active_source_commit = Some("b".repeat(40));
-        state.active_wiki_instructions = Some("A".into());
-        state.active_wiki_instructions_digest = Some(instructions_digest("A"));
-        state.active_wiki_instructions_override = true;
-        record_reconciliation_result(&store, &mut state, Ok((None, true)))
-            .await
-            .unwrap();
-        assert_eq!(
-            state.applied_wiki_instructions_digest,
-            Some(instructions_digest("A"))
-        );
-        assert_eq!(
-            state.applied_wiki_instructions_override.as_deref(),
-            Some("A")
-        );
-        assert_eq!(state.wiki_instructions.as_deref(), Some("B"));
-        assert_ne!(
-            state.applied_wiki_instructions_digest,
-            Some(instructions_digest("B"))
-        );
-        state.wiki_instructions = None;
-        state.active_source_commit = Some("b".repeat(40));
-        state.active_wiki_instructions = Some("repo".into());
-        state.active_wiki_instructions_digest = Some(instructions_digest("repo"));
-        state.active_wiki_instructions_override = false;
-        record_reconciliation_result(&store, &mut state, Ok((None, true)))
-            .await
-            .unwrap();
-        assert_eq!(
-            state.applied_wiki_instructions_digest,
-            Some(instructions_digest("repo"))
-        );
-        assert_eq!(state.applied_wiki_instructions_override, None);
+        state.documentation_mode = DocumentationMode::Disabled;
+        assert!(check_sync_available(&state).is_err());
     }
 
     #[tokio::test]
@@ -1341,7 +1202,7 @@ mod adoption_tests {
             active_sync_scope: RepositoryWikiSyncScope::SinceCommit {
                 base_commit: "a".repeat(40),
             },
-            ..RepositoryMemoryState::enabled_defaults(Some("main".into()))
+            ..RepositoryMemoryState::defaults_for_branch(Some("main".into()))
         };
         record_reconciliation_result(&store, &mut state, Ok((None, true)))
             .await

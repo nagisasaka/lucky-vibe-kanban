@@ -79,6 +79,8 @@ for line in sys.stdin:
         result = {'config': {}, 'origins': {}, 'layers': []}
     elif method == 'account/read':
         result = {'account': None, 'requiresOpenaiAuth': False}
+    elif method in ('skills/extraRoots/set', 'thread/inject_items'):
+        result = {}
     elif method in ('model/list', 'skills/list'):
         result = {'data': [], 'nextCursor': None}
     elif method == 'account/rateLimits/read':

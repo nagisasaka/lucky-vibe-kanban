@@ -4,8 +4,6 @@ use std::{fs, io::Write, path::Path};
 use anyhow::{Context, ensure};
 use utils::repository_memory::reject_symlinks;
 
-use super::management::INSTRUCTIONS;
-
 fn require_regular(path: &Path, metadata: &fs::Metadata) -> anyhow::Result<()> {
     ensure!(
         metadata.is_file(),
@@ -57,7 +55,7 @@ fn isolate_instruction(root: &Path, name: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub(super) fn check_wiki_tree(root: &Path) -> anyhow::Result<()> {
+fn check_wiki_tree(root: &Path) -> anyhow::Result<()> {
     let wiki = root.join("openwiki");
     reject_symlinks(&wiki)?;
     if !wiki.try_exists()? {
@@ -77,7 +75,7 @@ pub(super) fn check_wiki_tree(root: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn prepare(root: &Path, instructions: &str) -> anyhow::Result<()> {
+pub fn prepare(root: &Path) -> anyhow::Result<()> {
     reject_symlinks(root)?;
     check_wiki_tree(root)?;
     let workflow = root.join(".github/workflows/openwiki-update.yml");
@@ -88,18 +86,28 @@ pub fn prepare(root: &Path, instructions: &str) -> anyhow::Result<()> {
     for name in ["AGENTS.md", "CLAUDE.md"] {
         isolate_instruction(root, name)?;
     }
-    fs::create_dir_all(root.join("openwiki"))?;
-    write_private_file(&root.join(INSTRUCTIONS), instructions.as_bytes())
+    Ok(())
 }
 
-pub fn verify_instructions(root: &Path, instructions: &str) -> anyhow::Result<()> {
-    let path = root.join(INSTRUCTIONS);
-    reject_symlinks(&path)?;
-    require_regular(&path, &path.metadata()?)?;
-    ensure!(
-        path.metadata()?.len() == instructions.len() as u64
-            && fs::read(&path)? == instructions.as_bytes(),
-        "Frozen OpenWiki instructions changed"
-    );
-    Ok(())
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn setup_neither_creates_nor_replaces_repository_instructions() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let path = root.join(super::super::management::INSTRUCTIONS);
+        prepare(root)?;
+        assert!(!path.exists());
+        fs::create_dir(root.join("openwiki"))?;
+        fs::write(&path, b"user-owned guidance")?;
+        prepare(root)?;
+        assert_eq!(fs::read(&path)?, b"user-owned guidance");
+        let alias = root.join("other");
+        fs::hard_link(&path, alias)?;
+        #[cfg(unix)]
+        assert!(prepare(root).is_err());
+        Ok(())
+    }
 }

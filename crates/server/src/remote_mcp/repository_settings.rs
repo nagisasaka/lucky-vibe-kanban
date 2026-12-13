@@ -4,7 +4,8 @@ use db::models::repo::{Repo, UpdateRepo};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use utils::mcp_error::Category;
+use sha2::{Digest, Sha256};
+use utils::{mcp_error::Category, repository_memory::DocumentationMode};
 use uuid::Uuid;
 
 use super::{
@@ -21,7 +22,6 @@ use crate::routes::{integration_validation as validation, openwiki};
 pub(super) enum Section {
     Basic,
     Wiki,
-    Instructions,
     Validation,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -39,16 +39,12 @@ enum Scope {
 enum Patch {
     Basic(UpdateRepo),
     Wiki {
-        enabled: bool,
-        target_branch: String,
-        output_language: String,
-    },
-    Instructions {
-        /// Wiki generation instructions. Pass null to restore the default.
-        #[serde(deserialize_with = "Deserialize::deserialize")]
-        content: Option<String>,
-        branch: String,
-        source: String,
+        /// Select disabled, openwiki or general for this repository.
+        documentation_mode: DocumentationMode,
+        /// Local branch for OpenWiki. Omit to keep the saved branch.
+        target_branch: Option<String>,
+        /// BCP 47 language tag for OpenWiki. Omit to keep the saved language.
+        output_language: Option<String>,
     },
     Validation {
         /// Auto-merge validation commands. Pass null to clear the configured commands.
@@ -70,7 +66,7 @@ struct Edit {
     change: Patch,
 }
 pub(super) fn tool() -> rmcp::model::Tool {
-    let mut t=serde_json::to_value(definition::<Edit>("update_settings","Change LVK settings by scope. The repository scope supports basic settings, Wiki settings, Wiki generation instructions, and Auto-merge validation settings. Saving settings does not run scripts or publish the Wiki.")).unwrap();
+    let mut t=serde_json::to_value(definition::<Edit>("update_settings","Change LVK settings by scope. The repository scope supports basic settings, automated documentation maintenance and OpenWiki settings (section=wiki), and Auto-merge validation settings. Saving settings does not run scripts or publish the Wiki.")).unwrap();
     t["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false});
     t["_meta"] = json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
     serde_json::from_value(t).unwrap()
@@ -78,6 +74,10 @@ pub(super) fn tool() -> rmcp::model::Tool {
 fn basic(repo: &Repo) -> Value {
     json!({"display_name":repo.display_name,"default_target_branch":repo.default_target_branch,"default_working_dir":repo.default_working_dir,"setup_script":repo.setup_script,"cleanup_script":repo.cleanup_script,"archive_script":repo.archive_script,"copy_files":repo.copy_files,"parallel_setup_script":repo.parallel_setup_script,"dev_server_script":repo.dev_server_script})
 }
+fn basic_token(data: &Value) -> String {
+    format!("{:x}", Sha256::digest(data.to_string()))
+}
+
 fn deployment(remote: &Remote) -> anyhow::Result<&crate::DeploymentImpl> {
     remote
         .runtime
@@ -107,25 +107,18 @@ pub(super) async fn read(
             if matches!(section, Section::Wiki) {
                 let state = openwiki::saved_state(&remote.pool, &repo).await?;
                 (
-                    json!({"enabled":state.enabled,"target_branch":state.target_branch,"output_language":state.output_language}),
+                    json!({"documentation_mode":state.documentation_mode,"target_branch":state.target_branch,"output_language":state.output_language}),
                     openwiki::settings_token(&state),
                 )
             } else {
                 let data = basic(&repo);
-                let token = openwiki::instructions_digest(&data.to_string());
+                let token = basic_token(&data);
                 (data, token)
             }
         }
         Section::Validation => {
             let v = validation::read_settings(&remote.pool, id).await?;
             (json!({"content":v.content}), v.revision)
-        }
-        Section::Instructions => {
-            let (s, source) = openwiki::status_snapshot(deployment(remote)?, id).await?;
-            (
-                json!({"content":openwiki::select_wiki_instructions(std::path::Path::new(""),s.wiki_instructions.as_deref())?,"override_saved":s.wiki_instructions.is_some(),"branch":s.target_branch,"source":source}),
-                openwiki::management::instruction_token(s.wiki_instructions.as_deref()),
-            )
         }
     };
     ensure!(
@@ -199,8 +192,7 @@ pub(super) async fn update(
                                         .await?
                                         .ok_or_else(|| errors::rejection(Category::NotFound))?;
                                     ensure!(
-                                        openwiki::instructions_digest(&basic(&row).to_string())
-                                            == edit_token,
+                                        basic_token(&basic(&row)) == edit_token,
                                         errors::rejection(Category::Conflict)
                                     );
                                     Repo::update_observed(&mut *tx, row, &p).await?;
@@ -225,7 +217,7 @@ pub(super) async fn update(
                             tx.commit().await?;
                         }
                         Patch::Wiki {
-                            enabled,
+                            documentation_mode,
                             target_branch,
                             output_language,
                         } => {
@@ -233,33 +225,20 @@ pub(super) async fn update(
                                 deployment(&owned)?,
                                 id,
                                 openwiki::ConfigureRepositoryMemory {
-                                    enabled,
+                                    documentation_mode,
                                     target_branch,
                                     output_language,
                                 },
                                 Some(&edit_token),
                             )
-                            .await?
-                        }
-                        Patch::Instructions {
-                            content,
-                            branch,
-                            source,
-                        } => {
-                            let clear = content.is_none();
-                            openwiki::management::save_instructions(
-                                deployment(&owned)?,
-                                id,
-                                openwiki::management::SaveRepositoryWikiFile {
-                                    branch,
-                                    source,
-                                    path: "openwiki/INSTRUCTIONS.md".into(),
-                                    content: content.unwrap_or_default(),
-                                    clear_override: Some(clear),
-                                },
-                                Some(&edit_token),
-                            )
-                            .await?;
+                            .await
+                            .map_err(|error| match error {
+                                // The settings token is checked under the lock before mutation.
+                                crate::error::ApiError::Conflict(_) => {
+                                    errors::rejection(Category::Conflict)
+                                }
+                                other => other.into(),
+                            })?
                         }
                     }
                     Ok::<_, anyhow::Error>(saved)
@@ -297,9 +276,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(initial["settings"]["target_branch"], "main");
-        let state = utils::repository_memory::RepositoryMemoryState::enabled_defaults(Some(
-            "removed".into(),
+        assert_eq!(initial["settings"]["documentation_mode"], "disabled");
+        let mut state = utils::repository_memory::RepositoryMemoryState::defaults_for_branch(Some(
+            "main".into(),
         ));
+        assert_eq!(initial["edit_token"], openwiki::settings_token(&state));
+        state.documentation_mode = DocumentationMode::General;
+        assert_ne!(initial["edit_token"], openwiki::settings_token(&state));
+        state.target_branch = Some("removed".into());
         sqlx::query("INSERT INTO repository_wiki_state(repository_id,payload) VALUES(?,?)")
             .bind(repo)
             .bind(serde_json::to_string(&state).unwrap())
@@ -310,7 +294,139 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(saved["settings"]["target_branch"], "removed");
+        assert_eq!(saved["settings"]["documentation_mode"], "general");
+        assert!(
+            read(
+                &remote,
+                project,
+                repo,
+                Section::Wiki,
+                0,
+                400,
+                Some(initial["edit_token"].as_str().unwrap().to_owned())
+            )
+            .await
+            .is_err()
+        );
         assert_eq!(saved["edit_token"], openwiki::settings_token(&state));
+    }
+
+    #[test]
+    fn repository_documentation_patch_uses_the_same_three_choices_as_the_ui() {
+        let mut input = json!({
+            "scope":"repository", "section":"wiki", "project_id":Uuid::new_v4(),
+            "repository_id":Uuid::new_v4(), "request_id":Uuid::new_v4(), "edit_token":"revision"
+        });
+        for (name, mode) in [
+            ("disabled", DocumentationMode::Disabled),
+            ("openwiki", DocumentationMode::OpenWiki),
+            ("general", DocumentationMode::General),
+        ] {
+            input["patch"] = json!({"documentation_mode":name});
+            let Edit {
+                change:
+                    Patch::Wiki {
+                        documentation_mode,
+                        target_branch,
+                        output_language,
+                    },
+                ..
+            } = arguments(input.clone()).unwrap()
+            else {
+                panic!("wrong section")
+            };
+            assert_eq!(documentation_mode, mode);
+            assert!(target_branch.is_none() && output_language.is_none());
+        }
+        input["patch"] = json!({"documentation_mode":"unknown"});
+        assert!(arguments::<Edit>(input.clone()).is_err());
+        input["patch"] = json!({"enabled":true});
+        assert!(arguments::<Edit>(input.clone()).is_err());
+        input["section"] = json!("instructions");
+        input["patch"] = json!({"content":"obsolete","branch":"main","source":"hash"});
+        assert!(arguments::<Edit>(input).is_err());
+        assert!(serde_json::from_value::<Section>(json!("instructions")).is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "run alone in a fresh lvk-documentation-settings-* LVK_INSTANCE_DIR"]
+    async fn repository_documentation_settings_roundtrip() -> anyhow::Result<()> {
+        use std::{path::PathBuf, sync::Arc};
+
+        use db::models::workspace_repo::{CreateWorkspaceRepo, WorkspaceRepo};
+        use deployment::Deployment;
+
+        use crate::remote_mcp::{
+            runtime_read, runtime_write::ExistingRuntime, runtime_write_tests,
+        };
+
+        let root = PathBuf::from(std::env::var("LVK_INSTANCE_DIR")?);
+        ensure!(
+            root.is_absolute()
+                && root.file_name().is_some_and(|name| name
+                    .to_string_lossy()
+                    .starts_with("lvk-documentation-settings-"))
+                && root.read_dir()?.next().is_none()
+        );
+        let shutdown = tokio_util::sync::CancellationToken::new();
+        let _stop = shutdown.clone().drop_guard();
+        let deployment = crate::DeploymentImpl::new(shutdown).await?;
+        let (mut remote, _, actor, target, _) =
+            runtime_write_tests::fixture_with_pool(deployment.db().pool.clone()).await;
+        remote.runtime = Some(Arc::new(ExistingRuntime(deployment)));
+        let repo_path = root.join("repo");
+        std::fs::create_dir(&repo_path)?;
+        let cli = git::GitCli::new();
+        cli.git(&repo_path, ["init", "-b", "main"])?;
+        cli.git(
+            &repo_path,
+            [
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "source",
+            ],
+        )?;
+        let repo = Repo::find_or_create(&remote.pool, &repo_path, "fixture").await?;
+        WorkspaceRepo::create_many(
+            &remote.pool,
+            target.workspace_id,
+            &[CreateWorkspaceRepo {
+                repo_id: repo.id,
+                target_branch: "main".into(),
+            }],
+        )
+        .await?;
+        let query = json!({"scope":"repository","section":"wiki","project_id":target.project_id,"repository_id":repo.id});
+        let get = || runtime_read::call(&remote, "get_settings", query.clone());
+        let mut current = get().await?;
+        assert_eq!(current["settings"]["documentation_mode"], "disabled");
+        let mut reader = actor.clone();
+        reader.scopes.remove("lvk:write");
+        for mode in ["general", "openwiki", "disabled"] {
+            let mut input = query.clone();
+            input["request_id"] = json!(Uuid::new_v4());
+            input["edit_token"] = current["edit_token"].clone();
+            input["patch"] = json!({"documentation_mode":mode});
+            assert!(update(&remote, &reader, input.clone()).await.is_err());
+            let first = update(&remote, &actor, input.clone()).await?;
+            assert_eq!(first["status"], "succeeded", "{first}");
+            assert_eq!(
+                update(&remote, &actor, input.clone()).await?["operation_id"],
+                first["operation_id"]
+            );
+            input["request_id"] = json!(Uuid::new_v4());
+            input["patch"] = json!({"documentation_mode":"general","output_language":"ja"});
+            assert_eq!(update(&remote, &actor, input).await?["status"], "failed");
+            current = get().await?;
+            assert_eq!(current["settings"]["documentation_mode"], mode);
+            assert_eq!(current["settings"]["output_language"], "en");
+        }
+        Ok(())
     }
 
     #[tokio::test]

@@ -2,6 +2,7 @@
 //! never launched. Requires a task-owned fresh LVK_INSTANCE_DIR.
 use db::models::{
     integration::{IntegrationPayload, IntegrationSelection, IntegrationSource},
+    repo::Repo,
     repository_state::RepositoryMemoryStore,
 };
 use executors::{executors::BaseCodingAgent, profile::ExecutorConfig};
@@ -62,12 +63,11 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         "wiki-resume",
         "wiki-target-busy",
         "wiki-success",
-        "wiki-override",
+        "wiki-policy-changed",
         "wiki-noop",
         "wiki-unsettled",
         "wiki-missing-preparation",
         "wiki-interrupted-preparation",
-        "wiki-modified-input",
         "wiki-before-preparation",
         "wiki-receipt-crash",
         "cancel",
@@ -581,19 +581,26 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         let code_candidate = candidate.clone();
         if wiki {
             let mut configured = IntegrationRun::find(pool, id).await?;
-            configured.payload.wiki_enabled = true;
-            configured.save(pool).await?;
+            use utils::repository_memory::DocumentationMode;
             let store = RepositoryMemoryStore::for_repository(pool, &repo.name, repo.id)?;
             let mut state = store.state().await?;
-            if mode == "wiki-override" {
-                state.enabled = true;
-                state.target_branch = Some("main".into());
-                state.wiki_instructions = Some("pending B\n".into());
-                state.applied_wiki_instructions_override = Some("applied A\n".into());
-                state.applied_wiki_instructions_digest =
-                    Some(crate::routes::openwiki::instructions_digest("applied A\n"));
-            }
+            state.documentation_mode = DocumentationMode::OpenWiki;
             store.save_state(&state).await?;
+            admission::freeze_documentation(pool, &repo, &mut configured.payload).await?;
+            configured.save(pool).await?;
+            if mode == "wiki-policy-changed" {
+                state.documentation_mode = DocumentationMode::General;
+                state.target_branch = Some("main".into());
+                store.save_state(&state).await?;
+                let frozen = IntegrationRun::find(pool, id).await?;
+                ensure!(frozen.payload.wiki_enabled);
+                ensure!(frozen.payload.documentation_mode == DocumentationMode::OpenWiki);
+                let mut next = IntegrationPayload::default();
+                admission::freeze_documentation(pool, &repo, &mut next).await?;
+                ensure!(
+                    !next.wiki_enabled && next.documentation_mode == DocumentationMode::General
+                );
+            }
             if mode == "wiki-before-preparation" {
                 record_wiki_audit(
                     pool,
@@ -631,21 +638,10 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 if mode == "wiki-success" {
                     ensure!(
                         std::fs::read_to_string(checkout.join("openwiki/INSTRUCTIONS.md"))?
-                            == include_str!("../../../../../assets/openwiki-instructions.md")
+                            == "git-only marker\n"
                     );
-                }
-                if mode == "wiki-override" {
-                    ensure!(
-                        std::fs::read_to_string(checkout.join("openwiki/INSTRUCTIONS.md"))?
-                            == "applied A\n"
-                    );
-                    let mut changed = store.state().await?;
-                    changed.wiki_instructions = Some("pending B\n".into());
-                    store.save_state(&changed).await?;
-                    ensure!(
-                        std::fs::read_to_string(checkout.join("openwiki/INSTRUCTIONS.md"))?
-                            == "applied A\n"
-                    );
+                } else {
+                    ensure!(!checkout.join("openwiki/INSTRUCTIONS.md").exists());
                 }
             }
             std::fs::write(checkout.join("AGENTS.md"), "temporary writer setup")?;
@@ -973,12 +969,6 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 mode == "wiki-noop",
             )
             .await?;
-            if mode == "wiki-modified-input" {
-                std::fs::write(
-                    checkout.join("openwiki/INSTRUCTIONS.md"),
-                    "changed after freeze",
-                )?;
-            }
         }
         let mut next = IntegrationRun::find(pool, id).await?;
         if mode == "intent-crash" {
@@ -1033,10 +1023,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             }
             runtime::recover_publication(deployment, uncertain).await?;
             ensure!(!root.join("openwiki/after-intent.md").exists());
-        } else if drift
-            || wiki_error
-            || matches!(mode, "wiki-modified-input" | "wiki-before-preparation")
-        {
+        } else if drift || wiki_error || mode == "wiki-before-preparation" {
             ensure!(result.is_err());
             stop(
                 deployment,
@@ -1049,8 +1036,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         }
         let end = IntegrationRun::find(pool, id).await?;
         ensure!(end.payload.evidence[0].result == "failed");
-        if drift || wiki_error || matches!(mode, "wiki-modified-input" | "wiki-before-preparation")
-        {
+        if drift || wiki_error || mode == "wiki-before-preparation" {
             ensure!(
                 end.status == "blocked"
                     && !end.payload.published
@@ -1136,27 +1122,21 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                             == "git-only marker\n"
                     );
                 }
-                if mode == "wiki-override" {
+                if mode == "wiki-policy-changed" {
                     ensure!(!root.join("openwiki/INSTRUCTIONS.md").exists());
                     let store =
                         RepositoryMemoryStore::existing_for_repository(pool, &repo.name, repo.id)
                             .await?
                             .unwrap();
                     let state = store.state().await?;
-                    ensure!(state.wiki_instructions.as_deref() == Some("pending B\n"));
                     ensure!(
-                        state.applied_wiki_instructions_override.as_deref() == Some("applied A\n")
+                        state.documentation_mode
+                            == utils::repository_memory::DocumentationMode::General
                     );
                     ensure!(
-                        state.applied_wiki_instructions_digest.as_deref()
-                            == Some(
-                                crate::routes::openwiki::instructions_digest("applied A\n")
-                                    .as_str()
-                            )
+                        end.payload.documentation_mode
+                            == utils::repository_memory::DocumentationMode::OpenWiki
                     );
-                    let (shown, _) =
-                        crate::routes::openwiki::status_snapshot(deployment, repo.id).await?;
-                    ensure!(shown.wiki_instructions_pending);
                 }
             }
             ensure!(

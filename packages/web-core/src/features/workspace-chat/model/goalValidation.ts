@@ -18,16 +18,7 @@ export function goalPromptError(
     prompt.trimStart().startsWith('/')
   )
     return null;
-  // Keep this suffix aligned with codex::goal_concurrency_constraint. Validate
-  // the actual objective, including adapter-added instructions, not only the draft.
-  const limit = config.goal_max_concurrent_agents;
-  const suffix =
-    limit == null
-      ? ''
-      : limit === 0
-        ? '\n\nExecution constraint: do not spawn or delegate to subagents for this goal.'
-        : `\n\nExecution constraint: when work can be divided safely, use at most ${limit} concurrent spawned subagents (excluding the primary agent). Avoid concurrent writes to the same files.`;
-  const count = Array.from(prompt + suffix).length;
+  const count = Array.from(prompt).length;
   if (count > GOAL_OBJECTIVE_MAX_CHARS) {
     return {
       code: 'goal_objective_too_long',

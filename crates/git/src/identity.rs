@@ -5,7 +5,7 @@ use git2::{Signature, Time};
 
 use crate::{GitCli, GitService, GitServiceError};
 
-const SETUP: &str = "Set both user.name and user.email in this repository with git config --local user.name \"YOUR NAME\" and git config --local user.email \"YOUR COMMIT EMAIL\". Choose the values yourself; LVK must not infer them from login or history. Linked worktrees share repository-local configuration. Global/system configuration is not changed. If you intentionally use the old LVK identity, explicitly confirm it with git config --local lvk.allowLegacyIdentity true. Retry after configuring; no history rewrite is needed.";
+const SETUP: &str = include_str!("../../../assets/instructions/workspace/git-identity-setup.md");
 
 impl GitService {
     /// Only resume initial creation after our identity guard stopped the empty
@@ -96,9 +96,10 @@ impl GitService {
             Err(error) => return Err(error.into()),
         };
         let detail = if first {
-            SETUP
+            SETUP.trim_end()
         } else {
-            "Repository identity setup was already explained. Set user.name/user.email or confirm the old identity locally, then retry."
+            include_str!("../../../assets/instructions/workspace/git-identity-reminder.md")
+                .trim_end()
         };
         Ok(GitServiceError::CommitIdentity(format!(
             "{summary} ({}). {detail}",
@@ -106,12 +107,16 @@ impl GitService {
         )))
     }
 
-    /// Agents keep their normal Git commands (including --author and cherry-pick).
-    /// Give setup instructions once, rather than repeatedly asking for a name.
-    pub fn commit_identity_instructions(&self, root: &Path) -> Result<String, GitServiceError> {
+    pub fn commit_identity_instructions(
+        &self,
+        root: &Path,
+    ) -> Result<Option<String>, GitServiceError> {
         match self.require_commit_identity(root, false) {
-            Ok(()) => Ok("Use this repository's effective Git identity for new commits. Preserve explicit Git author/committer overrides and original authors on rebase/cherry-pick. Never install an LVK/brand fallback or infer a person's name/email.".into()),
-            Err(GitServiceError::CommitIdentity(message)) => Ok(format!("{message}\nDo not create commits until the user configures or explicitly confirms the repository identity. You may investigate or edit without committing. Never set identity or acknowledge the legacy identity on the user's behalf.")),
+            Ok(()) => Ok(None),
+            Err(GitServiceError::CommitIdentity(message)) => Ok(Some(format!(
+                "{message}\n{}",
+                include_str!("../../../assets/instructions/workspace/git-identity.md").trim_end()
+            ))),
             Err(error) => Err(error),
         }
     }

@@ -161,6 +161,11 @@ try {
     path: repoPath,
     display_name: 'Wiki fixture',
   });
+  await api(`/repos/${repo.id}/memory`, 'PUT', {
+    documentation_mode: 'openwiki',
+    target_branch: 'main',
+    output_language: 'ja',
+  });
   await writeFile(join(repoPath, 'hello.md'), '# Main file preview\n');
   const disabledPath = join(root, 'disabled-repo');
   await mkdir(disabledPath);
@@ -187,7 +192,7 @@ try {
     display_name: 'Disabled Wiki fixture',
   });
   await api(`/repos/${disabledRepo.id}/memory`, 'PUT', {
-    enabled: false,
+    documentation_mode: 'disabled',
     target_branch: 'main',
     output_language: 'ja',
   });
@@ -842,7 +847,7 @@ try {
     'Japanese panel and resource failure show unknown instead of cached current values'
   );
   await api(`/repos/${repo.id}/memory`, 'PUT', {
-    enabled: false,
+    documentation_mode: 'disabled',
     target_branch: 'main',
     output_language: 'ja',
   });

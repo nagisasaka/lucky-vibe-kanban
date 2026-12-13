@@ -28,7 +28,8 @@ use crate::{
     stdout_dup::spawn_local_output_process,
 };
 
-const CODEX_INIT_PROMPT: &str = include_str!("init_prompt.md");
+const CODEX_INIT_PROMPT: &str =
+    include_str!("../../../../../assets/instructions/workspace/codex-init.md");
 const DEFAULT_PROJECT_DOC_FILENAME: &str = "AGENTS.md";
 
 #[derive(Debug, Clone)]
@@ -617,21 +618,24 @@ impl Codex {
         let session_id = session_id.map(|s| s.to_string());
         let (_, session_fast) = resolve_model(self.model.as_deref());
         let thread_start_params = self.build_thread_start_params_with_resources(current_dir, env);
-        let resume_instructions = self.resume_instruction_context(env);
-        self.invalidate_untracked_instruction_resume(
-            env,
-            session_id.as_deref(),
-            &resume_instructions,
-        )?;
         let current_dir_path = current_dir.to_path_buf();
+        let extra_roots =
+            crate::repo_skills::codex_roots(&env.repository_roots(), env.ordinary_workspace());
 
         self.spawn_app_server(
             current_dir,
             command_parts,
             env,
             move |client, exit_signal_tx| async move {
-                if let Some(instructions) = resume_instructions {
-                    client.set_resume_instructions(instructions);
+                if matches!(
+                    command,
+                    CodexSlashCommand::Skills
+                        | CodexSlashCommand::Compact { .. }
+                        | CodexSlashCommand::Goal(
+                            CodexGoalCommand::Resume | CodexGoalCommand::Set { .. }
+                        )
+                ) {
+                    client.set_skill_extra_roots(extra_roots).await?;
                 }
                 match command {
                     CodexSlashCommand::Init => {
@@ -1651,12 +1655,12 @@ for line in sys.stdin:
         );
         assert_eq!(requests[2]["params"]["status"], "paused");
         let resume_params = &requests[3]["params"];
-        let policy = crate::instruction_delivery::GOAL_INSTRUCTIONS;
+        let policy = crate::instruction_delivery::mode_instructions(ExecutionMode::Goal);
         assert!(
             resume_params["developerInstructions"]
                 .as_str()
                 .unwrap()
-                .contains(policy)
+                .contains(&policy)
         );
         assert_eq!(resume_params["config"]["agents.enabled"], false);
         let injection = &requests[4]["params"]["items"][0];
@@ -1665,7 +1669,7 @@ for line in sys.stdin:
             injection["content"][0]["text"]
                 .as_str()
                 .unwrap()
-                .contains(policy)
+                .contains(&policy)
         );
         assert_eq!(requests[5]["params"]["status"], "active");
         assert_eq!(requests[5]["params"]["objective"], objective);

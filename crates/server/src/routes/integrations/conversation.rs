@@ -7,7 +7,6 @@ use db::models::{
     agent_runtime::AgentRunRecord,
     execution_process::{ExecutionProcess, ExecutionProcessRunReason, ExecutionProcessStatus},
     integration::{IntegrationEvidence, IntegrationPublicationRequest, IntegrationRun},
-    repo::Repo,
     repository_state::RepositoryMemoryStore,
     session::{CreateSession, Session},
     workspace::Workspace,
@@ -422,7 +421,6 @@ pub(crate) async fn action(
             deployment,
             &mut run,
             &request,
-            &repo,
             &root,
             expected,
             retry_accepted,
@@ -647,7 +645,6 @@ async fn prepare_wiki(
     deployment: &DeploymentImpl,
     run: &mut IntegrationRun,
     request: &WorkerRequest,
-    repo: &Repo,
     root: &std::path::Path,
     code: &str,
     retry: bool,
@@ -672,29 +669,9 @@ async fn prepare_wiki(
                 .any(|entry| entry["input"]["action"] == "prepare_wiki"),
             "Wiki inputs are already frozen; reuse the original preparation request"
         );
-        let store = RepositoryMemoryStore::existing_for_repository(
-            &deployment.db().pool,
-            &repo.name,
-            repo.id,
-        )
-        .await?
-        .context("Missing Wiki settings")?;
-        let _settings_lock = store.try_lock()?;
-        let state = store.state().await?;
-        let instructions = match &state.applied_wiki_instructions_override {
-            Some(text) => {
-                ensure!(
-                    state.applied_wiki_instructions_digest.as_deref()
-                        == Some(crate::routes::openwiki::instructions_digest(text).as_str()),
-                    "Applied Wiki instruction checkpoint is inconsistent"
-                );
-                text.as_str()
-            }
-            None => include_str!("../../../../../assets/openwiki-instructions.md"),
-        };
         run.payload.history.push(serde_json::json!({
             "request_id": request.request_id, "input": request, "state": "accepted",
-            "candidate_commit": code, "wiki_instructions": instructions
+            "candidate_commit": code
         }));
         run.payload.result_commit = Some(code.to_owned());
         run.save(&deployment.db().pool).await?;
@@ -708,10 +685,7 @@ async fn prepare_wiki(
         receipt["request_id"] == request.request_id.to_string(),
         "Wiki preparation receipt changed"
     );
-    let instructions = receipt["wiki_instructions"]
-        .as_str()
-        .context("Missing frozen Wiki instructions")?;
-    services::services::openwiki::setup::prepare(root, instructions)?;
+    services::services::openwiki::setup::prepare(root)?;
     receipt["prepared_at"] = serde_json::json!(chrono::Utc::now());
     receipt["state"] = serde_json::json!("recorded");
     let result = serde_json::json!({"candidate_commit":code, "state":"recorded", "request_id":request.request_id});
@@ -723,14 +697,9 @@ async fn prepare_wiki(
 pub(super) async fn validate_prepared_wiki_proof(
     pool: &sqlx::SqlitePool,
     run: &IntegrationRun,
-    root: &std::path::Path,
     code: &str,
 ) -> anyhow::Result<()> {
     let preparation = wiki_preparation(run, code)?;
-    let instructions = preparation["wiki_instructions"]
-        .as_str()
-        .context("Missing frozen Wiki instructions")?;
-    services::services::openwiki::setup::verify_instructions(root, instructions)?;
     let prepared_at: chrono::DateTime<chrono::Utc> =
         serde_json::from_value(preparation["prepared_at"].clone())?;
     let streams: Vec<db::models::agent_runtime::NativeAuditStreamRecord> =

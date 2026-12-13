@@ -213,6 +213,7 @@ fn ensure_at_with_base(root: &Path, shared: Option<&Path>, base: &Path) -> io::R
         .map_err(|_| io::Error::other("shared resource lock poisoned"))?;
     let root = fs::canonicalize(root)?;
     let lvk = utils::lvk_directory::LvkDirectory::open(&root)?;
+    lvk.ensure_runtime_ignores()?;
     real_directory(&lvk.anchored_path().join("local"))?;
     let Some(shared) = shared else {
         retire_links_at(&root, base, false, None)?;
@@ -545,7 +546,10 @@ mod workspace_tests {
         );
         assert!(!first.join("repo-a/.lvk").exists());
         assert!(!second.join("repo-b/.lvk").exists());
-        assert!(!first.join(".lvk/.gitignore").exists());
+        let rules = fs::read_to_string(first.join(".lvk/.gitignore")).unwrap();
+        for expected in ["/shared/", "/attachments/"] {
+            assert_eq!(rules.lines().filter(|line| *line == expected).count(), 1);
+        }
         assert!(!first.join(".lvk/shared/tmp").exists());
         assert!(!shared.join("tmp").exists());
         fs::remove_dir_all(&first).unwrap();

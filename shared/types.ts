@@ -76,7 +76,9 @@ export type Repo = { id: string, path: string, name: string, display_name: strin
  */
 worktree_name?: string, setup_script: string | null, cleanup_script: string | null, archive_script: string | null, copy_files: string | null, parallel_setup_script: boolean, dev_server_script: string | null, default_target_branch: string | null, default_working_dir: string | null, created_at: Date, updated_at: Date, };
 
-export type RepositoryMemoryState = { version: number, enabled: boolean, status: RepositoryWikiStatus, target_branch: string | null, active_run_id: string | null, active_operation: RepositoryWikiOperation, maintenance_workspace_id: string | null, maintenance_session_id: string | null, error: string | null, quality_warnings: Array<WikiQualityWarning>, output_language: string, active_source_commit: string | null, active_sync_input_digest: string | null, coding_errors: Array<string>,
+export type DocumentationMode = "disabled" | "openwiki" | "general";
+
+export type RepositoryMemoryState = { version: number, documentation_mode: DocumentationMode, status: RepositoryWikiStatus, target_branch: string | null, active_run_id: string | null, active_operation: RepositoryWikiOperation, maintenance_workspace_id: string | null, maintenance_session_id: string | null, error: string | null, quality_warnings: Array<WikiQualityWarning>, output_language: string, active_source_commit: string | null, active_sync_input_digest: string | null, coding_errors: Array<string>,
 /**
  * Read-side detection on the saved target branch, independent of receipts.
  */
@@ -93,35 +95,15 @@ file_operation?: RepositoryWikiFileOperation,
 /**
  * Explicit deletion suppresses automatic integrations until explicit init.
  */
-generation_suppressed: boolean,
-/**
- * Repository-local override, independent of the Git-backed Wiki.
- */
-wiki_instructions: string | null,
-/**
- * Immutable instructions selected for the active maintenance operation.
- */
-active_wiki_instructions: string | null, active_wiki_instructions_digest: string | null,
-/**
- * Whether the frozen text came from the saved override at admission.
- */
-active_wiki_instructions_override: boolean,
-/**
- * Instructions used by the last successfully published operation.
- */
-applied_wiki_instructions_digest: string | null,
-/**
- * Last explicitly published override, independent of later pending edits.
- */
-applied_wiki_instructions_override: string | null, wiki_instructions_pending: boolean, };
+generation_suppressed: boolean, };
 
 export type RepositoryWikiFileOperation = { id: string, workspace_id: string, source: string, branch: string, paths: Array<string>, delete: boolean, };
 
-export type RepositoryWikiFile = { path: string, content: string, default_content: string, exists: boolean, override_saved: boolean, repository_content: string | null, };
+export type RepositoryWikiFile = { path: string, content: string, default_content: string, exists: boolean, };
 
 export type RepositoryWikiFiles = { repository_id: string, branch: string, source: string, files: Array<RepositoryWikiFile>, };
 
-export type SaveRepositoryWikiFile = { branch: string, source: string, path: string, content: string, clear_override?: boolean, };
+export type SaveRepositoryWikiFile = { branch: string, source: string, path: string, content: string, };
 
 export type DeleteRepositoryWiki = { branch: string, source: string, confirmation: string, };
 
@@ -191,7 +173,11 @@ export type IntegrationPayload = { issue_archive_enabled: boolean,
 /**
  * Public origin frozen at admission, used only for the Git body projection.
  */
-issue_archive_public_origin: string | null, archive_publication: IntegrationArchivePublication | null, wiki_enabled: boolean, evidence: Array<IntegrationEvidence>, publication_request: IntegrationPublicationRequest | null, instructions: string,
+issue_archive_public_origin: string | null, archive_publication: IntegrationArchivePublication | null, wiki_enabled: boolean,
+/**
+ * Repository policy at admission. wiki_enabled additionally respects explicit deletion.
+ */
+documentation_mode: DocumentationMode, evidence: Array<IntegrationEvidence>, publication_request: IntegrationPublicationRequest | null, instructions: string,
 /**
  * Immutable initial worker Create envelope for restart/redelivery.
  */
@@ -219,7 +205,7 @@ export type PendingAgentQuestion = { id: string, session_id: string, agent_run_i
 
 export type AnswerAgentQuestion = { request_id: string, question_id: string, answer: string, retry_unconfirmed: boolean, };
 
-export type ConfigureRepositoryMemory = { enabled: boolean, target_branch: string, output_language: string, };
+export type ConfigureRepositoryMemory = { documentation_mode: DocumentationMode, target_branch?: string, output_language?: string, };
 
 export type SyncRepositoryMemory = {
 /**
@@ -1379,4 +1365,4 @@ export type AgentRunPortCommand = { "type": "create", "data": { request: AgentRu
 
 export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]?: JsonValue } | null;
 
-export const DEFAULT_PR_DESCRIPTION_PROMPT = "Update the PR that was just created with a better title and description.\nThe PR number is #{pr_number} and the URL is {pr_url}.\n\nAnalyze the changes in this branch and write:\n1. A concise, descriptive title that summarizes the changes, postfixed with \"(Vibe Kanban)\"\n2. A detailed description that explains:\n   - What changes were made\n   - Why they were made (based on the task context)\n   - Any important implementation details\n   - At the end, include a note: \"This PR was written using [Vibe Kanban](https://vibekanban.com)\"\n\nUse the appropriate CLI tool to update the PR (gh pr edit for GitHub, az repos pr update for Azure DevOps).";
+export const DEFAULT_PR_DESCRIPTION_PROMPT = "The PR number is #{pr_number} and the URL is {pr_url}.\n\nAnalyse the changes in the branch and the relevant task context.\n\nUpdate the designated pull request with a concise, descriptive title and a description that explains the changes, their purpose and rationale, important implementation decisions, and relevant verification results.\n\nUse the appropriate Git hosting CLI to update the pull request.\n";

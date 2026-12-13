@@ -3,30 +3,6 @@ use crate::executors::ExecutorError;
 
 pub const CODEX_OBJECTIVE_MAX_CHARS: usize = 4_000;
 
-pub fn concurrency_constraint(limit: Option<u16>) -> String {
-    match limit {
-        Some(0) => {
-            "\n\nExecution constraint: do not spawn or delegate to subagents for this goal.".into()
-        }
-        Some(limit) => format!(
-            "\n\nExecution constraint: when work can be divided safely, use at most {limit} concurrent spawned subagents (excluding the primary agent). Avoid concurrent writes to the same files."
-        ),
-        None => String::new(),
-    }
-}
-
-pub fn compose_prompt(
-    prompt: &str,
-    profile_append: Option<&str>,
-    concurrency: Option<u16>,
-) -> String {
-    format!(
-        "{prompt}{}{}",
-        profile_append.unwrap_or_default(),
-        concurrency_constraint(concurrency)
-    )
-}
-
 pub fn validate_objective(
     provider: &str,
     limit: usize,

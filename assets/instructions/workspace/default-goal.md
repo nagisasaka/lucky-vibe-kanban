@@ -1,0 +1,1 @@
+Implement the agreed Issue specification and satisfy its acceptance criteria. Complete implementation, verification, integration of your work into the working branch, and commit. Report the verification evidence, results, and anything still unverified in the conversation. Follow the applicable authorization boundaries for integration and deployment.

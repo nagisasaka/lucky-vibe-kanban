@@ -74,9 +74,6 @@ const originalAgents =
   "# Fixture repository rules\n\nPreserve these original instructions.\n";
 const instructions =
   "# User instructions\nPreserve evidence and write concise fixture documentation.\n";
-const frozenInstructions = lvkSetup && process.env.OPENWIKI_FIXTURE_INSTRUCTIONS
-  ? await readFile(process.env.OPENWIKI_FIXTURE_INSTRUCTIONS, "utf8")
-  : instructions;
 function lvk(operation, source) {
   if (!lvkSetup) return;
   const result = spawnSync(
@@ -149,7 +146,7 @@ lvk("prepare", head);
 if (lvkSetup) {
   assert.equal(
     await readFile(path.join(root, "openwiki/INSTRUCTIONS.md"), "utf8"),
-    frozenInstructions,
+    instructions,
   );
 }
 if (lvkSetup && claudeKind !== "absent") {
@@ -211,7 +208,7 @@ try {
   );
   assert.equal(
     await readFile(path.join(root, "openwiki/INSTRUCTIONS.md"), "utf8"),
-    frozenInstructions,
+    instructions,
   );
   const begin = await tool("openwiki_begin", {
     root,
@@ -292,7 +289,7 @@ try {
     ).sections[0].content.includes("add function"),
   );
   assert.equal(git("rev-parse", "HEAD"), head);
-  assert.equal(await readFile(path.join(root, "openwiki/INSTRUCTIONS.md"), "utf8"), frozenInstructions);
+  assert.equal(await readFile(path.join(root, "openwiki/INSTRUCTIONS.md"), "utf8"), instructions);
   if (lvkSetup) {
     await adoptProjection(head);
   } else {
@@ -304,26 +301,25 @@ try {
   if (lvkSetup)
     assert.equal(
       await readFile(path.join(root, "openwiki/INSTRUCTIONS.md"), "utf8"),
-      frozenInstructions,
+      instructions,
     );
   const update = await tool("openwiki_begin", {
     root,
     mode: "update",
     language: "en",
+    force: true,
   });
-  if (update.status !== "noop") {
-    // Metadata/setup drift may require a supported empty update plan. This
-    // still exercises deterministic no-change finalisation without a model.
-    await tool("openwiki_submit_plan", { runId: update.runId, pages: [] });
-    assert.equal(
-      (await tool("openwiki_next_page", { runId: update.runId })).status,
-      "complete",
-    );
-    assert.equal(
-      (await tool("openwiki_finish", { runId: update.runId })).status,
-      "complete",
-    );
-  }
+  assert.equal(update.status, "active");
+  // Forced Sync completes the lifecycle even when no page edits are needed.
+  await tool("openwiki_submit_plan", { runId: update.runId, pages: [] });
+  assert.equal(
+    (await tool("openwiki_next_page", { runId: update.runId })).status,
+    "complete",
+  );
+  assert.equal(
+    (await tool("openwiki_finish", { runId: update.runId })).status,
+    "complete",
+  );
   if (lvkSetup) {
     await adoptProjection(updateHead);
     updateHead = git("rev-parse", "HEAD");
@@ -336,10 +332,10 @@ try {
       git("show", `${updateHead}:openwiki/quickstart.md`),
       /add function/,
     );
-      lvk("prepare", updateHead);
+    lvk("prepare", updateHead);
     assert.equal(
       await readFile(path.join(root, "openwiki/INSTRUCTIONS.md"), "utf8"),
-      frozenInstructions,
+      instructions,
     );
     const rebuild = await tool("openwiki_begin", {
       root, mode: "update", language: "en", force: true,
@@ -382,11 +378,11 @@ try {
       /\[Guide\]\(openwiki\/quickstart\.md#quickstart\)/,
     );
     console.log(
-      "PASS: forced rebuild, frozen instruction input, old reference, entry path, finish and projected publication; no model call.",
+      "PASS: forced rebuild, user instruction preservation, old reference, entry path, finish and projected publication; no model call.",
     );
   }
   console.log(
-    `PASS: OpenWiki ${pin}; public MCP version, host MCP, init, rejected premature finish, plan/page/claims/finalisation, user instructions and source preservation.${lvkSetup ? " LVK production alias isolation and Wiki-only projection passed." : ""} Update begin status=${update.status}; supported no-change finalisation verified, not a guarantee of begin-noop. No model call.`,
+    `PASS: OpenWiki ${pin}; public MCP version, host MCP, init, rejected premature finish, plan/page/claims/finalisation, user instructions and source preservation.${lvkSetup ? " LVK production alias isolation and Wiki-only projection passed." : ""} Forced Sync with an empty plan completed. No model call.`,
   );
   if (!lvkSetup) {
     // Include setup by-products only in this disposable upstream fixture, so

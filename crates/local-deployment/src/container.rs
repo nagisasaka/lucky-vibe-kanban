@@ -1004,38 +1004,42 @@ impl LocalContainerService {
     ) -> Result<(), ContainerError> {
         const MARKER: &str = "<!-- LVK WORKSPACE INSTRUCTIONS v2 -->";
         let mut imports = Vec::new();
-        let shared_guidance = if project.is_some() {
-            utils::path::SHARED_RESOURCE_GUIDANCE
+        let shared = if project.is_some() {
+            format!("{}\n", utils::path::SHARED_RESOURCE_GUIDANCE)
         } else {
-            ""
+            String::new()
         };
-        let mut content = format!(
-            "{MARKER}\n# Workspace instructions\n\nThis non-Git directory is the Workspace's common working root. Each child repository is a separate Git worktree. Run Git commands inside the relevant repository, not at this root.\n\nBefore working in any repository, read its AGENTS.md and every lower AGENTS.md applicable to the target path. Imported repository instructions apply ONLY to their own repository and subtree, never to siblings. The parent does not replace repository instructions. Do not edit user instruction files to add LVK policy. AGENTS.md is LVK's standard; existing CLAUDE.md compatibility is not guaranteed.\n\nWorkspace attachments are relative to this root under .lvk/attachments.\n\n{}\n\n{shared_guidance}\n\n## Repositories and scoped instructions\n",
-            utils::path::WORKSPACE_LOCAL_GUIDANCE
-        );
+        let template = include_str!("../../../assets/instructions/workspace/agents.md")
+            .replace(
+                "{local_storage}",
+                utils::path::WORKSPACE_LOCAL_GUIDANCE.trim_end(),
+            )
+            .replace("{project_storage}", &shared);
+        let mut content = format!("{MARKER}\n{template}");
         for repo in repos {
-            content.push_str(&format!(
-                "\n### {} — only ./{} and its descendants\n",
-                repo.display_name,
-                repo.worktree_name()
-            ));
+            let heading = include_str!("../../../assets/instructions/workspace/repository.md")
+                .replace("{display_name}", &repo.display_name)
+                .replace("{directory}", &repo.worktree_name());
+            content.push_str(&format!("\n{heading}\n"));
             if repo.worktree_dir(workspace_dir).join("AGENTS.md").is_file() {
                 let line = format!("@{}/AGENTS.md", repo.worktree_name().replace(' ', "\\ "));
                 imports.push(format!("@{}/AGENTS.md", repo.worktree_name()));
                 content.push_str(&format!("{line}\n"));
-            } else {
-                content.push_str("No root AGENTS.md was found. Still check target-path instructions before making changes.\n");
             }
         }
         let agents = workspace_dir.join("AGENTS.md");
         let legacy_agents = imports.join("\n") + "\n";
-        let old = tokio::fs::read_to_string(&agents).await.ok();
+        let old = match tokio::fs::read_to_string(&agents).await {
+            Ok(text) => Some(text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return Ok(()), // An unreadable or non-UTF8 file is not a generated template.
+        };
         // Only our marked file or the exact previous generated template may be
         // refreshed. Preserve custom root files and every child repository file.
         if old.as_ref().is_none_or(|s| {
             s.starts_with(MARKER)
                 || s.starts_with("<!-- LVK WORKSPACE INSTRUCTIONS v1 -->")
-                || *s == legacy_agents
+                || (!imports.is_empty() && *s == legacy_agents)
         }) {
             if agents
                 .symlink_metadata()
@@ -2531,7 +2535,7 @@ mod tests {
         assert!(text.starts_with("<!-- LVK WORKSPACE INSTRUCTIONS v2 -->"));
         assert!(text.contains(utils::path::SHARED_RESOURCE_GUIDANCE));
         assert!(text.contains(utils::path::WORKSPACE_LOCAL_GUIDANCE));
-        assert!(text.contains("This guidance grants no write permission"));
+        assert!(text.contains("within the permissions granted"));
         LocalContainerService::create_workspace_config_files(root.path(), &[], None)
             .await
             .unwrap();
@@ -2601,7 +2605,7 @@ mod tests {
         assert!(generated.contains("@a/AGENTS.md"));
         assert!(generated.contains("@b/AGENTS.md"));
         assert!(!generated.to_lowercase().contains("openwiki"));
-        assert!(generated.contains("ONLY to their own repository"));
+        assert!(generated.contains("only to that repository"));
         assert!(!tmp.path().join("CLAUDE.md").exists());
         assert!(tmp.path().join(".lvk/legacy-workspace-CLAUDE.md").is_file());
         assert_eq!(

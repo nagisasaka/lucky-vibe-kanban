@@ -16,7 +16,7 @@ node --test scripts/openwiki-probe.test.mjs
 node scripts/test-openwiki-host.mjs
 node scripts/test-openwiki-focused.mjs
 # Production publication projection, including regular or absent CLAUDE.md:
-node scripts/test-openwiki-host.mjs --lvk-setup --claude-file
+node scripts/test-openwiki-host.mjs --lvk-setup --claude-file --rebuild
 node scripts/test-openwiki-host.mjs --lvk-setup --claude-absent
 node scripts/dev-cargo.mjs test -p services openwiki --lib -- --include-ignored
 ```
@@ -56,7 +56,7 @@ following filters separately with the server test binary printed by Cargo,
 passing `--ignored` and a fresh absolute `LVK_INSTANCE_DIR` named
 `lvk-openwiki-files-*` for each invocation.
 
-- `same_sha_instruction_only_sync_publishes_frozen_text` exercises the Run
+- `resumed_sync_preserves_repository_instructions` exercises the Run
   subscription, contention with another Wiki operation, the Git guard before
   any write, publication, configuration preservation and Workspace release.
 - `startup_wiki_sync_only_resubscribes_existing_run_and_releases_terminal_workspaces`

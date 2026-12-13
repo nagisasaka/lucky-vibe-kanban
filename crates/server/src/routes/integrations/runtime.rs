@@ -349,8 +349,7 @@ pub(super) async fn publish(
             .wiki_commit
             .as_deref()
             .context("Missing Wiki writer commit")?;
-        super::conversation::validate_prepared_wiki_proof(pool, &run, &root, &request.code_commit)
-            .await?;
+        super::conversation::validate_prepared_wiki_proof(pool, &run, &request.code_commit).await?;
         deployment.git().project_wiki_commit(
             &root,
             &request.code_commit,

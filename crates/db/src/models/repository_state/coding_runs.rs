@@ -132,7 +132,7 @@ mod tests {
         let store = RepositoryMemoryStore::with_artifacts(&pool, repo, reader_files);
         // Save state directly: even defaults must not require a filesystem lock for reads.
         store
-            .save_state(&RepositoryMemoryState::enabled_defaults(Some(
+            .save_state(&RepositoryMemoryState::defaults_for_branch(Some(
                 "main".into(),
             )))
             .await
@@ -160,7 +160,7 @@ mod tests {
                 .await
                 .unwrap()
                 .unwrap();
-        assert!(reader.state().await.unwrap().enabled);
+        assert!(!reader.state().await.unwrap().openwiki_enabled());
         assert_eq!(reader.runs().await.unwrap().len(), 1);
         assert!(reader.completed_without_change(run.run_id).await.unwrap());
         assert!(reader.coding_errors().await.unwrap()[0].contains("fixture diagnostic"));

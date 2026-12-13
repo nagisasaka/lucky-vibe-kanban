@@ -34,13 +34,6 @@ async fn main() -> anyhow::Result<()> {
         "Fixture paths must be temporary"
     );
     let replay = std::env::var_os("LVK_OPENWIKI_FIXTURE_REPLAY").is_some();
-    let instructions = root.join("openwiki/INSTRUCTIONS.md");
-    if !replay && !instructions.exists() {
-        std::fs::write(
-            &instructions,
-            include_bytes!("../../../assets/openwiki-instructions.md"),
-        )?;
-    }
     let source = std::process::Command::new("git")
         .arg("-C")
         .arg(&root)
@@ -49,7 +42,7 @@ async fn main() -> anyhow::Result<()> {
     ensure!(source.status.success(), "Fixture source missing");
     let source = String::from_utf8(source.stdout)?.trim().to_owned();
     if !replay {
-        setup::prepare(&root, &std::fs::read_to_string(instructions)?)?;
+        setup::prepare(&root)?;
         OpenWikiAdapter::default().verify_version(&root).await?;
         OpenWikiAdapter::packaged_skill_path()?;
     }

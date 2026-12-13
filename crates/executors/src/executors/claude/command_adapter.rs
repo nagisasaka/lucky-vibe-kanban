@@ -213,6 +213,10 @@ impl<'a> ClaudeCodeCommandAdapter<'a> {
             builder =
                 builder.extend_params(["--add-dir".into(), root.to_string_lossy().into_owned()]);
         }
+        if let Some(source) = crate::repo_skills::claude_plugin_root() {
+            builder = builder
+                .extend_params(["--plugin-dir".into(), source.to_string_lossy().into_owned()]);
+        }
         // Keep repository/profile options before the end-of-options marker:
         // anything after it is part of the discovery prompt, not CLI options.
         Ok(
@@ -427,6 +431,11 @@ mod tests {
                 "1",
                 "--add-dir",
                 "/workspace/repo space",
+                "--plugin-dir",
+                crate::repo_skills::claude_plugin_root()
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
                 "--settings",
                 SUBSCRIPTION_SETTINGS,
                 "--profile-flag",

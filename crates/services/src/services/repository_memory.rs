@@ -457,7 +457,7 @@ mod tests {
         let root = temp.path().join("repo");
         repository(&root);
         let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        assert!(!store.state().await.unwrap().enabled);
+        assert!(!store.state().await.unwrap().openwiki_enabled());
         let semantics = SemanticChanges {
             goal: "Keep LVK thin; development context belongs to the coding session".into(),
             summary: "Remove duplicated development memory".into(),

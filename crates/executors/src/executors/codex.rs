@@ -2,7 +2,6 @@ pub mod account_read;
 pub mod client;
 pub use crate::goal::{
     CODEX_OBJECTIVE_MAX_CHARS as GOAL_OBJECTIVE_MAX_CHARS,
-    concurrency_constraint as goal_concurrency_constraint,
     validate_codex_objective as validate_goal_objective,
 };
 
@@ -14,9 +13,11 @@ fn goal_skill_context(skills: &[SelectedSkill]) -> Option<String> {
     // available before activation, without starting an extra turn or inflating
     // the persistent 4,000-character objective. References are data, not commands.
     let references = serde_json::to_string(skills).expect("skill references serialize");
-    Some(format!(
-        "Available selected skills (JSON name/path references): {references}\nRead the referenced SKILL.md before using a relevant skill. Choose skills according to the current task; availability does not require invoking a skill."
-    ))
+    Some(
+        include_str!("../../../../assets/instructions/workspace/goal-skills.md")
+            .trim_end()
+            .replace("{references}", &references),
+    )
 }
 
 fn add_goal_skill_context(params: &mut ThreadStartParams, skills: &[SelectedSkill]) {
@@ -467,7 +468,7 @@ impl StandardCodingAgentExecutor for Codex {
         repo_path: Option<&std::path::Path>,
         repository_roots: &[PathBuf],
     ) -> Result<futures::stream::BoxStream<'static, json_patch::Patch>, ExecutorError> {
-        let extra_roots = crate::repo_skills::codex_roots(repository_roots);
+        let extra_roots = crate::repo_skills::codex_roots(repository_roots, true);
         let skills_cwd = workdir.or(repo_path).map(Path::to_path_buf);
         let mut options = ExecutorDiscoveredOptions {
             model_selector: ModelSelectorConfig {
@@ -590,11 +591,7 @@ impl StandardCodingAgentExecutor for Codex {
 
 impl Codex {
     pub(crate) fn prepare_execution_prompt(&self, prompt: &str) -> String {
-        crate::goal::compose_prompt(
-            prompt,
-            self.append_prompt.0.as_deref(),
-            self.goal_max_concurrent_agents,
-        )
+        self.append_prompt.combine_prompt(prompt)
     }
 
     /// V1 direct-runtime metadata and decoder entry point.
@@ -1273,46 +1270,6 @@ impl Codex {
         }
     }
 
-    fn resume_instruction_context(
-        &self,
-        env: &ExecutionEnv,
-    ) -> Option<crate::instruction_delivery::ResumeInstructions> {
-        let profile_contract = format!(
-            "{}\n{}",
-            self.developer_instructions.as_deref().unwrap_or(""),
-            self.base_instructions.as_deref().unwrap_or(""),
-        );
-        env.resume_instructions_for_mode(&profile_contract, self.execution_mode)
-            .map(|mut context| {
-                context.allow_reduction = self.cmd.base_command_override.is_none()
-                    && self
-                        .cmd
-                        .additional_params
-                        .as_ref()
-                        .is_none_or(Vec::is_empty);
-                context
-            })
-    }
-
-    fn invalidate_untracked_instruction_resume(
-        &self,
-        env: &ExecutionEnv,
-        session: Option<&str>,
-        context: &Option<crate::instruction_delivery::ResumeInstructions>,
-    ) -> Result<(), ExecutorError> {
-        if context.is_none()
-            && let Some(session) = session
-        {
-            crate::instruction_delivery::ResumeInstructions::new(
-                &env.repo_context.workspace_root,
-                "",
-                String::new(),
-            )
-            .invalidate_if_present(session)?;
-        }
-        Ok(())
-    }
-
     async fn spawn_inner(
         &self,
         current_dir: &Path,
@@ -1321,23 +1278,10 @@ impl Codex {
         resume_session: Option<&str>,
         env: &ExecutionEnv,
     ) -> Result<SpawnedChild, ExecutorError> {
-        let extra_roots = crate::repo_skills::codex_roots(&env.repository_roots());
+        let extra_roots =
+            crate::repo_skills::codex_roots(&env.repository_roots(), env.ordinary_workspace());
         let mut params = self.build_thread_start_params_with_resources(current_dir, env);
-        let mode = self.execution_mode;
-        let mut resume_instructions = self.resume_instruction_context(env);
-        if mode == ExecutionMode::Goal
-            && let CodexSessionAction::Chat {
-                selected_skills, ..
-            } = &action
-            && let Some(context) = &mut resume_instructions
-            && let Some(skills) = goal_skill_context(selected_skills)
-        {
-            context.current.push_str("\n\n");
-            context.current.push_str(&skills);
-        }
-        self.invalidate_untracked_instruction_resume(env, resume_session, &resume_instructions)?;
         let resume_session = resume_session.map(|s| s.to_string());
-        let additional_user_input = self.append_prompt.get();
         let native_mcp = env.native_mcp();
 
         self.spawn_app_server(
@@ -1345,10 +1289,6 @@ impl Codex {
             command_parts,
             env,
             move |client, _| async move {
-                client.set_additional_user_input(additional_user_input);
-                if let Some(instructions) = resume_instructions {
-                    client.set_resume_instructions(instructions);
-                }
                 client.set_skill_extra_roots(extra_roots).await?;
                 let mut launch_config = None;
                 if let Some(native) = &native_mcp {
@@ -1504,6 +1444,7 @@ impl Codex {
 
         let auto_approve = self.auto_approve_tool_requests();
         let execution_mode = self.execution_mode;
+        let profile_instructions = self.developer_instructions.clone();
         let goal_token_budget = self.goal_token_budget.map(i64::from);
         let reasoning_effort = self
             .model_reasoning_effort
@@ -1530,6 +1471,9 @@ impl Codex {
                 reasoning_effort,
                 cancel_for_task.clone(),
             );
+            if let Some(prefix) = profile_instructions {
+                let _ = client.profile_instructions.set(prefix);
+            }
             let rpc_peer = JsonRpcPeer::spawn(
                 child_stdin,
                 child_stdout,
@@ -2508,7 +2452,10 @@ mod tests {
                 assert_eq!(review.config, code.config);
                 let instructions = review.developer_instructions.clone().unwrap();
                 assert!(instructions.starts_with("Existing project instructions"));
-                assert!(instructions.contains(crate::instruction_delivery::REVIEW_INSTRUCTIONS));
+                assert!(
+                    instructions
+                        .contains(crate::instruction_delivery::REVIEW_INSTRUCTIONS.trim_end())
+                );
                 let resumed = super::resume_params_from("thread-1".into(), review);
                 assert_eq!(
                     resumed.developer_instructions.as_deref(),
@@ -2542,9 +2489,11 @@ mod tests {
             if let Some(instructions) = instructions {
                 assert!(delivered.starts_with(&instructions));
             }
-            assert!(delivered.contains("The effective LVK mode for this Run is CODE."));
-            assert!(delivered.contains("instructions for other modes have expired"));
-            assert!(!delivered.contains(crate::instruction_delivery::REVIEW_INSTRUCTIONS));
+            assert!(delivered.contains("The current LVK execution mode is CODE."));
+            assert!(delivered.contains("previous Runs are no longer in effect"));
+            assert!(
+                !delivered.contains(crate::instruction_delivery::REVIEW_INSTRUCTIONS.trim_end())
+            );
             assert_eq!(resumed.thread_id, "same-thread");
         }
     }
@@ -2575,7 +2524,7 @@ mod tests {
     }
 
     #[test]
-    fn parallel_agents_off_adds_config_and_objective_guardrails() {
+    fn parallel_agents_off_uses_native_settings_without_editing_the_objective() {
         let mut executor = test_executor();
         let mut config = ExecutorConfig::new(BaseCodingAgent::Codex);
         config.execution_mode = Some(ExecutionMode::Goal);
@@ -2589,10 +2538,15 @@ mod tests {
                 .get("agents.enabled"),
             Some(&json!(false))
         );
-        assert!(
-            executor
-                .prepare_execution_prompt("Implement it")
-                .contains("do not spawn or delegate to subagents")
+        assert_eq!(
+            executor.prepare_execution_prompt("Implement it"),
+            "Implement it"
+        );
+        executor.goal_max_concurrent_agents = Some(2);
+        executor.append_prompt.0 = Some(" and test".into());
+        assert_eq!(
+            executor.prepare_execution_prompt("Implement it"),
+            "Implement it and test"
         );
     }
 
@@ -2703,9 +2657,7 @@ mod tests {
         let instructions = params.developer_instructions.as_deref().unwrap();
         assert!(!instructions.to_lowercase().contains("openwiki"));
         assert!(instructions.contains(".lvk/shared/cache/"));
-        assert!(instructions.contains("survives Workspace deletion"));
-        assert!(instructions.contains("change/delete shared data being used by other work"));
-        assert!(instructions.contains("persistent for user-retained data"));
+        assert!(instructions.contains(workspace_utils::path::SHARED_RESOURCE_GUIDANCE));
         let resume =
             serde_json::to_value(resume_params_from("thread-shared".into(), params)).unwrap();
         assert_eq!(
@@ -2926,42 +2878,20 @@ mod goal_skill_tests {
     use super::*;
 
     #[test]
-    fn normal_profile_without_lvk_mcp_has_file_guide_on_start_and_resume() {
-        let codex: Codex = serde_json::from_value(serde_json::json!({})).unwrap();
-        let root = tempfile::tempdir().unwrap();
-        let mut env = ExecutionEnv::new(RepoContext::new(root.path().into(), vec![]));
-        env.prepare_runtime_guide().unwrap();
-        let path = env.get("LVK_EXECUTION_GUIDE").unwrap();
-        let params = codex.build_thread_start_params_with_resources(root.path(), &env);
-        assert!(
-            params
-                .developer_instructions
-                .as_ref()
-                .unwrap()
-                .contains(path)
-        );
-        assert!(
-            std::fs::read_to_string(path)
-                .unwrap()
-                .contains("Draft schema:")
-        );
-        let resumed = resume_params_from("same-thread".into(), params);
-        assert!(resumed.developer_instructions.unwrap().contains(path));
-        assert_eq!(resumed.thread_id, "same-thread");
-    }
-
-    #[test]
     fn manifest_guidance_is_persistent_for_initial_and_resumed_threads() {
         let codex: Codex = serde_json::from_value(serde_json::json!({})).unwrap();
         let mut env = ExecutionEnv::new(RepoContext::default());
-        env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", "Re-read repository instructions after context compaction. Write the current source Change Manifest draft.");
+        env.insert(
+            "LVK_REPOSITORY_MEMORY_INSTRUCTIONS",
+            "CURRENT draft_path=/current.json",
+        );
         let params = codex.build_thread_start_params_with_resources(Path::new("/workspace"), &env);
         assert!(
             params
                 .developer_instructions
                 .as_deref()
                 .unwrap()
-                .contains("after context compaction")
+                .contains("CURRENT draft_path=/current.json")
         );
         assert!(
             !params

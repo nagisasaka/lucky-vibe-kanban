@@ -497,7 +497,6 @@ async fn prepare_start(
     remote: &Remote,
     args: &StartArgs,
     executor: ExecutorConfig,
-    workspace_id: Uuid,
 ) -> anyhow::Result<CreateAndStartWorkspaceRequest> {
     let mut executor = select_engine(executor, args.engine);
     apply_initial_settings(
@@ -543,22 +542,20 @@ async fn prepare_start(
         }
     };
     let prompt = match &issue {
-        Some(i) if supplied.is_some() => i.objective(&executor, supplied, Some(workspace_id))?,
+        Some(_) if supplied.is_some() => {
+            issue_goal::IssueLaunchSpec::objective(&executor, supplied)?
+        }
         Some(i) if args.prompt.is_none() && !issue_goal::is_goal(&executor) => {
             ensure!(
                 i.description.as_ref().is_some_and(|d| !d.trim().is_empty()),
                 "Issue needs agreed requirements"
             );
-            format!(
-                "{}\n\nLVK MCP operation: {workspace_id}",
-                i.saved_prompt(&executor)
-            )
+            i.saved_prompt(&executor)
         }
         Some(i) => i.workspace_prompt(
             &executor,
             args.prompt.as_deref().unwrap_or(""),
             args.prompt.is_none(),
-            Some(workspace_id),
         )?,
         None => supplied.or(args.prompt.as_deref()).unwrap_or("").to_owned(),
     };
@@ -863,7 +860,7 @@ pub(super) async fn call(
                 remote.require_issue(p, i).await?;
             }
             remote.operations().submit_and_wait(actor,args.request_id,args.project_id,name.into(),input,json!({"issue_id":args.issue_id}),move|operation|async move {
-                let request=match prepare_start(&owned,&args,launch.defaults().await,operation).await {Ok(request)=>request,Err(error)=>return match error.downcast::<ApiError>() {
+                let request=match prepare_start(&owned,&args,launch.defaults().await).await {Ok(request)=>request,Err(error)=>return match error.downcast::<ApiError>() {
                     Ok(error) => goal_validation_failure(error),
                     Err(error) => validation_error(error),
                 }};

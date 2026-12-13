@@ -121,7 +121,7 @@ def main():
                 git("commit", "-m", "approval fixture base")
                 base = git("rev-parse", "HEAD")
                 registered = api("/api/repos", {"path": str(repo), "display_name": "approval-fixture"})
-                api(f'/api/repos/{registered["id"]}/memory', {"enabled": False, "target_branch": "main", "output_language": "en"}, "PUT")
+                api(f'/api/repos/{registered["id"]}/memory', {"documentation_mode": "disabled"}, "PUT")
                 project = api("/api/local/v1/projects", {"name": "Approval fixture", "key": "APR", "color": "blue"})
                 statuses = api(f'/api/local/v1/fallback/project_statuses?project_id={project["id"]}')["project_statuses"]
                 status = statuses[0]["id"]

@@ -220,34 +220,48 @@ struct AuditedExecutionEnv<'a> {
     repo_names: &'a [String],
 }
 
+// Only the Help route's isolated directory gets this contract. Never promote
+// arbitrary text from a saved user message to developer instructions.
+fn help_instructions(input: &str) -> Option<String> {
+    let (header, _) = input.split_once("\n\nUser question:\n")?;
+    let (commit, revision) = header
+        .strip_prefix("LVK_HELP_SOURCE_COMMIT: ")?
+        .split_once("\nLVK_HELP_BUILD_REVISION: ")?;
+    if commit != revision || commit.len() != 40 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let source = std::env::var_os("LVK_SOURCE_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/opt/lvk/source"));
+    Some(
+        include_str!("../../../assets/instructions/workspace/help.md")
+            .replace("{commit}", commit)
+            .replace("{build_revision}", revision)
+            .replace("{source_path}", &source.to_string_lossy()),
+    )
+}
+
 impl FrozenDirectProviderLaunchSpec {
     fn new(
         request: &AgentRunRequestEnvelope,
         attempt: &RunAttemptRequest,
         provider: DirectProvider,
-        mut env: ExecutionEnv,
+        env: ExecutionEnv,
     ) -> Self {
-        if provider == DirectProvider::ClaudeCode {
-            env.insert(
-                "LVK_CLAUDE_NORMAL_CODE",
-                if request.intent == AgentRunIntent::Review {
-                    "0"
-                } else {
-                    "1"
-                },
-            );
-        }
-        let prompt = executors::executors::provider_adapter::prompt_with_repository_memory(
-            provider,
-            &request.input.content,
-            &env,
-        );
-        if provider != DirectProvider::Codex
-            && !request.input.content.trim_start().starts_with('/')
-            && let Some(suffix) = env.repository_memory_instructions()
-        {
-            env.insert("LVK_DELIVERED_USER_SUFFIX", format!("\n\n{suffix}"));
-        }
+        let prompt = if env.get("LVK_HELP").is_some() {
+            request
+                .input
+                .content
+                .split_once("\n\nUser question:\n")
+                .map_or(request.input.content.as_str(), |(_, question)| question)
+                .to_owned()
+        } else if env.get("LVK_SAVED_ISSUE_INPUT").is_some() {
+            executors::executors::provider_adapter::saved_issue_description_for_prompt(
+                &request.input.content,
+            )
+        } else {
+            request.input.content.clone()
+        };
         Self {
             provider,
             executor_config: attempt.executor_config.clone(),
@@ -942,7 +956,6 @@ impl LocalAgentRunPort {
             .collect();
         let mut memory_instructions = Vec::new();
         let mut coding_runs = Vec::new();
-        let mut parallel_contexts = Vec::new();
         let mut openwiki_maintenance = false;
         // Use this process's bound listener, including during startup recovery.
         // A retained port file can still refer to an earlier server process.
@@ -971,13 +984,23 @@ impl LocalAgentRunPort {
                 &workspace.branch,
                 &root,
             ));
-            memory_instructions.push(format!("自動マージ担当: {}。同一Sessionで作業を継続し、auto_merge_actionで候補・検証/省略・公開要求を記録する。公開要求後はRunを終了しhostの収束確認に引き渡す。Wiki有効: {}。", product.id, product.payload.wiki_enabled));
-            if product.payload.wiki_enabled {
+            use utils::repository_memory::DocumentationMode;
+            let documentation = if product.payload.wiki_enabled {
                 openwiki_maintenance = true;
                 let skill = services::services::openwiki::OpenWikiAdapter::packaged_skill_path()
                     .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
-                memory_instructions.push(format!("コード検証後、最初のopenwiki_beginより前にauto_merge_action prepare_wiki(expected_commit=コード検証SHA)を実行する。準備後のコード基点は固定される。コード修正は新しいAuto-mergeで行う。{} の手順と凍結した openwiki/INSTRUCTIONS.md に従い、同じ候補branchでWiki成果物をcommitする。公開要求にはコード検証SHAとWiki作業結果SHAを渡す。hostがwriter終了後に検証済みコードへ許可Wiki成果物を反映して公開する。", skill.display()));
-            }
+                let instructions = include_str!("../../../assets/instructions/auto-merge/wiki.md")
+                    .replace("{openwiki_skill_path}", &skill.to_string_lossy());
+                format!(
+                    "{instructions}\n{}",
+                    services::services::openwiki::AUTHORING_GUIDELINES
+                )
+            } else if product.payload.documentation_mode == DocumentationMode::General {
+                include_str!("../../../assets/instructions/auto-merge/general.md").to_owned()
+            } else {
+                include_str!("../../../assets/instructions/auto-merge/disabled.md").to_owned()
+            };
+            memory_instructions.push(documentation);
         }
         let source_completion_allowed = !workspace.is_execution_only()
             && integration.is_none()
@@ -1008,10 +1031,13 @@ impl LocalAgentRunPort {
             let identity_instructions = git::GitService::new()
                 .commit_identity_instructions(&root)
                 .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
-            // Successful identity guidance is common to all attached repos;
-            // missing/invalid identities retain their repository-specific warning.
-            if !memory_instructions.contains(&identity_instructions) {
-                memory_instructions.push(identity_instructions);
+            if let Some(warning) = identity_instructions {
+                memory_instructions.push(warning);
+            }
+            // The worker already has its admission snapshot. Even a later invalid
+            // setting must not change dispatch, continuation or recovery.
+            if integration.is_some() {
+                continue;
             }
             if !workspace.is_execution_only() {
                 workspace_manager::shared_resources::ensure_repository_memory(&self.db.pool, repo)
@@ -1027,11 +1053,26 @@ impl LocalAgentRunPort {
                 .await
                 .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?
             {
+                let state = store
+                    .state()
+                    .await
+                    .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
+                if !workspace.is_execution_only() {
+                    use utils::repository_memory::DocumentationMode;
+                    let policy = match state.documentation_mode {
+                        DocumentationMode::Disabled => {
+                            include_str!("../../../assets/instructions/workspace/disabled.md")
+                        }
+                        DocumentationMode::OpenWiki => {
+                            include_str!("../../../assets/instructions/workspace/openwiki.md")
+                        }
+                        DocumentationMode::General => {
+                            include_str!("../../../assets/instructions/workspace/general.md")
+                        }
+                    };
+                    memory_instructions.push(format!("{}\n{}", root.display(), policy.trim_end()));
+                }
                 if workspace.is_execution_only() {
-                    let state = store
-                        .state()
-                        .await
-                        .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
                     if state.maintenance_workspace_id == Some(workspace.id) {
                         if state.maintenance_session_id != Some(request.session_id)
                             || state
@@ -1041,25 +1082,9 @@ impl LocalAgentRunPort {
                         {
                             return Err(AgentRunPortError::Rejected("This workspace belongs to repository maintenance. Use Sync Wiki to start a fenced maintenance run.".into()));
                         }
-                        services::services::openwiki::sync_input::validate(&store, repo.id, &state)
-                            .map_err(|error| {
-                                AgentRunPortError::Rejected(format!(
-                                    "Invalid Sync input: {error:#}"
-                                ))
-                            })?;
-                        if state.active_operation
-                            != utils::repository_memory::RepositoryWikiOperation::Sync
-                        {
-                            let source =
-                                state.active_source_commit.as_deref().ok_or_else(|| {
-                                    AgentRunPortError::Rejected(
-                                        "OpenWiki generation has no frozen source".into(),
-                                    )
-                                })?;
-                            memory_instructions.push(services::services::openwiki::OpenWikiAdapter::generation_instructions(
-                                &root, state.active_operation, source,
-                            ));
-                        }
+                        memory_instructions.push(services::services::openwiki::OpenWikiAdapter::maintenance_instructions(
+                            &root, &store, repo.id, &state,
+                        ).map_err(|error| AgentRunPortError::Rejected(format!("Invalid OpenWiki input: {error:#}")))?);
                         openwiki_maintenance = true;
                     }
                 } else if source_completion_allowed
@@ -1083,20 +1108,11 @@ impl LocalAgentRunPort {
                     })?;
                 }
             }
-            if !openwiki_maintenance {
-                parallel_contexts.push(
-                    services::services::parallel_context::identity_instructions(
-                        repo, workspace, &root, local_api,
-                    ),
-                );
-            }
             let membership =
                 WorkspaceRepo::find_by_workspace_and_repo_id(&self.db.pool, workspace.id, repo.id)
                     .await
                     .map_err(port_database)?;
-            if integration.is_none()
-                && let Some(membership) = membership
-            {
+            if let Some(membership) = membership {
                 let context = services::services::repository_memory::begin_coding_run(
                     &self.db.pool,
                     repo,
@@ -1116,22 +1132,30 @@ impl LocalAgentRunPort {
             }
         }
         let native_mcp = integration.is_none() && !openwiki_maintenance && local_api.is_some();
-        if native_mcp {
-            memory_instructions.push("Native lvk get_issue({}) (mcp__lvk__get_issue) returns the current specification of this Workspace’s linked Issue. Reading the Issue alone needs no shell or repository lookup.".into());
-        }
-        let mut current_instructions = memory_instructions.clone();
-        let mut fixed_instructions = Vec::<String>::new();
-        current_instructions.extend(parallel_contexts.clone());
-        if !parallel_contexts.is_empty() {
-            fixed_instructions.push(services::services::parallel_context::INSTRUCTIONS.into());
-            memory_instructions.extend(parallel_contexts);
-            memory_instructions.push(services::services::parallel_context::INSTRUCTIONS.into());
+        if native_mcp && !workspace.is_execution_only() {
+            let linked: Option<(Uuid, Uuid, Uuid, i64, bool)> = sqlx::query_as(
+                "SELECT i.project_id, i.id, v.id, v.revision, \
+                 EXISTS(SELECT 1 FROM attachments a WHERE a.issue_id=i.id AND a.deleted_at IS NULL) \
+                 FROM local_workspace_links l JOIN local_issues i ON i.id=l.issue_id \
+                 JOIN issue_versions v ON v.id=i.current_version_id AND v.issue_id=i.id WHERE l.workspace_id=?"
+            ).bind(workspace.id).fetch_optional(&self.db.pool).await.map_err(port_database)?;
+            if let Some((project_id, issue_id, version_id, revision, attachments)) = linked {
+                let identity = serde_json::json!({ "project_id":project_id,"issue_id":issue_id,
+                    "version_id":version_id,"version_revision":revision });
+                memory_instructions.push(format!(
+                    "{}\n{identity}",
+                    include_str!("../../../assets/instructions/workspace/issue.md")
+                ));
+                if attachments {
+                    memory_instructions.push(
+                        include_str!("../../../assets/instructions/workspace/attachments.md")
+                            .into(),
+                    );
+                }
+            }
         }
         if let Some(instructions) = utils::repository_memory::coding_run_instructions(&coding_runs)
         {
-            current_instructions.extend(coding_runs.iter().map(|run| run.identity_instructions()));
-            current_instructions.push("The CURRENT identity supersedes earlier run IDs and draft paths for each repository. Use only its current draft_path and repository_path.".into());
-            fixed_instructions.push(utils::repository_memory::CODING_RUN_INSTRUCTIONS.into());
             memory_instructions.push(instructions);
         }
         let repo_names = repos
@@ -1154,8 +1178,17 @@ impl LocalAgentRunPort {
         {
             env.insert("LVK_PARENT_AGENTS", "1");
         }
-        env.prepare_runtime_guide()
-            .map_err(|error| AgentRunPortError::Unavailable(format!("Execution guide: {error}")))?;
+        if workspace.is_direct_folder()
+            && workspace.name.as_deref() == Some("LVK Help")
+            && utils::assets::asset_dir()
+                .join("help-conversations")
+                .join(workspace.id.to_string())
+                == Path::new(&request.workspace.path)
+            && let Some(help) = help_instructions(&request.input.content)
+        {
+            memory_instructions.push(help);
+            env.insert("LVK_HELP", "1");
+        }
         if saved_issue_input {
             env.insert("LVK_SAVED_ISSUE_INPUT", "1");
         }
@@ -1194,14 +1227,6 @@ impl LocalAgentRunPort {
             env.insert("LVK_OPENWIKI_MAINTENANCE", "1");
         }
         if !memory_instructions.is_empty() {
-            env.insert(
-                "LVK_CURRENT_MEMORY_INSTRUCTIONS",
-                current_instructions.join("\n\n"),
-            );
-            env.insert(
-                "LVK_FIXED_MEMORY_INSTRUCTIONS",
-                fixed_instructions.join("\n\n"),
-            );
             env.insert(
                 "LVK_REPOSITORY_MEMORY_INSTRUCTIONS",
                 memory_instructions.join("\n\n"),
@@ -5866,7 +5891,36 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn claude_instruction_scope_preserves_human_input_and_excludes_review() {
+    async fn help_separates_reference_and_user_question() {
+        let (mut request, attempt) = persisted_codex_run(&setup_runtime_db().await).await;
+        let sha = "a".repeat(40);
+        request.input.content = format!(
+            "LVK_HELP_SOURCE_COMMIT: {sha}\nLVK_HELP_BUILD_REVISION: {sha}\n\nUser question:\nMy question"
+        );
+        let developer = help_instructions(&request.input.content).unwrap();
+        assert!(developer.contains(&sha));
+        for required in [
+            "do not implement",
+            "private settings or secrets",
+            "never invent PR rules",
+            "explicit commit diffs",
+            "normal provider permissions",
+        ] {
+            assert!(developer.contains(required));
+        }
+        assert!(!developer.contains("My question"));
+        assert!(
+            help_instructions(&request.input.content.replace(&sha, "arbitrary text")).is_none()
+        );
+        let mut env = test_execution_env(&attempt.workspace.path);
+        env.insert("LVK_HELP", "1");
+        let launch =
+            FrozenDirectProviderLaunchSpec::new(&request, &attempt, DirectProvider::Codex, env);
+        assert_eq!(launch.prompt, "My question");
+    }
+
+    #[tokio::test]
+    async fn claude_instruction_scope_preserves_human_input_including_review() {
         let db = setup_runtime_db().await;
         let (mut request, attempt) = persisted_codex_run(&db).await;
         let human = "あなたの原文\n\n  trailing spaces  ";
@@ -5885,16 +5939,11 @@ mod tests {
                 DirectProvider::ClaudeCode,
                 env,
             );
+            assert_eq!(launch.prompt, human);
             assert_eq!(
-                launch.env.get("LVK_CLAUDE_NORMAL_CODE").map(String::as_str),
-                Some(if intent == AgentRunIntent::Review {
-                    "0"
-                } else {
-                    "1"
-                })
+                launch.env.repository_memory_instructions().as_deref(),
+                Some("fixed + current")
             );
-            let suffix = launch.env.get("LVK_DELIVERED_USER_SUFFIX").unwrap();
-            assert_eq!(launch.prompt, format!("{human}{suffix}"));
         }
     }
 
@@ -6018,10 +6067,8 @@ mod tests {
         let receipt = receipt
             .unwrap()
             .expect("Codex accepted developer instructions");
-        assert!(receipt.contains("LVK REVIEW mode applies to this Run only"));
-        assert!(
-            receipt.contains("Product implementation requires a separate explicit instruction")
-        );
+        assert!(receipt.contains("The current LVK execution mode is REVIEW."));
+        assert!(receipt.contains("Do not modify Git-tracked product files."));
 
         let port = LocalAgentRunPort::new(db);
         port.append_lifecycle(&request, &attempt, AgentRunStatus::Running)
@@ -6144,7 +6191,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ordinary_multi_repo_launch_keeps_saved_wiki_warnings_out_of_delivery()
+    async fn ordinary_multi_repo_launch_refreshes_policies_without_saved_wiki_warnings()
     -> anyhow::Result<()> {
         use db::models::{
             repo::Repo, repository_state::RepositoryMemoryStore,
@@ -6169,6 +6216,7 @@ mod tests {
         let root = tempfile::tempdir()?;
         request.workspace.path = root.path().to_string_lossy().into_owned();
         attempt.workspace = request.workspace.clone();
+        let mut first = None;
         for name in ["first", "second"] {
             let path = root.path().join(name);
             std::fs::create_dir(&path)?;
@@ -6198,9 +6246,12 @@ mod tests {
             )
             .await?;
             let store = RepositoryMemoryStore::for_repository(&pool, &repo.name, repo.id)?;
-            let mut state = utils::repository_memory::RepositoryMemoryState::enabled_defaults(
+            let mut state = utils::repository_memory::RepositoryMemoryState::defaults_for_branch(
                 Some("main".into()),
             );
+            if name == "first" {
+                first = Some(store.clone());
+            }
             state
                 .quality_warnings
                 .push(utils::repository_memory::WikiQualityWarning {
@@ -6215,20 +6266,73 @@ mod tests {
             );
         }
         let port = LocalAgentRunPort::new(DBService { pool });
+        use executors::profile::ExecutionMode;
+        use utils::repository_memory::DocumentationMode;
+        let first = first.unwrap();
         for provider in [DirectProvider::Codex, DirectProvider::ClaudeCode] {
-            for intent in [AgentRunIntent::Initial, AgentRunIntent::FollowUp] {
+            for (intent, mode, policy, manifest) in [
+                (
+                    AgentRunIntent::Initial,
+                    ExecutionMode::Code,
+                    DocumentationMode::General,
+                    true,
+                ),
+                (
+                    AgentRunIntent::FollowUp,
+                    ExecutionMode::Plan,
+                    DocumentationMode::OpenWiki,
+                    false,
+                ),
+                (
+                    AgentRunIntent::Review,
+                    ExecutionMode::Review,
+                    DocumentationMode::Disabled,
+                    false,
+                ),
+                (
+                    AgentRunIntent::FollowUp,
+                    ExecutionMode::Goal,
+                    DocumentationMode::General,
+                    true,
+                ),
+            ] {
+                if provider == DirectProvider::ClaudeCode && mode == ExecutionMode::Goal {
+                    continue;
+                }
+                attempt.executor_config.execution_mode = Some(mode);
+                let mut state = first.state().await?;
+                state.documentation_mode = policy;
+                first.save_state(&state).await?;
                 request.intent = intent;
                 request.agent_run_id = Uuid::new_v4();
                 let env = port
                     .execution_env(&request, &attempt, &workspace, provider)
                     .await?;
                 let full = env.repository_memory_instructions().unwrap();
-                let current = env.get("LVK_CURRENT_MEMORY_INSTRUCTIONS").unwrap();
-                for payload in [&full, current] {
-                    assert!(payload.contains("Manifest"));
-                    assert!(!payload.contains("retained-warning-fixture"));
-                    assert!(!payload.contains("wiki-quality-warnings"));
-                    assert!(!payload.contains("openwiki/quickstart.md"));
+                assert_eq!(full.contains("Draft schema"), manifest);
+                assert_eq!(
+                    full.contains("LVK reviews and updates"),
+                    policy == DocumentationMode::General
+                );
+                assert_eq!(
+                    full.contains("LVK maintains OpenWiki"),
+                    policy == DocumentationMode::OpenWiki
+                );
+                assert!(full.contains(&format!(
+                    "{}\nAutomated documentation maintenance by LVK is disabled",
+                    root.path().join("second").display()
+                )));
+                for excluded in [
+                    "openwiki_begin",
+                    "SKILL.md",
+                    "retained-warning-fixture",
+                    "wiki-quality-warnings",
+                    "openwiki/quickstart.md",
+                    "parallel context",
+                    "on-demand guide",
+                    "finalize_source",
+                ] {
+                    assert!(!full.contains(excluded));
                 }
             }
         }
@@ -6236,7 +6340,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn normal_launch_prepares_readable_guides_without_mcp_for_both_providers() {
+    async fn direct_folder_preserves_issue_input_without_injecting_workspace_instructions() {
         let fixture = setup_runtime_db().await;
         let (mut request, mut attempt) = persisted_codex_run(&fixture).await;
         let pool = SqlitePoolOptions::new()
@@ -6260,7 +6364,6 @@ mod tests {
         request.workspace.path = root.path().to_string_lossy().into_owned();
         attempt.workspace = request.workspace.clone();
         let port = LocalAgentRunPort::new(DBService { pool });
-        let mut previous = None;
         for provider in [DirectProvider::Codex, DirectProvider::ClaudeCode] {
             for intent in [
                 AgentRunIntent::Initial,
@@ -6279,32 +6382,8 @@ mod tests {
                     env.get("VK_AGENT_RUN_ID"),
                     Some(&request.agent_run_id.to_string())
                 );
-                let path = PathBuf::from(env.get("LVK_EXECUTION_GUIDE").unwrap());
-                assert!(path.starts_with(root.path()));
-                let content = std::fs::read_to_string(&path).unwrap();
-                for section in [
-                    "Draft schema:",
-                    "after_workspace",
-                    "X-LVK-Internal-Token",
-                    "## Coding and Manifest",
-                    "## LVK product help",
-                ] {
-                    assert!(
-                        content.contains(section),
-                        "missing guide section: {section}"
-                    );
-                }
-                let launch = FrozenDirectProviderLaunchSpec::new(&request, &attempt, provider, env);
-                let instructions = launch.env.repository_memory_instructions().unwrap();
-                assert!(instructions.contains(path.to_str().unwrap()));
-                assert!(!instructions.contains("Draft schema:"));
-                if provider == DirectProvider::ClaudeCode {
-                    assert!(launch.prompt.contains(path.to_str().unwrap()));
-                }
-                if let Some(previous) = &previous {
-                    assert_eq!(&path, previous);
-                }
-                previous = Some(path);
+                assert!(env.repository_memory_instructions().is_none());
+                assert!(!root.path().join(".lvk").exists());
             }
         }
         let project = Uuid::new_v4();

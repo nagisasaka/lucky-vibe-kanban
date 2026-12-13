@@ -374,21 +374,17 @@ pub fn build_review_prompt(
     context: Option<&[RepoReviewContext]>,
     additional_prompt: Option<&str>,
 ) -> String {
-    let mut prompt = String::from("Please review the code changes.\n\n");
-
-    if let Some(repos) = context {
-        for repo in repos {
-            prompt.push_str(&format!("Repository: {}\n", repo.repo_name));
-            prompt.push_str(&format!(
-                "Review all changes from base commit {} to HEAD.\n",
-                repo.base_commit
-            ));
-            prompt.push_str(&format!(
-                "Use `git diff {}..HEAD` to see the changes.\n",
-                repo.base_commit
-            ));
-            prompt.push('\n');
-        }
+    let mut prompt = String::from(include_str!(
+        "../../../../assets/instructions/workspace/review-request.md"
+    ));
+    prompt.push('\n');
+    for repo in context.unwrap_or_default() {
+        prompt.push_str(
+            &include_str!("../../../../assets/instructions/workspace/review-target.md")
+                .replace("{base_commit}", &repo.base_commit)
+                .replace("{repository}", &repo.repo_name),
+        );
+        prompt.push('\n');
     }
 
     if let Some(additional) = additional_prompt {

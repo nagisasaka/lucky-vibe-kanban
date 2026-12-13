@@ -766,7 +766,7 @@ mod tests {
             .initialize_repo_with_main_branch(&root)
             .unwrap();
         let mut state = RepositoryMemoryState {
-            enabled: true,
+            documentation_mode: utils::repository_memory::DocumentationMode::OpenWiki,
             maintenance_workspace_id: Some(ws.id),
             active_run_id: Some(run_id),
             status: RepositoryWikiStatus::Error,

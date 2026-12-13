@@ -474,7 +474,7 @@ async fn manual_versions_feed_current_launch_without_rewriting_dispatched_prompt
         let starts = dispatch.starts.lock().await;
         assert_eq!(starts.len(), 1);
         let prompt = starts[0]["prompt"].as_str().unwrap();
-        assert!(prompt.contains(&format!("version_id={draft}, version revision=1")));
+        assert!(!prompt.contains("version_id="));
         assert!(!prompt.contains("Saved selected specification"));
         assert!(!prompt.contains("Agreed behavior and acceptance criteria"));
         starts[0].clone()
@@ -510,7 +510,7 @@ async fn manual_versions_feed_current_launch_without_rewriting_dispatched_prompt
 
 #[tokio::test]
 async fn issue_goal_admits_long_current_body_and_validates_final_unicode_length_before_dispatch() {
-    use executors::goal::{CODEX_OBJECTIVE_MAX_CHARS, compose_prompt, validate_codex_objective};
+    use executors::goal::{CODEX_OBJECTIVE_MAX_CHARS, validate_codex_objective};
 
     use crate::routes::local_remote::issue_versions as versions;
 
@@ -566,11 +566,9 @@ async fn issue_goal_admits_long_current_body_and_validates_final_unicode_length_
         .as_str()
         .unwrap()
         .to_owned();
-    assert!(standard_prompt.contains("stdio MCP get_issue"));
+    assert!(standard_prompt.starts_with("Implement the agreed Issue"));
     assert!(!standard_prompt.contains("Prüfen"));
 
-    // Use a one-character explicit objective to measure the actual additions,
-    // including the inherited concurrency constraint and the operation ID.
     let mut short = start_args(&remote, &target, issue, repo).await;
     short["goal_objective"] = json!("界");
     let accepted = launch::call(&remote, &principal, "start_workspace", short.clone())
@@ -581,9 +579,8 @@ async fn issue_goal_admits_long_current_body_and_validates_final_unicode_length_
         .as_str()
         .unwrap()
         .to_owned();
-    let overhead = compose_prompt(&short_prompt, None, Some(3)).chars().count() - 1;
-    assert!(short_prompt.contains("界"));
-    let max_explicit = CODEX_OBJECTIVE_MAX_CHARS - overhead;
+    assert_eq!(short_prompt, "界");
+    let max_explicit = CODEX_OBJECTIVE_MAX_CHARS;
 
     let mut exact = short.clone();
     exact["request_id"] = json!(Uuid::new_v4());
@@ -625,7 +622,7 @@ async fn issue_goal_admits_long_current_body_and_validates_final_unicode_length_
         "Supplied objective: {} characters",
         max_explicit + 1
     )));
-    assert!(message.contains(&format!("LVK additions: {overhead} characters")));
+    assert!(message.contains("LVK additions: 0 characters"));
     assert!(message.contains(&format!(
         "Maximum supplied objective with these additions: {max_explicit}"
     )));
@@ -675,7 +672,7 @@ async fn launch_uses_agreed_revision_native_goal_and_stable_admission_identity()
     assert_eq!(starts[0]["executor_config"]["goal_token_budget"], 1234);
     assert!(starts[0]["executor_config"].get("model_id").is_none());
     let prompt = starts[0]["prompt"].as_str().unwrap();
-    assert!(prompt.contains("stdio MCP get_issue"));
+    assert!(!prompt.contains("get_issue"));
     assert!(prompt.contains("Report the verification evidence"));
     assert!(!prompt.contains("Agreed behavior and acceptance criteria"));
     assert!(!prompt.contains("Independent launch criterion"));
@@ -1238,7 +1235,7 @@ async fn new_session_passes_initial_goal_and_partial_settings() {
         "request_id":Uuid::new_v4(),"reasoning_id":"high","execution_mode":"goal","goal_token_budget":1234,"prompt":"Start goal"});
     let mut too_long = input.clone();
     too_long["request_id"] = json!(Uuid::new_v4());
-    too_long["prompt"] = json!("🌏".repeat(4_000));
+    too_long["prompt"] = json!("🌏".repeat(4_001));
     let rejected = launch::call(&remote, &principal, "start_session", too_long)
         .await
         .unwrap();

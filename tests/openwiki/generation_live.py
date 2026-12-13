@@ -24,16 +24,22 @@ def wait_for(read, description, timeout=900):
 
 def check_provider_instructions(instance, run, source, initial):
     audit = instance / "data/runtime/native-audit/v1/sessions"
-    protocol = ("Initialize once" if initial else
-                f"The immutable previous Wiki is in this repository's Git commit {source}")
+    request = "Initialize OpenWiki." if initial else "Rebuild OpenWiki."
+    protocol = ("mode=init" if initial else f"Git commit `{source}`")
     for path in audit.glob(f"*/*/agent-runs/{run}/attempts/*/frames.jsonl"):
         with path.open() as frames:
             for line in frames:
                 frame = json.loads(line)
                 if frame["channel"] == "native_input" and frame["direction"] == "input":
-                    payload = base64.b64decode(frame["payload_base64"])
-                    if protocol.encode() in payload and b"native MCP call events" in payload:
-                        return
+                    launch = json.loads(base64.b64decode(frame["payload_base64"]))
+                    assert launch["prompt"] == request
+                    instructions = launch["env"]["vars"]["LVK_REPOSITORY_MEMORY_INSTRUCTIONS"]
+                    assert instructions.index("# OpenWiki Maintenance Instructions") < instructions.index(protocol)
+                    assert instructions.index(protocol) < instructions.index("# OpenWiki Authoring Guidelines")
+                    assert instructions.count("# OpenWiki Authoring Guidelines") == 1
+                    assert instructions.index("## LVK-managed maintenance") < instructions.index('"source_commit"')
+                    assert source in instructions
+                    return
     raise AssertionError(f"Missing native host instructions for {run}")
 
 
@@ -99,11 +105,7 @@ def exercise(instance, pause):
     api(f"/api/scratch/PROJECT_REPO_DEFAULTS/{project}", "PUT",
         payload={"type": "PROJECT_REPO_DEFAULTS", "data": {"repos": [{"repo_id": repo, "target_branch": "main"}]}})
     memory = f"/api/repos/{repo}/memory"
-    api(memory, "PUT", enabled=True, target_branch="main", output_language="en")
-
-    # Repository files are imported explicitly through settings before generation.
-    api(memory + "/files", "PUT", branch="main", source=git("rev-parse", "HEAD"),
-        path="openwiki/INSTRUCTIONS.md", content=protected["openwiki/INSTRUCTIONS.md"])
+    api(memory, "PUT", documentation_mode="openwiki", target_branch="main", output_language="en")
 
     def operation(initial=False, cancel=False):
         before = git("rev-parse", "HEAD")

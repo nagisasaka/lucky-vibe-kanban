@@ -357,7 +357,7 @@ impl RuntimeActions for ExistingRuntime {
                     self.0.clone(),
                     session,
                     sessions::CreateFollowUpAttempt {
-                        prompt: format!("{prompt}\n\nLVK MCP operation: {operation}"),
+                        prompt,
                         selected_skills: None,
                         executor_config,
                         resume_session_id: None,

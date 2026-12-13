@@ -8632,6 +8632,7 @@ dependencies = [
  "once_cell",
  "open",
  "regex",
+ "schemars 1.2.1",
  "serde",
  "serde_json",
  "shellexpand",

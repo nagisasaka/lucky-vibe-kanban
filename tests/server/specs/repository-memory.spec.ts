@@ -8,7 +8,7 @@ test("existing Wiki adoption, scoped requests and initialisation use the saved r
     "Requires the development Vite server",
   );
   const state = {
-    enabled: true,
+    documentation_mode: "openwiki",
     status: "available",
     wiki_exists: true,
     target_branch: "main",
@@ -72,6 +72,7 @@ test("existing Wiki adoption, scoped requests and initialisation use the saved r
   await expect(sync).toBeDisabled();
   await panel
     .getByRole("button", { name: "Save settings", exact: true })
+    .first()
     .click();
   const initialize = panel.getByRole("button", {
     name: "Initialize Wiki",

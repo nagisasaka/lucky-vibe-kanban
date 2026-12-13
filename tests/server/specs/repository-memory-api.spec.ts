@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 
-test("repository registration defaults on, preserves opt-out, detects imported Wiki and rejects invalid adoption without a model run", async ({
+test("repository registration defaults off, preserves the selected mode, detects imported Wiki and rejects invalid adoption without a model run", async ({
   request,
 }) => {
   test.skip(
@@ -38,23 +38,27 @@ test("repository registration defaults on, preserves opt-out, detects imported W
     const state = async () =>
       (await (await request.get(memoryUrl)).json()).data;
     expect(await state()).toMatchObject({
-      enabled: true,
+      documentation_mode: "disabled",
       wiki_exists: false,
       active_run_id: null,
       target_branch: "main",
     });
-    const configure = async (enabled: boolean) => {
+    const configure = async (documentation_mode: string) => {
       const response = await request.put(memoryUrl, {
-        data: { enabled, target_branch: "main", output_language: "ja" },
+        data: {
+          documentation_mode,
+          target_branch: "main",
+          output_language: "ja",
+        },
       });
       expect(response.ok()).toBe(true);
       return (await response.json()).data;
     };
-    await configure(false);
+    await configure("general");
     expect(
       (await request.post("/api/repos", { data: { path: root } })).ok(),
     ).toBe(true);
-    expect((await state()).enabled).toBe(false);
+    expect((await state()).documentation_mode).toBe("general");
     // Compatibility: old clients send an empty JSON POST. It reaches the
     // enablement guard rather than failing to parse the empty body.
     const disabled = await request.post(`${memoryUrl}/sync`, {
@@ -62,7 +66,7 @@ test("repository registration defaults on, preserves opt-out, detects imported W
     });
     expect(disabled.status()).toBe(400);
     expect(await disabled.text()).toContain("Enable OpenWiki");
-    await configure(true);
+    await configure("openwiki");
     mkdirSync(join(root, "openwiki"));
     writeFileSync(join(root, "openwiki", "guide.md"), "# Existing knowledge\n");
     expect((await state()).wiki_exists).toBe(false); // Uncommitted files are not canonical.
@@ -72,7 +76,7 @@ test("repository registration defaults on, preserves opt-out, detects imported W
       wiki_exists: true,
       status: "available",
     });
-    expect(await configure(true)).toMatchObject({
+    expect(await configure("openwiki")).toMatchObject({
       wiki_exists: true,
       status: "available",
     });

@@ -16,8 +16,8 @@ use executors::{
 };
 use serde_json::json;
 use services::services::openwiki;
-use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
+use utils::repository_memory::DocumentationMode;
 use uuid::Uuid;
 
 use crate::DeploymentImpl;
@@ -167,6 +167,7 @@ impl Fixture {
         std::fs::write(root.join("source.rs"), "authoritative source").unwrap();
         if existing_wiki {
             std::fs::create_dir(root.join("openwiki")).unwrap();
+            std::fs::write(root.join("openwiki/INSTRUCTIONS.md"), "User guidance\n").unwrap();
             std::fs::write(
                 root.join("openwiki/index.md"),
                 "# Previously published Wiki\n",
@@ -363,23 +364,24 @@ async fn check_generation_publication(
         openwiki::management::remove_generated(&f.maintenance, &f.source)?;
     }
     std::fs::create_dir_all(f.maintenance.join("openwiki"))?;
-    let instructions = super::select_wiki_instructions(&f.maintenance, None)?;
     f.store
         .save_state(&RepositoryMemoryState {
-            enabled: true,
+            documentation_mode: DocumentationMode::OpenWiki,
             target_branch: Some("main".into()),
             active_operation: operation,
             active_source_commit: Some(f.source.clone()),
             active_run_id: Some(run),
             maintenance_workspace_id: Some(f.workspace_id),
             maintenance_session_id: Some(session.id),
-            active_wiki_instructions_digest: Some(format!("{:x}", Sha256::digest(&instructions))),
-            active_wiki_instructions: Some(instructions.clone()),
             active_sync_scope: RepositoryWikiSyncScope::CurrentSource,
             ..Default::default()
         })
         .await?;
-    openwiki::setup::prepare(&f.maintenance, &instructions)?;
+    openwiki::setup::prepare(&f.maintenance)?;
+    assert_eq!(
+        f.maintenance.join("openwiki/INSTRUCTIONS.md").exists(),
+        rebuild
+    );
     std::fs::write(
         f.maintenance.join("openwiki/index.md"),
         "# Generated Wiki\n",
@@ -462,7 +464,7 @@ async fn check_generation_publication(
 
 #[tokio::test]
 #[ignore = "requires a fresh task-owned lvk-openwiki-files-* LVK_INSTANCE_DIR; run alone"]
-async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Result<()> {
+async fn resumed_sync_preserves_repository_instructions() -> anyhow::Result<()> {
     use deployment::Deployment;
     use utils::repository_memory::{RepositoryMemoryState, RepositoryWikiSyncScope};
 
@@ -479,34 +481,11 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
     let shutdown = tokio_util::sync::CancellationToken::new();
     let deployment = DeploymentImpl::new(shutdown.clone()).await?;
     let f = Fixture::with_deployment_pool(deployment.db().pool.clone(), true).await;
-    let digest = |text: &str| format!("{:x}", Sha256::digest(text.as_bytes()));
-    let old = crate::routes::openwiki::select_wiki_instructions(&f.maintenance, None)?;
     let mut state = RepositoryMemoryState {
-        enabled: true,
+        documentation_mode: DocumentationMode::OpenWiki,
         target_branch: Some("main".into()),
-        applied_wiki_instructions_digest: Some(digest(&old)),
         ..Default::default()
     };
-    f.store.save_state(&state).await?;
-    let save =
-        |content: &'static str| crate::routes::openwiki::management::SaveRepositoryWikiFile {
-            branch: "main".into(),
-            source: f.source.clone(),
-            path: "openwiki/INSTRUCTIONS.md".into(),
-            content: content.into(),
-            clear_override: Some(false),
-        };
-    let _ = crate::routes::openwiki::management::save_file(
-        axum::extract::State(deployment.clone()),
-        axum::extract::Path(f.repository_id),
-        axum::Json(save("A\n")),
-    )
-    .await?;
-    assert_eq!(git(&f.root, &["rev-parse", "HEAD"]), f.source);
-    assert!(git(&f.root, &["status", "--porcelain"]).is_empty());
-    assert_eq!(git(&f.maintenance, &["rev-parse", "HEAD"]), f.source);
-    assert!(git(&f.maintenance, &["status", "--porcelain"]).is_empty());
-    assert!(!f.root.join("openwiki/INSTRUCTIONS.md").exists());
     let session = Session::create(
         &f.pool,
         &CreateSession {
@@ -529,21 +508,12 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
         &f.pool, &request, &attempt,
     )
     .await?;
-    state = f.store.state().await?;
-    let frozen = crate::routes::openwiki::select_wiki_instructions(
-        &f.maintenance,
-        state.wiki_instructions.as_deref(),
-    )?;
-    assert_eq!(frozen, "A\n");
-    state.active_wiki_instructions_digest = Some(digest(&frozen));
-    state.active_wiki_instructions_override = true;
-    state.active_wiki_instructions = Some(frozen);
     state.active_source_commit = Some(f.source.clone());
     state.active_sync_scope = RepositoryWikiSyncScope::CurrentSource;
     state.active_run_id = Some(request.agent_run_id);
     state.maintenance_workspace_id = Some(f.workspace_id);
     state.maintenance_session_id = Some(session.id);
-    let (input_digest, _) = openwiki::sync_input::prepare(
+    let input_digest = openwiki::sync_input::prepare(
         &f.store,
         f.repository_id,
         f.workspace_id,
@@ -554,13 +524,10 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
     )?;
     state.active_sync_input_digest = Some(input_digest);
     f.store.save_state(&state).await?;
-    openwiki::setup::prepare(
-        &f.maintenance,
-        state.active_wiki_instructions.as_deref().unwrap(),
-    )?;
+    openwiki::setup::prepare(&f.maintenance)?;
     assert_eq!(
         std::fs::read_to_string(f.maintenance.join("openwiki/INSTRUCTIONS.md"))?,
-        "A\n"
+        "User guidance\n"
     );
     let wiki_run = Uuid::new_v4();
     let args = json!({"root":f.maintenance,"mode":"update","force":true});
@@ -568,26 +535,12 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
         "openwiki_begin", args.clone(),
         json!({"status":"active","root":f.maintenance,"mode":"update","runId":wiki_run,"resumed":false}),
     ), "failed").await?;
-    let _ = crate::routes::openwiki::management::save_file(
-        axum::extract::State(deployment.clone()),
-        axum::extract::Path(f.repository_id),
-        axum::Json(save("B\n")),
-    )
-    .await?;
-    state = f.store.state().await?;
-    assert_eq!(state.active_wiki_instructions.as_deref(), Some("A\n"));
-    openwiki::setup::prepare(
-        &f.maintenance,
-        state.active_wiki_instructions.as_deref().unwrap(),
-    )?;
-    assert_eq!(
-        std::fs::read_to_string(f.maintenance.join("openwiki/INSTRUCTIONS.md"))?,
-        "A\n"
-    );
+    // Setup side effects never reach the projected Git tree.
     std::fs::write(
-        f.maintenance.join("openwiki/index.md"),
-        "# Updated with A\n",
+        f.maintenance.join("openwiki/INSTRUCTIONS.md"),
+        "setup side effect",
     )?;
+    std::fs::write(f.maintenance.join("openwiki/index.md"), "# Updated Wiki\n")?;
     let mut retry = attempt.clone();
     retry.request_id = Uuid::new_v4();
     retry.idempotency_key = Uuid::new_v4().to_string();
@@ -676,21 +629,16 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
         outcome.wiki_commit.as_deref(),
         Some(git(&f.root, &["rev-parse", "main"]).as_str())
     );
-    assert!(!f.root.join("openwiki/INSTRUCTIONS.md").exists());
+    assert_eq!(
+        std::fs::read_to_string(f.root.join("openwiki/INSTRUCTIONS.md"))?,
+        "User guidance\n"
+    );
     assert!(
         !git(&f.root, &["diff", "--name-only", &f.source, "main"])
             .lines()
             .any(|path| path == "openwiki/INSTRUCTIONS.md")
     );
-    let state = f.store.state().await?;
-    assert_eq!(state.applied_wiki_instructions_digest, Some(digest("A\n")));
-    assert_eq!(
-        state.applied_wiki_instructions_override.as_deref(),
-        Some("A\n")
-    );
-    assert_eq!(state.wiki_instructions.as_deref(), Some("B\n"));
-    let (shown, _) = crate::routes::openwiki::status_snapshot(&deployment, f.repository_id).await?;
-    assert!(shown.wiki_instructions_pending);
+    assert!(f.store.state().await?.active_run_id.is_none());
     shutdown.cancel();
     Ok(())
 }
@@ -790,10 +738,11 @@ async fn check_sync_startup(
             maintenance_workspace_id: Some(f.workspace_id),
             maintenance_session_id: Some(session.id),
             active_source_commit: Some(f.source.clone()),
-            ..RepositoryMemoryState::enabled_defaults(None)
+            documentation_mode: DocumentationMode::OpenWiki,
+            ..Default::default()
         })
         .await?;
-    openwiki::setup::prepare(&f.maintenance, "temporary instructions")?;
+    openwiki::setup::prepare(&f.maintenance)?;
     if already_running {
         record_lifecycle(&f, &request, &attempt, AgentRunStatus::Running).await?;
     }
@@ -835,7 +784,10 @@ async fn check_sync_startup(
     );
     assert!(result.error.is_some());
     assert!(f.store.state().await?.active_run_id.is_none());
-    assert!(!f.root.join("openwiki/INSTRUCTIONS.md").exists());
+    assert_eq!(
+        std::fs::read_to_string(f.root.join("openwiki/INSTRUCTIONS.md"))?,
+        "User guidance\n"
+    );
     assert_eq!(git(&f.root, &["rev-parse", "HEAD"]), f.source);
     Ok(())
 }

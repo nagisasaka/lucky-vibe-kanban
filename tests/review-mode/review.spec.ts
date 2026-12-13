@@ -29,6 +29,7 @@ async function configureFixture(request: APIRequestContext) {
     "/api/config",
     {
       ...info.config,
+      executor_profile: { executor: "CODEX", variant: null },
       disclaimer_acknowledged: true,
       onboarding_acknowledged: true,
       language: "EN",
@@ -111,6 +112,20 @@ test("real UI/SQLite preserves REVIEW through reload and executes a bounded norm
       exact: true,
     }),
   ).toBeVisible();
+  const instructions = page.getByTestId("lvk-instructions");
+  await expect(instructions).toHaveCount(2);
+  const review = instructions.last();
+  const title = review.locator("summary");
+  await expect(title).toHaveText("LVK system instructions");
+  await expect(review.locator("pre")).toBeHidden();
+  await title.click();
+  const body = review.locator("pre");
+  await expect(body).toBeVisible();
+  expect(
+    (await body.innerText()).match(/execution mode is REVIEW/g),
+  ).toHaveLength(1);
+  expect(await body.innerText()).not.toContain("thread/inject_items");
+  await title.click();
   await page.screenshot({
     path: testInfo.outputPath("review-result.png"),
     fullPage: true,
@@ -242,12 +257,11 @@ test("TODO Issue starts and queues REVIEW from the board and standalone Workspac
 
   page.on("pageerror", (error) => console.error(error.message));
   await page.goto(`/projects/${project.id}/issues/${issue.id}`);
-  const startWork = page.getByRole("button", { name: /^Start work/ });
+  const startWork = page.getByRole("button", {
+    name: /^New single-agent attempt/,
+  });
   await expect(startWork).toBeVisible({ timeout: 60_000 });
   await startWork.click();
-  await page
-    .getByRole("combobox", { name: "Agent engine" })
-    .selectOption("CODEX");
   const target = page.getByRole("button", {
     name: "Use this workspace",
     exact: true,
@@ -788,7 +802,7 @@ test("browser steers the current Codex Run after a Goal completes in the same Se
   expect((await state(goal)).goal.status).toBe("complete");
 });
 
-test("Goal policy follows the effective mode in accepted developer instructions", async ({
+test("Goal and Code receive current mode instructions without a fixed execution strategy", async ({
   request,
 }) => {
   const api = await configureFixture(request);
@@ -835,21 +849,18 @@ test("Goal policy follows the effective mode in accepted developer instructions"
     expect(receipt!.native_session_id).toBe(nativeThread);
     return receipt!;
   };
-  const policy = "LVK GOAL mode applies to this Run only.";
-  const checkAndFinishGoal = async (
-    id: string,
-    route: string,
-    full: boolean,
-  ) => {
+  const checkAndFinishGoal = async (id: string, route: string) => {
     await expect
       .poll(async () => (await state(id)).goal?.status)
       .toBe("active");
-    const { content, reason } = await delivery(id, route);
-    expect(content).toContain("The effective LVK mode for this Run is GOAL.");
-    if (full || reason !== "current_values") {
-      expect(content).toContain(policy);
-    } else {
-      expect(content).not.toContain(policy);
+    const { content } = await delivery(id, route);
+    expect(content).toContain("The current LVK execution mode is GOAL.");
+    expect(content).toContain("previous Runs are no longer in effect");
+    expect(content).not.toContain("Choose how to reach the objective");
+    if (route === "thread/inject_items") {
+      expect(
+        (await delivery(id, "thread/resume.developerInstructions")).content,
+      ).toBe(content);
     }
     expect(content).not.toContain(objective);
     expect((await state(id)).goal.objective).toBe(objective);
@@ -865,30 +876,24 @@ test("Goal policy follows the effective mode in accepted developer instructions"
   };
 
   const initial = created.agent_run.agent_run_id;
-  await checkAndFinishGoal(initial, "thread/start.developerInstructions", true);
+  await checkAndFinishGoal(initial, "thread/start.developerInstructions");
   const code = await followUp("Report the fixture result.", "code");
   await waitForRun(code, "succeeded");
   const { content: codeInstructions } = await delivery(
     code,
     "thread/inject_items",
   );
-  expect(codeInstructions).toContain(
-    "The effective LVK mode for this Run is CODE.",
+  expect(codeInstructions).toContain("The current LVK execution mode is CODE.");
+  expect(codeInstructions).toContain("previous Runs are no longer in effect");
+  expect(codeInstructions).not.toContain(
+    "The current LVK execution mode is GOAL.",
   );
-  expect(codeInstructions).toContain(
-    "instructions for other modes have expired",
-  );
-  expect(codeInstructions).not.toContain(policy);
-  await checkAndFinishGoal(
-    await followUp(objective, "goal"),
-    "thread/inject_items",
-    true,
-  );
-  await checkAndFinishGoal(
-    await followUp(objective, "goal"),
-    "thread/inject_items",
-    false,
-  );
+  for (let index = 0; index < 2; index++) {
+    await checkAndFinishGoal(
+      await followUp(objective, "goal"),
+      "thread/inject_items",
+    );
+  }
 });
 
 test("Issue Goal uses current specifications and preserves edited draft text", async ({
@@ -1079,10 +1084,9 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
           response.request().method() === "PUT" &&
           response.url().includes("/api/scratch/DRAFT_WORKSPACE/"),
       );
-      await page.getByRole("button", { name: /^Start work/ }).click();
       await page
-        .getByRole("combobox", { name: "Agent engine" })
-        .selectOption("CODEX");
+        .getByRole("button", { name: /^New single-agent attempt/ })
+        .click();
       await page
         .getByRole("button", { name: "Use this workspace", exact: true })
         .click();
@@ -1115,6 +1119,25 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
           return [run.status, run.goal?.status];
         })
         .toEqual(["running", "active"]);
+    const instructions = async (id: string) => {
+      const { events }: AgentRunHistoryPage = await api(
+        `/api/agent-runs/${id}/events`,
+      );
+      return events
+        .flatMap(({ payload }) => {
+          if (
+            payload.type !== "provider_extension" ||
+            payload.data.provider_event !== "instruction_delivery"
+          ) {
+            return [];
+          }
+          const record = payload.data.payload as Record<string, string>;
+          return record.role === "developer" && record.status === "accepted"
+            ? [record.content]
+            : [];
+        })
+        .join("\n");
+    };
     const startFromBrowser = async (button: string, expectedPrompt: string) => {
       const launch = page.waitForResponse(
         (response) =>
@@ -1130,6 +1153,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       await waitForActive(id);
       return {
         objective: (await runState(id)).goal.objective as string,
+        context: await instructions(id),
         workspace: created.workspace,
       };
     };
@@ -1175,15 +1199,19 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     );
     expect(image.mimeType).toBe("image/png");
     expect(Buffer.from(image.data, "base64")).toEqual(png);
-    const { objective: standardObjective, workspace: standardWorkspace } =
-      await startFromBrowser("Create", "");
-    expect(standardObjective).toContain(
-      `version_id=${versionId}, version revision=1`,
-    );
+    const {
+      objective: standardObjective,
+      context: standardContext,
+      workspace: standardWorkspace,
+    } = await startFromBrowser("Create", "");
+    expect(standardContext).toContain(`"version_id":"${versionId}"`);
+    expect(standardContext).toContain('"version_revision":1');
+    expect(standardContext).toContain("get_issue({})");
+    expect(standardContext).toContain(".lvk/attachments/");
     expect(standardObjective).toContain("Report the verification evidence");
     expect(standardObjective).not.toContain("Prüfen");
-
-    expect(standardObjective).toContain(".lvk/attachments/");
+    expect(standardObjective).not.toContain("version_id");
+    expect(standardObjective).not.toContain(".lvk/attachments/");
     const placed = (workspace: string, attachment: { file_path: string }) =>
       readFileSync(join(workspace, attachment.file_path));
     expect(placed(standardWorkspace.container_ref, directAttachment)).toEqual(
@@ -1262,11 +1290,12 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     const runId = started.result.run_id;
     await waitForActive(runId);
     const objective = (await runState(runId)).goal.objective;
-    expect(objective).toContain(explicit);
-    expect(objective).toContain(`LVK MCP operation: ${started.operation_id}`);
-    expect(objective).toContain(`version_id=${before.current_version_id}`);
-    expect(objective).not.toContain("Prüfen");
-    expect(objective).toContain(".lvk/attachments/");
+    expect(objective).toBe(explicit);
+    const context = await instructions(runId);
+    expect(context).toContain(`"version_id":"${before.current_version_id}"`);
+    expect(context).toContain(".lvk/attachments/");
+    expect(context).not.toContain("LVK MCP operation");
+    expect(context).not.toContain(explicit);
     const workspace = await api(
       `/api/workspaces/${started.result.workspace_id}`,
     );
@@ -1299,7 +1328,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     expect((await api("/api/workspaces")).length).toBe(workspaces);
     expect(listWorktrees()).toBe(worktrees);
 
-    const maxSupplied = 4_000 - ([...objective].length - [...explicit].length);
+    const maxSupplied = 4_000;
     const rejected = await tool(
       "start_workspace",
       {
@@ -1373,11 +1402,10 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     );
     await page.reload();
     await chooseWorkspaceAndGoal();
-    const shortObjective = (await startFromBrowser("Create", "")).objective;
-    expect(shortObjective).toContain(
-      `version_id=${shortCurrent.id}, version revision=1`,
-    );
-    expect(shortObjective).not.toContain("Superseded short text");
+    const short = await startFromBrowser("Create", "");
+    expect(short.context).toContain(`"version_id":"${shortCurrent.id}"`);
+    expect(short.context).toContain('"version_revision":1');
+    expect(short.objective).toBe(standardObjective);
 
     const editedIssue = await createIssue(
       "Goal with an edited draft",
@@ -1408,15 +1436,11 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     );
     await page.reload();
     await chooseWorkspaceAndGoal();
-    const { objective: typedObjective } = await startFromBrowser(
-      "Create",
-      typed,
-    );
-    expect(typedObjective).toContain(typed);
-    expect(typedObjective).toContain(
-      `version_id=${editedCurrent.id}, version revision=1`,
-    );
-    expect(typedObjective).not.toContain("Initial editor content");
+    const edited = await startFromBrowser("Create", typed);
+    expect(edited.objective).toBe(typed);
+    expect(edited.context).toContain(`"version_id":"${editedCurrent.id}"`);
+    expect(edited.context).toContain('"version_revision":1');
+    expect(edited.context).not.toContain("Initial editor content");
 
     const legacyId = randomUUID();
     await api(
@@ -1493,7 +1517,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     await expect
       .poll(() => initialPrompt(saved.result.run_id))
       .toBe(
-        `${stdioIssue.title}\n\n${stdioBody}\n\n## Acceptance Criteria\n\n${stdioCriteria}\n\nLVK MCP operation: ${saved.result.workspace_id}`,
+        `${stdioIssue.title}\n\n${stdioBody}\n\n## Acceptance Criteria\n\n${stdioCriteria}`,
       );
 
     // Completion of the first Run can move the linked Issue on the Board.
@@ -1511,12 +1535,14 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     expect(planned.status, JSON.stringify(planned)).toBe("succeeded");
     await expect
       .poll(() => initialPrompt(planned.result.run_id))
-      .toContain("stdio MCP get_issue({})");
-    const explicitPrompt = (await initialPrompt(planned.result.run_id))!;
-    expect(explicitPrompt).toContain(`returned id=${stdioIssue.id}`);
-    expect(explicitPrompt.startsWith(`${manual}\n\n`)).toBe(true);
-    expect(explicitPrompt).not.toContain(stdioBody);
-    expect(explicitPrompt).not.toContain(stdioCriteria);
+      .toBe(manual);
+    await expect
+      .poll(() => instructions(planned.result.run_id))
+      .toContain("get_issue({})");
+    const plannedContext = await instructions(planned.result.run_id);
+    expect(plannedContext).toContain(`"issue_id":"${stdioIssue.id}"`);
+    expect(plannedContext).not.toContain(stdioBody);
+    expect(plannedContext).not.toContain(stdioCriteria);
     expect(
       (await tool("start_workspace", explicitStart)).result.run_id,
     ).toBe(planned.result.run_id);

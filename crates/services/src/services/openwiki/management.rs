@@ -7,8 +7,6 @@ use utils::repository_memory::reject_symlinks;
 
 pub const INSTRUCTIONS: &str = "openwiki/INSTRUCTIONS.md";
 pub const IGNORE: &str = ".openwikiignore";
-pub const DEFAULT_INSTRUCTIONS: &str =
-    include_str!("../../../../../assets/openwiki-instructions.md");
 pub const DEFAULT_IGNORE: &str = include_str!("../../../../../assets/openwiki-ignore");
 
 pub fn configuration_path(path: &str) -> bool {
@@ -68,10 +66,4 @@ pub fn remove_generated(root: &Path, source: &str) -> anyhow::Result<Vec<String>
         }
     }
     Ok(paths)
-}
-
-pub fn reference_prompt(source: &str) -> String {
-    format!(
-        "\nThis is a full reconstruction using the saved instructions and ignore rules. The immutable previous Wiki is in this repository's Git commit {source}. Read it via git show {source}:openwiki/<path> (enumerate with git ls-tree -r {source} -- openwiki); never treat the changing working tree as the old version. Respect the saved .openwikiignore when consulting historical pages and report excluded reference paths as coverage limits. Reconsider structure and explanation order, not only wording. Compare important operational knowledge and design constraints from that fixed version against current source/tests/configuration and maintained README/docs. Retain evidenced knowledge, label uncertainty, never invent rationale or blindly inherit old claims. Verify main entry links from README/AGENTS and stable Wiki entry points. Preserve INSTRUCTIONS.md, saved configuration and stable operational entry paths. Report remaining knowledge gaps; complete recovery of all old knowledge is not guaranteed.\n"
-    )
 }

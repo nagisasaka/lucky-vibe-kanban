@@ -118,6 +118,9 @@ pub struct IntegrationPayload {
     pub archive_publication: Option<IntegrationArchivePublication>,
     #[serde(default)]
     pub wiki_enabled: bool,
+    /// Repository policy at admission. wiki_enabled additionally respects explicit deletion.
+    #[serde(default)]
+    pub documentation_mode: utils::repository_memory::DocumentationMode,
     #[serde(default)]
     pub evidence: Vec<IntegrationEvidence>,
     #[serde(default)]

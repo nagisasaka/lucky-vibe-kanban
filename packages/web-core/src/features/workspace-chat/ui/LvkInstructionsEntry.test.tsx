@@ -20,52 +20,14 @@ vi.mock('react-i18next', async () => {
   };
 });
 
-it('starts folded and shows the saved content, role, route, identity and acknowledgment limits', () => {
+it('starts folded and displays only the localized heading and recorded text', () => {
   const html = renderToStaticMarkup(
     createElement(LvkInstructionsEntry, {
-      runId: 'run-2',
-      delivery: {
-        id: 'd',
-        route: 'thread/inject_items',
-        role: 'developer',
-        reason: 'current_values',
-        nativeSessionId: 'native-1',
-        content: '<固定文>\nRUN=2 draft_path=2.json',
-        status: 'accepted',
-        attemptedAt: 'start',
-        updatedAt: 'ack',
-      },
+      delivery: ['<固定文>\nRUN=2 draft_path=2.json', '補助配信'],
     })
   );
-  expect(html).toContain('LVK の追加指示');
   expect(html).not.toMatch(/<details[^>]*\bopen\b/);
-  expect(html).toContain('&lt;固定文&gt;\nRUN=2 draft_path=2.json');
-  expect(html).toContain('thread/inject_items');
-  expect(html).toContain('developer');
-  expect(html).toContain('run-2 / native-1');
-  expect(html).toContain('モデル到達・遵守の証明ではありません');
-});
-
-it('distinguishes missing historical evidence and unconfirmed delivery from acknowledgment', () => {
-  const missing = renderToStaticMarkup(createElement(LvkInstructionsEntry, {}));
-  expect(missing).toContain('配信記録なし');
-  expect(missing).toContain('未配信を意味しません');
-  expect(missing).not.toContain('<pre');
-  const unknown = renderToStaticMarkup(
-    createElement(LvkInstructionsEntry, {
-      delivery: {
-        id: 'd',
-        route: 'stream-json.user_suffix',
-        role: 'user',
-        reason: 'full_fallback',
-        nativeSessionId: null,
-        content: '保存済み',
-        status: 'unconfirmed',
-        attemptedAt: 'start',
-        updatedAt: 'end',
-      },
-    })
+  expect(html.replace(/<[^>]+>/g, '')).toBe(
+    'LVK システム指示&lt;固定文&gt;\nRUN=2 draft_path=2.json\n\n補助配信'
   );
-  expect(unknown).toContain('受付結果不明');
-  expect(unknown).not.toContain('· CLI 受付確認');
 });

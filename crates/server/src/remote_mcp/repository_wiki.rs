@@ -187,13 +187,13 @@ pub(super) async fn call(
 pub(super) async fn status(deployment: &DeploymentImpl, repository: Uuid) -> anyhow::Result<Value> {
     let (state, head) = openwiki::status_snapshot(deployment, repository).await?;
     Ok(
-        json!({"repository_id":repository,"enabled":state.enabled,"status":state.status,
+        json!({"repository_id":repository,"enabled":state.openwiki_enabled(),"status":state.status,
         "target_branch":state.target_branch,"current_source_commit":head,"wiki_exists":state.wiki_exists,
         "active_run_id":state.active_run_id,"maintenance_workspace_id":state.maintenance_workspace_id,
         "maintenance_session_id":state.maintenance_session_id,"operation":state.active_source_commit.as_ref().map(|_| state.active_operation),
         "active_source_commit":state.active_source_commit,"active_sync_scope":state.active_sync_scope,
         "unverified_before":state.unverified_before,"error_code":state.error.as_deref().map(failure_code),
-        "next_action":if state.status == utils::repository_memory::RepositoryWikiStatus::Unconfirmed {"Inspect the existing execution; the next explicit Wiki operation checks the previous result"} else if state.active_run_id.is_some() {"Inspect the maintenance execution"} else if !state.enabled {"Enable repository memory through Repository settings"} else if !state.wiki_exists {"Initialize explicitly through Repository settings"} else {"For an authorized sync/retry, confirm current branch/source and submit a new request_id"},
+        "next_action":if state.status == utils::repository_memory::RepositoryWikiStatus::Unconfirmed {"Inspect the existing execution; the next explicit Wiki operation checks the previous result"} else if state.active_run_id.is_some() {"Inspect the maintenance execution"} else if !state.openwiki_enabled() {"Select OpenWiki in Repository settings"} else if !state.wiki_exists {"Initialize explicitly through Repository settings"} else {"For an authorized sync/retry, confirm current branch/source and submit a new request_id"},
         "consistency":"live; admission rechecks branch and source under the existing writer lock"}),
     )
 }
@@ -224,8 +224,6 @@ pub(super) async fn sync(deployment: &DeploymentImpl, args: SyncArgs) -> anyhow:
 fn failure_code(error: &str) -> &'static str {
     if error.contains("source") || error.contains("Source") {
         "source_validation_failed"
-    } else if error.contains("instruction") || error.contains("Instruction") {
-        "instruction_restoration_or_validation_failed"
     } else if error.contains("audit") || error.contains("completion") || error.contains("finish") {
         "completion_evidence_failed"
     } else if error.contains("publish") || error.contains("publication") {
@@ -323,7 +321,7 @@ mod tests {
         let mut state = RepositoryMemoryState {
             active_run_id: Some(run),
             active_source_commit: Some("a".repeat(40)),
-            ..RepositoryMemoryState::enabled_defaults(Some("main".into()))
+            ..RepositoryMemoryState::defaults_for_branch(Some("main".into()))
         };
         store.save_state(&state).await.unwrap();
         let read = |result: Option<WorkspaceExecutionResult>| {

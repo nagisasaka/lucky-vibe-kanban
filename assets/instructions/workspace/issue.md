@@ -1,0 +1,1 @@
+Read the linked Issue's current specification and acceptance criteria with `get_issue({})`, including all pages. Verify the Issue and Project IDs below. After an approved steer, re-read the current specification. If it cannot be read in full, report the blocker and stop.

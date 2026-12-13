@@ -100,13 +100,16 @@ pub struct ExecutionEnv {
 }
 
 impl ExecutionEnv {
+    pub(crate) fn ordinary_workspace(&self) -> bool {
+        self.contains_key("VK_WORKSPACE_ID")
+            && !self.contains_key("LVK_INTEGRATION_WORKER")
+            && !self.contains_key("LVK_OPENWIKI_MAINTENANCE")
+    }
+
     /// Per-process stdio configuration for an ordinary, managed Workspace.
     pub(crate) fn native_mcp(&self) -> Option<serde_json::Value> {
         use workspace_utils::mcp_connection::{BACKEND_URL_ENV, TOKEN_FILE_ENV};
-        if ["LVK_INTEGRATION_WORKER", "LVK_OPENWIKI_MAINTENANCE"]
-            .iter()
-            .any(|key| self.contains_key(key))
-        {
+        if !self.ordinary_workspace() {
             return None;
         }
         let command = self.get("LVK_NATIVE_MCP_COMMAND")?;
@@ -121,52 +124,6 @@ impl ExecutionEnv {
             env.insert(key.into(), self.get(key)?.clone().into());
         }
         Some(serde_json::json!({"command":command,"args":[],"env":env}))
-    }
-
-    /// Only explicitly split, host-generated instructions may be reduced.
-    /// Special execution contracts and old launch envelopes retain full delivery.
-    pub fn resume_instructions(
-        &self,
-        profile_contract: &str,
-    ) -> Option<crate::instruction_delivery::ResumeInstructions> {
-        if ["LVK_OPENWIKI_MAINTENANCE", "LVK_INTEGRATION_WORKER"]
-            .iter()
-            .any(|key| self.contains_key(key))
-        {
-            return None;
-        }
-        let current = self.get("LVK_CURRENT_MEMORY_INSTRUCTIONS")?;
-        let fixed = self.get("LVK_FIXED_MEMORY_INSTRUCTIONS")?;
-        let guide = self.get("LVK_EXECUTION_GUIDE").map(|path| format!("LVK on-demand guide file: {path}. Read the relevant section when needed; no MCP connection is required.")).unwrap_or_default();
-        let full = self.repository_memory_instructions()?;
-        let memory = self.get("LVK_REPOSITORY_MEMORY_INSTRUCTIONS")?;
-        // Guide paths contain their immutable content hash. A new guide is a
-        // contract change, while ordinary run/draft values remain dynamic.
-        let fixed = full.replacen(memory, fixed, 1);
-        let fixed = format!(
-            "{profile_contract}\n{fixed}\nrepos={:?}",
-            self.repo_context.repo_names
-        );
-        Some(crate::instruction_delivery::ResumeInstructions::new(
-            &self.repo_context.workspace_root,
-            &fixed,
-            format!("{guide}\n\n{current}"),
-        ))
-    }
-
-    pub(crate) fn resume_instructions_for_mode(
-        &self,
-        profile_contract: &str,
-        mode: crate::profile::ExecutionMode,
-    ) -> Option<crate::instruction_delivery::ResumeInstructions> {
-        use crate::instruction_delivery::{mode_declaration, mode_policy};
-
-        let declaration = mode_declaration(mode);
-        let policy = mode_policy(mode).unwrap_or_default();
-        let mut receipt =
-            self.resume_instructions(&format!("{profile_contract}\nmode={mode:?}\n{policy}"))?;
-        receipt.current = format!("{declaration}\n\n{}", receipt.current);
-        Some(receipt)
     }
 
     /// Host-provided Project storage and repository system artifact directories. Passed through process-host
@@ -189,10 +146,6 @@ impl ExecutionEnv {
     /// Both providers use this composition; native delivery roles stay separate.
     pub fn repository_memory_instructions(&self) -> Option<String> {
         let mut parts = Vec::new();
-        let guide = self.get("LVK_EXECUTION_GUIDE").map(|path| format!("LVK on-demand guide file: {path}. Read the relevant section when needed; no MCP connection is required."));
-        if let Some(guide) = &guide {
-            parts.push(guide.as_str());
-        }
         if let Some(memory) = self.get("LVK_REPOSITORY_MEMORY_INSTRUCTIONS") {
             parts.push(memory.as_str());
         }
@@ -204,18 +157,7 @@ impl ExecutionEnv {
                 parts.push(workspace_utils::path::SHARED_RESOURCE_GUIDANCE);
             }
         }
-        if self.contains_key("LVK_PARENT_AGENTS") {
-            parts.push("Read the common-root AGENTS.md, then the target repository and applicable lower AGENTS.md before working. Repository instructions retain repository-local scope; their text is not elevated to developer instructions.");
-        }
         (!parts.is_empty()).then(|| parts.join("\n\n"))
-    }
-
-    /// Called by the normal launch environment before either provider starts.
-    /// Does not install MCP servers or expand provider access roots.
-    pub fn prepare_runtime_guide(&mut self) -> std::io::Result<()> {
-        let path = workspace_utils::agent_guides::prepare(&self.repo_context.workspace_root)?;
-        self.insert("LVK_EXECUTION_GUIDE", path.to_string_lossy());
-        Ok(())
     }
 
     pub fn new(repo_context: RepoContext) -> Self {
@@ -323,118 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn mode_receipts_follow_the_current_contract_across_reentry_and_compaction() {
-        use crate::{
-            instruction_delivery::{GOAL_INSTRUCTIONS, REVIEW_INSTRUCTIONS},
-            profile::ExecutionMode,
-        };
-
-        let dir = tempfile::tempdir().unwrap();
-        let mut env = ExecutionEnv::new(RepoContext::new(dir.path().to_path_buf(), vec![]));
-        env.insert("LVK_CURRENT_MEMORY_INSTRUCTIONS", "current");
-        env.insert("LVK_FIXED_MEMORY_INSTRUCTIONS", "fixed");
-        env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", "fixed\n\ncurrent");
-        let context = |mode| env.resume_instructions_for_mode("profile", mode).unwrap();
-        let review = context(ExecutionMode::Review);
-        let plan = context(ExecutionMode::Plan);
-        let code = context(ExecutionMode::Code);
-        let goal = context(ExecutionMode::Goal);
-        let thread = "shared-native-thread";
-
-        review.acknowledge(thread).unwrap();
-        assert!(context(ExecutionMode::Review).matches(thread));
-        assert!(!review.current.contains(REVIEW_INSTRUCTIONS));
-        assert!(
-            review
-                .current
-                .contains("Current REVIEW instructions still apply")
-        );
-        assert!(review.current.contains("latest version taking precedence"));
-        assert!(!plan.matches(thread));
-        plan.acknowledge(thread).unwrap();
-        assert!(!code.matches(thread));
-        code.acknowledge(thread).unwrap();
-        assert!(!review.matches(thread));
-        assert!(!goal.matches(thread));
-        goal.acknowledge(thread).unwrap();
-        assert!(context(ExecutionMode::Goal).matches(thread));
-        assert!(
-            goal.current
-                .contains("Current GOAL instructions still apply")
-        );
-        assert!(!goal.current.contains(GOAL_INSTRUCTIONS));
-        let pre_policy = env.resume_instructions("profile\nmode=Goal\n").unwrap();
-        assert!(!pre_policy.matches(thread));
-        assert!(!code.matches(thread));
-        goal.observe_compaction(thread, "compact-1").unwrap();
-        assert!(!goal.matches(thread));
-        goal.acknowledge(thread).unwrap();
-        let edited = env
-            .resume_instructions_for_mode("updated-profile", ExecutionMode::Goal)
-            .unwrap();
-        assert!(!edited.matches(thread));
-    }
-
-    #[test]
-    fn instruction_contract_fingerprint_excludes_current_values_but_not_policy_or_scope() {
-        let mut env = ExecutionEnv::new(RepoContext::new(
-            PathBuf::from("/fixture"),
-            vec!["repo".into()],
-        ));
-        env.insert("LVK_EXECUTION_GUIDE", "/fixture/guide.md");
-        env.insert("LVK_CURRENT_MEMORY_INSTRUCTIONS", "RUN=1 draft_path=1.json");
-        env.insert("LVK_FIXED_MEMORY_INSTRUCTIONS", "fixed-policy");
-        env.insert(
-            "LVK_REPOSITORY_MEMORY_INSTRUCTIONS",
-            "fixed-policy\n\nRUN=1 draft_path=1.json",
-        );
-        let first = env.resume_instructions("profile-policy").unwrap();
-        env.insert("LVK_CURRENT_MEMORY_INSTRUCTIONS", "RUN=2 draft_path=2.json");
-        env.insert(
-            "LVK_REPOSITORY_MEMORY_INSTRUCTIONS",
-            "fixed-policy\n\nRUN=2 draft_path=2.json",
-        );
-        let current = env.resume_instructions("profile-policy").unwrap();
-        assert_eq!(first.fingerprint, current.fingerprint);
-        env.insert("LVK_EXECUTION_GUIDE", "/fixture/updated-guide.md");
-        assert_ne!(
-            first.fingerprint,
-            env.resume_instructions("profile-policy")
-                .unwrap()
-                .fingerprint
-        );
-        env.insert("LVK_EXECUTION_GUIDE", "/fixture/guide.md");
-        assert!(current.current.contains("RUN=2 draft_path=2.json"));
-        assert!(!current.current.contains("fixed-policy"));
-        assert!(
-            env.repository_memory_instructions()
-                .unwrap()
-                .contains("fixed-policy")
-        );
-        assert_ne!(
-            first.fingerprint,
-            env.resume_instructions("changed-profile")
-                .unwrap()
-                .fingerprint
-        );
-        env.repo_context.repo_names.push("second-repo".into());
-        assert_ne!(
-            first.fingerprint,
-            env.resume_instructions("profile-policy")
-                .unwrap()
-                .fingerprint
-        );
-        for key in ["LVK_INTEGRATION_WORKER", "LVK_OPENWIKI_MAINTENANCE"] {
-            let mut special = env.clone();
-            special.insert(key, "1");
-            assert!(special.resume_instructions("profile-policy").is_none());
-        }
-        env.vars.remove("LVK_CURRENT_MEMORY_INSTRUCTIONS");
-        assert!(env.resume_instructions("profile-policy").is_none());
-    }
-
-    #[test]
-    fn execution_guidance_is_mode_specific_and_keeps_current_context() {
+    fn managed_root_only_forwards_the_current_host_context() {
         let mut env = ExecutionEnv::new(RepoContext::default());
         env.insert("LVK_PARENT_AGENTS", "1");
         env.insert("LVK_PROJECT_SHARED", "1");
@@ -442,10 +273,7 @@ mod tests {
         for identity in ["initial identity", "continued identity"] {
             env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", identity);
             let instructions = env.repository_memory_instructions().unwrap();
-            assert!(!instructions.to_lowercase().contains("openwiki"));
-            assert!(instructions.contains(identity));
-            assert!(instructions.contains("common-root AGENTS.md"));
-            assert!(!instructions.contains(workspace_utils::path::SHARED_RESOURCE_GUIDANCE));
+            assert_eq!(instructions, identity);
         }
         env.insert("LVK_OPENWIKI_MAINTENANCE", "1");
         let instructions = env.repository_memory_instructions().unwrap();
@@ -468,9 +296,7 @@ mod tests {
                 .contains(workspace_utils::path::SHARED_RESOURCE_GUIDANCE)
         );
         env.insert("LVK_PARENT_AGENTS", "1");
-        let instructions = env.repository_memory_instructions().unwrap();
-        assert!(!instructions.contains(workspace_utils::path::SHARED_RESOURCE_GUIDANCE));
-        assert!(!instructions.contains(workspace_utils::path::WORKSPACE_LOCAL_GUIDANCE));
+        assert!(env.repository_memory_instructions().is_none());
     }
 
     #[test]

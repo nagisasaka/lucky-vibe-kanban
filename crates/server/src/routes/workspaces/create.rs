@@ -79,15 +79,6 @@ pub async fn create_workspace(
     Ok(ResponseJson(ApiResponse::success(workspace)))
 }
 
-fn normalize_prompt(prompt: &str) -> Option<String> {
-    let trimmed = prompt.trim();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed.to_string())
-    }
-}
-
 fn path_to_api_string(path: &Path) -> String {
     path.to_string_lossy().to_string()
 }
@@ -201,11 +192,18 @@ pub(crate) async fn create_and_start_workspace_checked(
         })?;
     }
 
-    let workspace_prompt = normalize_prompt(&prompt).ok_or_else(|| {
-        ApiError::BadRequest(
+    if prompt.trim().is_empty() {
+        return Err(ApiError::BadRequest(
             "A workspace prompt is required. Provide a non-empty `prompt`.".to_string(),
-        )
-    })?;
+        ));
+    }
+    // The native objective must match the text validated at admission, including
+    // leading/trailing whitespace now that Issue metadata is delivered separately.
+    let workspace_prompt = if crate::routes::issue_goal::is_goal(&executor_config) {
+        prompt
+    } else {
+        prompt.trim().to_owned()
+    };
     crate::routes::issue_goal::preflight(&executor_config, &workspace_prompt)?;
     let resume_session_id = resume_session_id
         .as_deref()

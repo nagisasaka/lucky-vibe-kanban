@@ -301,10 +301,22 @@ pub enum RepositoryWikiOperation {
     Sync,
 }
 
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, TS,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum DocumentationMode {
+    #[default]
+    Disabled,
+    OpenWiki,
+    General,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct RepositoryMemoryState {
     pub version: u32,
-    pub enabled: bool,
+    #[serde(default)]
+    pub documentation_mode: DocumentationMode,
     #[serde(default, skip_deserializing)]
     pub status: RepositoryWikiStatus,
     pub target_branch: Option<String>,
@@ -344,25 +356,6 @@ pub struct RepositoryMemoryState {
     /// Explicit deletion suppresses automatic integrations until explicit init.
     #[serde(default)]
     pub generation_suppressed: bool,
-    /// Repository-local override, independent of the Git-backed Wiki.
-    #[serde(default)]
-    pub wiki_instructions: Option<String>,
-    /// Immutable instructions selected for the active maintenance operation.
-    #[serde(default)]
-    pub active_wiki_instructions: Option<String>,
-    #[serde(default)]
-    pub active_wiki_instructions_digest: Option<String>,
-    /// Whether the frozen text came from the saved override at admission.
-    #[serde(default)]
-    pub active_wiki_instructions_override: bool,
-    /// Instructions used by the last successfully published operation.
-    #[serde(default)]
-    pub applied_wiki_instructions_digest: Option<String>,
-    /// Last explicitly published override, independent of later pending edits.
-    #[serde(default)]
-    pub applied_wiki_instructions_override: Option<String>,
-    #[serde(default)]
-    pub wiki_instructions_pending: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -383,7 +376,7 @@ impl Default for RepositoryMemoryState {
     fn default() -> Self {
         Self {
             version: 1,
-            enabled: false,
+            documentation_mode: DocumentationMode::Disabled,
             status: RepositoryWikiStatus::Disabled,
             target_branch: None,
             active_run_id: None,
@@ -401,13 +394,6 @@ impl Default for RepositoryMemoryState {
             unverified_before: None,
             file_operation: None,
             generation_suppressed: false,
-            wiki_instructions: None,
-            active_wiki_instructions: None,
-            active_wiki_instructions_digest: None,
-            active_wiki_instructions_override: false,
-            applied_wiki_instructions_digest: None,
-            applied_wiki_instructions_override: None,
-            wiki_instructions_pending: false,
         }
     }
 }
@@ -428,10 +414,12 @@ pub struct WikiQualityFinding {
 }
 
 impl RepositoryMemoryState {
-    pub fn enabled_defaults(target_branch: Option<String>) -> Self {
+    pub fn openwiki_enabled(&self) -> bool {
+        self.documentation_mode == DocumentationMode::OpenWiki
+    }
+
+    pub fn defaults_for_branch(target_branch: Option<String>) -> Self {
         Self {
-            enabled: true,
-            status: RepositoryWikiStatus::Uninitialized,
             target_branch,
             ..Self::default()
         }
@@ -485,34 +473,25 @@ fn source_completion_default() -> bool {
     true
 }
 
-/// Fixed coding contract, delivered once even when a run has several repositories.
-pub const CODING_RUN_INSTRUCTIONS: &str = "For source changes, read the Coding and Manifest section of the LVK on-demand guide file and write a JSON semantic draft at the CURRENT draft_path before finishing. Connect confirmed human goals, constraints and decisions to the implementation; distinguish your choices and never invent rationale. Use repository-relative paths when referring to repository files in the semantic draft. Use the same summary for any source commit. Successful normal coding Runs automatically commit source and bind the Manifest; shared drafts must not be Git committed. With no source changes, write no draft or dedicated verification record; report in the ordinary final response.";
+const CODING_RUN_INSTRUCTIONS: &str =
+    include_str!("../../../assets/instructions/workspace/change-manifest.md");
 
-/// Read on demand through the launch guide file or optional MCP context.
-pub const CODING_RUN_GUIDE: &str = r#"Draft schema: {"goal":"current task intent","summary":"concise human commit message","behavioral_changes":[],"architectural_changes":[],"invariants_affected":[],"decisions":[{"decision":"...","rationale":"..."}],"rejected_alternatives":[{"alternative":"...","reason":"..."}],"unresolved_questions":[],"tests":[{"command":"...","result":"passed|failed|not-run","summary":"..."}]}. Omit empty optional arrays. Preserve confirmed human motivations and meaningful rejected alternatives; approval is authorization, not technical rationale. Tests are short performed/not-performed summaries with reasons, never invented results or logs. Development context stays in the coding Session, not Workspace Memory or another handoff store."#;
-
-impl RepositoryMemoryRun {
-    /// Only host-owned current identity is repository-specific. Keep this line
-    /// format stable for current-run identification.
-    pub fn identity_instructions(&self) -> String {
-        let identity = serde_json::to_string(self).expect("memory context serializes");
-        format!("LVK Change Manifest (CURRENT host identity JSON): {identity}")
-    }
-}
-
-/// Refresh every repository identity, followed by one shared coding contract.
-/// No attached coding repositories means no Manifest contract (e.g. maintenance).
 pub fn coding_run_instructions(runs: &[RepositoryMemoryRun]) -> Option<String> {
-    if runs.is_empty() {
+    let paths: Vec<_> = runs
+        .iter()
+        .filter(|run| run.finalize_source)
+        .map(|run| {
+            serde_json::json!({
+                "repository_path": run.repository_path,
+                "draft_path": run.draft_path,
+            })
+        })
+        .collect();
+    if paths.is_empty() {
         return None;
     }
-    let mut parts: Vec<_> = runs
-        .iter()
-        .map(RepositoryMemoryRun::identity_instructions)
-        .collect();
-    parts.push("For each repository, its CURRENT identity supersedes earlier LVK run IDs and draft paths for that repository in this conversation. Use its exact draft_path, never a previous run's draft, even when continuing the same task. Run repository-scoped commands in its repository_path, not its parent workspace directory.".into());
-    parts.push(CODING_RUN_INSTRUCTIONS.into());
-    Some(parts.join("\n\n"))
+    let paths = serde_json::to_string_pretty(&paths).expect("JSON paths serialize");
+    Some(format!("{CODING_RUN_INSTRUCTIONS}\n{paths}"))
 }
 
 pub fn validate_publication(value: &WikiPublication) -> io::Result<()> {
@@ -889,20 +868,27 @@ mod tests {
         for runs in [&initial, &continued] {
             let instructions = coding_run_instructions(runs).unwrap();
             assert_eq!(instructions.matches(CODING_RUN_INSTRUCTIONS).count(), 1);
-            let identities: Vec<RepositoryMemoryRun> = instructions
-                .lines()
-                .filter_map(|line| {
-                    line.strip_prefix("LVK Change Manifest (CURRENT host identity JSON): ")
-                })
-                .map(|json| serde_json::from_str(json).unwrap())
-                .collect();
-            assert_eq!(identities.len(), 2);
-            for (actual, expected) in identities.iter().zip(runs.iter()) {
-                assert_eq!(actual.run_id, expected.run_id);
-                assert_eq!(actual.repository_id, expected.repository_id);
-                assert_eq!(actual.draft_path, expected.draft_path);
-            }
+            let paths: serde_json::Value =
+                serde_json::from_str(instructions.strip_prefix(CODING_RUN_INSTRUCTIONS).unwrap())
+                    .unwrap();
+            assert_eq!(
+                paths,
+                serde_json::json!(
+                    runs.iter()
+                        .map(|r| serde_json::json!({
+                            "repository_path":r.repository_path, "draft_path":r.draft_path,
+                        }))
+                        .collect::<Vec<_>>()
+                )
+            );
         }
+        let mut mixed = initial.clone();
+        mixed[0].finalize_source = false;
+        assert!(coding_run_instructions(&mixed[..1]).is_none());
+        assert_eq!(
+            coding_run_instructions(&mixed),
+            coding_run_instructions(&mixed[1..])
+        );
         let next = coding_run_instructions(&continued).unwrap();
         for old in &initial {
             assert!(!next.contains(&old.run_id.to_string()));

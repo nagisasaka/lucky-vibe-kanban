@@ -162,7 +162,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         super::usage_read::tool(),
         definition::<SettingsArgs>(
             "get_settings",
-            "Read LVK settings by scope. Use global for launch defaults, session for Session execution settings, runtime for runtime access settings, or repository for basic settings, Wiki settings, Wiki generation instructions, and Auto-merge validation settings.",
+            "Read LVK settings by scope. Use global for launch defaults, session for Session execution settings, runtime for runtime access settings, or repository for basic settings, automated documentation maintenance and OpenWiki settings (section=wiki), and Auto-merge validation settings.",
         ),
         definition::<WorkspaceArgs>(
             "get_workspace",

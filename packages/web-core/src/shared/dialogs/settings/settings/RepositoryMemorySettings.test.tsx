@@ -46,7 +46,7 @@ function render(
     syncRepositoryMemory,
   } as unknown as MachineClient;
   query.setQueryData([...client.queryScopeKey, 'repository-memory', repoId], {
-    enabled: true,
+    documentation_mode: 'openwiki',
     wiki_exists: status !== 'uninitialized',
     status,
     output_language: 'ja',
@@ -144,15 +144,20 @@ describe('repository memory settings', () => {
     expect(error).toContain('retry Sync Wiki');
     expect(error).not.toContain('Status: current');
   });
-  it('shows that saved instructions have not been applied', () => {
-    expect(
-      render('a', 'available', false, {
-        wiki_instructions_pending: true,
-      })
-    ).toContain(
-      'Saved instructions have not yet been applied to the published Wiki.'
-    );
-  });
+  it.each([
+    ['disabled', 'Disabled'],
+    ['general', 'General documentation'],
+  ] as const)(
+    'shows the saved %s choice without OpenWiki actions',
+    (documentation_mode, label) => {
+      const html = render('a', 'disabled', false, { documentation_mode });
+      expect(html).toContain(label);
+      expect(html).toContain('Save settings');
+      expect(html).not.toContain('Sync Wiki');
+      expect(html).not.toContain('Initialize Wiki');
+      expect(html).not.toContain('openwiki-language-a');
+    }
+  );
   it('keeps repository file publication active without a model run', () => {
     render('a', 'available', false, {
       file_operation: {

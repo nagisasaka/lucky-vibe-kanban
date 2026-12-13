@@ -2,6 +2,7 @@
 mod auth;
 pub mod client;
 pub mod command_adapter;
+#[cfg(test)]
 mod instructions;
 pub mod protocol;
 mod run_defaults;
@@ -788,118 +789,47 @@ impl ClaudeCode {
     ) -> Result<SpawnedChild, ExecutorError> {
         self.validate_permission_support()?;
         self.check_subscription_login(current_dir, env).await?;
-        let (program_path, args) = command_parts.into_resolved().await?;
-        let mode = self.run_mode();
-        let mode_instructions = crate::instruction_delivery::mode_instructions(mode);
-        let slash_command = prompt.trim_start().starts_with('/');
-        let mut combined_prompt = if slash_command {
-            self.append_prompt.combine_prompt(prompt)
-        } else {
-            self.append_prompt
-                .combine_prompt(&format!("{prompt}\n\n{mode_instructions}"))
-        };
-        let marked_suffix = env.get("LVK_DELIVERED_USER_SUFFIX").cloned();
-        let mut additional_instructions = if slash_command {
-            self.append_prompt.get().unwrap_or_default()
-        } else {
-            format!(
-                "{}\n\n{mode_instructions}{}",
-                marked_suffix.as_deref().unwrap_or_default(),
-                self.append_prompt.get().unwrap_or_default()
-            )
-        };
-
-        let manual_compact = prompt.split_whitespace().next() == Some("/compact");
-        let original_suffix = marked_suffix.or_else(|| {
-            manual_compact
-                .then(|| {
-                    env.repository_memory_instructions()
-                        .map(|s| format!("\n\n{s}"))
-                })
-                .flatten()
-        });
+        let (program_path, mut args) = command_parts.into_resolved().await?;
+        let mut instructions = crate::instruction_delivery::mode_instructions(self.run_mode());
+        if let Some(memory) = env.repository_memory_instructions() {
+            instructions.push_str("\n\n");
+            instructions.push_str(&memory);
+        }
+        if env.contains_key("LVK_PARENT_AGENTS")
+            && env.repo_context.workspace_root.join("CLAUDE.md").is_file()
+        {
+            instructions.push_str("\n\n");
+            instructions.push_str(
+                include_str!("../../../../assets/instructions/workspace/claude-agents.md")
+                    .trim_end(),
+            );
+        }
         let session = args
             .windows(2)
             .find(|pair| pair[0] == "--resume")
             .map(|pair| pair[1].clone());
-        let candidate = env
-            .resume_instructions_for_mode(&serde_json::to_string(self)?, mode)
-            .map(|receipt| {
-                instructions::Instructions::new(
-                    receipt,
-                    format!(
-                        "{}\n\n{mode_instructions}",
-                        original_suffix.as_deref().unwrap_or_default()
-                    ),
-                    session.clone(),
-                )
-            });
-        // Every continuation invalidates the old receipt before launch, including
-        // unknown versions, special modes and history resets. Only a fresh echo restores it.
-        let reduced = if let Some(state) = &candidate {
-            state.prepare()?
+        let combined_prompt = self.append_prompt.combine_prompt(prompt);
+        // The CLI uses only the last value. Retain a profile-supplied append
+        // without including that private value in the LVK delivery record.
+        if let Some(index) = args.iter().rposition(|arg| {
+            arg == "--append-system-prompt" || arg.starts_with("--append-system-prompt=")
+        }) {
+            let value = if args[index] == "--append-system-prompt" {
+                index + 1
+            } else {
+                index
+            };
+            let value = args.get_mut(value).ok_or_else(|| {
+                ExecutorError::InvalidInput("Missing value for --append-system-prompt".into())
+            })?;
+            value.push_str("\n\n");
+            value.push_str(&instructions);
         } else {
-            if let Some(session) = &session {
-                let mut receipt = crate::instruction_delivery::ResumeInstructions::new(
-                    &env.repo_context.workspace_root,
-                    "",
-                    String::new(),
-                );
-                receipt.directory = receipt.directory.join("claude");
-                receipt.invalidate(session)?;
-            }
-            false
-        };
-        let mut instruction_state = None;
-        if !self.review_mode
-            && env.get("LVK_CLAUDE_NORMAL_CODE").is_some_and(|v| v == "1")
-            && !self.plan.unwrap_or(false)
-            && self.agent.is_none()
-            && !self.claude_code_router.unwrap_or(false)
-            && self.cmd.base_command_override.is_none()
-            && self
-                .cmd
-                .additional_params
-                .as_ref()
-                .is_none_or(Vec::is_empty)
-            && !args.iter().any(|a| a == "--resume-session-at")
-            && let Some(suffix) = original_suffix.as_ref()
-            && let Some(human) = prompt
-                .strip_suffix(suffix)
-                .or(manual_compact.then_some(prompt))
-            && let Some(state) = candidate
-        {
-            // A passive version check uses the exact resolved executable and launch environment.
-            let mut version = Command::new(&program_path);
-            version
-                .arg("--version")
-                .kill_on_drop(true)
-                .current_dir(current_dir);
-            env.clone()
-                .with_profile(&self.cmd)
-                .apply_to_command(&mut version);
-            let verified = tokio::time::timeout(Duration::from_secs(5), version.output())
-                .await
-                .ok()
-                .and_then(Result::ok)
-                .is_some_and(|v| {
-                    v.status.success()
-                        && String::from_utf8_lossy(&v.stdout).trim() == "2.1.308 (Claude Code)"
-                });
-            if verified {
-                if reduced && !manual_compact {
-                    let current_suffix = format!("\n\n{}", state.receipt.current);
-                    combined_prompt = self
-                        .append_prompt
-                        .combine_prompt(&format!("{human}{current_suffix}"));
-                    additional_instructions = format!(
-                        "{current_suffix}{}",
-                        self.append_prompt.get().unwrap_or_default()
-                    );
-                }
-                instruction_state = Some(state);
-            }
+            args.extend(["--append-system-prompt".into(), instructions.clone()]);
         }
+        // With the default snapshot, a resumed session can keep the old system
+        // prompt even when the new --append-system-prompt was accepted.
+        args.extend(["--system-prompt-snapshot".into(), "off".into()]);
 
         let mut command = tokio::process::Command::new(&program_path);
         command
@@ -911,17 +841,17 @@ impl ClaudeCode {
             .env("NPM_CONFIG_LOGLEVEL", "error")
             .args(&args);
 
-        // Keep slash command syntax intact when supplying the current mode.
-        if slash_command {
-            command.args(["--append-system-prompt", &mode_instructions]);
-        }
-
         if (self.model.is_none() || self.effort.is_none())
             && let Ok(selection) = self.read_run_selection(current_dir).await
         {
             command.args(self.resolved_run_arguments(&selection));
         }
 
+        if env.ordinary_workspace()
+            && let Some(source) = crate::repo_skills::claude_plugin_root()
+        {
+            command.arg("--plugin-dir").arg(source);
+        }
         let repository_roots = env.repository_roots();
         let conflicts = crate::repo_skills::ambiguous_claude_names(&repository_roots);
         for name in &conflicts {
@@ -962,12 +892,7 @@ impl ClaudeCode {
 
         let new_stdout = create_stdout_pipe_writer(&mut child)?;
         let permission_mode = self.permission_mode();
-        let mut hooks = self.get_hooks();
-        if instruction_state.is_some() {
-            let hooks = hooks.get_or_insert_with(|| serde_json::json!({}));
-            hooks["PreCompact"] = serde_json::json!([{"hookCallbackIds":[instructions::CALLBACK]}]);
-            hooks["SessionStart"] = serde_json::json!([{"matcher":"compact","hookCallbackIds":[instructions::CALLBACK]}]);
-        }
+        let hooks = self.get_hooks();
 
         // Create cancellation token for graceful shutdown
         let cancel = CancellationToken::new();
@@ -978,14 +903,12 @@ impl ClaudeCode {
             self.approvals_service.clone(),
             cancel.clone(),
         );
-        *client.instructions.lock().await = instruction_state;
         let (protocol_peer, exit_signal) =
-            ProtocolPeer::spawn(child_stdin, child_stdout, client.clone(), cancel.clone());
+            ProtocolPeer::spawn(child_stdin, child_stdout, client, cancel.clone());
         let control = Arc::new(protocol_peer.clone());
 
         // Spawn task to initialize the SDK client and send the first message.
         let native_mcp = env.native_mcp();
-        let prompt_clone = combined_prompt.clone();
         let cancel_startup = cancel.clone();
         tokio::spawn(async move {
             let startup = async {
@@ -1013,17 +936,25 @@ impl ClaudeCode {
                             protocol::ControlFailureKind::from_error(&e),
                         )
                     })?;
-                client
-                    .begin_instruction_delivery(prompt_clone.clone(), additional_instructions)
-                    .await
-                    .map_err(|e| {
-                        (
-                            "instruction_record",
-                            protocol::ControlFailureKind::from_error(&e),
-                        )
-                    })?;
+                let mut delivery = crate::instruction_delivery::InstructionDelivery::new(
+                    "--append-system-prompt",
+                    "system",
+                    if session.is_some() {
+                        "resume"
+                    } else {
+                        "initial"
+                    },
+                    session.as_deref(),
+                    instructions,
+                );
+                delivery.finish(&log_writer, true).await.map_err(|e| {
+                    (
+                        "instruction_record",
+                        protocol::ControlFailureKind::from_error(&e),
+                    )
+                })?;
                 protocol_peer
-                    .send_user_message(prompt_clone)
+                    .send_user_message(combined_prompt)
                     .await
                     .map_err(|e| {
                         (
@@ -1035,7 +966,6 @@ impl ClaudeCode {
             tokio::select! {
                 _ = cancel_startup.cancelled() => {},
                 result = startup => if let Err((phase, failure_kind)) = result {
-                    let _ = client.finish_instruction_delivery().await;
                     let _ = log_writer.log_raw(&serde_json::json!({
                         "type":"error", "message":"Claude startup failed", "phase":phase, "failure_kind":failure_kind
                     }).to_string()).await;
@@ -1508,7 +1438,7 @@ mod tests {
         config.execution_mode = Some(ExecutionMode::Review);
         agent.apply_direct_overrides(&config);
         let review = crate::instruction_delivery::mode_instructions(agent.run_mode());
-        assert!(review.contains(crate::instruction_delivery::REVIEW_INSTRUCTIONS));
+        assert!(review.contains(crate::instruction_delivery::REVIEW_INSTRUCTIONS.trim_end()));
         let permission = agent.get_preset_options().permission_policy;
         let model = agent.model.clone();
         let effort = agent.effort.clone();
@@ -1516,8 +1446,8 @@ mod tests {
         config.execution_mode = Some(ExecutionMode::Code);
         agent.apply_direct_overrides(&config);
         let code = crate::instruction_delivery::mode_instructions(agent.run_mode());
-        assert!(code.contains("mode for this Run is CODE"));
-        assert!(!code.contains(crate::instruction_delivery::REVIEW_INSTRUCTIONS));
+        assert!(code.contains("execution mode is CODE"));
+        assert!(!code.contains(crate::instruction_delivery::REVIEW_INSTRUCTIONS.trim_end()));
         assert_eq!(agent.get_preset_options().permission_policy, permission);
         assert_eq!(agent.model, model);
         assert_eq!(agent.effort, effort);
@@ -1593,7 +1523,7 @@ mod tests {
         );
     }
 
-    struct ConnectedApprovalFixture;
+    pub(super) struct ConnectedApprovalFixture;
 
     #[async_trait]
     impl ExecutorApprovalService for ConnectedApprovalFixture {
