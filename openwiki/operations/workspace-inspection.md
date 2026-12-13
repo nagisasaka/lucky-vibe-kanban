@@ -5,10 +5,12 @@ description: Workspace の状態、ファイル、差分と実行を確認する
 tags: [workspace, files, inspection]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T22:03:40.894Z
+    at: 2026-12-13T12:25:58.609Z
 sources:
   - id: openwiki-source-a72a7581cf97c90cae7862d3
     resource: repo://crates/db/src/models/file.rs
+  - id: openwiki-source-d83dfc60bdfadf451d836df3
+    resource: repo://crates/git/src/reference.rs
   - id: openwiki-source-b688f8904e0728c38535a521
     resource: repo://crates/git/src/repository_read.rs
   - id: openwiki-source-383cd2db9955b0f1e462bbf4
@@ -47,7 +49,7 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-files/ui/viewers/MarkdownFileViewer.tsx
   - id: openwiki-source-ece894e6e087af564c07e38d
     resource: repo://packages/web-core/src/features/workspace-files/ui/WorkspaceFilePreviewPanel.tsx
-generated: { by: "codex", at: "2026-12-11T22:03:40.894Z" }
+generated: { by: "codex", at: "2026-12-13T12:25:58.609Z" }
 ---
 
 # Workspace の閲覧と操作
@@ -95,6 +97,18 @@ Workspace の stdio では現在の作業木をネイティブのファイル読
 grep のページは返却する結果と除外記録の量で区切る。固定の走査ファイル数や合計走査バイト数で中断する仕組みは廃止した。認可・パスの除外と単一ソースの読み取り制約は適用される。grep の診断は `context_lines` の範囲（0〜2）、query の UTF-8 バイト長や改行、正規表現、glob 構文を分ける。[対象解決](../../crates/server/src/remote_mcp/repository_read.rs)・[探索と診断](../../crates/git/src/repository_read.rs)
 
 パスを指定しない diff の `stats=summary` は、許可パス内の変更ファイル数と取得できたテキストの増減を返す。バイナリなど行数が取得できないファイルがあれば `line_totals_complete` は偽になる。`stats=files` のファイル別結果は同じ条件と `next_cursor` で続けられる。Workspace の `workspace_target` 比較では保存された target branch を解決し、source・target・merge base を同じ観測に束縛する。tracked branch でも一覧・統計・パスの読取りで共通の基点を扱う。作業ツリーの観測中に対象が変化した場合は再取得する。[差分統計](../../crates/git/src/repository_read.rs)
+
+#### Git 履歴の絞り込みと日次集計
+
+`operation.kind=log` は固定 head の履歴をトポロジー・時刻順でたどる。`first_parent: true` は各コミットの第一親に沿い、`base` を併用すると base 自身と全親経由の祖先を除く。日時はタイムゾーン付き RFC 3339 を使い、コミッター時刻が `since` 以上、`until` 未満の範囲で選ぶ。小数秒を保ち、同じ瞬間を表す異なるオフセットは等価になる。履歴上のコミッター時刻は逆行し得る。[履歴走査と日時比較](../../crates/git/src/repository_read.rs)
+
+`author` と `committer` はそれぞれ名前またはメールを、`message` は件名と本文の全文を検索する。有効な UTF-8 を対象に大文字小文字を区別して部分一致を調べ、指定した条件すべてに合う履歴を返す。返却は長さを制限した名前・メールと要約で、切り詰めの有無を示す。[検索と返却](../../crates/git/src/repository_read.rs)
+
+`path` には許可されたリポジトリ相対の通常ファイルパスを一つ指定する。コミットと第一親の blob ID・mode を比較し、root は空ツリーと比較する。改名は元パスの削除と先パスの追加として扱う。private path は入力で拒否される。コミットメッセージや署名は履歴のメタデータで、ファイルパスの除外規則とは別に扱われる。[パス検査](../../crates/git/src/reference.rs)・[ファイル履歴](../../crates/git/src/repository_read.rs)
+
+日次集計では同じ commit SHA を head に固定し、`first_parent: true` と `limit: 1` でその日の開始と翌日の開始をそれぞれ `until` に指定する。開始・終了より前にある最初の結果の SHA を集計の両端にして、`diff` の `comparison: direct` と `stats: summary` を使う。正式公開の日時は [Auto-merge の公開記録](../concepts/formal-integration.md#wiki-と公開)で確認する。[日次境界と差分の試験](../../crates/git/src/repository_read.rs)
+
+ページの上限値は remote MCP で50件に丸められ、出力バイト予算も適用される。条件と実効 `limit` を揃えて `next_cursor` で続ける。カーソルは固定した head・base と走査位置を保持し、非該当のコミットも走査位置に数える。予算からあふれた該当項目は次ページに残る。最終ページが空でも、`complete` と `next_cursor` で終端を確認できる。[継続と予算](../../crates/git/src/repository_read.rs)・[remote の丸め](../../crates/server/src/remote_mcp/repository_read.rs)
 
 ### Markdown のメタデータとソース表示
 

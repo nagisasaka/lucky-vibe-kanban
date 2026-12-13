@@ -5,7 +5,7 @@ description: コメント、レビュー、関係と添付の境界。
 tags: [issue, collaboration, review, attachments]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T10:51:04.997Z
+    at: 2026-12-13T12:25:58.609Z
 sources:
   - id: openwiki-source-f5f659b5e0c86d185f07d584
     resource: repo://crates/db/migrations/20261201140100_owned_attachments.sql
@@ -25,9 +25,13 @@ sources:
     resource: repo://crates/server/src/routes/local_remote/issue_delete.rs
   - id: openwiki-source-03dd6dd9ecb241eb669cb49c
     resource: repo://crates/server/src/routes/local_remote/issue_relations.rs
+  - id: openwiki-source-15fe6957ffd50a6292794c19
+    resource: repo://crates/server/src/routes/workspaces/archive.rs
+  - id: openwiki-source-6a0749527a9648c33ba957da
+    resource: repo://crates/server/src/routes/workspaces/core.rs
   - id: openwiki-source-4294e32943918c50b31813b6
     resource: repo://crates/services/src/services/file.rs
-generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
+generated: { by: "codex", at: "2026-12-13T12:25:58.609Z" }
 ---
 
 # Issue のコメント・レビュー・添付・通知
@@ -60,7 +64,9 @@ Assignee と Follower は Issue と user の別々の関連である。Follower 
 
 [Issue 原本の添付 MCP](../integrations/remote-access.md#issue-原本を添付参照する) は Issue 詳細と同じ原本を保存・参照する。MCP のアップロードは原本の登録で完了し、Issue の仕様版と [Run 開始前の作業コピー](../operations/workspace-inspection.md#workspace-の添付) はそれぞれの既存経路で扱う。[共通保存と参照](../../crates/server/src/remote_mcp/attachments.rs)
 
-Issue のみを archive した場合は原本を保持する。Workspace も含めて archive すると、対象 Workspace がゼロ件でも Issue 所有の原本を削除対象にする。Issue の削除でも Issue 所有原本を削除し、同時に削除された Workspace の原本は各 Workspace の所有範囲で処理する。応答の `attachment_cleanup_completed` で原本削除を確認する。削除が一部失敗した原本は cleanup 記録に残り、再試行される。[Issue archive](../../crates/server/src/routes/local_remote/issue_archive.rs)・[Issue 削除](../../crates/server/src/routes/local_remote/issue_delete.rs)・[cleanup](../../crates/local-deployment/src/lib.rs)
+Issue と Workspace のアーカイブは、単独・連鎖・自動のいずれでも添付原本・メタデータ・履歴を保持する。Issue 単独なら配下の作業コピーも残る。Workspace のアーカイブでは管理対象の作業ディレクトリとその作業コピーを削除する。履歴からの原本参照には引き続き認可が必要で、解除後は通常の配置規則で原本を再利用できる。[Issue のアーカイブ](../../crates/server/src/routes/local_remote/issue_archive.rs)・[Workspace のアーカイブ](../../crates/server/src/routes/workspaces/archive.rs)
+
+完全削除で消える原本は削除対象の所有者に属するものに限る。Issue 完全削除の応答では `attachment_cleanup_completed` を Issue と各削除対象 Workspace について確認する。失敗した原本の削除は cleanup 記録から再試行される。アーカイブ時に新しい原本削除を登録せず、解除時にも確定済みの削除を取り消さない。[Issue の完全削除](../../crates/server/src/routes/local_remote/issue_delete.rs)・[Workspace の完全削除](../../crates/server/src/routes/workspaces/core.rs)・[cleanup](../../crates/local-deployment/src/lib.rs)
 
 旧 Project・共有添付の DB 関連表は退役した。旧添付 cache のファイルは自動で削除されない。新しい保存場所と Run のコピー、会話履歴の扱いは [Workspace の添付](../operations/workspace-inspection.md#workspace-の添付)にある。[所有モデルへの移行](../../crates/db/migrations/20261201140100_owned_attachments.sql)
 

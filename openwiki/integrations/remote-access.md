@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T10:51:04.997Z
+    at: 2026-12-13T12:25:58.609Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -27,6 +27,8 @@ sources:
     resource: repo://crates/server/src/remote_mcp/board_input.rs
   - id: openwiki-source-3ec71fa8cd8936e31e523736
     resource: repo://crates/server/src/remote_mcp/integration_read.rs
+  - id: openwiki-source-baadfd16fa9d31d06a1e6eb1
+    resource: repo://crates/server/src/remote_mcp/issue_archive.rs
   - id: openwiki-source-ed82d25dbaeecf748c6e55ab
     resource: repo://crates/server/src/remote_mcp/issue_relationships.rs
   - id: openwiki-source-ecab3f77a6fc6483a134391f
@@ -81,6 +83,8 @@ sources:
     resource: repo://crates/server/src/routes/issue_goal.rs
   - id: openwiki-source-1ffb01d1ba3953937e0771bf
     resource: repo://crates/server/src/routes/local_remote.rs
+  - id: openwiki-source-24838d7108e2888a7fdc2714
+    resource: repo://crates/server/src/routes/local_remote/issue_archive.rs
   - id: openwiki-source-d83950a9a869ea7c9c41259c
     resource: repo://crates/server/src/routes/local_remote/issue_delete.rs
   - id: openwiki-source-db663c02905b9785eff4f4af
@@ -107,7 +111,7 @@ sources:
     resource: repo://README.md
   - id: openwiki-source-f17e2acfff254661c2f44b19
     resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
+generated: { by: "codex", at: "2026-12-13T12:25:58.609Z" }
 ---
 
 # 外部アクセス・MCP
@@ -128,7 +132,7 @@ remote と stdio の公開カタログでは、ツールの説明に操作の目
 
 LOCAL-692 で、remote と stdio の公開 MCP から Help の `ask_help`、`get_help_conversation`、`cancel_help_conversation`、`delete_help_conversation` と固定 preset 用の `workflow` を撤去した。旧名は `tools/list` に現れず、`tools/call` で指定すると `Unknown tool` を返す。[共通カタログと dispatch](../../crates/server/src/remote_mcp/mod.rs)・[公開契約の回帰テスト](../../crates/server/src/remote_mcp/tests.rs)
 
-製品に関する質問や会話の操作には Help UI を使う。稼働版のソース調査には remote MCP の `query_repository` に `source: "lvk"` を指定する。上位AIは通常の Issue、Workspace、Session、Run、Goal の操作を組み合わせて手順を決める。旧固定 preset の UI と専用実行基盤は退役した。[対話ヘルプ](../concepts/interactive-help.md)・[上位AI](../concepts/coordinating-ai.md)・[固定 Workflow の退役](../architecture/workflow-runtime.md)
+製品に関する質問や会話の操作には Help UI を使う。稼働版のソース調査には remote MCP の `query_repository` に `source: "lvk"` を指定する。上位AIは通常の Issue、Workspace、Session、Run、Goal の操作を組み合わせて手順を決める。旧固定 preset の UI と専用実行基盤は退役した。[対話ヘルプ](../concepts/interactive-help.md)・[上位AI](../concepts/coordinating-ai.md)・[固定 Workflow の退役](../architecture/workflow-runtime.md)・[Git 履歴の絞り込みと継続](../operations/workspace-inspection.md#mcp-でリポジトリを調べる)
 
 公開契約の回帰テストはテスト環境の remote と stdio の一覧・旧名の直接呼び出しを扱う。配布済み環境の実 OAuth 接続は対象外である。
 
@@ -152,7 +156,9 @@ mutation は principal、安定 request ID、入力に結び付いた durable re
 
 単発の `create_issue_comment` は唯一 `request_id` を省略できる。生成 UUID、応答喪失時の扱いとレビュー結果は [Issue の共同作業](../concepts/issue-collaboration.md#コメントの全文を読み編集する) を参照する。
 
-`archive_workspace` は履歴と Git branch を保持して Workspace をアーカイブし、管理 worktree の削除を試みる。receipt の `archived`、`worktree_deleted`、`deletion_error` を確認する。[archive](../../crates/server/src/remote_mcp/workspace_archive.rs)・[Workspace](../concepts/workspace.md)
+`archive_workspace` は Workspace の記録、Session・Run の履歴、Git ブランチ、添付原本を保持し、LVK 管理の作業ディレクトリの削除を試みる。receipt の `archived`、`worktree_deleted`、`deletion_error` を確認する。`unarchive_workspace` は必要に応じて作業環境を再構築する。未コミットの変更、作業ディレクトリ内だけにあったファイル、削除済み原本は復元できない。[Workspace のアーカイブ操作](../../crates/server/src/remote_mcp/workspace_archive.rs)・[Workspace](../concepts/workspace.md)
+
+`archive_issue` は現在のカラムのままアーカイブし、本文・履歴・添付原本を保持する。`archive_workspaces: false` は配下をそのままにし、`true` は配下に `archive_workspace` と同じ処理を適用する。`unarchive_issue` は元のカラムに戻し、配下 Workspace のアーカイブ状態を保持する。削除済み原本は解除後も削除済みのままになる。[Issue のアーカイブ操作](../../crates/server/src/remote_mcp/issue_archive.rs)・[添付原本の寿命](../concepts/issue-collaboration.md#添付と通知)
 
 管理 worktree の削除が未完了なら、元の操作の結果と現在の対象を確認する。再度実行する場合は現在の対象で承認を確認して新しい要求を送る。[物理削除失敗時の手順](../operations/workspace-inspection.md#物理削除に失敗したとき)
 
