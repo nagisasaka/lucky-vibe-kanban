@@ -11,11 +11,11 @@ use axum::{
     extract::{Path, State},
     routing::{get, post},
 };
-use db::models::{file::AttachmentOwner, workspace::Workspace, workspace_repo::WorkspaceRepo};
+use db::models::{workspace::Workspace, workspace_repo::WorkspaceRepo};
 use deployment::Deployment;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use services::services::{container::ContainerService, file::FileService};
+use services::services::container::ContainerService;
 use sqlx::{Row, SqliteConnection, SqlitePool};
 use tokio::sync::Mutex;
 use utils::response::ApiResponse;
@@ -207,7 +207,7 @@ where
     let token = Uuid::new_v4();
     let response = json!({"issue_id":issue,"project_id":request.project_id,"archive_workspaces":request.archive_workspaces,
         "workspaces":before.targets,"confirmation_token":token,"expires_at":chrono::Utc::now()+chrono::Duration::minutes(10),
-        "message": if request.archive_workspaces { "Issueと未アーカイブの配下Workspaceをアーカイブします。Issue添付の原本と対象のワークツリーを物理削除します。Workspace所有の添付原本と本文・履歴・Git branchは保持します。" } else { "Issueのみアーカイブします。Workspace・プロセス・ファイルは変更しません。" }});
+        "message": if request.archive_workspaces { "Issueと未アーカイブの配下Workspaceをアーカイブします。対象のワークツリーを物理削除します。IssueとWorkspaceの添付原本、本文・履歴・Gitブランチは保持します。" } else { "Issueのみアーカイブします。Workspace・プロセス・ファイルは変更しません。" }});
     let mut tokens = CONFIRMATIONS.lock().await;
     tokens.retain(|_, c| c.expires > Instant::now());
     tokens.insert(
@@ -338,10 +338,6 @@ where
     }
     sqlx::query("UPDATE local_issues SET archived=1,updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=?")
         .bind(issue).bind(project).execute(&mut *tx).await?;
-    if archive_workspaces {
-        sqlx::query("UPDATE attachments SET deleted_at=datetime('now','subsec') WHERE issue_id=? AND deleted_at IS NULL")
-            .bind(issue).execute(&mut *tx).await?;
-    }
     let mut outcomes = Vec::new();
     let mut physical_effects_possible = false;
     for (ws, repos) in &workspaces {
@@ -356,9 +352,14 @@ where
             Err(error) => return Err(error),
         }
     }
-    if !archive_workspaces && let Some((store, id)) = operation {
-        let value = json!({"issue_id":issue,"archived":true,"workspaces":outcomes,"attachment_cleanup_completed":null});
-        store.succeed_in(&mut tx, id, &value).await?;
+    let value = json!({"issue_id":issue,"archived":true,"workspaces":outcomes});
+    if let Some((store, id)) = operation
+        && let Err(error) = store.succeed_in(&mut tx, id, &value).await
+    {
+        if physical_effects_possible {
+            return Ok(uncertain(error, outcomes));
+        }
+        return Err(error.into());
     }
     if let Err(error) = db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await
     {
@@ -367,19 +368,7 @@ where
         }
         return Ok(uncertain(error, outcomes));
     }
-    let attachment_cleanup_completed = if archive_workspaces {
-        Some(
-            FileService::new(pool.clone())
-                .cleanup_originals(Some(AttachmentOwner::Issue(issue)))
-                .await
-                .is_ok(),
-        )
-    } else {
-        None
-    };
-    Ok(
-        json!({"issue_id":issue,"archived":true,"workspaces":outcomes,"attachment_cleanup_completed":attachment_cleanup_completed}),
-    )
+    Ok(value)
 }
 
 fn uncertain(_error: impl std::fmt::Display, mut physical_results: Vec<Value>) -> Value {
@@ -836,8 +825,123 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn issue_archive_retains_both_owners() -> anyhow::Result<()> {
+        if !archive::tests::in_retry_test_instance() {
+            return Ok(());
+        }
+        let (_root, pool, ws, repo, _) = fixture().await;
+        let tree = std::path::Path::new(ws.container_ref.as_ref().unwrap());
+        let files = services::services::file::FileService::new(pool.clone());
+        let local = files
+            .store_workspace_file(b"local", "local.txt", ws.id, tree)
+            .await?;
+        let (project, id, _) = issue(&pool, ProjectStatusKind::Ready).await;
+        link(&pool, ws.id, project, id).await;
+        let shared = files
+            .store_workspace_file(b"issue", "issue.txt", ws.id, tree)
+            .await?;
+        sqlx::query("CREATE TRIGGER reject_archive_cleanup BEFORE INSERT ON attachment_cleanup BEGIN SELECT RAISE(ABORT,'unexpected original cleanup'); END").execute(&pool).await?;
+        let copies = tree.join(utils::path::LVK_ATTACHMENTS_DIR);
+        let request = prepare(&pool, project, id, false).await;
+        archive_scoped(&pool, id, &request, ConfirmationScope::Local, |_| async {
+            Ok(true)
+        })
+        .await?;
+        assert_eq!(std::fs::read(copies.join(&shared.file_path))?, b"issue");
+        assert_eq!(std::fs::read(copies.join(&local.file_path))?, b"local");
+        unarchive(&pool, project, id, None).await?;
+
+        let token = archive::prepare_scoped(&pool, &ws, ConfirmationScope::Local).await?;
+        archive::archive_scoped(
+            &pool,
+            ws.id,
+            token.confirmation_token,
+            ConfirmationScope::Local,
+            || async { Ok(true) },
+        )
+        .await?;
+        assert!(!tree.exists());
+        for branch in ["second", "third"] {
+            let child = Workspace::create(
+                &pool,
+                &CreateWorkspace {
+                    branch: branch.into(),
+                    name: None,
+                },
+                Uuid::new_v4(),
+            )
+            .await?;
+            link(&pool, child.id, project, id).await;
+        }
+        for expected in [2, 0] {
+            let request = prepare(&pool, project, id, true).await;
+            let result = archive_scoped(&pool, id, &request, ConfirmationScope::Local, |_| async {
+                Ok(true)
+            })
+            .await?;
+            assert_eq!(result["workspaces"].as_array().unwrap().len(), expected);
+            assert!(result.get("attachment_cleanup_completed").is_none());
+            for (original, bytes) in [(&shared, b"issue"), (&local, b"local")] {
+                let record = files
+                    .history_file(ws.id, &original.file_path)
+                    .await?
+                    .unwrap();
+                assert_eq!(record.id, original.id);
+                assert!(record.deleted_at.is_none() && !record.deletion_pending);
+                assert_eq!(files.read_original(&record)?, bytes);
+            }
+            assert!(!tree.exists());
+            unarchive(&pool, project, id, None).await?;
+            assert!(Workspace::find_by_id(&pool, ws.id).await?.unwrap().archived);
+        }
+        Workspace::set_archived(&pool, ws.id, false).await?;
+        workspace_manager::WorkspaceManager::ensure_workspace_exists(
+            tree,
+            &[workspace_manager::RepoWorkspaceInput::new(
+                repo,
+                "main".into(),
+            )],
+            &ws.branch,
+        )
+        .await?;
+        files.copy_workspace_files(tree, ws.id).await?;
+        assert_eq!(std::fs::read(copies.join(shared.file_path))?, b"issue");
+        assert_eq!(std::fs::read(copies.join(local.file_path))?, b"local");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn issue_archive_receipt_failure_after_worktree_removal_is_uncertain() {
+        let (_root, pool, ws, _, _) = fixture().await;
+        let (project, id, status) = issue(&pool, ProjectStatusKind::Ready).await;
+        link(&pool, ws.id, project, id).await;
+        // No running receipt exists for this operation ID.
+        let result = archive_current(
+            &pool,
+            project,
+            id,
+            true,
+            (&local_operations(&pool), Uuid::new_v4()),
+            |_| async { Ok(true) },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["outcome"], "uncertain");
+        assert_eq!(result["physical_results"][0]["worktree_deleted"], true);
+        assert_issue(&pool, id, status, false).await;
+    }
+
+    #[tokio::test]
     async fn generated_mechanical_success_replay_and_manual_unarchive() {
+        if !archive::tests::in_retry_test_instance() {
+            return;
+        }
         let (_root, pool, ws, project, id, status) = generated_fixture().await;
+        let files = services::services::file::FileService::new(pool.clone());
+        let original = files
+            .store_issue_file(b"evidence", "auto.txt", project, id)
+            .await
+            .unwrap();
         sqlx::query("UPDATE local_issues SET updated_at='2100-01-01 00:00:00.000' WHERE id=?")
             .bind(id)
             .execute(&pool)
@@ -847,6 +951,11 @@ mod tests {
             .await
             .unwrap();
         assert_issue(&pool, id, status, true).await;
+        let record = super::super::issue_attachments::find(&pool, project, id, original.id)
+            .await
+            .unwrap();
+        assert!(record.deleted_at.is_none() && !record.deletion_pending);
+        assert_eq!(files.read_original(&record).unwrap(), b"evidence");
         let revision: String = sqlx::query_scalar("SELECT updated_at FROM local_issues WHERE id=?")
             .bind(id)
             .fetch_one(&pool)

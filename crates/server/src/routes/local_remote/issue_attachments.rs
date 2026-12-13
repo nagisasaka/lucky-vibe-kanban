@@ -171,7 +171,7 @@ async fn isolated_issue_attachment_http() -> anyhow::Result<()> {
         std::fs::create_dir(&root)?;
         for id in [workspace, unrelated] {
             sqlx::query("INSERT INTO workspaces(id,branch,container_ref) VALUES(?,'fixture',?)")
-                .bind(id).bind(root.to_str()).execute(pool).await?;
+                .bind(id).bind(if id == workspace { root.to_str() } else { None }).execute(pool).await?;
         }
         let session = Uuid::new_v4();
         let unrelated_session = Uuid::new_v4();
@@ -179,6 +179,7 @@ async fn isolated_issue_attachment_http() -> anyhow::Result<()> {
             sqlx::query("INSERT INTO sessions(id,workspace_id,executor) VALUES(?,?,'CODEX')")
                 .bind(id).bind(ws).execute(pool).await?;
         }
+        let orphan = d.file().store_workspace_file(b"local", "local.txt", workspace, &root).await?;
         sqlx::query("INSERT INTO local_workspace_links(workspace_id,project_id,issue_id) VALUES(?,?,?)")
             .bind(workspace).bind(project).bind(issue).execute(pool).await?;
         let app = Router::new().merge(router())
@@ -244,37 +245,54 @@ async fn isolated_issue_attachment_http() -> anyhow::Result<()> {
         use crate::routes::workspaces::archive::ConfirmationScope;
         let originals = instance.join("data/attachments").join(issue.to_string());
         let blocked = originals.join(std::path::Path::new(direct_path).file_name().unwrap());
-        for physical in [false, true] {
-            let prepared = prepare_scoped(pool, issue, Prepare { project_id: project, archive_workspaces: physical },
+        let owner = db::models::file::AttachmentOwner::Issue(issue);
+        let pet = instance.join("data/pets/fixture.png");
+        std::fs::create_dir_all(pet.parent().unwrap())?;
+        std::fs::write(&pet, b"pet")?;
+        for archive_workspaces in [false, true] {
+            let prepared = prepare_scoped(pool, issue, Prepare { project_id: project, archive_workspaces },
                 ConfirmationScope::Local, |_| async { Ok(true) }).await?;
-            // Preparing and cancelling leaves originals untouched.
-            let response = app.clone().oneshot(Request::get(proxy).body(Body::empty())?).await?;
-            ensure!(response.status() == StatusCode::OK);
-            if physical {
-                // The cleanup receipt and tombstoned row must distinguish a
-                // blocked physical deletion from the successful logical archive.
-                std::fs::remove_file(&blocked)?;
-                std::fs::create_dir(&blocked)?;
-            }
             let confirmation_token = serde_json::from_value(prepared["confirmation_token"].clone())?;
             let confirmed = archive_scoped(pool, issue, &Confirm { project_id: project, confirmation_token, request_id: Uuid::new_v4() },
                 ConfirmationScope::Local, |_| async { Ok(true) }).await?;
             ensure!(confirmed["workspaces"] == serde_json::json!([]));
-            if physical {
-                ensure!(confirmed["attachment_cleanup_completed"] == false);
-            } else {
-                ensure!(confirmed["attachment_cleanup_completed"].is_null());
-            }
+            ensure!(confirmed.get("attachment_cleanup_completed").is_none());
+            let list = app.clone().oneshot(Request::get(&base).body(Body::empty())?).await?;
+            let archived: serde_json::Value = serde_json::from_slice(&to_bytes(list.into_body(),1024*1024).await?)?;
+            ensure!(archived["data"] == listed["data"]);
+            ensure!(std::fs::read(&blocked)? == b"issue evidence");
+            let response = app.clone().oneshot(Request::get(proxy).body(Body::empty())?).await?;
+            ensure!(to_bytes(response.into_body(),1024).await?.as_ref() == b"issue evidence");
+            ensure!(!root.exists());
+            ensure!(d.file().store_issue_file(b"new", "new.txt", project, issue).await.is_err());
             unarchive(pool, project, issue, None).await?;
         }
+
+        // Model individually committed deletions, one blocked and one complete.
+        std::fs::remove_file(&blocked)?;
+        std::fs::create_dir(&blocked)?;
+        for id in [attachment, chat_id] {
+            sqlx::query("UPDATE attachments SET deleted_at=datetime('now','subsec') WHERE id=?")
+                .bind(Uuid::parse_str(id)?).execute(pool).await?;
+            ensure!(d.file().cleanup_originals(Some(owner)).await.is_err());
+        }
+        // Make the pending deletion possible. Archiving must not run the retry.
+        std::fs::remove_dir(&blocked)?;
+        std::fs::write(&blocked, b"issue evidence")?;
+        let prepared = prepare_scoped(pool, issue, Prepare { project_id: project, archive_workspaces: true },
+            ConfirmationScope::Local, |_| async { Ok(true) }).await?;
+        let confirmation_token = serde_json::from_value(prepared["confirmation_token"].clone())?;
+        archive_scoped(pool, issue, &Confirm { project_id: project, confirmation_token, request_id: Uuid::new_v4() },
+            ConfirmationScope::Local, |_| async { Ok(true) }).await?;
+        unarchive(pool, project, issue, None).await?;
         let list = app.clone().oneshot(Request::get(&base).body(Body::empty())?).await?;
         let listed: serde_json::Value = serde_json::from_slice(&to_bytes(list.into_body(),1024*1024).await?)?;
         let rows = listed["data"].as_array().unwrap();
         ensure!(rows.iter().all(|row| row["deleted_at"].is_string()));
         ensure!(rows.iter().find(|row| row["id"] == attachment).unwrap()["deletion_pending"] == true);
         ensure!(rows.iter().find(|row| row["id"] == chat_id).unwrap()["deletion_pending"] == false);
-        std::fs::remove_dir(&blocked)?;
-        d.file().cleanup_originals(Some(db::models::file::AttachmentOwner::Issue(issue))).await?;
+        ensure!(blocked.is_file());
+        d.file().cleanup_originals(Some(owner)).await?;
         let list = app.clone().oneshot(Request::get(&base).body(Body::empty())?).await?;
         let listed: serde_json::Value = serde_json::from_slice(&to_bytes(list.into_body(),1024*1024).await?)?;
         ensure!(listed["data"].as_array().unwrap().iter().all(|row| row["deletion_pending"] == false));
@@ -284,6 +302,16 @@ async fn isolated_issue_attachment_http() -> anyhow::Result<()> {
         let metadata: serde_json::Value = serde_json::from_slice(&to_bytes(response.into_body(),1024*1024).await?)?;
         ensure!(metadata["data"]["exists"] == false);
         ensure!(!originals.exists() || std::fs::read_dir(originals)?.next().is_none());
+        ensure!(d.file().read_original(&orphan)? == b"local");
+        let retained = d.file().store_issue_file(b"keep", "keep.txt", project, issue).await?;
+        sqlx::query("INSERT INTO local_workspace_links(workspace_id,project_id,issue_id) VALUES(?,?,?)")
+            .bind(workspace).bind(project).bind(issue).execute(pool).await?;
+        let deletion = crate::routes::workspaces::core::delete_workspace_and_start_cleanup(&d, workspace, false, None).await?;
+        ensure!(deletion.originals_removed);
+        deletion.cleanup.await?;
+        ensure!(d.file().read_original(&orphan).is_err());
+        ensure!(d.file().read_original(&retained)? == b"keep");
+        ensure!(std::fs::read(pet)? == b"pet");
         anyhow::Ok(())
     }.await;
     shutdown.cancel();
