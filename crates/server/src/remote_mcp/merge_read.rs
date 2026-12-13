@@ -19,13 +19,17 @@ struct ListArgs {
     issue_id: Option<Uuid>,
     workspace_id: Option<Uuid>,
     repository_id: Option<Uuid>,
+    /// Workspace archive state. Omit or use false for active Workspaces, true for archived, "all" for both.
+    #[serde(default)]
+    archived: api_types::IssueArchiveFilter,
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    #[schemars(range(min = 1, max = 50))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     /// Pass next_cursor with the same filters. Supply at least one of project_id, issue_id, workspace_id or repository_id. Evidence is local and does not use a remote fetch. Publication, validation and Wiki results are separate.
     cursor: Option<Uuid>,
 }
-const MEMBERS: &str = "SELECT wr.id,wr.workspace_id,wr.repo_id,l.project_id FROM workspace_repos wr JOIN local_workspace_links l ON l.workspace_id=wr.workspace_id JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE lower(hex(l.project_id)) IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR l.project_id=?2) AND (?3 IS NULL OR i.id=?3) AND (?4 IS NULL OR wr.workspace_id=?4) AND (?5 IS NULL OR wr.repo_id=?5)";
+const MEMBERS: &str = "SELECT wr.id,wr.workspace_id,wr.repo_id,l.project_id FROM workspace_repos wr JOIN workspaces w ON w.id=wr.workspace_id JOIN local_workspace_links l ON l.workspace_id=wr.workspace_id JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE lower(hex(l.project_id)) IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR l.project_id=?2) AND (?3 IS NULL OR i.id=?3) AND (?4 IS NULL OR wr.workspace_id=?4) AND (?5 IS NULL OR wr.repo_id=?5) AND (?6 IS NULL OR w.archived=?6)";
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![definition::<ListArgs>(
         "list_merge_statuses",
@@ -186,22 +190,17 @@ impl Remote {
         if let Some(id) = args.project_id {
             self.require_project(id).await?;
         }
-        ensure!(
-            (1..=50).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "limit must be between 1 and 50"
-            )
-        );
+        let limit = super::read::page_limit(args.limit, 50)?;
         if let Some(cursor) = args.cursor {
             // SQL fragments are constants; project and cursor values remain bound.
-            let sql = format!("SELECT EXISTS(SELECT 1 FROM ({MEMBERS}) WHERE id=?6)");
+            let sql = format!("SELECT EXISTS(SELECT 1 FROM ({MEMBERS}) WHERE id=?7)");
             let exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
                 .bind(self.visible_projects())
                 .bind(args.project_id)
                 .bind(args.issue_id)
                 .bind(args.workspace_id)
                 .bind(args.repository_id)
+                .bind(args.archived.value())
                 .bind(cursor)
                 .fetch_one(&self.pool)
                 .await?;
@@ -214,21 +213,22 @@ impl Remote {
             );
         }
         let sql =
-            format!("SELECT * FROM ({MEMBERS}) WHERE (?6 IS NULL OR id>?6) ORDER BY id LIMIT ?7");
+            format!("SELECT * FROM ({MEMBERS}) WHERE (?7 IS NULL OR id>?7) ORDER BY id LIMIT ?8");
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(self.visible_projects())
             .bind(args.project_id)
             .bind(args.issue_id)
             .bind(args.workspace_id)
             .bind(args.repository_id)
+            .bind(args.archived.value())
             .bind(args.cursor)
-            .bind(args.limit + 1)
+            .bind(limit + 1)
             .fetch_all(&self.pool)
             .await?;
         let mut items = Vec::new();
         for row in rows {
             let id: Uuid = row.try_get("id")?;
-            if items.len() == args.limit as usize {
+            if items.len() == limit as usize {
                 items.push(json!({"id":id}));
                 break;
             }
@@ -242,7 +242,7 @@ impl Remote {
             result["id"] = json!(id);
             items.push(result);
         }
-        Ok(page(items, args.limit))
+        Ok(page(items, limit))
     }
 }
 
@@ -331,6 +331,36 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(end["items"], json!([]));
+        sqlx::query("UPDATE workspaces SET archived=1 WHERE id=?")
+            .bind(target.workspace_id)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+        for filter in [
+            json!({"project_id":target.project_id}),
+            json!({"project_id":target.project_id,"archived":false}),
+        ] {
+            assert_eq!(list(filter).await.unwrap()["items"], json!([]));
+        }
+        assert!(
+            list(json!({"project_id":target.project_id,"cursor":first["items"][0]["id"]}))
+                .await
+                .is_err()
+        );
+        for archived in [json!(true), json!("all")] {
+            let archived_page =
+                list(json!({"project_id":target.project_id,"archived":archived,"limit":10000}))
+                    .await
+                    .unwrap();
+            assert_eq!(archived_page["items"].as_array().unwrap().len(), 1);
+            assert_eq!(archived_page["items"][0]["id"], first["items"][0]["id"]);
+            assert_eq!(archived_page["items"][0]["status"], "included");
+        }
+        sqlx::query("UPDATE workspaces SET archived=0 WHERE id=?")
+            .bind(target.workspace_id)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
         let index = fs::read(temp.path().join(".git/index")).unwrap();
         let marker = temp.path().join("fsmonitor-ran");
         git(

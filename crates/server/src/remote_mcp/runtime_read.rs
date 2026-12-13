@@ -35,9 +35,10 @@ struct RunListArgs {
     session_id: Option<Uuid>,
     execution_mode: Option<String>,
     status: Option<String>,
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    #[schemars(range(min = 1, max = 50))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     /// Pass next_cursor with the same filters.
     cursor: Option<Uuid>,
 }
@@ -63,8 +64,10 @@ enum SettingsArgs {
         /// Zero-based character offset for repository text. Continue with settings.next_offset.
         #[serde(default)]
         offset: usize,
+        /// Unicode characters per page (default 8000, capped at 16000).
         #[serde(default = "super::read::text_limit")]
-        limit: u32,
+        #[schemars(range(min = 1))]
+        limit: u64,
         /// Required after offset zero. Pass the edit_token from the previous page.
         expected_revision: Option<String>,
     },
@@ -117,11 +120,12 @@ struct ExecutionArgs {
     /// Zero-based character offset. Continue with next_offset.
     #[serde(default)]
     offset: u32,
-    /// Maximum Unicode characters per page. For ExecutionProcess logs, this is the total across
+    /// For ExecutionProcess logs, this is the total across
     /// records in the page. Each empty or non-text record counts as at least one character.
+    /// Unicode characters per page (default 8000, capped at 16000).
     #[serde(default = "super::read::text_limit")]
-    #[schemars(range(min = 1, max = 16000))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     /// Required after offset zero for fixed text and event evidence. Pass the prior revision. Omit for ExecutionProcess logs.
     expected_revision: Option<String>,
 }
@@ -200,7 +204,7 @@ pub(super) async fn call(remote: &Remote, name: &str, args: Value) -> anyhow::Re
                     repository_id,
                     section,
                     offset,
-                    limit,
+                    super::read::page_limit(limit, 16000)?,
                     expected_revision,
                 )
                 .await
@@ -260,10 +264,7 @@ impl Remote {
     }
 
     async fn runs(&self, args: RunListArgs) -> anyhow::Result<Value> {
-        ensure!(
-            (1..=50).contains(&args.limit),
-            super::errors::rejection(utils::mcp_error::Category::Validation)
-        );
+        let limit = super::read::page_limit(args.limit, 50)?;
         let sql=format!("{} , filtered AS (
                 SELECT r.id,r.session_id,r.workspace_id,r.status,r.projection_status,r.execution_mode,r.created_at,r.updated_at,r.rowid AS admission_order,w.project_id,w.issue_id
                 FROM agent_runs r JOIN visible w ON w.id=r.workspace_id
@@ -312,7 +313,7 @@ impl Remote {
             .bind(args.execution_mode)
             .bind(args.status)
             .bind(args.cursor)
-            .bind(args.limit + 1)
+            .bind(limit + 1)
             .fetch_all(&self.pool)
             .await?;
         ensure!(
@@ -348,7 +349,7 @@ impl Remote {
                 }))
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
-        Ok(page(items, args.limit))
+        Ok(page(items, limit))
     }
 
     async fn execution(&self, args: ExecutionArgs) -> anyhow::Result<Value> {
@@ -357,13 +358,7 @@ impl Remote {
             project == args.project_id,
             super::errors::rejection(utils::mcp_error::Category::NotFound)
         );
-        ensure!(
-            (1..=16000).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "limit must be between 1 and 16000 characters"
-            )
-        );
+        let limit = super::read::page_limit(args.limit, 16000)?;
         if args.section == Some(ExecutionSection::Evidence) {
             return super::run_evidence::read(
                 self,
@@ -373,7 +368,7 @@ impl Remote {
                 super::run_evidence::EvidencePage {
                     reference: args.evidence_ref,
                     offset: args.offset,
-                    limit: args.limit,
+                    limit,
                     expected_revision: args.expected_revision.as_deref(),
                     cursor: args.cursor,
                 },
@@ -421,7 +416,7 @@ impl Remote {
         );
         let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(i64::from(args.offset) + 1)
-            .bind(args.limit)
+            .bind(limit)
             .bind(args.agent_run_id)
             .bind(args.workspace_id)
             .fetch_optional(&self.pool)
@@ -458,7 +453,7 @@ impl Remote {
                 "Page offset is outside this section"
             )
         );
-        let next = i64::from(args.offset) + i64::from(args.limit);
+        let next = i64::from(args.offset) + i64::from(limit);
         // Saved/native messages can contain secrets. Expose only the closed
         // runtime kind, allowlisted provider classification and a boolean.
         let error_kind = row

@@ -357,7 +357,7 @@ pub(super) fn list(root: &Path, args: Value) -> Result<Value> {
     let path = path(&args)?;
     let directory = open(root, path, true)?;
     let before = stamp(&directory.metadata().map_err(io_error)?);
-    let limit = number(&args, "limit", 100, 500)? as usize;
+    let limit = number(&args, "limit", 100, u64::MAX)?.min(500) as usize;
     preflight!(Category::Validation, limit > 0, "limit must be positive");
     let offset = number(&args, "offset", 0, u64::MAX)?;
     if let Some(expected) = args.get("snapshot") {

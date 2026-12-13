@@ -54,10 +54,10 @@ pub struct McpIssueSearchArgs<Project = Uuid> {
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct IssuePageArgs {
-    /// Number of summaries to fetch (default 50, maximum 200).
+    /// Summaries per page (default 50, capped at 200).
     #[serde(default = "default_issue_limit")]
-    #[schemars(range(min = 1, max = 200))]
-    pub limit: u32,
+    #[schemars(range(min = 1))]
+    pub limit: u64,
     /// Opaque next_cursor from a page with the same Project, mode, query and conditions.
     pub cursor: Option<String>,
     /// false selects unarchived Issues, true selects archived Issues, "all" selects both.
@@ -70,7 +70,7 @@ pub struct IssuePageArgs {
     pub archived: Option<IssueArchiveFilter>,
 }
 
-fn default_issue_limit() -> u32 {
+fn default_issue_limit() -> u64 {
     50
 }
 
@@ -123,7 +123,7 @@ pub enum IssueQueryFailure {
 impl IssueQueryFailure {
     pub fn message(self) -> &'static str {
         match self {
-            Self::InvalidLimit => "limit must be between 1 and 200",
+            Self::InvalidLimit => "limit must be positive",
             Self::InvalidPriority => "Unknown priority. Allowed values: urgent, high, medium, low",
             Self::KeywordArguments => {
                 "Keyword mode requires keywords and accepts an optional operator. Remove query."
@@ -166,10 +166,10 @@ pub struct IssueTextPage<Revision> {
     pub section: Option<IssueTextSection>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub offset: u32,
-    /// Characters per page (default 8000, maximum 16000).
-    #[schemars(range(min = 1, max = 16000))]
+    /// Unicode characters per page (default 8000, capped at 16000).
+    #[schemars(range(min = 1))]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub limit: Option<u32>,
+    pub limit: Option<u64>,
     /// Pass the returned page_revision. Required after the first page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expected_revision: Option<Revision>,
@@ -208,8 +208,9 @@ pub struct McpDiffIssueVersionsArgs {
     pub expected_to_revision: Option<i64>,
     #[serde(default)]
     pub offset: u32,
-    #[schemars(range(min = 1, max = 16000))]
-    pub limit: Option<u32>,
+    /// Unicode characters per page (default 8000, capped at 16000).
+    #[schemars(range(min = 1))]
+    pub limit: Option<u64>,
 }
 
 #[cfg(test)]

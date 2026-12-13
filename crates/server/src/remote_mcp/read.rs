@@ -28,7 +28,7 @@ struct ProjectArgs {
     project_id: Uuid,
 }
 
-pub(super) fn text_limit() -> u32 {
+pub(super) fn text_limit() -> u64 {
     8000
 }
 
@@ -40,9 +40,10 @@ struct WorkspaceListArgs {
     archived: Option<bool>,
     issue_unlinked: Option<bool>,
     project_unassigned: Option<bool>,
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    #[schemars(range(min = 1, max = 50))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     cursor: Option<Uuid>,
 }
 
@@ -106,6 +107,14 @@ pub(super) async fn call_with_context(
         "list_workspaces" => remote.issue_workspaces(arguments(args)?).await,
         _ => Err(super::errors::rejection(Category::Validation)),
     }
+}
+
+pub(super) fn page_limit(limit: u64, cap: u32) -> anyhow::Result<u32> {
+    ensure!(
+        limit > 0,
+        super::errors::rejection_with_message(Category::Validation, "limit must be positive")
+    );
+    Ok(limit.min(u64::from(cap)) as u32)
 }
 
 pub(super) fn page(items: Vec<Value>, limit: u32) -> Value {
@@ -279,10 +288,7 @@ impl Remote {
     }
 
     async fn issue_workspaces(&self, args: WorkspaceListArgs) -> anyhow::Result<Value> {
-        ensure!(
-            (1..=50).contains(&args.limit),
-            super::errors::rejection(Category::Validation)
-        );
+        let limit = page_limit(args.limit, 50)?;
         let filter = "SELECT * FROM visible WHERE (?2 IS NULL OR project_id=?2) AND (?3 IS NULL OR issue_id=?3) AND (?4 IS NULL OR archived=?4) AND (?5 IS NULL OR (issue_id IS NULL)=?5) AND (?6 IS NULL OR (project_id IS NULL)=?6)";
         let sql = format!(
             "{VISIBLE_WORKSPACES}, filtered AS ({filter}), slice AS (SELECT id,project_id,issue_id,substr(name,1,500) AS name,archived,pinned,updated_at FROM filtered WHERE ?7 IS NULL OR id>?7 ORDER BY id LIMIT ?8) SELECT slice.*, (?7 IS NULL OR EXISTS(SELECT 1 FROM filtered WHERE id=?7)) AS valid_cursor FROM (SELECT 1) LEFT JOIN slice ON true ORDER BY id"
@@ -295,7 +301,7 @@ impl Remote {
             .bind(args.issue_unlinked)
             .bind(args.project_unassigned)
             .bind(args.cursor)
-            .bind(args.limit + 1)
+            .bind(limit + 1)
             .fetch_all(&self.pool)
             .await?;
         ensure!(
@@ -312,7 +318,7 @@ impl Remote {
             let issue:Option<Uuid>=row.try_get("issue_id")?;
             Ok(json!({"id":id,"workspace_id":id,"project_id":project,"issue_id":issue,"name":row.try_get::<Option<String>,_>("name")?,"archived":row.try_get::<bool,_>("archived")?,"pinned":row.try_get::<bool,_>("pinned")?,"updated_at":row.try_get::<String,_>("updated_at")?,"url":self.workspace_link(project,issue,id)}))
         }).collect::<anyhow::Result<Vec<_>>>()?;
-        Ok(page(items, args.limit))
+        Ok(page(items, limit))
     }
 }
 
@@ -458,9 +464,10 @@ pub(super) fn text_page<R: PartialEq + serde::Serialize>(
         .iter()
         .map(|(_, value)| value.unwrap_or_default().chars().count())
         .sum();
-    let mut output = page_metadata(page.offset, page.limit, total)?;
+    let limit = page_limit(page.limit.unwrap_or_else(text_limit), 16000)?;
+    let mut output = page_metadata(page.offset, limit, total)?;
     let mut skipped = page.offset as usize;
-    let mut remaining = page.limit.unwrap_or_else(text_limit) as usize;
+    let mut remaining = limit as usize;
     for (field, value) in fields {
         let text = value.unwrap_or_default();
         let length = text.chars().count();
@@ -483,19 +490,7 @@ pub(super) fn text_page<R: PartialEq + serde::Serialize>(
     Ok(output)
 }
 
-pub(super) fn page_metadata(
-    offset: u32,
-    limit: Option<u32>,
-    total: usize,
-) -> anyhow::Result<Value> {
-    let limit = limit.unwrap_or_else(text_limit);
-    ensure!(
-        (1..=16000).contains(&limit),
-        super::errors::rejection_with_message(
-            Category::Validation,
-            "limit must be between 1 and 16000 characters"
-        )
-    );
+pub(super) fn page_metadata(offset: u32, limit: u32, total: usize) -> anyhow::Result<Value> {
     ensure!(
         offset as usize <= total,
         super::errors::rejection_with_message(

@@ -17,9 +17,10 @@ struct ListArgs {
     workspace_id: Uuid,
     /// Run whose accepted commands are listed. Delivery does not establish implementation completion. Refresh the first page to see newly observed direct steering.
     agent_run_id: Uuid,
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    #[schemars(range(min = 1, max = 50))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     /// Pass next_cursor from the previous page for the same Run.
     cursor: Option<Uuid>,
 }
@@ -35,9 +36,10 @@ struct CommandArgs {
     /// Zero-based character offset. Continue with next_offset.
     #[serde(default)]
     offset: u32,
+    /// Unicode characters per page (default 8000, capped at 16000).
     #[serde(default = "super::read::text_limit")]
-    #[schemars(range(min = 1, max = 16000))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
 }
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
@@ -90,37 +92,25 @@ impl Remote {
         let issue = self
             .require_run(args.project_id, args.workspace_id, args.agent_run_id)
             .await?;
-        ensure!(
-            (1..=50).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "limit must be between 1 and 50"
-            )
-        );
+        let limit = super::read::page_limit(args.limit, 50)?;
         let before:Option<String>=match args.cursor {
             Some(cursor)=>Some(sqlx::query_scalar("SELECT created_at FROM agent_run_commands WHERE command_id=? AND agent_run_id=?").bind(cursor).bind(args.agent_run_id).fetch_optional(&self.pool).await?.ok_or_else(||anyhow::anyhow!("Stale or foreign command cursor; refresh activity"))?),
             None=>None,
         };
         let rows=sqlx::query("SELECT command_id,delivery_status,created_at,updated_at,json_extract(command_envelope,'$.command.type') AS kind FROM agent_run_commands WHERE agent_run_id=? AND (? IS NULL OR created_at<? OR (created_at=? AND command_id<?)) ORDER BY created_at DESC,command_id DESC LIMIT ?")
-            .bind(args.agent_run_id).bind(&before).bind(&before).bind(&before).bind(args.cursor).bind(args.limit+1).fetch_all(&self.pool).await?;
+            .bind(args.agent_run_id).bind(&before).bind(&before).bind(&before).bind(args.cursor).bind(limit+1).fetch_all(&self.pool).await?;
         let items=rows.into_iter().map(|row|->anyhow::Result<Value>{
             let kind:Option<String>=row.try_get("kind")?;
             Ok(json!({"id":row.try_get::<Uuid,_>("command_id")?,"run_id":args.agent_run_id,"workspace_id":args.workspace_id,"kind":kind,"delivery_status":row.try_get::<String,_>("delivery_status")?,"created_at":row.try_get::<String,_>("created_at")?,"updated_at":row.try_get::<String,_>("updated_at")?,"instruction_readable":matches!(kind.as_deref(),Some("steer"|"submit_input"|"goal_update")),"implementation_unverified":true,"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}))
         }).collect::<anyhow::Result<Vec<_>>>()?;
-        Ok(page(items, args.limit))
+        Ok(page(items, limit))
     }
 
     async fn command(&self, args: CommandArgs) -> anyhow::Result<Value> {
         let issue = self
             .require_run(args.project_id, args.workspace_id, args.agent_run_id)
             .await?;
-        ensure!(
-            (1..=16000).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "limit must be between 1 and 16000 characters"
-            )
-        );
+        let limit = super::read::page_limit(args.limit, 16000)?;
         let row=sqlx::query("SELECT delivery_status,json_extract(command_envelope,'$.command.type') AS kind,CASE json_extract(command_envelope,'$.command.type') WHEN 'steer' THEN json_extract(command_envelope,'$.command.data.content') WHEN 'submit_input' THEN json_extract(command_envelope,'$.command.data.content') WHEN 'goal_update' THEN json_extract(command_envelope,'$.command.data.objective') ELSE NULL END AS content FROM agent_run_commands WHERE command_id=? AND agent_run_id=?")
             .bind(args.command_id).bind(args.agent_run_id).fetch_optional(&self.pool).await?.ok_or_else(||anyhow::anyhow!("Command does not exist in this run"))?;
         let text: Option<String> = row.try_get("content")?;
@@ -134,9 +124,9 @@ impl Remote {
                 "Instruction offset is outside the content"
             )
         );
-        let end = (args.offset as usize + args.limit as usize).min(total);
+        let end = (args.offset as usize + limit as usize).min(total);
         Ok(
-            json!({"command_id":args.command_id,"run_id":args.agent_run_id,"kind":row.try_get::<Option<String>,_>("kind")?,"delivery_status":row.try_get::<String,_>("delivery_status")?,"instruction_available":available,"content":text.chars().skip(args.offset as usize).take(args.limit as usize).collect::<String>(),"offset":args.offset,"has_more":end<total,"next_offset":if end<total {Some(end)} else {None},"implementation_unverified":true,"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}),
+            json!({"command_id":args.command_id,"run_id":args.agent_run_id,"kind":row.try_get::<Option<String>,_>("kind")?,"delivery_status":row.try_get::<String,_>("delivery_status")?,"instruction_available":available,"content":text.chars().skip(args.offset as usize).take(limit as usize).collect::<String>(),"offset":args.offset,"has_more":end<total,"next_offset":if end<total {Some(end)} else {None},"implementation_unverified":true,"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}),
         )
     }
 }

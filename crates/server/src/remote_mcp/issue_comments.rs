@@ -28,14 +28,14 @@ struct ReviewTarget {
 struct AddArgs {
     project_id: Uuid,
     issue_id: Uuid,
-    /// Keep the original key and input on retry. Check get_operation after a lost response.
+    /// Supply for reviews, retries or recovery. Omit only for one-off posts. The receipt returns a generated UUID. If lost, recovery and deduplication are not guaranteed. Do not automatically retry without an ID. Check list_issue_comments.
     request_id: Uuid,
     /// Markdown comment. Recording it does not change the Issue status or notify an agent.
     #[schemars(length(min = 1, max = 16000))]
     message: String,
     /// Self-reported reviewer label, not a verified identity. Supplying it requires review_target.
     reviewer_label: Option<String>,
-    /// Copy review_target from the get_issue result that was reviewed. Older versions are accepted.
+    /// Fetch get_issue before reviewing. Copy the actual reviewed target. Older revisions are accepted. The receipt reports whether it was current at save time.
     review_target: Option<ReviewTarget>,
 }
 
@@ -59,8 +59,10 @@ struct EditArgs {
 struct ListArgs {
     project_id: Uuid,
     issue_id: Uuid,
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     /// Pass next_cursor from the previous page. Review targets identify the observed specification revision.
     cursor: Option<Uuid>,
 }
@@ -74,9 +76,10 @@ struct GetArgs {
     /// Zero-based Unicode character offset. Start at zero and continue with next_offset from this tool.
     #[serde(default)]
     offset: u32,
+    /// Unicode characters per page (default 8000, capped at 16000).
     #[serde(default = "super::read::text_limit")]
-    #[schemars(range(min = 1, max = 16000))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     /// Required after offset zero. Pass comment_revision from the previous page and restart at zero if it changes. The reviewed Issue revision is separate.
     expected_comment_revision: Option<String>,
 }
@@ -84,9 +87,9 @@ struct GetArgs {
 pub(super) fn tools() -> Vec<Tool> {
     let mut add = serde_json::to_value(definition::<AddArgs>(
         "create_issue_comment",
-        "Add a comment to an Issue. To record a specification or implementation review, supply a reviewer label and the reviewed specification. Adding a comment does not change the Issue specification or start execution.",
+        "Post an Issue comment without starting execution. For reviews, use the latest get_issue and pass the target you reviewed. The receipt reports a match or mismatch at save time. Supply request_id for reviews, retries or recovery. If omitted and the response is lost, the generated ID is unknown and retrying may duplicate the post. Do not auto-retry. Check list_issue_comments.",
     )).expect("tool");
-    add["annotations"] = json!({"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false});
+    add["annotations"] = json!({"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false});
     add["_meta"] = json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
     let mut edit = serde_json::to_value(definition::<EditArgs>(
         "update_issue_comment",
@@ -194,23 +197,28 @@ pub(super) async fn call(
                 // Receipt ID is also the comment ID; concurrent requests append distinct rows.
                 let mut commit_started = false;
                 let result: Result<_, sqlx::Error> = async {
-                let mut tx = owned.pool.begin().await?;
-                let result = sqlx::query("INSERT INTO local_issue_comments(id,issue_id,author_id,message,reviewer_label,target_revision,recorded_principal) SELECT ?,id,?,?,?,?,? FROM local_issues WHERE id=? AND project_id=?")
-                    .bind(id).bind(server_access::actor_id()).bind(args.message).bind(args.reviewer_label)
-                    .bind(&target_revision).bind(&recorded_principal).bind(args.issue_id).bind(args.project_id)
-                    .execute(&mut *tx).await?;
-                if result.rows_affected() == 1 {
+                    let mut tx = owned.pool.begin().await?;
+                    let result = sqlx::query("INSERT INTO local_issue_comments(id,issue_id,author_id,message,reviewer_label,target_revision,recorded_principal) SELECT ?,id,?,?,?,?,? FROM local_issues WHERE id=? AND project_id=?")
+                        .bind(id).bind(server_access::actor_id()).bind(args.message).bind(args.reviewer_label)
+                        .bind(&target_revision).bind(&recorded_principal).bind(args.issue_id).bind(args.project_id)
+                        .execute(&mut *tx).await?;
+                    if result.rows_affected() != 1 { return Ok(None); }
                     db::models::issue_order::promote(&mut tx, args.issue_id).await?;
-                    let result = json!({"comment_id":id,"issue_id":args.issue_id,"recorded_principal":recorded_principal,"target_revision":target_revision,"implementation_started":false});
+                    let mut result = json!({"comment_id":id,"issue_id":args.issue_id,"recorded_principal":recorded_principal,"target_revision":target_revision,"implementation_started":false});
+                    if let Some(target) = target_revision {
+                        let current: String = sqlx::query_scalar("SELECT updated_at FROM local_issues WHERE id=? AND project_id=?")
+                            .bind(args.issue_id).bind(args.project_id).fetch_one(&mut *tx).await?;
+                        result["targets_current_revision"] = json!(target == current);
+                        result["current_issue_revision"] = json!(current);
+                    }
                     owned.operations().succeed_in(&mut tx,id,&result).await?;
-                }
-                commit_started = true;
-                db::issue_search::commit(tx, &owned.pool).await?;
-                Ok(result)
+                    commit_started = true;
+                    db::issue_search::commit(tx, &owned.pool).await?;
+                    Ok(Some(result))
                 }.await;
                 match result {
-                    Ok(result) if result.rows_affected() == 1 => ("succeeded", json!({"comment_id":id,"issue_id":args.issue_id,"recorded_principal":recorded_principal,"target_revision":target_revision,"implementation_started":false})),
-                    Ok(_) => comment_failure("target_validation_failed", None, false, utils::mcp_error::Category::Validation),
+                    Ok(Some(result)) => ("succeeded", result),
+                    Ok(None) => comment_failure("target_validation_failed", None, false, utils::mcp_error::Category::Validation),
                     Err(ref error) => comment_failure("comment_outcome_unavailable", Some(id), commit_started && !db::commit_definitely_rejected(error), super::errors::database_category(error)),
                 }
             }).await?;
@@ -279,13 +287,7 @@ async fn edit(remote: &Remote, principal: &Principal, input: Value) -> anyhow::R
 }
 
 async fn list(remote: &Remote, args: ListArgs) -> anyhow::Result<Value> {
-    ensure!(
-        (1..=50).contains(&args.limit),
-        super::errors::rejection_with_message(
-            utils::mcp_error::Category::Validation,
-            "limit must be between 1 and 50"
-        )
-    );
+    let limit = super::read::page_limit(args.limit, 50)?;
     remote.require_issue(args.project_id, args.issue_id).await?;
     let mut tx = remote.pool.begin().await?;
     let revision: String =
@@ -318,13 +320,13 @@ async fn list(remote: &Remote, args: ListArgs) -> anyhow::Result<Value> {
         .bind(args.cursor)
         .bind(cursor_time)
         .bind(args.cursor)
-        .bind(args.limit + 1)
+        .bind(limit + 1)
         .fetch_all(&mut *tx)
         .await?;
-    let mut has_more = rows.len() > args.limit as usize;
+    let mut has_more = rows.len() > limit as usize;
     let mut items = Vec::new();
     let mut remaining = 32768;
-    for row in rows.iter().take(args.limit as usize) {
+    for row in rows.iter().take(limit as usize) {
         let target: Option<String> = row.try_get("target_revision")?;
         let body: Option<String> = row.try_get("message")?;
         let mut item = json!({
@@ -362,13 +364,6 @@ async fn list(remote: &Remote, args: ListArgs) -> anyhow::Result<Value> {
 
 async fn get(remote: &Remote, args: GetArgs) -> anyhow::Result<Value> {
     ensure!(
-        (1..=16000).contains(&args.limit),
-        super::errors::rejection_with_message(
-            utils::mcp_error::Category::Validation,
-            "limit must be between 1 and 16000 characters"
-        )
-    );
-    ensure!(
         args.offset == 0 || args.expected_comment_revision.is_some(),
         super::errors::rejection_with_message(
             utils::mcp_error::Category::Validation,
@@ -388,6 +383,7 @@ async fn read_comment(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     args: &GetArgs,
 ) -> anyhow::Result<Value> {
+    let limit = super::read::page_limit(args.limit, 16000)?;
     let row = sqlx::query("SELECT c.updated_at,c.author_id,c.target_revision,c.reviewer_label,c.recorded_principal,length(CAST(c.message AS BLOB)) AS total_bytes FROM local_issue_comments c JOIN local_issues i ON i.id=c.issue_id WHERE c.id=? AND c.issue_id=? AND i.project_id=?")
         .bind(args.comment_id).bind(args.issue_id).bind(args.project_id)
         .fetch_optional(&mut **tx).await?
@@ -401,7 +397,7 @@ async fn read_comment(
     digest.update((updated_at.len() as u64).to_be_bytes());
     digest.update(updated_at.as_bytes());
     let mut byte_offset = 0i64;
-    let mut page = super::issue_comment_text::TextPage::new(args.offset, args.limit);
+    let mut page = super::issue_comment_text::TextPage::new(args.offset, limit);
     while byte_offset < total_bytes {
         let chunk: Vec<u8> = sqlx::query_scalar(include_str!("sql/comment_body_chunk.sql"))
             .bind(byte_offset + 1)
@@ -444,7 +440,7 @@ async fn read_comment(
             message,
         )
     })?;
-    let next = (u64::from(args.offset) + u64::from(args.limit)).min(total);
+    let next = (u64::from(args.offset) + u64::from(limit)).min(total);
     Ok(
         json!({"id":args.comment_id,"issue_id":args.issue_id,"project_id":args.project_id,
         "edit_token":revision,"comment_revision":revision,"author_id":row.try_get::<Option<Uuid>,_>("author_id")?, "target_revision":row.try_get::<Option<String>,_>("target_revision")?, "reviewer_label":row.try_get::<Option<String>,_>("reviewer_label")?, "recorded_principal":row.try_get::<Option<String>,_>("recorded_principal")?, "message_page":message_page,
@@ -485,6 +481,56 @@ mod tests {
         super::{issue_write, runtime_write_tests::fixture, tests::settled_operation},
         *,
     };
+
+    #[tokio::test]
+    async fn one_off_posts_return_recoverable_ids_without_implicit_deduplication() {
+        let (mut remote, auth, provider) = super::super::tests::fixture().await;
+        let (board, _, _, target, issue) = fixture().await;
+        remote.pool = board.pool;
+        let http = super::super::environment_tests::serve(remote, auth).await;
+        let post = "create_issue_comment";
+        let input = json!({"project_id":target.project_id,"issue_id":issue,"message":"one-off"});
+        let (status, _) = http
+            .rpc(
+                "read-only",
+                "tools/call",
+                json!({"name":post,"arguments":input}),
+            )
+            .await;
+        assert_eq!(status, 403);
+        for bad in [Value::Null, json!(""), json!("bad key"), json!("short")] {
+            let mut invalid = input.clone();
+            invalid["request_id"] = bad;
+            assert_eq!(http.call("runtime", post, invalid).await["isError"], true);
+        }
+        let first = http.value(post, input.clone()).await;
+        let id: Uuid = serde_json::from_value(first["request_id"].clone()).unwrap();
+        assert_eq!(first["status"], "succeeded");
+        let lookup = http.value("get_operation", json!({"request_id":id})).await;
+        assert_eq!(lookup["result"], first["result"]);
+        let mut replay = input.clone();
+        replay["request_id"] = json!(id);
+        assert_eq!(
+            http.value(post, replay.clone()).await["result"],
+            first["result"]
+        );
+        replay["message"] = json!("different");
+        assert_eq!(http.call("runtime", post, replay).await["isError"], true);
+        let second = http.value(post, input).await;
+        assert_ne!(first["request_id"], second["request_id"]);
+        assert_ne!(
+            first["result"]["comment_id"],
+            second["result"]["comment_id"]
+        );
+        let list = http
+            .value(
+                "list_issue_comments",
+                json!({"issue_id":issue,"limit":10000}),
+            )
+            .await;
+        assert_eq!(list["items"].as_array().unwrap().len(), 2);
+        provider.abort();
+    }
 
     #[tokio::test]
     async fn edits_enforce_owner_revision_receipts_and_preserve_review() {
@@ -736,6 +782,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(retried["status"], "succeeded");
+        assert_eq!(retried["result"]["targets_current_revision"], true);
+        assert_eq!(retried["result"]["current_issue_revision"], rev);
         let replay_order: f64 =
             sqlx::query_scalar("SELECT sort_order FROM local_issues WHERE id=?")
                 .bind(issue)
@@ -806,6 +854,18 @@ mod tests {
         assert_eq!(updated["status"], "succeeded");
         let new_rev = revision(&remote, issue).await;
         assert_ne!(new_rev, rev);
+        let lookup = settled_operation(
+            &remote,
+            &principal,
+            target.project_id,
+            serde_json::from_value(a["request_id"].clone()).unwrap(),
+        )
+        .await;
+        let replay = call(&remote, &principal, "create_issue_comment", a)
+            .await
+            .unwrap();
+        assert_eq!(lookup["result"], retried["result"]);
+        assert_eq!(replay["result"], retried["result"]);
         let stale_review = call(
             &remote,
             &principal,
@@ -816,6 +876,8 @@ mod tests {
         .unwrap();
         assert_eq!(stale_review["status"], "succeeded");
         assert_eq!(stale_review["result"]["target_revision"], rev);
+        assert_eq!(stale_review["result"]["targets_current_revision"], false);
+        assert_eq!(stale_review["result"]["current_issue_revision"], new_rev);
         let all = call(
             &remote,
             &reader,
@@ -896,9 +958,11 @@ mod tests {
             .unwrap();
         assert_eq!(ordinary["status"], "succeeded");
         assert!(ordinary["result"]["target_revision"].is_null());
+        assert!(ordinary["result"].get("targets_current_revision").is_none());
+        assert!(ordinary["result"].get("current_issue_revision").is_none());
         for extra in [
             json!({"limit":0}),
-            json!({"limit":51}),
+            json!({"limit":-1}),
             json!({"cursor":Uuid::new_v4()}),
         ] {
             let mut query = json!({"project_id":target.project_id,"issue_id":issue});
@@ -1103,6 +1167,16 @@ mod tests {
         let first = call(&remote, &principal, "get_issue_comment", input.clone())
             .await
             .unwrap();
+        let mut oversized = input.clone();
+        oversized["limit"] = json!(u64::MAX);
+        let capped = call(&remote, &principal, "get_issue_comment", oversized)
+            .await
+            .unwrap();
+        assert_eq!(
+            capped["message_page"].as_str().unwrap().chars().count(),
+            16000
+        );
+        assert_eq!(capped["next_offset"], 16000);
         // Same timestamp, same length: content identity must still detect editing.
         sqlx::query("UPDATE local_issue_comments SET message=? WHERE id=?")
             .bind("改😀e\u{301}\0\u{1}\n".repeat(6000))
@@ -1119,7 +1193,7 @@ mod tests {
         assert!(error.to_string().contains("revision mismatch"));
         for bad in [
             json!({"limit":0}),
-            json!({"limit":16001}),
+            json!({"limit":0.5}),
             json!({"offset":1}),
             json!({"offset":999999,"expected_comment_revision":"bad"}),
             json!({"issue_id":Uuid::new_v4()}),

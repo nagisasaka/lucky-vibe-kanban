@@ -439,9 +439,24 @@ async fn bounded_reads_preserve_unicode_long_content_and_pinned_revisions() {
         bounded_snapshot(&pool, args.clone()).await["body"],
         "changed"
     );
+    let pinned_page = |limit: u64| {
+        let mut pinned = args.clone();
+        pinned["revision"] = first["revision"].clone();
+        pinned["limit"] = json!(limit);
+        read(
+            &pool,
+            "get_design_note",
+            serde_json::from_value(pinned).unwrap(),
+        )
+    };
+    let page = pinned_page(4000).await.unwrap();
+    assert_eq!(page["content_page"].as_str().unwrap().chars().count(), 4000);
+    assert_eq!(page["next_offset"], 4000);
+    for limit in [4001, u64::MAX] {
+        assert_eq!(pinned_page(limit).await.unwrap(), page);
+    }
     for bad in [
         json!({"offset":1}),
-        json!({"limit":4001}),
         json!({"limit":0}),
         json!({"page_size":21}),
         json!({"revision":0}),

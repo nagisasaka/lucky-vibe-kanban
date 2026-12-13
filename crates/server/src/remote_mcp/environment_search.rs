@@ -280,11 +280,11 @@ mod linux {
         }
         let options: Options = serde_json::from_value(args)
             .map_err(|_| validation("Invalid filesystem search arguments"))?;
-        let limit = options.limit.unwrap_or(20);
+        let limit = options.limit.unwrap_or(20).min(50);
         preflight!(
             Category::Validation,
-            (1..=50).contains(&limit),
-            "Search limit must be between 1 and 50"
+            limit > 0,
+            "Search limit must be positive"
         );
         let pattern = if grep {
             let query = options

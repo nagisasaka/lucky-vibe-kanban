@@ -31,8 +31,10 @@ struct ReadArgs {
     #[serde(default)]
     include_description: bool,
     cursor: Option<Uuid>,
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
 }
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -526,10 +528,7 @@ pub(crate) async fn board_clone(
 
 async fn list(pool: &sqlx::SqlitePool, args: ReadArgs) -> anyhow::Result<Value> {
     const BUDGET: usize = 32768;
-    ensure!(
-        (1..=50).contains(&args.limit),
-        super::errors::rejection(Category::Validation)
-    );
+    let limit = super::read::page_limit(args.limit, 50)?;
     let mut tx = pool.begin().await?;
     scoped(&mut *tx, args.project_id, args.issue_id).await?;
     let current = versions::pointer_on(&mut tx, args.issue_id).await?;
@@ -550,13 +549,13 @@ async fn list(pool: &sqlx::SqlitePool, args: ReadArgs) -> anyhow::Result<Value> 
          coalesce(length(CAST(description AS BLOB)) > ?2,0)
          FROM issue_versions WHERE issue_id=?3 AND version_number>?4 ORDER BY version_number LIMIT ?5")
          .bind(args.include_description).bind(BUDGET as i64).bind(args.issue_id).bind(after)
-         .bind(args.limit+1).fetch_all(&mut *tx).await?;
+         .bind(limit+1).fetch_all(&mut *tx).await?;
     tx.commit().await?;
-    let mut more = rows.len() > args.limit as usize;
+    let mut more = rows.len() > limit as usize;
     let mut remaining = BUDGET;
     let mut items = Vec::new();
     for (id, version_number, revision, acceptance_result_updated_at, description, oversize) in
-        rows.into_iter().take(args.limit as usize)
+        rows.into_iter().take(limit as usize)
     {
         let version = versions::IssueVersion {
             id,
@@ -637,10 +636,7 @@ async fn diff(pool: &sqlx::SqlitePool, args: McpDiffIssueVersionsArgs) -> anyhow
                 && args.expected_to_revision.is_some()),
         invalid("Continue with both resolved version IDs and both expected revisions")
     );
-    ensure!(
-        args.limit.is_none_or(|limit| (1..=16000).contains(&limit)),
-        invalid("limit must be between 1 and 16000 characters")
-    );
+    let limit = super::read::page_limit(args.limit.unwrap_or_else(super::read::text_limit), 16000)?;
     let mut tx = pool.begin().await?;
     scoped(&mut *tx, args.project_id, args.issue_id).await?;
     let (from, to) = match (args.from_version_id, args.to_version_id) {
@@ -692,12 +688,12 @@ async fn diff(pool: &sqlx::SqlitePool, args: McpDiffIssueVersionsArgs) -> anyhow
         patch
     })
     .await?;
-    let mut output = super::read::page_metadata(args.offset, args.limit, patch.chars().count())?;
+    let mut output = super::read::page_metadata(args.offset, limit, patch.chars().count())?;
     output["diff_page"] = json!(
         patch
             .chars()
             .skip(args.offset as usize)
-            .take(args.limit.unwrap_or_else(super::read::text_limit) as usize)
+            .take(limit as usize)
             .collect::<String>()
     );
     output["status"] = json!("compared");

@@ -61,8 +61,9 @@ pub struct StdioUpload {
 pub struct List<Project = Uuid> {
     pub project_id: Project,
     pub issue_id: Uuid,
-    #[schemars(range(min = 1, max = 50))]
-    pub limit: Option<i64>,
+    /// Attachments per page (default 25, capped at 50).
+    #[schemars(range(min = 1))]
+    pub limit: Option<u64>,
     pub cursor: Option<Uuid>,
 }
 

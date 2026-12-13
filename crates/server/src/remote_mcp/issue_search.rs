@@ -162,7 +162,7 @@ pub(super) async fn read(
     query: Query,
     base_url: &str,
 ) -> Result<Value, Error> {
-    if !(1..=200).contains(&page.limit) {
+    if page.limit == 0 {
         return Err(Error::Input(IssueQueryFailure::InvalidLimit));
     }
     let archived = page.archived.unwrap_or(if matches!(query, Query::List) {
@@ -197,7 +197,15 @@ pub(super) async fn read(
         }
     };
     read_index(
-        pool, project, page.limit, archived, &filters, scope, position, index, base_url,
+        pool,
+        project,
+        page.limit.min(200) as u32,
+        archived,
+        &filters,
+        scope,
+        position,
+        index,
+        base_url,
     )
     .await
 }

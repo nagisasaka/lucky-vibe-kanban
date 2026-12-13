@@ -35,10 +35,11 @@ struct Args {
     /// Initial window only. Latest starts with the newest visible events. If latest returns no cursor, use beginning for the next read.
     #[serde(default)]
     start: Start,
-    /// Maximum visible items (default 20). Pages normally fit a 128 KiB item budget.
+    /// Pages normally fit a 128 KiB item budget.
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    #[schemars(range(min = 1, max = 50))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
 }
 
 #[derive(Default, Deserialize, Serialize, JsonSchema)]
@@ -59,13 +60,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
 pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> {
     let args: Args = arguments(args)?;
 
-    ensure!(
-        (1..=50).contains(&args.limit),
-        super::errors::rejection_with_message(
-            utils::mcp_error::Category::Validation,
-            "limit must be between 1 and 50"
-        )
-    );
+    let limit = super::read::page_limit(args.limit, 50)?;
     // Join the Session as well as the Run: matching UUIDs supplied by callers
     // are not proof of ancestry. Scope, cursor and page share a read snapshot.
     // No current-run restriction: history is readable.
@@ -107,9 +102,7 @@ pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> 
         codex: provider == "codex",
         claude_attempt: None,
     };
-    let page = reader
-        .page(args.cursor, args.start, args.limit as usize)
-        .await?;
+    let page = reader.page(args.cursor, args.start, limit as usize).await?;
     transaction.commit().await?;
     page.write(&mut response);
     Ok(response)
@@ -1303,7 +1296,7 @@ mod tests {
         let mut foreign = args.clone();
         foreign["agent_run_id"] = json!(other_run);
         assert!(call(&remote, foreign).await.is_err());
-        for limit in [0, 51, u32::MAX] {
+        for limit in [json!(0), json!(-1), json!(1.5)] {
             let mut bad = args.clone();
             bad["limit"] = json!(limit);
             assert!(call(&remote, bad).await.is_err());
@@ -1803,7 +1796,11 @@ mod tests {
         for field in ["project_id", "workspace_id", "session_id", "agent_run_id"] {
             assert!(value["inputSchema"]["properties"].get(field).is_none());
         }
-        assert_eq!(value["inputSchema"]["properties"]["limit"]["maximum"], 50);
+        assert!(
+            value["inputSchema"]["properties"]["limit"]
+                .get("maximum")
+                .is_none()
+        );
         assert_eq!(value["inputSchema"]["properties"]["limit"]["minimum"], 1);
         assert_eq!(
             value["inputSchema"]["properties"]["start"]["default"],

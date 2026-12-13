@@ -20,9 +20,10 @@ struct ListArgs {
     source_workspace_id: Option<Uuid>,
     workspace_id: Option<Uuid>,
     status: Option<String>,
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    #[schemars(range(min = 1, max = 50))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     /// Pass next_cursor with the same filters.
     cursor: Option<Uuid>,
 }
@@ -44,9 +45,10 @@ struct DetailArgs {
     /// Continue sources or validation with next_offset.
     #[serde(default)]
     offset: u32,
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    #[schemars(range(min = 1, max = 50))]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
     /// Required after offset zero. Pass revision from the previous page.
     expected_revision: Option<String>,
 }
@@ -76,13 +78,7 @@ impl Remote {
         if let Some(project) = args.project_id {
             self.require_project(project).await?;
         }
-        ensure!(
-            (1..=50).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "limit must be between 1 and 50"
-            )
-        );
+        let limit = super::read::page_limit(args.limit, 50)?;
         let visible = self.visible_projects();
         let filter = "lower(hex(project_id)) IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR project_id=?2) AND (?3 IS NULL OR repository_id=?3) AND (?4 IS NULL OR workspace_id=?4) AND (?5 IS NULL OR status=?5) AND ((?6 IS NULL AND ?7 IS NULL) OR EXISTS (SELECT 1 FROM json_each(payload,'$.sources') s WHERE (?6 IS NULL OR json_extract(s.value,'$.selection.card_id')=?6) AND (?7 IS NULL OR json_extract(s.value,'$.selection.workspace_id')=?7)))";
         let issue = args.issue_id.map(|id| id.to_string());
@@ -121,11 +117,11 @@ impl Remote {
             .bind(source)
             .bind(before)
             .bind(args.cursor)
-            .bind(args.limit + 1)
+            .bind(limit + 1)
             .fetch_all(&self.pool)
             .await?;
         let items=rows.into_iter().map(|row|->anyhow::Result<Value>{Ok(json!({"id":row.try_get::<Uuid,_>("id")?,"repository_id":row.try_get::<Uuid,_>("repository_id")?,"target_ref":row.try_get::<String,_>("target_ref")?,"status":row.try_get::<String,_>("status")?,"created_at":row.try_get::<String,_>("created_at")?,"published":row.try_get::<Option<bool>,_>("published")?,"source_count":row.try_get::<Option<i64>,_>("source_count")?,"revision":row.try_get::<String,_>("updated_at")?,"url":self.config.project_url(row.try_get("project_id")?)}))}).collect::<anyhow::Result<Vec<_>>>()?;
-        let mut result = page(items, args.limit);
+        let mut result = page(items, limit);
         for row in result["items"].as_array_mut().unwrap() {
             let id = row.as_object_mut().unwrap().remove("id").unwrap();
             row["auto_merge_id"] = id;
@@ -134,13 +130,7 @@ impl Remote {
     }
 
     async fn integration(&self, args: DetailArgs) -> anyhow::Result<Value> {
-        ensure!(
-            (1..=50).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "limit must be between 1 and 50"
-            )
-        );
+        let limit = super::read::page_limit(args.limit, 50)?;
         let run = IntegrationRun::find(&self.pool, args.auto_merge_id)
             .await
             .map_err(|error| super::errors::rejection(super::errors::database_category(&error)))?;
@@ -206,7 +196,7 @@ impl Remote {
                     "Evidence offset out of range"
                 )
             );
-            let end = (start + args.limit as usize).min(run.payload.evidence.len());
+            let end = (start + limit as usize).min(run.payload.evidence.len());
             result["items"] = json!(&run.payload.evidence[start..end]);
             if start == 0 {
                 result["pending_validation"] = json!(pending_validation(&self.pool, &run).await?);
@@ -232,7 +222,7 @@ impl Remote {
                 "Page offset is outside this Auto-merge section"
             )
         );
-        let end = (args.offset as usize + args.limit as usize).min(total);
+        let end = (args.offset as usize + limit as usize).min(total);
         let items=(args.offset as usize..end).map(|index|match args.section {
             Section::Sources=>{
                 let source=&run.payload.sources[index];

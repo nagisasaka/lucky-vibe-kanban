@@ -142,7 +142,7 @@ pub(super) fn tools() -> Vec<Tool> {
                 "tail":{"type":"boolean","description":"read only. Start near the observed end of a regular file. Omit offset and cursor. Virtual files do not support tail."},
                 "offset":{"type":"integer","minimum":0,"description":"list: pass next_offset with snapshot. read: byte offset, mutually exclusive with tail and cursor. Virtual files do not support offset."},
                 "cursor":{"oneOf":[{"type":"object"},{"type":"string"}],"description":"read: pass the cursor object; virtual files do not support cursors. glob/grep: pass next_cursor with the original Project, path and search options. Directory traversal observes live contents. grep fixes each file's initial byte range and permits appends; simultaneous rewrites outside the checked ranges may go undetected."},
-                "limit":{"type":"integer","minimum":1,"maximum":500,"description":"list: 1–500 entries (default 100). glob/grep: 1–50 items (default 20), with an approximate 64 KiB budget for items and exclusions. Cursor and response metadata are additional. Inspect complete, search_complete, exclusions, and stop_reason."},
+                "limit":{"type":"integer","minimum":1,"description":"list: entries (default 100, capped at 500). glob/grep: items (default 20, capped at 50), with an approximate 64 KiB budget for items and exclusions. Cursor and response metadata are additional. Inspect complete, search_complete, exclusions, and stop_reason."},
                 "snapshot":{"type":"object","description":"list only. Pass the previous snapshot with next_offset; restart when the directory changes."},
                 "filter":{"type":"object","additionalProperties":false,"description":"glob/grep only. Filters are relative to the directory in path.","properties":{
                     "glob":{"type":"string","description":"Case-sensitive glob. * stays within a path component; ** can cross directory separators."},
@@ -183,7 +183,7 @@ pub(super) fn tools() -> Vec<Tool> {
                 "project_id":uuid,
                 "action":{"enum":["list","inspect","output"],"description":"list and inspect observe same-UID processes. output reads capture from an owned process started with run_process. Requires runtime read scope and enabled execution, independent of file permissions, roots, and current working directory."},
                 "after_pid":{"type":"integer","minimum":0,"description":"For list, pass next_after_pid from the previous page."},
-                "limit":{"type":"integer","minimum":1,"maximum":65536,"description":"For list, number of processes (default 50, maximum 100). For output, bytes (default 16 KiB, maximum 64 KiB)."},
+                "limit":{"type":"integer","minimum":1,"description":"For list, processes (default 50, capped at 100). For output, bytes (default 16384, capped at 65536)."},
                 "identity":{"type":"string","description":"Process identity for inspect, as returned by list. Identity alone does not attest health or build provenance."},
                 "process_id":{"type":"string","description":"Owned managed process ID for output."},
                 "stream":{"enum":["stdout","stderr"],"description":"Captured stream for output. Output is volatile and may contain secrets."},
@@ -526,10 +526,10 @@ pub(super) async fn call(
                     let a: List = arguments(input)?;
                     preflight!(
                         Category::Validation,
-                        (1..=100).contains(&a.limit),
-                        "Process list limit must be 1 to 100"
+                        a.limit > 0,
+                        "Process list limit must be positive"
                     );
-                    ps::list(a.after_pid, a.limit)
+                    ps::list(a.after_pid, a.limit.min(100))
                 }
                 "inspect" => {
                     let a: Inspect = arguments(input)?;
@@ -539,15 +539,15 @@ pub(super) async fn call(
                     let a: Output = arguments(input)?;
                     preflight!(
                         Category::Validation,
-                        (1..=65536).contains(&a.limit),
-                        "Output page limit must be 1 to 65536"
+                        a.limit > 0,
+                        "Output page limit must be positive"
                     );
                     environment.processes.output(
                         &process_owner,
                         &a.process_id,
                         &a.stream,
                         a.offset,
-                        a.limit,
+                        a.limit.min(65536),
                     )
                 }
                 _ => anyhow::bail!("Unknown process observation action"),

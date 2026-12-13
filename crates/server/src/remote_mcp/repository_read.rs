@@ -13,11 +13,12 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     )]
 }
 pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> {
-    let request: QueryRequest = arguments(args)?;
-    let project = match &request {
-        QueryRequest::Project(request) => Some(request.project_id),
-        QueryRequest::Bundled(_) => None,
+    let mut request: QueryRequest = arguments(args)?;
+    let (project, limit) = match &mut request {
+        QueryRequest::Project(request) => (Some(request.project_id), &mut request.limit),
+        QueryRequest::Bundled(request) => (None, &mut request.limit),
     };
+    *limit = (*limit).min(50);
     if let Some(project) = project {
         remote.require_project(project).await?;
     }
@@ -181,6 +182,19 @@ pub(super) mod tests {
         list.operation = Operation::List {
             filter: Filter::default(),
         };
+        list.limit = usize::MAX;
+        let capped = call(&remote, serde_json::to_value(&list).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(capped["items"].as_array().unwrap().len(), 50);
+        list.limit = 50;
+        list.cursor = Some(capped["next_cursor"].as_str().unwrap().into());
+        let continued = call(&remote, serde_json::to_value(&list).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(continued["items"].as_array().unwrap().len(), 50);
+        assert_ne!(continued["items"][0], capped["items"][0]);
+        list.cursor = None;
         list.limit = 1;
         let first = call(&remote, serde_json::to_value(&list).unwrap())
             .await

@@ -18,8 +18,10 @@ struct List {
     project_id: Uuid,
     issue_id: Uuid,
     cursor: Option<Uuid>,
+    /// Items per page (default 20, capped at 50).
     #[serde(default = "super::default_limit")]
-    limit: u32,
+    #[schemars(range(min = 1))]
+    limit: u64,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -66,17 +68,14 @@ pub(super) async fn call(
     if name == "list_issue_assignees" {
         let args: List = arguments(input)?;
         remote.require_issue(args.project_id, args.issue_id).await?;
-        ensure!(
-            (1..=50).contains(&args.limit),
-            errors::rejection(Category::Validation)
-        );
+        let limit = super::read::page_limit(args.limit, 50)?;
         let rows:Vec<(Uuid,Uuid,String)>=sqlx::query_as("SELECT id,user_id,assigned_at FROM local_issue_assignees WHERE issue_id=? AND (? IS NULL OR id>?) ORDER BY id LIMIT ?")
-            .bind(args.issue_id).bind(args.cursor).bind(args.cursor).bind(args.limit+1).fetch_all(&remote.pool).await?;
+            .bind(args.issue_id).bind(args.cursor).bind(args.cursor).bind(limit+1).fetch_all(&remote.pool).await?;
         return Ok(page(
             rows.into_iter()
                 .map(|(id, user, at)| json!({"id":id,"user_id":user,"assigned_at":at}))
                 .collect(),
-            args.limit,
+            limit,
         ));
     }
     ensure!(

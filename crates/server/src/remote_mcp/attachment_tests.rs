@@ -272,6 +272,30 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
         // Exercise the native HTTP context and issuer boundary on the same linked fixture.
         let self_issue = stdio("get_issue", json!({}), Some(workspace)).await?;
         assert_eq!(self_issue["structuredContent"]["id"], json!(issue));
+        for (limit,expected) in [(7,7),(10000,200),(u64::MAX,200)] {
+            let args=json!({"project_id":project,"limit":limit});
+            let native=stdio("list_issues",args.clone(),Some(workspace)).await?;
+            assert_eq!(native["structuredContent"]["limit"],expected,"{native}");
+            assert_eq!(http.value("list_issues",args).await["limit"],expected);
+        }
+        for limit in [json!(0),json!(-1),json!(1.5)] {
+            let args=json!({"issue_id":issue,"limit":limit});
+            ensure!(stdio("get_issue",args.clone(),Some(workspace)).await?["isError"]==true);
+            ensure!(http.call("runtime","get_issue",args).await["isError"]==true);
+        }
+        let comment = json!({"issue_id":issue,"message":"one-off via stdio"});
+        let created = stdio("create_issue_comment",comment.clone(),Some(workspace)).await?;
+        let generated = &created["structuredContent"]["request_id"];
+        ensure!(serde_json::from_value::<Uuid>(generated.clone()).is_ok(),"{created}");
+        let lookup = stdio("get_operation",json!({"request_id":generated}),Some(workspace)).await?;
+        assert_eq!(lookup["structuredContent"]["result"],created["structuredContent"]["result"]);
+        let mut keyed = comment;
+        keyed["request_id"] = json!("review-711");
+        let local = stdio("create_issue_comment",keyed.clone(),Some(workspace)).await?;
+        assert_eq!(local["structuredContent"]["status"],"succeeded","{local}");
+        keyed["request_id"] = json!(format!("{run}/review-711"));
+        let replay = stdio("create_issue_comment",keyed,Some(workspace)).await?;
+        assert_eq!(replay["structuredContent"]["result"],local["structuredContent"]["result"]);
         let self_project = stdio("get_project", json!({}), Some(workspace)).await?;
         assert_eq!(self_project["structuredContent"]["id"], json!(project));
         let stale = stdio("get_issue", json!({"issue_id":"MAT-1"}), Some(Uuid::new_v4())).await?;

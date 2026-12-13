@@ -63,9 +63,9 @@ pub struct BundledRequest {
     /// investigation may select an explicit commit; Workspace mode is rejected.
     pub target: Option<Target>,
     pub operation: Operation,
-    /// Maximum result items per page, from 1 to 50 (default 20). Item and exclusion data is paged around 64 KiB.
+    /// Result items per page (default 20, capped at 50). Item and exclusion data is paged around 64 KiB.
     #[serde(default = "default_limit")]
-    #[schemars(range(min = 1, max = 50))]
+    #[schemars(range(min = 1))]
     pub limit: usize,
     /// Repeat the original request with next_cursor. Restart on a revision mismatch.
     pub cursor: Option<String>,
@@ -111,9 +111,9 @@ pub struct Request {
     pub repository_id: Uuid,
     pub target: Target,
     pub operation: Operation,
-    /// Maximum result items per page, from 1 to 50 (default 20). Item and exclusion data is paged around 64 KiB.
+    /// Result items per page (default 20, capped at 50). Item and exclusion data is paged around 64 KiB.
     #[serde(default = "default_limit")]
-    #[schemars(range(min = 1, max = 50))]
+    #[schemars(range(min = 1))]
     pub limit: usize,
     /// Repeat the original request with next_cursor. Restart on a revision mismatch.
     pub cursor: Option<String>,

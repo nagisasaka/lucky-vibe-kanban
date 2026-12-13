@@ -267,9 +267,7 @@ async fn run_pages_are_independent_and_reauthorize_all_runs() {
         );
     }
     let root = || AuditRoot::from(temp.path().to_path_buf());
-    let page = |remote, args, audit| async move {
-        scan_runs(remote, args, audit, &CancellationToken::new(), 256).await
-    };
+    let page = |remote, args, audit| async move { scan_runs(remote, args, audit, 256).await };
     let first = page(&remote, json!({"run_ids":ids}), root()).await.unwrap();
     assert_eq!(first["runs"].as_array().unwrap().len(), 1);
     assert_eq!(first["next_cursor"], 1);
