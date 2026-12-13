@@ -316,6 +316,30 @@ def verify_saved_goal_across_modes(command, root):
         assert rpc('thread/goal/get', identity)['goal']['status'] == 'active'
         expect_idle()
 
+    # A non-activating command in GOAL mode must not let the saved Goal
+    # schedule a turn, even if refreshing the developer message is delayed.
+    with app_server(command, root) as (rpc, wait, notifications):
+        before = rpc('thread/goal/get', identity)['goal']
+        assert before['status'] == 'active' and before['tokensUsed'] > 0
+        compact = instructions('GOAL', 'openwiki', 'compact.json')
+        rpc('thread/resume', {**identity, **without_goals, 'developerInstructions': compact})
+        time.sleep(0.050)
+        assert Responses.requests.empty(), 'automatic Goal request before compact refresh'
+        rpc('thread/inject_items', {**identity, 'items': [
+            {'type': 'message', 'role': 'developer',
+             'content': [{'type': 'input_text', 'text': compact}]}]})
+        assert not any(e.get('method') == 'turn/started' for e in notifications)
+        assert Responses.requests.empty(), 'automatic Goal request before compact'
+        rpc('thread/compact/start', identity)
+        completed = wait(lambda e: e.get('method') == 'turn/completed')
+        assert completed['params']['turn']['status'] == 'completed'
+        Responses.requests.get(timeout=5)
+        expect_idle()
+        after = rpc('thread/goal/get', identity)['goal']
+        for key in ('status', 'objective', 'tokenBudget', 'tokensUsed', 'timeUsedSeconds'):
+            assert before[key] == after[key], (key, before, after)
+        print('PASS GOAL /compact: 50ms idle, one compact request, active Goal and usage unchanged')
+
     with app_server(command, root) as (rpc, wait, notifications):
         active = rpc('thread/goal/get', identity)['goal']
         assert active['status'] == 'active' and active['objective'] == 'Parked Goal'

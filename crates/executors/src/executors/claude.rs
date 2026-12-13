@@ -808,11 +808,14 @@ impl ClaudeCode {
             .windows(2)
             .find(|pair| pair[0] == "--resume")
             .map(|pair| pair[1].clone());
-        let combined_prompt = self.append_prompt.combine_prompt(prompt);
-        // Claude parses slash commands in the CLI, including stream-json input.
-        if env.contains_key("LVK_HELP") && combined_prompt.trim_start().starts_with('/') {
-            args.push("--disable-slash-commands".into());
-        }
+        // Claude consumes leading slashes even with slash commands disabled.
+        // Quote only the Help question on the wire, before any profile suffix.
+        let combined_prompt =
+            if env.contains_key("LVK_HELP") && prompt.trim_start().starts_with('/') {
+                self.append_prompt.combine_prompt(&format!("「{prompt}」"))
+            } else {
+                self.append_prompt.combine_prompt(prompt)
+            };
         // The CLI uses only the last value. Retain a profile-supplied append
         // without including that private value in the LVK delivery record.
         if let Some(index) = args.iter().rposition(|arg| {

@@ -513,6 +513,7 @@ impl Codex {
                             session_id,
                             vec![],
                             env,
+                            false,
                         )
                         .await
                     }
@@ -588,8 +589,15 @@ impl Codex {
             };
         }
 
-        self.spawn_agent_with_prompt(current_dir, prompt, session_id, selected_skills, env)
-            .await
+        self.spawn_agent_with_prompt(
+            current_dir,
+            prompt,
+            session_id,
+            selected_skills,
+            env,
+            self.execution_mode == crate::profile::ExecutionMode::Goal,
+        )
+        .await
     }
 
     async fn spawn_agent_with_prompt(
@@ -599,6 +607,7 @@ impl Codex {
         session_id: Option<&str>,
         selected_skills: Vec<SelectedSkill>,
         env: &ExecutionEnv,
+        activates_goal: bool,
     ) -> Result<SpawnedChild, ExecutorError> {
         let command_parts = match session_id {
             Some(_) => self.build_command_builder()?.build_follow_up(&[])?,
@@ -609,8 +618,15 @@ impl Codex {
             prompt: combined_prompt,
             selected_skills,
         };
-        self.spawn_inner(current_dir, command_parts, action, session_id, env)
-            .await
+        self.spawn_inner(
+            current_dir,
+            command_parts,
+            action,
+            session_id,
+            env,
+            activates_goal,
+        )
+        .await
     }
 
     // Handle slash commands that require interaction with the app server
@@ -624,9 +640,9 @@ impl Codex {
         let command_parts = self.build_command_builder()?.build_initial()?;
         let session_id = session_id.map(|s| s.to_string());
         let (_, session_fast) = resolve_model(self.model.as_deref());
-        let mut thread_start_params =
-            self.build_thread_start_params_with_resources(current_dir, env);
-        let binding = super::LaunchMcp::new(env, self.execution_mode);
+        let (mut thread_start_params, client_mode) =
+            self.thread_launch(current_dir, env, command.activates_goal());
+        let binding = super::LaunchMcp::new(env, client_mode);
         let current_dir_path = current_dir.to_path_buf();
         let extra_roots =
             crate::repo_skills::codex_roots(&env.repository_roots(), env.ordinary_workspace());
@@ -635,6 +651,7 @@ impl Codex {
             current_dir,
             command_parts,
             env,
+            client_mode,
             move |client, exit_signal_tx| async move {
                 if matches!(
                     command,
@@ -1553,7 +1570,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn manual_goal_replacement_validates_before_contacting_the_provider() {
+    async fn goal_mode_commands_preserve_the_saved_goal_until_explicit_activation() {
         use std::time::Duration;
 
         use super::{Codex, ExecutionEnv, ExecutorExitResult, Path};
@@ -1581,10 +1598,21 @@ for line in sys.stdin:
     goal = json.loads(state.read_text())
     if method == 'initialize':
         result = {'userAgent':'codex/0.172.0','codexHome':'/tmp','platformFamily':'unix','platformOs':'linux'}
+    elif method == 'config/read':
+        result = {'config':{},'origins':{},'layers':[]}
+    elif method == 'model/list':
+        result = {'data':[],'nextCursor':None}
+    elif method == 'account/read':
+        result = {'account':None,'requiresOpenaiAuth':False}
+    elif method in ('config/batchWrite', 'thread/compact/start'):
+        result = {}
+    elif method in ('review/start', 'turn/start'):
+        result = {'turn':{'id':'t','items':[],'status':'inProgress','error':None},'reviewThreadId':'thread-1'}
     elif method == 'thread/goal/get':
         result = {'goal':goal}
     elif method == 'thread/resume':
-        assert goal['status'] == 'paused'
+        if params['config'].get('features.goals') is not False:
+            assert goal['status'] == 'paused'
         result = {'thread':{'id':'thread-1'},'model':'gpt-test','collaborationMode':{'mode':'default'}}
     elif method == 'thread/inject_items':
         result = {}
@@ -1597,6 +1625,10 @@ for line in sys.stdin:
     else:
         raise AssertionError(method)
     print(json.dumps({'id':request['id'],'result':result}), flush=True)
+    if method in ('thread/compact/start', 'review/start', 'turn/start'):
+        for phase, status in [('started','inProgress'), ('completed','completed')]:
+            turn = {'id':'t','items':[],'status':status,'error':None}
+            print(json.dumps({'method':'turn/'+phase,'params':{'threadId':'thread-1','turn':turn}}), flush=True)
     if method == 'thread/goal/set' and goal['status'] == 'active':
         goal['status'] = 'complete'
         print(json.dumps({'method':'thread/goal/updated','params':{'threadId':'thread-1','goal':goal}}), flush=True)
@@ -1638,32 +1670,93 @@ for line in sys.stdin:
             previous
         );
 
+        let run = async |input: &str| {
+            std::fs::write(&calls, "").unwrap();
+            let mut launched = executor
+                .spawn_slash_command(cwd, input, Some("thread-1"), vec![], &env)
+                .await
+                .unwrap();
+            let mut stdout = launched.child.inner().stdout.take().unwrap();
+            let drain =
+                tokio::spawn(
+                    async move { tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await },
+                );
+            let exit =
+                tokio::time::timeout(Duration::from_secs(5), launched.exit_signal.take().unwrap())
+                    .await;
+            launched.cancel.take().unwrap().cancel();
+            let _ = launched.child.kill().await;
+            let _ = launched.child.wait().await;
+            drain.abort();
+            let _ = drain.await;
+            assert!(matches!(
+                exit.unwrap().unwrap(),
+                ExecutorExitResult::Success
+            ));
+            std::fs::read_to_string(&calls)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect::<Vec<serde_json::Value>>()
+        };
+
+        // These commands may load the same active thread but must neither
+        // activate its Goal nor wait for it when their own turn completes.
+        for (input, operation) in [
+            ("/compact", "thread/compact/start"),
+            ("/fast on", "config/batchWrite"),
+            ("/review", "review/start"),
+            ("/init", "turn/start"),
+        ] {
+            let requests = run(input).await;
+            assert!(requests.iter().any(|r| r["method"] == operation), "{input}");
+            assert!(
+                !requests.iter().any(|r| r["method"] == "thread/goal/set"),
+                "{input}"
+            );
+            let resume = requests
+                .iter()
+                .find(|r| r["method"] == "thread/resume")
+                .unwrap();
+            assert_eq!(
+                resume["params"]["config"]["features.goals"], false,
+                "{input}"
+            );
+            assert!(
+                resume["params"]["developerInstructions"]
+                    .as_str()
+                    .unwrap()
+                    .contains("The current LVK execution mode is GOAL.")
+            );
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&std::fs::read(&state).unwrap())
+                    .unwrap(),
+                previous
+            );
+        }
+
+        let resumed = run("/goal resume").await;
+        let changes: Vec<_> = resumed
+            .iter()
+            .filter(|r| r["method"] == "thread/goal/set")
+            .map(|r| &r["params"])
+            .collect();
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[0]["status"], "paused");
+        assert_eq!(changes[1]["status"], "active");
+        assert!(
+            changes
+                .iter()
+                .all(|p| p["objective"].is_null() && p["tokenBudget"].is_null())
+        );
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(&state).unwrap()).unwrap(),
+            previous
+        );
+
         let valid = format!("/goal   {objective}  ");
         validate_goal_prompt(&config, &valid, None).unwrap();
-        let mut launched = executor
-            .spawn_slash_command(cwd, &valid, Some("thread-1"), vec![], &env)
-            .await
-            .unwrap();
-        let mut stdout = launched.child.inner().stdout.take().unwrap();
-        let drain =
-            tokio::spawn(async move { tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await });
-        let exit =
-            tokio::time::timeout(Duration::from_secs(5), launched.exit_signal.take().unwrap())
-                .await;
-        launched.cancel.take().unwrap().cancel();
-        let _ = launched.child.kill().await;
-        let _ = launched.child.wait().await;
-        drain.abort();
-        let _ = drain.await;
-        assert!(matches!(
-            exit.unwrap().unwrap(),
-            ExecutorExitResult::Success
-        ));
-        let requests: Vec<serde_json::Value> = std::fs::read_to_string(calls)
-            .unwrap()
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
+        let requests = run(&valid).await;
         let methods: Vec<_> = requests
             .iter()
             .map(|request| request["method"].as_str().unwrap())
@@ -1689,6 +1782,7 @@ for line in sys.stdin:
                 .contains(&policy)
         );
         assert_eq!(resume_params["config"]["agents.enabled"], false);
+        assert!(resume_params["config"]["features.goals"].is_null());
         let injection = &requests[4]["params"]["items"][0];
         assert_eq!(injection["role"], "developer");
         assert!(

@@ -728,22 +728,27 @@ while True:
         let mut agent: super::super::ClaudeCode = serde_json::from_value(
             serde_json::json!({"approvals":false,"model":"test","effort":"high","base_command_override":"python3","append_prompt":" custom"}),
         ).unwrap();
-        for (index, prompt) in ["/fast とは何ですか？", "continue", "/compact"]
-            .into_iter()
-            .enumerate()
+        for (index, (prompt, expected)) in [
+            ("/fast とは何ですか？", "「/fast とは何ですか？」"),
+            ("  /goal とは？", "「  /goal とは？」"),
+            ("通常の質問", "通常の質問"),
+            ("/compact", "/compact"),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let mut env = env.clone();
-            if index == 0 {
+            agent.review_mode = index < 3;
+            if agent.review_mode {
                 env.insert("LVK_HELP", "1");
             }
-            agent.review_mode = index == 0;
             let current = format!("CURRENT run {index}");
             env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", current.clone());
             if index > 0 {
                 env.insert("LVK_PARENT_AGENTS", "1");
                 std::fs::write(dir.path().join("AGENTS.md"), "managed root").unwrap();
             }
-            if index == 2 {
+            if index >= 2 {
                 std::fs::write(dir.path().join("CLAUDE.md"), "user guidance").unwrap();
             }
             let mut args = vec!["-u".into(), "-c".into(), MOCK.into(), "compact".into()];
@@ -779,7 +784,7 @@ while True:
             let event = |kind: &str| events.iter().find(|e| e["type"] == kind).unwrap().clone();
             assert_eq!(
                 event("user")["message"]["content"],
-                format!("{prompt} custom")
+                format!("{expected} custom")
             );
             assert_eq!(event("system")["subtype"], "compact_boundary");
             assert_eq!(event("result")["subtype"], "success");
@@ -796,7 +801,7 @@ while True:
                 "{}\n\n{current}",
                 crate::instruction_delivery::mode_instructions(agent.run_mode())
             );
-            if index == 2 {
+            if index >= 2 {
                 expected.push_str(
                     "\n\nRead the common-root AGENTS.md before working in this Workspace.",
                 );
@@ -809,10 +814,6 @@ while True:
                 format!("{}{body}", if index == 0 { "" } else { "profile\n\n" })
             );
             assert_eq!(arg("--system-prompt-snapshot"), "off");
-            assert_eq!(
-                args.iter().any(|arg| arg == "--disable-slash-commands"),
-                index == 0
-            );
             assert_eq!(
                 arg("--plugin-dir"),
                 crate::repo_skills::claude_plugin_root()

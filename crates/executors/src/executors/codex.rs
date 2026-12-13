@@ -713,7 +713,7 @@ impl Codex {
         let action = CodexSessionAction::Review {
             target: review_target,
         };
-        self.spawn_inner(current_dir, command_parts, action, session_id, env)
+        self.spawn_inner(current_dir, command_parts, action, session_id, env, false)
             .await
     }
 }
@@ -1040,20 +1040,34 @@ impl Codex {
         }).await.map_err(|error| ExecutorError::Io(std::io::Error::other(error)))?
     }
 
+    fn thread_launch(
+        &self,
+        cwd: &Path,
+        env: &ExecutionEnv,
+        activates_goal: bool,
+    ) -> (ThreadStartParams, ExecutionMode) {
+        // Keep the selected LVK mode in developer instructions. Only an actual
+        // Goal launch may run the native Goal loop or wait for its completion.
+        let mut params = self.build_thread_start_params_with_resources(cwd, env);
+        let client_mode = match self.execution_mode {
+            ExecutionMode::Goal if !activates_goal => ExecutionMode::Code,
+            mode => mode,
+        };
+        if client_mode != ExecutionMode::Goal {
+            params
+                .config
+                .get_or_insert_with(HashMap::new)
+                .insert("features.goals".into(), Value::Bool(false));
+        }
+        (params, client_mode)
+    }
+
     fn build_thread_start_params_with_resources(
         &self,
         cwd: &Path,
         env: &ExecutionEnv,
     ) -> ThreadStartParams {
         let mut params = self.build_thread_start_params(cwd);
-        // A loaded thread may already own an active Goal. Keep it saved, but
-        // prevent its native runtime from creating turns during other modes.
-        if self.execution_mode != ExecutionMode::Goal {
-            params
-                .config
-                .get_or_insert_with(HashMap::new)
-                .insert("features.goals".into(), Value::Bool(false));
-        }
         if env
             .get("LVK_OPENWIKI_MAINTENANCE")
             .is_some_and(|value| value == "1")
@@ -1277,16 +1291,18 @@ impl Codex {
         action: CodexSessionAction,
         resume_session: Option<&str>,
         env: &ExecutionEnv,
+        activates_goal: bool,
     ) -> Result<SpawnedChild, ExecutorError> {
         let extra_roots =
             crate::repo_skills::codex_roots(&env.repository_roots(), env.ordinary_workspace());
-        let mut params = self.build_thread_start_params_with_resources(current_dir, env);
+        let (mut params, client_mode) = self.thread_launch(current_dir, env, activates_goal);
         let resume_session = resume_session.map(|s| s.to_string());
-        let binding = LaunchMcp::new(env, self.execution_mode);
+        let binding = LaunchMcp::new(env, client_mode);
         self.spawn_app_server(
             current_dir,
             command_parts,
             env,
+            client_mode,
             move |client, _| async move {
                 client.set_skill_extra_roots(extra_roots).await?;
                 let launch_config = binding.apply(&client, &mut params).await?;
@@ -1384,6 +1400,7 @@ impl Codex {
         current_dir: &Path,
         command_parts: CommandParts,
         env: &ExecutionEnv,
+        execution_mode: ExecutionMode,
         task: F,
     ) -> Result<SpawnedChild, ExecutorError>
     where
@@ -1431,7 +1448,6 @@ impl Codex {
         let cancel = tokio_util::sync::CancellationToken::new();
 
         let auto_approve = self.auto_approve_tool_requests();
-        let execution_mode = self.execution_mode;
         let profile_instructions = self.developer_instructions.clone();
         let goal_token_budget = self.goal_token_budget.map(i64::from);
         let reasoning_effort = self
