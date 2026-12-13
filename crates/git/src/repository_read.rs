@@ -167,8 +167,40 @@ pub enum Operation {
         #[serde(default)]
         filter: Filter,
     },
-    /// Topological/time order, fixed head; base hides its reachable history.
-    Log { base: Option<String> },
+    /// Fixed HEAD in topological/time order. All filters must match. Time is committer
+    /// time, not publication time (use Auto-merge history for official publication).
+    /// Author, committer and message use case-sensitive literal substrings of 1–1024
+    /// UTF-8 bytes without NUL, CR or LF. Non-UTF-8 fields never match.
+    /// Signatures return name/email (up to 256 characters each, null for invalid UTF-8)
+    /// and truncated. Commit metadata may mention private paths. Check next_cursor
+    /// until complete, including a possible empty final page.
+    Log {
+        /// Exclude the base and all its ancestors, including through merge parents.
+        base: Option<String>,
+        /// Follow only the first parent of each commit (default false).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        first_parent: bool,
+        /// Inclusive committer time, RFC 3339 with explicit time zone.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        since: Option<String>,
+        /// Exclusive committer time, RFC 3339 with explicit time zone.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        until: Option<String>,
+        /// Match the original author name or email.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        author: Option<String>,
+        /// Match the original committer name or email.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        committer: Option<String>,
+        /// Match the full subject and body. Only the summary (up to 2000 characters) is returned.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+        /// Exact eligible repository-relative regular file. Compare content and mode with
+        /// the first parent even for merges (empty tree for roots). Renames count as
+        /// deletion and addition, with no tracking across names.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
     /// Commit diff uses direct or merge_base. With no base, use the selected end's parent (root: empty tree).
     /// Supply parent when the selected end is a merge and base is omitted. Workspace diff uses worktree or
     /// workspace_target with end and parent omitted. workspace_target uses the recorded target's merge base.
@@ -429,6 +461,54 @@ fn tree_entry(tree: Option<&Tree<'_>>, path: &str) -> Result<Option<git2::TreeEn
         Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
+}
+
+fn log_bound(value: Option<&str>) -> Result<Option<(i64, u32, &str)>, Diagnostic> {
+    value
+        .map(|raw| {
+            let time = chrono::DateTime::parse_from_rfc3339(raw)
+                .map_err(|_| validation("since and until require RFC 3339 with a time zone"))?;
+            // Chrono validates the whole timestamp but skips digits past nanoseconds.
+            // Keep leading zeros for lexical comparison and drop insignificant trailing zeros.
+            let remainder = raw
+                .split_once('.')
+                .and_then(|(_, fraction)| fraction.split_once(|c: char| !c.is_ascii_digit()))
+                .and_then(|(digits, _)| digits.get(9..))
+                .unwrap_or_default()
+                .trim_end_matches('0');
+            Ok((time.timestamp(), time.timestamp_subsec_nanos(), remainder))
+        })
+        .transpose()
+}
+
+fn signature_matches(signature: &git2::Signature<'_>, query: &str) -> bool {
+    signature.name().is_some_and(|name| name.contains(query))
+        || signature.email().is_some_and(|email| email.contains(query))
+}
+
+fn log_signature(signature: &git2::Signature<'_>) -> Value {
+    let name = signature.name().map(|s| grep_excerpt(s, 256));
+    let email = signature.email().map(|s| grep_excerpt(s, 256));
+    json!({
+        "name": name.map(|(s, _)| s),
+        "email": email.map(|(s, _)| s),
+        "truncated": name.is_some_and(|(_, cut)| cut) || email.is_some_and(|(_, cut)| cut),
+    })
+}
+
+fn log_path_matches(commit: &git2::Commit<'_>, path: Option<&str>) -> Result<bool> {
+    let Some(path) = path else { return Ok(true) };
+    let regular_file = |tree: &Tree<'_>| -> Result<_> {
+        Ok(tree_entry(Some(tree), path)?
+            .filter(|entry| matches!(entry.filemode(), 0o100644 | 0o100755))
+            .map(|entry| (entry.id(), entry.filemode())))
+    };
+    let parent = if commit.parent_count() == 0 {
+        None
+    } else {
+        regular_file(&commit.parent(0)?.tree()?)?
+    };
+    Ok(regular_file(&commit.tree()?)? != parent)
 }
 
 fn text_content(bytes: Vec<u8>) -> Content {
@@ -1090,7 +1170,7 @@ fn read_scoped(
     let mut end = head;
     let mut selected_base = None;
     match &request.operation {
-        Operation::Log { base } => {
+        Operation::Log { base, .. } => {
             selected_base = base
                 .as_ref()
                 .map(|base| resolve_pinned(repo, base, pinned_base))
@@ -1286,7 +1366,6 @@ fn read_scoped(
             && prior.as_ref().is_none_or(|c| c.revision == page_revision),
         "Revision mismatch; restart from first page"
     );
-    let read_mode = read_ranges.is_some();
     let mut cursor = prior.unwrap_or(Cursor {
         exclusions: 0,
         version: CURSOR_VERSION,
@@ -1509,9 +1588,36 @@ fn read_scoped(
                 cursor.content_revision = None;
             }
         }
-        Operation::Log { .. } => {
+        Operation::Log {
+            first_parent,
+            since,
+            until,
+            author,
+            committer,
+            message,
+            path,
+            ..
+        } => {
+            let since = log_bound(since.as_deref())?;
+            let until = log_bound(until.as_deref())?;
+            if let (Some(start), Some(end)) = (since, until) {
+                ensure!(start <= end, validation("since must not be after until"));
+            }
+            for query in [author, committer, message].into_iter().flatten() {
+                ensure!(
+                    (1..=1024).contains(&query.len()) && !query.contains(['\0', '\r', '\n']),
+                    validation("Log search terms require 1–1024 UTF-8 bytes without NUL, CR or LF")
+                );
+            }
+            ensure!(
+                path.as_deref().is_none_or(allowed_path),
+                validation("Private or invalid path")
+            );
             let mut walk = repo.revwalk()?;
             walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::TIME)?;
+            if *first_parent {
+                walk.simplify_first_parent()?;
+            }
             walk.push(head)?;
             if let Some(base) = base {
                 walk.hide(base)?;
@@ -1527,7 +1633,46 @@ fn read_scoped(
                 }
                 let oid = oid?;
                 let c = repo.find_commit(oid)?;
-                let item = json!({"sha":oid.to_string(),"parents":c.parent_ids().take(64).map(|p|p.to_string()).collect::<Vec<_>>(),"parent_count":c.parent_count(),"parents_truncated":c.parent_count()>64,"time":c.time().seconds(),"summary":c.summary().map(|s|s.chars().take(2000).collect::<String>()),"summary_truncated":c.summary().is_some_and(|s|s.chars().count()>2000)});
+                // Commit times can go backwards or forwards along the same parent chain.
+                let time = (c.time().seconds(), 0, "");
+                if since.is_some_and(|start| time < start)
+                    || until.is_some_and(|end| time >= end)
+                    || author
+                        .as_deref()
+                        .is_some_and(|q| !signature_matches(&c.author(), q))
+                    || committer
+                        .as_deref()
+                        .is_some_and(|q| !signature_matches(&c.committer(), q))
+                    || message
+                        .as_deref()
+                        .is_some_and(|q| !c.message().is_some_and(|s| s.contains(q)))
+                    || !log_path_matches(&c, path.as_deref())?
+                {
+                    // The cursor counts consumed revwalk entries, including non-matches.
+                    cursor.file += 1;
+                    continue;
+                }
+                // With skewed commit times libgit2's hide walk can miss a distant
+                // ancestor. Once the first-parent chain intersects base's history,
+                // every remaining commit is also excluded.
+                if *first_parent
+                    && let Some(base) = base
+                    && (oid == base || repo.graph_descendant_of(base, oid)?)
+                {
+                    break;
+                }
+                let summary = c.summary().map(|s| grep_excerpt(s, 2000));
+                let item = json!({
+                    "sha": oid.to_string(),
+                    "parents": c.parent_ids().take(64).map(|p| p.to_string()).collect::<Vec<_>>(),
+                    "parent_count": c.parent_count(),
+                    "parents_truncated": c.parent_count() > 64,
+                    "time": time.0,
+                    "author": log_signature(&c.author()),
+                    "committer": log_signature(&c.committer()),
+                    "summary": summary.map(|(s, _)| s),
+                    "summary_truncated": summary.is_some_and(|(_, cut)| cut),
+                });
                 if !page.push(item, &mut items) {
                     stop = Some("output_byte_limit");
                     break;
@@ -1702,10 +1847,10 @@ fn read_scoped(
         Operation::Diff { .. } => Some(DIFF_BUFFER),
         _ => None,
     };
-    let operation = if read_mode {
-        json!({"kind":"read"})
-    } else {
-        json!(request.operation)
+    let operation = match &request.operation {
+        Operation::Read { .. } => json!({"kind":"read"}),
+        Operation::Log { base, .. } => json!({"kind":"log","base":base}),
+        operation => json!(operation),
     };
     let live_end = workspace && !matches!(request.operation, Operation::Log { .. });
     let mut result = json!({
@@ -2865,7 +3010,7 @@ mod tests {
             "main..main",
             "https://example.invalid/repo",
         ] {
-            let mut r = f.request(Operation::Log { base: None });
+            let mut r = f.request(log(json!({})));
             r.target = Target::Commit {
                 r#ref: invalid.into(),
             };
@@ -2877,12 +3022,536 @@ mod tests {
         assert_eq!(resolve(&f.repo, "v1").unwrap(), f.root);
         assert_eq!(resolve(&f.repo, "refs/heads/main").unwrap(), f.root);
     }
+    fn log(mut fields: Value) -> Operation {
+        fields["kind"] = json!("log");
+        serde_json::from_value(fields).unwrap()
+    }
+
+    fn history(f: &Fixture, fields: Value) -> Vec<String> {
+        pages(f, &mut f.request(log(fields)))
+            .into_iter()
+            .map(|item| item["sha"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    fn timed_commit(f: &Fixture, parents: &[Oid], seconds: i64) -> Oid {
+        // libgit2 1.9.2 writes signature times as unsigned, so encode pre-epoch dates directly.
+        let tree = f.repo.find_commit(f.root).unwrap().tree_id();
+        let mut raw = format!("tree {tree}\n");
+        for parent in parents {
+            raw.push_str(&format!("parent {parent}\n"));
+        }
+        let signature = format!("Fixture <f@example.org> {seconds} +0000");
+        raw.push_str(&format!(
+            "author {signature}\ncommitter {signature}\n\nfixture"
+        ));
+        f.repo
+            .odb()
+            .unwrap()
+            .write(git2::ObjectType::Commit, raw.as_bytes())
+            .unwrap()
+    }
+
+    #[test]
+    fn log_first_parent_excludes_distant_base_ancestors_despite_clock_skew() {
+        let f = Fixture::new();
+        let common = timed_commit(&f, &[], 1000);
+        let side = timed_commit(&f, &[common], 900);
+        let mut branch = common;
+        for i in 1..=8 {
+            branch = timed_commit(&f, &[branch], 940 + i);
+        }
+        let head = timed_commit(&f, &[common, side], 1100);
+        f.repo
+            .reference("refs/heads/main", head, true, "head")
+            .unwrap();
+        assert_eq!(
+            history(&f, json!({"first_parent":true,"base":branch.to_string()})),
+            [head.to_string()]
+        );
+
+        let middle = timed_commit(&f, &[common], 1050);
+        let head = timed_commit(&f, &[middle, side], 1100);
+        f.repo
+            .reference("refs/heads/main", head, true, "head")
+            .unwrap();
+        for i in 9..=10 {
+            branch = timed_commit(&f, &[branch], 940 + i);
+        }
+        let other = timed_commit(&f, &[], 920);
+        let base = timed_commit(&f, &[other, branch], 1120);
+        assert!(f.repo.graph_descendant_of(base, common).unwrap());
+        assert!(history(&f, json!({"first_parent":true,"base":"main"})).is_empty());
+        for tip in [base, branch] {
+            let fields = json!({"first_parent":true,"base":tip.to_string()});
+            assert_eq!(
+                history(&f, fields.clone()),
+                [head.to_string(), middle.to_string()]
+            );
+            let mut bounded = fields;
+            bounded["until"] = json!("1970-01-01T00:17:00Z");
+            let result = f.read(&f.request(log(bounded)));
+            assert_eq!(result["items"], json!([]));
+            assert_eq!(result["complete"], true);
+            assert!(result["next_cursor"].is_null());
+        }
+
+        f.repo
+            .reference("refs/heads/base", base, false, "base")
+            .unwrap();
+        let mut request = f.request(log(json!({"first_parent":true,"base":"base"})));
+        let first = f.read(&request);
+        assert_eq!(first["items"][0]["sha"], head.to_string());
+        request.cursor = Some(first["next_cursor"].as_str().unwrap().to_owned());
+        f.repo
+            .reference("refs/heads/main", other, true, "move")
+            .unwrap();
+        f.repo
+            .reference("refs/heads/base", head, true, "move")
+            .unwrap();
+        let rest = pages(&f, &mut request);
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0]["sha"], middle.to_string());
+    }
+
+    #[test]
+    fn log_preserves_fractional_digits_beyond_nanoseconds() {
+        let f = Fixture::new();
+        for (seconds, exact, later) in [
+            (
+                100,
+                "1970-01-01T00:01:40Z",
+                "1970-01-01T00:01:40.0000000001Z",
+            ),
+            (
+                -1,
+                "1969-12-31T23:59:59Z",
+                "1970-01-01T08:59:59.00000000001+09:00",
+            ),
+        ] {
+            let head = timed_commit(&f, &[], seconds);
+            assert_eq!(f.repo.find_commit(head).unwrap().time().seconds(), seconds);
+            f.repo
+                .reference("refs/heads/main", head, true, "head")
+                .unwrap();
+            assert!(history(&f, json!({"since":later})).is_empty());
+            assert_eq!(history(&f, json!({"until":later})), [head.to_string()]);
+            assert_eq!(
+                history(&f, json!({"since":exact,"until":later})),
+                [head.to_string()]
+            );
+            let reversed = f.request(log(json!({"since":later,"until":exact})));
+            let error = read(f.temp.path(), &reversed).unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<Diagnostic>().unwrap().category,
+                Category::Validation
+            );
+        }
+        let a = "1970-01-01T00:01:40.123456789012Z";
+        let same = "1970-01-01T09:01:40.123456789012000+09:00";
+        let b = "1969-12-31T19:01:40.12345678902-05:00";
+        assert_eq!(log_bound(Some(a)).unwrap(), log_bound(Some(same)).unwrap());
+        assert!(history(&f, json!({"since":same,"until":a})).is_empty());
+        assert!(history(&f, json!({"since":a,"until":b})).is_empty());
+        let reversed = f.request(log(json!({"since":b,"until":a})));
+        assert!(read(f.temp.path(), &reversed).is_err());
+    }
+
+    #[test]
+    fn log_daily_boundaries_follow_first_parents_despite_clock_skew() {
+        let f = Fixture::new();
+        let make = |branch: &str, parents: &[Oid], seconds, content: &str| {
+            let mut tree = f.repo.treebuilder(None).unwrap();
+            tree.insert("daily", f.repo.blob(content.as_bytes()).unwrap(), 0o100644)
+                .unwrap();
+            tree.insert(".env", f.repo.blob(content.as_bytes()).unwrap(), 0o100644)
+                .unwrap();
+            let tree = f.repo.find_tree(tree.write().unwrap()).unwrap();
+            let parents: Vec<_> = parents
+                .iter()
+                .map(|id| f.repo.find_commit(*id).unwrap())
+                .collect();
+            let author =
+                git2::Signature::new("Writer", "writer@example.org", &git2::Time::new(1, 0))
+                    .unwrap();
+            let committer = git2::Signature::new(
+                "Integrator",
+                "merge@example.org",
+                &git2::Time::new(seconds, 0),
+            )
+            .unwrap();
+            f.repo
+                .commit(
+                    Some(branch),
+                    &author,
+                    &committer,
+                    "daily\n\nbody only",
+                    &tree,
+                    &parents.iter().collect::<Vec<_>>(),
+                )
+                .unwrap()
+        };
+        let main = "refs/heads/main";
+        let before = make(main, &[f.root], 86_399, "before\n");
+        let start = make(main, &[before], 86_400, "start\n");
+        let skew = make(main, &[start], 80_000, "skew\n");
+        let side = make("refs/heads/side", &[before], 90_000, "side\n");
+        let merge = make(main, &[skew, side], 100_000, "side\n");
+        let end = make(main, &[merge], 172_800, "end\n");
+        let since = "1970-01-02T00:00:00Z";
+        let until = "1970-01-03T00:00:00Z";
+        let filters = json!({"first_parent":true,"since":since,"until":until,
+            "author":"Wri","committer":"merge@","message":"body only","path":"daily"});
+        assert_eq!(
+            history(&f, filters.clone()),
+            [merge.to_string(), start.to_string()]
+        );
+        let mut other = filters.clone();
+        other["since"] = json!("1970-01-02T09:00:00+09:00");
+        assert_eq!(history(&f, other.clone()), history(&f, filters.clone()));
+        other["first_parent"] = json!(false);
+        let full = history(&f, other.clone());
+        assert!(full.contains(&side.to_string()));
+        other.as_object_mut().unwrap().remove("first_parent");
+        assert_eq!(history(&f, other), full);
+        assert_eq!(
+            history(&f, json!({"first_parent":true,"since":until})),
+            [end.to_string()]
+        );
+        assert!(history(&f, json!({"since":since,"until":since})).is_empty());
+        assert!(history(&f, json!({"until":"1970-01-01T00:00:00Z"})).is_empty());
+        assert_eq!(
+            history(
+                &f,
+                json!({"since":"1970-01-02T00:00:00.001Z","until":until,"first_parent":true})
+            ),
+            [merge.to_string()]
+        );
+        assert_eq!(
+            history(
+                &f,
+                json!({"since":since,"until":"1970-01-02T00:00:00.001Z"})
+            ),
+            [start.to_string()]
+        );
+        for (field, value) in [
+            ("author", "writerX"),
+            ("committer", "Writer"),
+            ("message", "Body"),
+            ("path", "dail"),
+        ] {
+            let mut changed = filters.clone();
+            changed[field] = json!(value);
+            assert!(history(&f, changed).is_empty());
+        }
+        // The skewed commit is the first match in parent order for the lower boundary.
+        let boundary = |until| {
+            let mut r = f.request(log(json!({"first_parent":true,"until":until})));
+            r.target = Target::Commit {
+                r#ref: end.to_string(),
+            };
+            f.read(&r)["items"][0]["sha"].as_str().unwrap().to_owned()
+        };
+        let a = boundary(since);
+        let b = boundary(until);
+        assert_eq!(a, skew.to_string());
+        assert_eq!(b, merge.to_string());
+        let mut stats = f.request(diff_stats(
+            Comparison::Direct,
+            Some(a),
+            DiffStatsMode::Summary,
+        ));
+        stats.target = Target::Commit { r#ref: b };
+        let result = f.read(&stats);
+        assert_eq!(result["stats"]["scope"], "allowed_paths");
+        assert_eq!(result["stats"]["files_changed"], 1);
+        assert_eq!(result["stats"]["known_text_additions"], 1);
+        assert_eq!(result["stats"]["known_text_deletions"], 1);
+        let hidden = make("refs/heads/hidden", &[side, start], 110_000, "hidden");
+        assert_eq!(
+            history(&f, json!({"first_parent":true,"base":hidden.to_string()})),
+            [end.to_string(), merge.to_string(), skew.to_string()]
+        );
+        let unchanged = make(main, &[end, hidden], 180_000, "end\n");
+        assert!(!history(&f, json!({"path":"daily"})).contains(&unchanged.to_string()));
+    }
+
+    #[test]
+    fn log_validates_bounds_literal_terms_and_private_paths() {
+        let f = Fixture::new();
+        let invalid = |fields| {
+            let error = read(f.temp.path(), &f.request(log(fields))).unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<Diagnostic>().unwrap().category,
+                Category::Validation
+            );
+        };
+        for fields in [
+            json!({"since":"1970-01-02T00:00:00"}),
+            json!({"until":"not a date"}),
+            json!({"since":"1970-01-02T00:00:00.1Z","until":"1970-01-02T00:00:00Z"}),
+            json!({"path":".env"}),
+            json!({"path":"secrets/key"}),
+            json!({"path":"../outside"}),
+        ] {
+            invalid(fields);
+        }
+        for key in ["author", "committer", "message"] {
+            for bad in ["", "a\n", "a\r", "a\0", &"é".repeat(513)] {
+                invalid(json!({(key):bad}));
+            }
+            assert!(history(&f, json!({(key):"é".repeat(512)})).is_empty());
+        }
+    }
+
+    #[test]
+    fn log_matches_original_signatures_and_full_utf8_message_only() {
+        let f = Fixture::new();
+        let tree = f.repo.find_commit(f.root).unwrap().tree_id();
+        let name = "名".repeat(256);
+        let subject = "X".repeat(2000);
+        let raw = format!(
+            "tree {tree}\nauthor {name}Suffix <a@example.org> 100 +0000\ncommitter Other <c@example.org> 200 +0000\n\n{subject}Beyond\n\nBody [literal]"
+        );
+        let check = |bytes: &[u8], fields| {
+            let id = f
+                .repo
+                .odb()
+                .unwrap()
+                .write(git2::ObjectType::Commit, bytes)
+                .unwrap();
+            let mut r = f.request(log(fields));
+            r.target = Target::Commit {
+                r#ref: id.to_string(),
+            };
+            f.read(&r)
+        };
+        let result = check(
+            raw.as_bytes(),
+            json!({"author":"Suffix","committer":"Other","message":"[literal]"}),
+        );
+        let item = &result["items"][0];
+        assert_eq!(result["operation"], json!({"kind":"log","base":null}));
+        assert_eq!(
+            item["author"],
+            json!({"name":name,"email":"a@example.org","truncated":true})
+        );
+        assert_eq!(
+            item["committer"],
+            json!({"name":"Other","email":"c@example.org","truncated":false})
+        );
+        assert_eq!(item["summary"], subject);
+        assert_eq!(item["summary_truncated"], true);
+        assert!(!result.to_string().contains("Body"));
+        assert_eq!(
+            check(
+                raw.as_bytes(),
+                json!({"message":"Beyond","author":"a@","committer":"c@"})
+            )["items"][0],
+            *item
+        );
+        for fields in [
+            json!({"author":"suffix"}),
+            json!({"committer":"other"}),
+            json!({"message":"body"}),
+            json!({"message":".*"}),
+        ] {
+            assert_eq!(check(raw.as_bytes(), fields)["items"], json!([]));
+        }
+        let mut bad = raw.into_bytes();
+        for token in ["Suffix", "c@example", "Body"] {
+            let i = bad
+                .windows(token.len())
+                .position(|s| s == token.as_bytes())
+                .unwrap();
+            bad[i] = 0xff;
+        }
+        let invalid = check(&bad, json!({}));
+        assert!(invalid["items"][0]["author"]["name"].is_null());
+        assert!(invalid["items"][0]["committer"]["email"].is_null());
+        for fields in [
+            json!({"author":"名"}),
+            json!({"committer":"@example"}),
+            json!({"message":"Beyond"}),
+        ] {
+            assert_eq!(check(&bad, fields)["items"], json!([]));
+        }
+    }
+
+    #[test]
+    fn log_path_compares_regular_files_only_and_never_follows_renames() {
+        let f = Fixture::new();
+        let main = "refs/heads/main";
+        let private = commit(&f.repo, main, &[f.root], &[(".env", "a")]);
+        let add = commit(&f.repo, main, &[private], &[("old", "a")]);
+        let rename = commit(&f.repo, main, &[add], &[("new", "a")]);
+        let edit = commit(&f.repo, main, &[rename], &[("new", "b")]);
+        let sig = git2::Signature::now("Fixture", "f@example.org").unwrap();
+        let change_mode = |parent, mode| {
+            let mut tree = f.repo.treebuilder(None).unwrap();
+            tree.insert("new", f.repo.blob(b"b").unwrap(), mode)
+                .unwrap();
+            tree.insert("module", f.root, 0o160000).unwrap();
+            f.repo
+                .commit(
+                    Some(main),
+                    &sig,
+                    &sig,
+                    "mode",
+                    &f.repo.find_tree(tree.write().unwrap()).unwrap(),
+                    &[&f.repo.find_commit(parent).unwrap()],
+                )
+                .unwrap()
+        };
+        let executable = change_mode(edit, 0o100755);
+        let link = change_mode(executable, 0o120000);
+        commit(&f.repo, main, &[link], &[]);
+        assert_eq!(
+            history(&f, json!({"path":"old"})),
+            [rename.to_string(), add.to_string()]
+        );
+        assert_eq!(
+            history(&f, json!({"path":"new"})),
+            [
+                link.to_string(),
+                executable.to_string(),
+                edit.to_string(),
+                rename.to_string()
+            ]
+        );
+        assert_eq!(
+            history(&f, json!({"path":"src/入口.tsx"})),
+            [private.to_string(), f.root.to_string()]
+        );
+        for path in ["module", "src", "n*", "absent"] {
+            assert!(history(&f, json!({"path":path})).is_empty());
+        }
+        let mut r = f.request(log(json!({"path":"old"})));
+        r.limit = 50;
+        let result = f.read(&r).to_string();
+        assert!(!result.contains(".env"));
+        assert!(!result.contains("\"new\""));
+        assert!(!result.contains("\"old\""));
+    }
+
+    #[test]
+    fn log_filtered_pages_pin_refs_and_distinguish_empty_tail_from_partial_results() {
+        let f = Fixture::new();
+        let main = "refs/heads/main";
+        let mut tip = f.root;
+        let mut expected = Vec::new();
+        let tree = f.repo.find_commit(f.root).unwrap().tree().unwrap();
+        let large = "文".repeat(2000);
+        for i in 0..27 {
+            let matches = i % 2 == 1;
+            let time = git2::Time::new(if matches { 100 } else { 1 }, 0);
+            let sig = git2::Signature::new("author", "a@example.org", &time).unwrap();
+            tip = f
+                .repo
+                .commit(
+                    Some(main),
+                    &sig,
+                    &sig,
+                    &large,
+                    &tree,
+                    &[&f.repo.find_commit(tip).unwrap()],
+                )
+                .unwrap();
+            if matches {
+                expected.push(tip.to_string());
+            }
+        }
+        expected.reverse();
+        f.repo
+            .reference("refs/heads/base", f.root, false, "base")
+            .unwrap();
+        let fields = json!({"since":"1970-01-01T00:01:40Z","base":"base"});
+        let mut r = f.request(log(fields.clone()));
+        r.limit = 50;
+        let first = f.read(&r);
+        assert_eq!(first["stop_reason"], "output_byte_limit");
+        assert_eq!(first["complete"], false);
+        assert_eq!(first["search_complete"], false);
+        assert!(first["item_bytes"].as_u64().unwrap() <= PAGE_BYTES as u64);
+        let cursor = first["next_cursor"].as_str().unwrap();
+        let consumed: Cursor = serde_json::from_str(cursor).unwrap();
+        assert_eq!(
+            consumed.file,
+            first["items"].as_array().unwrap().len() * 2 + 1
+        );
+        r.cursor = Some(cursor.into());
+        r.expected_revision = Some(first["revision"].as_str().unwrap().into());
+        commit(&f.repo, main, &[tip], &[]);
+        f.repo
+            .reference("refs/heads/base", tip, true, "move")
+            .unwrap();
+        let mut all = first["items"].as_array().unwrap().clone();
+        all.extend(pages(&f, &mut r));
+        assert_eq!(
+            all.iter()
+                .map(|item| item["sha"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        for (key, value) in [
+            ("first_parent", json!(true)),
+            ("since", json!("1970-01-01T00:00:01Z")),
+            ("until", json!("2025-01-01T00:00:00Z")),
+            ("author", json!("a")),
+            ("committer", json!("a")),
+            ("message", json!("文")),
+            ("path", json!("file")),
+        ] {
+            let mut changed = fields.clone();
+            changed[key] = value;
+            r.operation = log(changed);
+            assert!(read(f.temp.path(), &r).is_err(), "{key}");
+        }
+        let mut r = f.request(log(json!({"message":"fixture","base":f.root.to_string()})));
+        let one = f.read(&r);
+        assert_eq!(one["stop_reason"], "item_limit");
+        r.cursor = Some(one["next_cursor"].as_str().unwrap().into());
+        let tail = f.read(&r);
+        assert_eq!(tail["items"], json!([]));
+        assert_eq!(tail["complete"], true);
+        assert_eq!(tail["search_complete"], true);
+        assert!(tail["next_cursor"].is_null());
+        assert!(tail["stop_reason"].is_null());
+    }
+
+    #[test]
+    fn log_workspace_uses_committed_paths_and_checks_live_revision() {
+        let f = Fixture::new();
+        let tip = commit(
+            &f.repo,
+            "refs/heads/main",
+            &[f.root],
+            &[("added", "content")],
+        );
+        let mut r = f.request(log(json!({"path":"added"})));
+        r.target = Target::Workspace {
+            workspace_id: Uuid::from_u128(3),
+        };
+        assert!(!f.temp.path().join("added").exists());
+        let first = f.read(&r);
+        assert_eq!(first["items"][0]["sha"], tip.to_string());
+        assert_eq!(first["end_commit"], tip.to_string());
+        r.cursor = Some(first["next_cursor"].as_str().unwrap().into());
+        fs::write(f.temp.path().join("added"), "uncommitted").unwrap();
+        assert!(
+            read(f.temp.path(), &r)
+                .unwrap_err()
+                .to_string()
+                .contains("Revision mismatch")
+        );
+    }
+
     #[test]
     fn log_fixed_head_and_base_with_equal_timestamps() {
         let f = Fixture::new();
         let a = commit(&f.repo, "refs/heads/main", &[f.root], &[("a", "a")]);
         let b = commit(&f.repo, "refs/heads/main", &[a], &[("b", "b")]);
-        let mut r = f.request(Operation::Log { base: None });
+        let mut r = f.request(log(json!({})));
         let first = f.read(&r);
         assert_eq!(first["items"][0]["sha"], b.to_string());
         r.cursor = Some(first["next_cursor"].as_str().unwrap().into());
@@ -2891,9 +3560,7 @@ mod tests {
         assert_eq!(rest.len(), 2);
         assert_eq!(rest[0]["sha"], a.to_string());
         assert_eq!(rest[1]["sha"], f.root.to_string());
-        let mut r = f.request(Operation::Log {
-            base: Some(a.to_string()),
-        });
+        let mut r = f.request(log(json!({"base":a.to_string()})));
         r.target = Target::Commit {
             r#ref: b.to_string(),
         };

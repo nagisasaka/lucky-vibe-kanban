@@ -9,7 +9,7 @@ use super::{
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![definition::<QueryRequest>(
         "query_repository",
-        "RepositoryまたはWorkspaceのソースコード、ファイル構成、変更履歴、差分を調査する。ファイル一覧、glob、grep、ファイル読み取り、Git log、diff、変更行数の集計に対応する。\n\nイメージに同梱された公開版LVKのソースコードを調査する場合は `source:\"lvk\"` を指定する。",
+        "RepositoryまたはWorkspaceのソースコード、ファイル構成、変更履歴、差分を調査する。ファイル一覧、glob、grep、ファイル読み取り、Git log、diff、変更行数の集計に対応する。\n\nlogは第一親のみの走査（first_parent）、コミッター日時の半開区間 [since, until)、author、committer、メッセージ全文、ファイルパスで絞り込める。日次の境界SHAは同じ固定headでfirst_parent=true、until、limit=1を使う。正式公開日時はAuto-merge履歴を参照。diffの集計はprivate pathを除く。\n\nイメージに同梱された公開版LVKのソースコードを調査する場合は `source:\"lvk\"` を指定する。",
     )]
 }
 pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> {
@@ -236,6 +236,39 @@ pub(super) mod tests {
         );
     }
     #[tokio::test]
+    async fn filtered_log_cursor_uses_effective_limit_and_original_filters() {
+        let (temp, remote, ids) = fixture().await;
+        let repo = git2::Repository::open(temp.path()).unwrap();
+        let sig = git2::Signature::now("Example", "test@example.invalid").unwrap();
+        let mut parent = repo.head().unwrap().peel_to_commit().unwrap();
+        let tree = parent.tree().unwrap();
+        for i in 0..52 {
+            let message = if i == 1 { "skip" } else { "match" };
+            let id = repo
+                .commit(Some("HEAD"), &sig, &sig, message, &tree, &[&parent])
+                .unwrap();
+            parent = repo.find_commit(id).unwrap();
+        }
+        let mut args = json!({
+            "project_id":ids["project_id"],"repository_id":ids["repository_id"],
+            "target":{"mode":"commit","ref":"fixture"},"limit":100,
+            "operation":{"kind":"log","first_parent":true,"message":"match"}
+        });
+        let first = call(&remote, args.clone()).await.unwrap();
+        assert_eq!(first["budgets"]["item_limit"], 50);
+        assert_eq!(first["items"].as_array().unwrap().len(), 50);
+        assert_eq!(first["stop_reason"], "item_limit");
+        args["limit"] = json!(50);
+        args["cursor"] = first["next_cursor"].clone();
+        let last = call(&remote, args.clone()).await.unwrap();
+        assert_eq!(last["items"].as_array().unwrap().len(), 1);
+        assert_eq!(last["complete"], true);
+        assert_eq!(last["page_revision"], first["page_revision"]);
+        args["operation"]["message"] = json!("skip");
+        assert!(call(&remote, args).await.is_err());
+    }
+
+    #[tokio::test]
     async fn repository_read_remote_catalog_and_large_text_paging() {
         let (repo, fixture, ids) = fixture().await;
         let first_line = b"match first \xe2\x82\r\n";
@@ -431,6 +464,28 @@ pub(super) mod tests {
         let variants = value["inputSchema"]["$defs"]["Operation"]["oneOf"]
             .as_array()
             .unwrap();
+        let log = variants
+            .iter()
+            .find(|v| v["properties"]["kind"]["const"] == "log")
+            .unwrap();
+        for name in [
+            "first_parent",
+            "since",
+            "until",
+            "author",
+            "committer",
+            "message",
+            "path",
+        ] {
+            assert!(log["properties"][name]["description"].is_string(), "{name}");
+        }
+        for name in ["Request", "BundledRequest"] {
+            assert!(
+                value["inputSchema"]["$defs"][name]["properties"]["limit"]
+                    .get("maximum")
+                    .is_none()
+            );
+        }
         let grep = variants
             .iter()
             .find(|variant| variant["properties"]["kind"]["const"] == "grep")
