@@ -463,12 +463,20 @@ fn tree_entry(tree: Option<&Tree<'_>>, path: &str) -> Result<Option<git2::TreeEn
     }
 }
 
-fn log_bound(value: Option<&str>) -> Result<Option<(i64, u32)>, Diagnostic> {
+fn log_bound(value: Option<&str>) -> Result<Option<(i64, u32, &str)>, Diagnostic> {
     value
         .map(|raw| {
             let time = chrono::DateTime::parse_from_rfc3339(raw)
                 .map_err(|_| validation("since and until require RFC 3339 with a time zone"))?;
-            Ok((time.timestamp(), time.timestamp_subsec_nanos()))
+            // Chrono validates the whole timestamp but skips digits past nanoseconds.
+            // Keep leading zeros for lexical comparison and drop insignificant trailing zeros.
+            let remainder = raw
+                .split_once('.')
+                .and_then(|(_, fraction)| fraction.split_once(|c: char| !c.is_ascii_digit()))
+                .and_then(|(digits, _)| digits.get(9..))
+                .unwrap_or_default()
+                .trim_end_matches('0');
+            Ok((time.timestamp(), time.timestamp_subsec_nanos(), remainder))
         })
         .transpose()
 }
@@ -1626,7 +1634,7 @@ fn read_scoped(
                 let oid = oid?;
                 let c = repo.find_commit(oid)?;
                 // Commit times can go backwards or forwards along the same parent chain.
-                let time = (c.time().seconds(), 0);
+                let time = (c.time().seconds(), 0, "");
                 if since.is_some_and(|start| time < start)
                     || until.is_some_and(|end| time >= end)
                     || author
@@ -1643,6 +1651,15 @@ fn read_scoped(
                     // The cursor counts consumed revwalk entries, including non-matches.
                     cursor.file += 1;
                     continue;
+                }
+                // With skewed commit times libgit2's hide walk can miss a distant
+                // ancestor. Once the first-parent chain intersects base's history,
+                // every remaining commit is also excluded.
+                if *first_parent
+                    && let Some(base) = base
+                    && (oid == base || repo.graph_descendant_of(base, oid)?)
+                {
+                    break;
                 }
                 let summary = c.summary().map(|s| grep_excerpt(s, 2000));
                 let item = json!({
@@ -3015,6 +3032,129 @@ mod tests {
             .into_iter()
             .map(|item| item["sha"].as_str().unwrap().to_owned())
             .collect()
+    }
+
+    fn timed_commit(f: &Fixture, parents: &[Oid], seconds: i64) -> Oid {
+        // libgit2 1.9.2 writes signature times as unsigned, so encode pre-epoch dates directly.
+        let tree = f.repo.find_commit(f.root).unwrap().tree_id();
+        let mut raw = format!("tree {tree}\n");
+        for parent in parents {
+            raw.push_str(&format!("parent {parent}\n"));
+        }
+        let signature = format!("Fixture <f@example.org> {seconds} +0000");
+        raw.push_str(&format!(
+            "author {signature}\ncommitter {signature}\n\nfixture"
+        ));
+        f.repo
+            .odb()
+            .unwrap()
+            .write(git2::ObjectType::Commit, raw.as_bytes())
+            .unwrap()
+    }
+
+    #[test]
+    fn log_first_parent_excludes_distant_base_ancestors_despite_clock_skew() {
+        let f = Fixture::new();
+        let common = timed_commit(&f, &[], 1000);
+        let side = timed_commit(&f, &[common], 900);
+        let mut branch = common;
+        for i in 1..=8 {
+            branch = timed_commit(&f, &[branch], 940 + i);
+        }
+        let head = timed_commit(&f, &[common, side], 1100);
+        f.repo
+            .reference("refs/heads/main", head, true, "head")
+            .unwrap();
+        assert_eq!(
+            history(&f, json!({"first_parent":true,"base":branch.to_string()})),
+            [head.to_string()]
+        );
+
+        let middle = timed_commit(&f, &[common], 1050);
+        let head = timed_commit(&f, &[middle, side], 1100);
+        f.repo
+            .reference("refs/heads/main", head, true, "head")
+            .unwrap();
+        for i in 9..=10 {
+            branch = timed_commit(&f, &[branch], 940 + i);
+        }
+        let other = timed_commit(&f, &[], 920);
+        let base = timed_commit(&f, &[other, branch], 1120);
+        assert!(f.repo.graph_descendant_of(base, common).unwrap());
+        assert!(history(&f, json!({"first_parent":true,"base":"main"})).is_empty());
+        for tip in [base, branch] {
+            let fields = json!({"first_parent":true,"base":tip.to_string()});
+            assert_eq!(
+                history(&f, fields.clone()),
+                [head.to_string(), middle.to_string()]
+            );
+            let mut bounded = fields;
+            bounded["until"] = json!("1970-01-01T00:17:00Z");
+            let result = f.read(&f.request(log(bounded)));
+            assert_eq!(result["items"], json!([]));
+            assert_eq!(result["complete"], true);
+            assert!(result["next_cursor"].is_null());
+        }
+
+        f.repo
+            .reference("refs/heads/base", base, false, "base")
+            .unwrap();
+        let mut request = f.request(log(json!({"first_parent":true,"base":"base"})));
+        let first = f.read(&request);
+        assert_eq!(first["items"][0]["sha"], head.to_string());
+        request.cursor = Some(first["next_cursor"].as_str().unwrap().to_owned());
+        f.repo
+            .reference("refs/heads/main", other, true, "move")
+            .unwrap();
+        f.repo
+            .reference("refs/heads/base", head, true, "move")
+            .unwrap();
+        let rest = pages(&f, &mut request);
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0]["sha"], middle.to_string());
+    }
+
+    #[test]
+    fn log_preserves_fractional_digits_beyond_nanoseconds() {
+        let f = Fixture::new();
+        for (seconds, exact, later) in [
+            (
+                100,
+                "1970-01-01T00:01:40Z",
+                "1970-01-01T00:01:40.0000000001Z",
+            ),
+            (
+                -1,
+                "1969-12-31T23:59:59Z",
+                "1970-01-01T08:59:59.00000000001+09:00",
+            ),
+        ] {
+            let head = timed_commit(&f, &[], seconds);
+            assert_eq!(f.repo.find_commit(head).unwrap().time().seconds(), seconds);
+            f.repo
+                .reference("refs/heads/main", head, true, "head")
+                .unwrap();
+            assert!(history(&f, json!({"since":later})).is_empty());
+            assert_eq!(history(&f, json!({"until":later})), [head.to_string()]);
+            assert_eq!(
+                history(&f, json!({"since":exact,"until":later})),
+                [head.to_string()]
+            );
+            let reversed = f.request(log(json!({"since":later,"until":exact})));
+            let error = read(f.temp.path(), &reversed).unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<Diagnostic>().unwrap().category,
+                Category::Validation
+            );
+        }
+        let a = "1970-01-01T00:01:40.123456789012Z";
+        let same = "1970-01-01T09:01:40.123456789012000+09:00";
+        let b = "1969-12-31T19:01:40.12345678902-05:00";
+        assert_eq!(log_bound(Some(a)).unwrap(), log_bound(Some(same)).unwrap());
+        assert!(history(&f, json!({"since":same,"until":a})).is_empty());
+        assert!(history(&f, json!({"since":a,"until":b})).is_empty());
+        let reversed = f.request(log(json!({"since":b,"until":a})));
+        assert!(read(f.temp.path(), &reversed).is_err());
     }
 
     #[test]
