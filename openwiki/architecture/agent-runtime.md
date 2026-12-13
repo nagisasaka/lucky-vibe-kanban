@@ -5,16 +5,18 @@ description: Agent Run の監査、投影、プロセス回収と回復の責任
 tags: [agent-runtime, audit, persistence, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T14:40:51.515Z
+    at: 2026-12-13T10:51:04.997Z
 sources:
-  - id: openwiki-source-cf8b58730bbd6b4986a47c09
-    resource: repo://crates/db/migrations/20261027010000_unstarted_reservation_terminal.sql
+  - id: openwiki-source-b79632d9ae9fa9c391fda80a
+    resource: repo://crates/db/migrations/20261212000000_converge_agent_runtime.sql
   - id: openwiki-source-706d3e4ab2b931252207b0e2
     resource: repo://crates/db/src/models/agent_runtime_reservation_tests.rs
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
   - id: openwiki-source-1392831d3cfae4a595949bb7
     resource: repo://crates/db/src/ui_changes.rs
+  - id: openwiki-source-84cf0d2eb22dd740b65b1d13
+    resource: repo://crates/db/tests/agent_runtime_cutover.rs
   - id: openwiki-source-a3956271cbf62ae0786e7fc7
     resource: repo://crates/executors/src/env.rs
   - id: openwiki-source-bfcf08b9feacd16360e862a4
@@ -31,15 +33,21 @@ sources:
     resource: repo://crates/local-deployment/src/agent_runtime_supervisor.rs
   - id: openwiki-source-8fd7f4fe2d73e778cc63c256
     resource: repo://crates/local-deployment/src/process_host.rs
+  - id: openwiki-source-5d78398344c565f028fc5984
+    resource: repo://crates/local-deployment/src/process_host/journal.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
     resource: repo://crates/server/src/main.rs
   - id: openwiki-source-162bcfe1ee47c1047ccf7d52
     resource: repo://crates/server/src/routes/agent_runs.rs
+  - id: openwiki-source-7bfc4f09216ae8ed82449315
+    resource: repo://crates/server/src/routes/sessions/pending_async_questions.sql
+  - id: openwiki-source-c1ce58d503769272032b437a
+    resource: repo://crates/server/src/routes/sessions/question_commands.sql
   - id: openwiki-source-7272325fd3387a1cecfd5cbc
     resource: repo://crates/utils/src/process/owned_group.rs
   - id: openwiki-source-630402d061002575990cdcf9
     resource: repo://tests/review-mode/review.spec.ts
-generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
+generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
 ---
 
 # Agent Runtime の起動・観測・回復
@@ -70,7 +78,9 @@ Agent Runtime は [Session 内の Agent Run](../concepts/session-and-agent-run.m
 
 Run の入力は request の input、attempt の使用量は snapshot の event_json に保存する。UI は最新 attempt の snapshot を native_sequence 順で扱い、canonical cursor を進めない。観測がなければ前の attempt の値を引き継がない。累積使用量と圧縮で減る context 占有量は別に表示する。
 
-非同期質問は attempt ID、message ID、質問の位置から作る質問 ID で識別する。Session、Board、Push、MCP は同じ判定で未回答を抽出する。同名質問への回答は独立し、配送失敗や未確定の受領記録だけで回答済みにはしない。[回答の照合](../../crates/server/src/routes/sessions/pending_async_questions.sql)
+非同期質問は attempt ID、message ID、質問の位置から作る質問 ID で識別する。Session、Board、Push、MCP は同じ判定で未回答を抽出する。同名質問への回答は独立する。配送済みコマンドまたは対応する後続 user event の末尾を、質問 ID とコマンド UUID で照合する。末尾はバイト単位で比較し、回答に NUL や Unicode を含んでも配送を認識できる。後続メッセージの検索は同じ attempt の user message に限り、部分インデックスを使う。配送失敗や未確定の予約は、追加の配送証拠が得られるまで保全する。[回答の照合](../../crates/server/src/routes/sessions/pending_async_questions.sql)
+
+Host 接続・再接続・死亡 Host の回復は Protocol 2 を使い、Native Audit 済みの frame を `Projected` として渡す。通信の Protocol 1 と `Mapped` は撤去済みである。保存済み Host journal の batch version 1 は保存形式の識別子として扱う。[Host 通信](../../crates/local-deployment/src/process_host.rs)・[復旧](../../crates/local-deployment/src/agent_run_port.rs)
 
 Host journal は checksum、attempt と host の identity、連番を検証する。保存済みの cursor のみを公開し、配信と一時表示に上限を設ける。journal の offset 索引は実行に伴って増えるので、全メモリが一定という保証ではない。[journal](../../crates/local-deployment/src/process_host/journal.rs)
 
@@ -114,7 +124,7 @@ Codex client は親スレッドと実行中のターンの ID が一致する `t
 
 Codex の指示縮約は CLI の版ではなく、同じ native thread と受付 receipt、契約の一致に基づく。版は initialize の user agent から観測するが機能制限には使わない。[Codex client](../../crates/executors/src/executors/codex/client.rs)
 
-既知の重要通知のデコード失敗はメソッド名を警告し、生ペイロードを新たにログへ出さない。未知または不正な server request はエラーを返す。[終了と要求](../../crates/executors/src/executors/codex/client.rs)
+不正な Goal 通知と thread ID がない完了通知はメソッド名で警告する。未対応または不正な server request は拒否し、不正な MCP elicitation は取消応答を返す。[終了と要求](../../crates/executors/src/executors/codex/client.rs)
 
 Codex と Claude の mapper は現行の投影規則で native frame を処理する。過去の監査は当時の mapper 識別子と原本を維持し、履歴には保存された canonical event を使う。過去の規則は Git 履歴で確認できる。質問、承認、usage、最終メッセージを一つの会話本文へ潰さない。Provider 固有の設定と利用可能性は[provider の設定](../integrations/agent-providers.md)を参照する。[adapter](../../crates/executors/src/executors/provider_adapter.rs)
 
@@ -124,9 +134,9 @@ Codex の GOAL 方針は、[Goal の実行構成](../concepts/agent-run.md#goal-
 
 ## 既存環境の更新
 
-更新前に新規起動を止め、旧 Host、未回収の journal、未確定配送、旧設定と保全対象のバックアップを確認する。旧 Codex の plan が有効な設定や PLAN permission があれば、従来の実効 mode と権限が確定できる場合だけ現行の execution_mode と独立した権限へ移す。既存 Run の不明な実効 mode は補完しない。
+更新前に新規起動を止める。対象環境の migration 台帳と process registry の `updated_at`、旧 canonical usage、旧 Host、未回収の journal、未確定配送、特殊な再試行・起動衝突、旧設定を確認し、同時点のバックアップを取る。旧 Codex の plan が有効な設定や PLAN permission があれば、従来の実効 mode と権限が確定できる場合だけ現行の execution_mode と独立した権限へ移す。既存 Run の不明な実効 mode は補完しない。
 
-[移行処理](../../crates/db/migrations/20261212000000_converge_agent_runtime.sql) は重複値が一致しない場合や旧形式への依存を検出した場合に更新を中止する。旧 canonical usage、特定不能な回答や起動失敗を推測で補正しない。隔離複製で SQLx の起動・再起動、外部キー、Board の rowid、監査原本と journal の検証を済ませる。サーバーと Host は同時に更新し、切り戻す際は整合した DB、監査、journal、設定と対応バイナリをまとめて復元する。
+[移行処理](../../crates/db/migrations/20261212000000_converge_agent_runtime.sql) は重複値が一致しない場合や旧形式への依存を検出した場合に更新を中止する。旧 canonical usage、特定不能な回答や起動失敗を推測で補正しない。隔離複製で移行の九つのガード、起動・再起動、保持データと外部キー、Board の rowid、監査原本と journal の移行前後の整合性を確認する。対象環境ごとに照合し、合成 fixture の成功は stable のデータ確認と別に扱う。サーバーと Host は同時に更新し、切り戻す際は整合した DB、監査、journal、設定と対応バイナリをまとめて復元する。
 
 ## 検証の入口
 

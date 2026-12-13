@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T16:17:21.766Z
+    at: 2026-12-13T10:51:04.997Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -39,6 +39,8 @@ sources:
     resource: repo://crates/server/src/remote_mcp/issue_write.rs
   - id: openwiki-source-b5eef61c63c11d3fe10b3ccf
     resource: repo://crates/server/src/remote_mcp/launch.rs
+  - id: openwiki-source-62a076acbf3183e887b184c1
+    resource: repo://crates/server/src/remote_mcp/merge_read.rs
   - id: openwiki-source-71f837a8aa36443ad9688945
     resource: repo://crates/server/src/remote_mcp/mod.rs
   - id: openwiki-source-6adda10f98b079272f82a4cc
@@ -105,7 +107,7 @@ sources:
     resource: repo://README.md
   - id: openwiki-source-f17e2acfff254661c2f44b19
     resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-12T16:17:21.766Z" }
+generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
 ---
 
 # 外部アクセス・MCP
@@ -134,13 +136,21 @@ LOCAL-692 で、remote と stdio の公開 MCP から Help の `ask_help`、`get
 
 管理下の子プロセスには `LVK_INSTANCE_DIR` を引き継がず、サーバーを起動する場合は専用の保存先を明示する。同梱 stdio MCP には実際に bind した loopback の接続先 `LVK_MCP_BACKEND_URL` と `LVK_MCP_TOKEN_FILE` のパスを渡す。内部認証は指定の loopback オリジンに限定し、リダイレクトやプロキシを使わない。MCP 用の Workspace・Run・Attempt の文脈はホストが渡す。operator stdio は別のメンバー bearer ファイルを使い、通常の内部資格に運用操作を追加しない。自動マージ専用 worker の `lvk-auto-merge-mcp` は `auto_merge_action` を公開する。[子環境](../../crates/executors/src/env.rs)・[接続と認証](../../crates/mcp/src/task_server/mod.rs)・[保存先](../../deploy/INSTANCE.md)
 
+## ページサイズと一覧の範囲
+
+remote と stdio は同じページサイズの契約を公開する。通常の `limit` は正の整数で、各操作の上限を超える値をその上限へ丸める。上限と単位は引数説明にあり、公開 schema の `maximum` は使わない。既定値、認可、並び順、カーソルと個別の返却バイト予算は操作ごとに扱う。例えば `get_issue`・`get_run`・`get_issue_comment` の文字ページは最大16,000 Unicode文字、[Notes の本文](../concepts/design-notes.md#読取と削除後)は最大4,000文字である。[共通の丸め](../../crates/server/src/remote_mcp/read.rs)・[Run の引数](../../crates/server/src/remote_mcp/runtime_read.rs)
+
+`list_merge_statuses` の `archived` は Workspace の状態を選ぶ。省略または `false` で未アーカイブ、`true` でアーカイブ済み、`"all"` で両方を対象とする。Project だけを指定した場合にも SQL で先に絞り込み、ページの対象についてローカルの Git 状態を確認する。同じ絞り込みでカーソルを続ける。[マージ状態一覧](../../crates/server/src/remote_mcp/merge_read.rs)
+
 ## 受付と receipt
 
 mutation は principal、安定 request ID、入力に結び付いた durable receipt を使う。同じ ID で異なる入力は拒否する。応答喪失時は同じ入力と ID の再送または `get_operation` で元 receipt を読み、対象の現在状態も確認する。接続切断は受付済み操作の取消ではない。再起動をまたいで結果不明となった処理は uncertain で、自動 replay しない。受付、実行、成果、公開は別々に確認する。[operations](../../crates/server/src/remote_mcp/operations.rs)
 
 `continue_session`、`cancel_run`、`control_goal`、`cancel_auto_merge`、`stop_process`、`control_dev_server` は対象と権限の確認後、要求結果を最大30秒待つ。継続の場合は次の Run の受付結果まで待ち、Run 自体の完了は別に確認する。期限内に結果を確認できない場合は `wait_status=timed_out` が返る。元の receipt と `read_back` が示す対象の現在状態を確認する。待機期限と receipt の確定は独立し、元の処理が返した結果だけが同じ receipt に保存される。[期限と状態照会](../../crates/server/src/remote_mcp/operations.rs)
 
-`get_operation` に短縮キーだけを渡せるのは、元の Run の有効な管理接続から照会するときである。別の接続から回収するときは、元の UUID または `origin-run-UUID/key` を渡す。[request ID の解決](../../crates/server/src/remote_mcp/board_input.rs)
+新規変更には管理 Run の外で安定した UUID を使う。裸の Run-local key は有効な管理 Run で使う。`get_operation` に短縮キーだけを渡せるのは、元の Run の有効な管理接続から照会するときである。別の接続から回収するときは、元の UUID または `origin-run-UUID/key` を渡す。[request ID の解決](../../crates/server/src/remote_mcp/board_input.rs)
+
+単発の `create_issue_comment` は唯一 `request_id` を省略できる。生成 UUID、応答喪失時の扱いとレビュー結果は [Issue の共同作業](../concepts/issue-collaboration.md#コメントの全文を読み編集する) を参照する。
 
 `archive_workspace` は履歴と Git branch を保持して Workspace をアーカイブし、管理 worktree の削除を試みる。receipt の `archived`、`worktree_deleted`、`deletion_error` を確認する。[archive](../../crates/server/src/remote_mcp/workspace_archive.rs)・[Workspace](../concepts/workspace.md)
 
@@ -288,7 +298,7 @@ remote・stdio の Issue、コメント、タグ、関係、Notes などの短�
 
 ## Run の使用量とプロバイダーの利用枠
 
-実行中の観測は、`section` を省略した `get_run` の初回応答にある `token_usage_observation` で読む。対象 Run と Session に属する最新 Attempt の現行 usage snapshot だけを使い、観測時刻と Attempt を示す。該当 snapshot がなければ null になる。旧イベントだけが残っている場合も null になる。実測のゼロはゼロとして返る。[snapshot の取得](../../crates/server/src/remote_mcp/runtime_read.rs)
+実行中の観測は、`section` を省略した `get_run` の初回応答にある `token_usage_observation` で読む。対象 Run と Session に属する最新 Attempt の現行 usage snapshot だけを使い、観測時刻と Attempt を示す。該当 snapshot がなければ null になる。旧 canonical `token_usage` は撤去済みで、旧イベントが残る DB の更新時は [移行ガード](../architecture/agent-runtime.md#既存環境の更新) が停止する。実測のゼロはゼロとして返る。[snapshot の取得](../../crates/server/src/remote_mcp/runtime_read.rs)
 
 コンテキスト使用率は、占有トークン数をモデルの上限で割って求め、100% を上限とする。累計はスナップショットの入力と出力の合計である。Codex で親スレッドの累計と確認できる場合は `cumulative_scope: "parent_provider_thread"` を返す。同じスレッドを再開した場合、その累計には以前の Run の使用量も含まれ得る。帰属を確認できない場合は `unknown` になる。[観測値と帰属](../../crates/server/src/remote_mcp/runtime_read.rs)
 

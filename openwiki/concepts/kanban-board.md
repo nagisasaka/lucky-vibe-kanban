@@ -5,7 +5,7 @@ description: Project の Issue を状態別に表示し、Run 観測をカード
 tags: [kanban, board, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-09T18:30:29.215Z
+    at: 2026-12-13T10:51:04.997Z
 sources:
   - id: openwiki-source-672c8da0d18c56b60df745a2
     resource: repo://crates/db/src/models/board_tag.rs
@@ -15,6 +15,8 @@ sources:
     resource: repo://crates/server/src/routes/board_run_observations.sql
   - id: openwiki-source-1ffb01d1ba3953937e0771bf
     resource: repo://crates/server/src/routes/local_remote.rs
+  - id: openwiki-source-7bfc4f09216ae8ed82449315
+    resource: repo://crates/server/src/routes/sessions/pending_async_questions.sql
   - id: openwiki-source-92cb09ac7279f8310b0dd21e
     resource: repo://packages/local-web/src/routes/_app.projects.%24projectId.tsx
   - id: openwiki-source-5e4c1802d2c1ee81cad7ac45
@@ -61,7 +63,7 @@ sources:
     resource: repo://tests/kanban/run-speech-lifetime.mjs
   - id: openwiki-source-eece9c51da74bcdb3fe07f45
     resource: repo://tests/speech-synthesis/settings.spec.ts
-generated: { by: "codex", at: "2026-12-09T18:30:29.215Z" }
+generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
 ---
 
 # Kanban board
@@ -115,7 +117,7 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 
 正本は既存の Run 観測 API が返す `pending` snapshot である。`needs_async_answer` が真の項目を `workspace_id` で集約し、その Workspace に一件でも残れば表示する。複数 Run・Session の一部だけに回答しても残りがあれば継続し、最後の質問が解消されると解除する。同じ Project の未回答状態は [Pet の手振り](pets.md#承認待ちの表示範囲と正本)にも渡す。[集約](../../packages/web-core/src/features/kanban/ui/usePendingAsyncQuestions.ts)・[行への接続](../../packages/web-core/src/features/kanban/ui/KanbanContainer.tsx)
 
-サーバーは対象 Project の活動中 Run と最新 Attempt に属する Codex の `async_questions` を確認する。回答記録のある質問を除外し、schema version 1・配列形式・文字列の message ID・空でない title を満たす質問だけを回答可能とする。同じ Session の後続ユーザーメッセージや Run 入力に旧形式の回答がある質問も明滅対象にしない。通常の入力待ち・承認待ちは `needs_async_answer` を真にしないため、既存の音声用 pending と視覚的な質問表示を混同しない。[回答可能性](../../crates/server/src/routes/board_run_events.rs)
+サーバーは対象 Project の活動中 Run と最新 Attempt に属する Codex の `async_questions` を確認する。schema version 1・配列形式・文字列の message ID・空でない title を満たす質問を回答可能とする。回答済みの判定は [質問 ID による照合](../architecture/agent-runtime.md#監査と表示の経路) を Session と共用し、確定済み回答、配送済みコマンド、同じ attempt の対応する後続 user event を除外する。通常の入力待ち・承認待ちは `needs_async_answer` を真にしないため、既存の音声用 pending と視覚的な質問表示を混同しない。[回答可能性](../../crates/server/src/routes/board_run_events.rs)
 
 行と Pet は `RunObservationHub` の snapshot を受動購読する。専用ポーリングや音声キューを正本とする別ストアは追加しない。表示中ボードの既存購読が音声オフでも動き、再読み込み・再接続の基準snapshotから未回答の現況を復元する。取得失敗や最後の能動購読の終了時はsnapshotを空にし、古い質問表示を保持し続けない。[観測の寿命](../../packages/web-core/src/features/kanban/model/runObservationPolling.ts)
 
@@ -172,7 +174,7 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 
 ブラウザは応答の後に約1秒間隔で次の取得を行う。接続エラー後は cursor を捨てて新しい基準位置を取得するため、切断中の履歴を読み返さない。[ポーリング](../../packages/web-core/src/features/kanban/model/runObservationPolling.ts)
 
-commentary の分類は provider が明示した情報に基づく。Codex は `phase=commentary`、Claude Code は同じ root メッセージに対応する `tool_use` 終了理由を使う。Claude の未確定本文は候補として保持し、対応する確定通知が来るまで読まない。旧 mapper は旧版の再生契約を維持する。[provider adapter](../../crates/executors/src/executors/provider_adapter.rs)
+commentary の分類は provider が明示した情報に基づく。Codex は `phase=commentary`、Claude Code は同じ root メッセージに対応する `tool_use` 終了理由を使う。Claude の未確定本文は候補として保持し、対応する確定通知が来るまで読まない。過去の表示には保存済みの canonical event を使う。旧 mapper での再投影は撤去済みである。[provider adapter](../../crates/executors/src/executors/provider_adapter.rs)
 
 注意点:
 

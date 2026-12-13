@@ -5,7 +5,7 @@ description: provider の認証、利用枠取得、profile、能力と MCP の�
 tags: [providers, codex, claude, mcp]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T14:40:51.515Z
+    at: 2026-12-13T10:51:04.997Z
 sources:
   - id: openwiki-source-70da521f2a76cd78ae162a26
     resource: repo://crates/executors/Cargo.toml
@@ -31,15 +31,19 @@ sources:
     resource: repo://crates/executors/src/executors/codex/client.rs
   - id: openwiki-source-e4a3f8b8eec41f4b34d0f84a
     resource: repo://crates/executors/src/executors/codex/client/openwiki/tests.rs
+  - id: openwiki-source-f07f62eba81c4ffbaf0db9d5
+    resource: repo://crates/executors/src/profile.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-231241ac3c842dcd67525890
     resource: repo://crates/server/src/routes/openwiki.rs
+  - id: openwiki-source-406c792263884bbf462d666c
+    resource: repo://crates/server/src/routes/sessions/agent_run.rs
   - id: openwiki-source-92ef988228c55634defb8970
     resource: repo://scripts/test-codex-app-server.py
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-12T14:40:51.515Z" }
+generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
 ---
 
 # Agent provider・設定・MCP・Skill
@@ -82,7 +86,7 @@ Codex CLI 0.177.3 の `model/list` 応答には、LVK が利用しない音声�
 
 Claude の supervised 実行は対応する承認 service と直接 CLI の条件を満たす必要があり、未接続や矛盾した permission 設定を暗黙に AUTO へ変えない。capability と host の接続状態は区別する。REVIEW は調査結果を報告して停止する意図で、製品変更の採用や公開の許可ではない。[Claude guard](../../crates/executors/src/executors/claude.rs)・[host](../../crates/local-deployment/src/process_host.rs)
 
-Codex は CODE と会話型 REVIEW を Default、PLAN をネイティブ Plan で開始する。非 GOAL Run では `features.goals` を無効にし、既存 Goal を保存したまま自動ターンを抑止する。明示的な GOAL Run が Plan 状態のスレッドを再開した場合は Default に戻してからネイティブ Goal を開始する。[起動設定](../../crates/executors/src/executors/codex.rs)・[Goal の再開](../../crates/executors/src/executors/codex/client.rs)
+Codex は CODE と会話型 REVIEW を Default、PLAN をネイティブ Plan で開始する。Codex の計画は `execution_mode=PLAN` で指定する。旧 Codex 設定の `permission_policy=PLAN` は受付で拒否される。Claude の Plan permission と実行モードは独立して扱う。非 GOAL Run では `features.goals` を無効にし、既存 Goal を保存したまま自動ターンを抑止する。明示的な GOAL Run が Plan 状態のスレッドを再開した場合は Default に戻してからネイティブ Goal を開始する。[起動設定](../../crates/executors/src/executors/codex.rs)・[Goal の再開](../../crates/executors/src/executors/codex/client.rs)
 
 ## Run の継承値と承認
 

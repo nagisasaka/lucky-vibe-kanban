@@ -5,7 +5,7 @@ description: MCP で盤面の一覧と過去の判断の探索を使い分ける
 tags: [issue, search, mcp, fts5, embedding]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T22:03:40.894Z
+    at: 2026-12-13T10:51:04.997Z
 sources:
   - id: openwiki-source-c1c301b3f33d24b1a6f25966
     resource: repo://crates/api-types/src/issue_search_mcp.rs
@@ -33,7 +33,7 @@ sources:
     resource: repo://crates/server/src/routes/vector_search.rs
   - id: openwiki-source-7c060c65ce0a2223abcd1f12
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
-generated: { by: "codex", at: "2026-12-09T05:45:08.389Z" }
+generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
 ---
 
 # Issue 検索
@@ -52,7 +52,7 @@ generated: { by: "codex", at: "2026-12-09T05:45:08.389Z" }
 
 機械条件は AND で結合する。`simple_id` は大文字小文字を区別しない完全一致、`status` は UUID または同様に完全一致する名前で指定する。`priority`、`parent_issue_id`、`assignee_user_id`、`tag_id` と `tag_name` も指定できる。タグ ID とタグ名を併用するときは同じタグを選ぶ。旧 `list_issues` の文字列検索は、必要なら `archived: false` を明示した `search_issues` の `keyword` へ移す。[入力型](../../crates/server/src/remote_mcp/board_input.rs)・[旧呼び出しからの移行案内](../../plugins/lvk/skills/lvk-work/references/issue-discovery.md)
 
-一覧と検索は既定 50 件、最大 200 件を返す。同じ Project・条件・検索モード・入力で `next_cursor` を続けて使う。一覧とキーワードは作成時刻と Issue ID の降順、意味検索はコサイン距離と Issue ID の昇順で並ぶ。件数は cursor 適用前の一致件数であり、検索の `coverage` は機械条件とアーカイブ範囲で絞った母集団のうち有効な索引を持つ件数を示す。件数と結果はページ内で同じ SQLite スナップショットから取得し、次ページは取得時点の状態を読む。[ページングと集計](../../crates/server/src/remote_mcp/issue_search.rs)
+一覧と検索の `limit` は既定50件で、200件を超える正の整数は200件に丸める。0などの不正なページサイズは拒否する。同じ Project・条件・検索モード・入力で `next_cursor` を続けて使う。一覧とキーワードは作成時刻と Issue ID の降順、意味検索はコサイン距離と Issue ID の昇順で並ぶ。件数は cursor 適用前の一致件数であり、検索の `coverage` は機械条件とアーカイブ範囲で絞った母集団のうち有効な索引を持つ件数を示す。件数と結果はページ内で同じ SQLite スナップショットから取得し、次ページは取得時点の状態を読む。[ページングと集計](../../crates/server/src/remote_mcp/issue_search.rs)
 
 `coverage.complete` が偽なら索引済み部分だけの結果であり、0 件で判断を終えず索引状態を調べる。`complete` が真でも、意味上の関連性は候補の本文を確認して判断する。
 

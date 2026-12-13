@@ -5,7 +5,7 @@ description: コメント、レビュー、関係と添付の境界。
 tags: [issue, collaboration, review, attachments]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T22:03:40.894Z
+    at: 2026-12-13T10:51:04.997Z
 sources:
   - id: openwiki-source-f5f659b5e0c86d185f07d584
     resource: repo://crates/db/migrations/20261201140100_owned_attachments.sql
@@ -13,6 +13,10 @@ sources:
     resource: repo://crates/local-deployment/src/lib.rs
   - id: openwiki-source-b5d7c5a5b00efaa28b3e1777
     resource: repo://crates/server/src/remote_mcp/attachments.rs
+  - id: openwiki-source-19967234b114611effc8ff35
+    resource: repo://crates/server/src/remote_mcp/board_input.rs
+  - id: openwiki-source-a43253b5be9686da077b8067
+    resource: repo://crates/server/src/remote_mcp/issue_comments.rs
   - id: openwiki-source-24838d7108e2888a7fdc2714
     resource: repo://crates/server/src/routes/local_remote/issue_archive.rs
   - id: openwiki-source-ff720f92402319bc9a7731c7
@@ -23,7 +27,7 @@ sources:
     resource: repo://crates/server/src/routes/local_remote/issue_relations.rs
   - id: openwiki-source-4294e32943918c50b31813b6
     resource: repo://crates/services/src/services/file.rs
-generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
+generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
 ---
 
 # Issue のコメント・レビュー・添付・通知
@@ -38,15 +42,17 @@ Assignee と Follower は Issue と user の別々の関連である。Follower 
 
 `reviewer_label` は自己申告であり、検証済み model identity ではない。`recorded_principal` は記録した認証主体で、同じ OAuth account を共有する client は同じ所有者となる。`review_target` は観測した Issue の `updated_at` revision であり、過去本文の保存や実際に読んだ証明ではない。現在 revision との差は status 等でも生じ、本文差分の証明にはならない。[入力と一覧](../../crates/server/src/remote_mcp/issue_comments.rs)・[コメント型](../../crates/api-types/src/issue_comment.rs)
 
+レビュー前に `get_issue` で仕様を取得し、実際に読んだ `review_target` を投稿する。古い対象も保存できる。成功 receipt の `targets_current_revision` と `current_issue_revision` はコメントと同じトランザクションで確定し、同一キーの再送や `get_operation` でも保存時点の値を返す。通常コメントにはこの二項目を付けない。コメント一覧は照会時点の revision と比較する。[保存と一覧](../../crates/server/src/remote_mcp/issue_comments.rs)
+
 コメントは Issue 全体に属する。新版を複製しても保存済み review target は観測時の参照を保つ。[本文版](project-and-issue.md)・[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)
 
 ## コメントの全文を読み、編集する
 
 一覧は時系列の preview を最大50件、各256 Unicode scalar まで返す。全文は `get_issue_comment` の offset 0 から取得し、後続ページに初回の `comment_revision` と `next_offset` を渡す。不一致なら0から読み直す。offset は bytes や UTF-16 units ではなく Unicode scalar である。preview を全文ページへ前置しない。複数 request の一覧全体は固定 snapshot ではない。[tool contract](../../crates/server/src/remote_mcp/issue_comments.rs)・[text decoder](../../crates/server/src/remote_mcp/issue_comment_text.rs)
 
-外部 HTTP MCP の編集は read/write scope、Project・Issue・comment の所属、保存済み issuer/subject の一致と `expected_comment_revision` を要求する。本文と更新時刻だけを変え、author、parent、label と review target を保持する。通常 Web 編集の契約は別であり、コメントは編集・削除可能なため改ざん不能な監査記録ではない。[編集](../../crates/server/src/remote_mcp/issue_comments.rs)・[Web 更新型](../../crates/api-types/src/issue_comment.rs)
+外部 HTTP MCP の編集は read/write scope、Project・Issue・comment の所属、保存済み issuer/subject の一致と `get_issue_comment` が返した編集用の `edit_token` を要求する。本文と更新時刻だけを変え、author、parent、label と review target を保持する。通常 Web 編集の契約は別であり、コメントは編集・削除可能なため改ざん不能な監査記録ではない。[編集](../../crates/server/src/remote_mcp/issue_comments.rs)・[Web 更新型](../../crates/api-types/src/issue_comment.rs)
 
-追記・編集の再送は同じ principal、request ID と同じ入力を使う。応答を失ったら operation と現在のコメントを確認する。`failed` と `uncertain` は異なり、結果不明のまま新しい ID で重複投稿しない。[operation](../../crates/server/src/remote_mcp/operations.rs)・[外部 MCP](../integrations/remote-access.md)
+追記・編集の再送は同じ principal、request ID と同じ入力を使う。単発の `create_issue_comment` は ID を省略でき、その成功 receipt が生成 UUID を返す。応答喪失で生成 UUID が不明なら一覧を確認する。省略のまま再送すると別投稿になり得る。レビューや復旧が必要な投稿は初回から明示キーを使う。応答を失ったら operation と現在のコメントを確認する。`failed` と `uncertain` は異なり、結果不明のまま新しい ID で重複投稿しない。[operation](../../crates/server/src/remote_mcp/operations.rs)・[外部 MCP](../integrations/remote-access.md)
 
 ## 添付と通知
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:997b20cd3b22db57e129a38841407c624ef3c0e78b80ff7337b67c1ffbbe9f7f",
+  "pageVersion": "sha256:54c8443fb83385a12c5e3624fa1c309059326f42c4bee13466e6a7ea4b324fbb",
   "claims": [
     {
       "id": "claim_d70e1026e0214311a376328cd279d200",
@@ -56,7 +56,7 @@
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/mod.rs",
-          "version": "repo-file-v1:sha256:1a40240c911c60c1c56131d0855600495682ac469c82c10fcda5d44c44aa5c54"
+          "version": "repo-file-v1:sha256:6c2b52f4a581770ee74cb6955521dd1bd83aacf926a7b92b599a8b85a4365441"
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/self_restart.rs#L15-L34",
@@ -90,11 +90,11 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/remote_mcp/environment.rs",
-          "version": "repo-file-v1:sha256:f13f9a9cd5a2b19e0d0fe7ef60f8b855734d55c8be9d2cda9a2c06de4504d741"
+          "version": "repo-file-v1:sha256:58825725938d5dbd0f617392df8b3edf7310d885888c2464f802ed260495833c"
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/environment_tests.rs",
-          "version": "repo-file-v1:sha256:a95772c9931de113206ebe1a80954619d3f562630f7632632c932308632fbb49"
+          "version": "repo-file-v1:sha256:ceda18e54d18bdec172985b71f0acdd03a6cf14c24e32ac418f270e26a54cd36"
         }
       ]
     },
@@ -131,7 +131,7 @@
           "version": "repo-lines-v1:sha256:eaf8ed53a689da7ecac79af9c419b561a283d3b6546f13b7916fc6b501918510:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiN2I0NGE4YmU4OGQ0Yzk1Mjg3NmVlMmQwNjI3MjJmYjdiYWRhYjM1NmI1ZTkwYjkzOGUzNmJlMGRhNDEwZmEyMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOGI5ODA4YWM5ZGYwZjYxOTRjMmJmZThiYWVhYzAwNThlOTM0NDJiNjc5ZmM0NmQxOTY3NzNjYjJhNjYwZmJlMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDcyODc0OGYxOWJlY2VmMzU1NmM3MDA0MmJjMjAzZTlhZWEwODlmZWQ1ODdmMjgyZWJkMDE2MzZhMmZmMTAwZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTgzNDVmODk1Y2M4YjI1NDIxMGM1NDg4YmNkNDk4ZTlhNmFlNjk5YmRhMjA3ZTkyMjVlYTIxZmM4ZmUzOWFhZiJ9"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/environment_tests.rs#L1295-L1328",
+          "resource": "repo://crates/server/src/remote_mcp/environment_tests.rs#L1302-L1335",
           "version": "repo-lines-v1:sha256:a0d44e896c5931cd01844b2a452bd44ff1cef8f6c58ccdfa217927376eaf833f:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4ZmFkZmM3YjMyZmYyMmYwNWExNWNmNjVhZDNkOTkxZjk4ZDQ1YzcxMmNkNTRhNTg4OWVkYTA0YTRhYmFiMGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjczMzEzNDE1MGQxNzMwZTY0MWQ0OTg4M2Q5MmM2YmYzMTNlYzNlMzVjM2JkNTljZTA2YzU1NDdkZWFkNGE1MjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkwMTY4OTIzY2MyOGI5M2RmM2RiZDY1MDM3MmQzMjBhOWY2MGQxNGU5MWFkNmY4YWM3M2Y1OTgyMDc4ZDFhYWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUwYmE5YTdkYjQxNDAyMzllMjcwOThiMGRmOGFmZjFlYmI3YWFlYjk0MDNlM2Y1YTEyZmRhNmI2MzMzNzBhNTMifQ"
         }
       ]
@@ -156,7 +156,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/remote_mcp/environment_search.rs",
-          "version": "repo-file-v1:sha256:304b31154aedcdeab05ca4bb0cc6df919557b5b61283980ba2c25b01c8300c5d"
+          "version": "repo-file-v1:sha256:4f5c62c4551d91f0bbaa9b80decb3f04e15ba69fd974e89d06f22b6bcd75e219"
         }
       ]
     },
@@ -183,10 +183,24 @@
           "version": "repo-lines-v1:sha256:59574a060c3534ea08689a1ed3a105ce8da1d6f434b7cc0f5c3183f42d745b8f:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNlMTc1Yjk0YTIyZTQ3YTkzZDAwZmYxZWQ1MjNlMWI0NzhkZDgyNGQwNGVlNDY0YjNkMTA4YzFiMTQ5MGM4OTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU4YTE5NWRjZDY5ODEzYTE2MmQ0ZGFkYTU3MDJmN2E0NjI5ODFiMWFhZWE1NDk4ODM2NjFlOGMyNTEwNmYyNWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ5ODQzZDZkODk2NDg2YWE2Nzk0ZTAxZGYyN2Q3MDFjMGFkYzdiMTg0NDkxZDY5ZDBjN2ZjOTJjZGFkN2U5YTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU3YTBhMmY1NTBiMzJhMjlhZjIyMGM0OTE2MWE2NjcxOTRkNzlhZGNkYjFlYWNhODg2OGQ2ZDY1MjhjMzllOTkifQ"
         }
       ]
+    },
+    {
+      "id": "claim_16f1a732538b4ce39c734228c09bc4b5",
+      "statement": "query_filesystem の list は500件、glob と grep は50件を上限として正の limit を丸める。glob と grep には別の返却バイト予算もある。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/environment.rs#L137-L149",
+          "version": "repo-lines-v1:sha256:3f2597ae6360357d5eefea72317474f648ba7947d8f747e6ba1ac671087761f4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlOWVmZGJlMjhkYzkzM2I3MTU4ZjkxNDI3Yzk2YjMxZmJmNzA1MGExY2I3YzM3MTRkMTgzMmU4ODhkMzgxM2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBiOGQ5NGZhYzg4ZTk5NTU1MjFlOTYzNjY5Njc3N2NkM2ZhMjNlZjY1ODM5YmFlMmEyOWM5YTg2MGZmNGVmYjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiNzAzYmZlNjdjNjExNTQ0YWJhZDg1MTFlYTY4ZTJjMzNiNGY0MzFiMTNjODE0ZjllYjJkNzQxMzU4MDQzODgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkYjBkMjZjZGU3NWQ4NmM4YjRjNTcxZDkzZWJhYmNkOGFiMzZhOGJiYWRiNGFiNzU1YWVlYjFlOGNlNDQ0ODkifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/environment_search.rs",
+          "version": "repo-file-v1:sha256:4f5c62c4551d91f0bbaa9b80decb3f04e15ba69fd974e89d06f22b6bcd75e219"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T22:03:40.894Z"
+    "at": "2026-12-13T10:51:04.997Z"
   }
 }

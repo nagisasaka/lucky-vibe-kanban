@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:dfbc1fe6a6368ee5a3c9bb810c3a6fe22ddd7293cc78f591bd667544b6ba4737",
+  "pageVersion": "sha256:c4dec3a7943ca96413b0dc97ce958e53de25a393be4cd61fdc601d621daa70b6",
   "claims": [
     {
       "id": "claim_0d3979a4210c422bbc57d3af7de9f0e4",
@@ -35,14 +35,28 @@
           "version": "repo-lines-v1:sha256:bc00b242ede67bceb53d44baafe51efa0656f065ffbcbe376e1bf6a787a7da3b:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM1NDk0MzQ2MTYwMjc5MjVmYjAyODZkMjg0OGFiODcwYjkzNTRkYjU3N2Y4NTVhY2RiMmY3OWM4ZjE2YWQ5ZDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmN2RjNWZmYWJkOTJhNGRmMDY1ZGQ4OTc2ZWQwYjU4YTVkNjcxYzRjMDhiODg0YTE5MDNjOWY1YjY0ZWQ1ZTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzZGY0NWE4YmZhYTYwNTRjZWE4ZWJlYmNhYzY5OTJjNjZlMWZiZDg4NjViYTFiNjlkYjk2NWRiYzdhOTE4YTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRmMDU1Nzg5OTY5MzFjMGZlODIzNGUyMGY2OTkyMGU0MGNmMzE1Y2M5MzcyNWQwMGZjZjQ2NmYwNDcxNWZkYWIifQ"
         },
         {
-          "resource": "repo://tests/issue-versions/browser.mjs#L457-L475",
+          "resource": "repo://tests/issue-versions/browser.mjs#L729-L747",
           "version": "repo-lines-v1:sha256:436808db59908bf115536d741491be857c9ccad1d501768d8295b1da21b583fb:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkN2Q2YTQ4ZGFhODY1Mzg5OTY4NDcwMWYxMDkxZTc4ZTNjN2Q2NGEwODdhMTI3OGI2ZTFhNGJlMjg2ZmEyM2MiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyOTgwNGEwZDgxZjgwYzJjZWM4Y2E1NzFmOWNmNDQ2YTM2YjIzNjIzOGMwY2JmODZiNDdlMDRhMDNiMzcyZmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhhYzY5MzQ5NzY4NzY4YTgzZTU1ZmE3MzU0YjJlOWM1M2YzOTk4ZGQzMmE5ZmVmYjkyMTFiNjk4NmU0OTFjYzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM2OGViYjhkMjQ2N2JhY2MyZjdjOGIzNmFiMjMyZDdkYmM1MWQ5ZDg0NzgwMDkyY2M0NTlmNjAyNmFmNDA2NmUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_424aa2c5a45a4b88b483fdeac598ce69",
+      "statement": "Design Note の固定 revision の本文 limit は4,000 Unicode文字に丸める。独立した metadata page_size は1〜20件の範囲を要求する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/src/models/design_note_read.rs#L165-L188",
+          "version": "repo-lines-v1:sha256:e64421984112ff19e9b6eb25e3fd4b615f0aafe0718635d196a7c072cdffc38a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0MzMwMWNjNjhlYzlhNzdlMjM0NGMzODIxZjI3NmRjOGEyMDU5NTliNmJjYjI4NTQwZGNjZTE5ZTNjN2ViZWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFlMjY2MGZkNTA0OWY0Y2ZiZDVhYjE1M2VhMGUyY2Y4OTFkYmRiYjg1OTA5ODQ4MTU0OGIzMWY4MjkyYmJmMGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQxMWQxNmJjNTBlZmJmNGNhMTVhZTM3MGY4MzFiMmM3NjhhODdmZTUyNDM4MDFkNWU5YWJkZjlkOWNkYzg2MDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNmNmZmODhmZTlkOThkYjAwZDZiOTVjNmI4NWU3ZTI3YzlmMjI3MWQ2YjFkNjRlNGJkMmI1Mjg5YjQ2NTFhZGYifQ"
+        },
+        {
+          "resource": "repo://crates/db/src/models/design_note_read.rs#L19-L49",
+          "version": "repo-lines-v1:sha256:bf193446da047bd2b57f7bc31dbc5ead013fee819341df927bbfdf2d0fd736b0:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhNDNjZWY0MjYxM2NmYTBmMWJmYjkxZTcwNDg5NmRkOTA0MzZkNzQxZGNmMDZmZTg5ZTQzMjA2YWU0MDE1NDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhMmYwYThiZGVmN2QyMDRjNzIzZWE3MzZhMDBmOWQ3YzAxYTY4ZTNmOWJjZjRjZGNkNzA2NTlhZmQ4N2YxZDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYxODVkOGIyNTg5ZDcyNTlmMGY4NDY3NGJmMjY3ZDgwNzUyOWI3NDIwMmQwMzdkMjg3YmM5ODhlNmU4NjcyZjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhiMjU1NWE3NWUzNjdlMjc0OTY1MmFmMWExNjAxZDAyZWZiMTk0Y2E3NWU5MTFlMjI2MWQ0Y2RlNzg4M2Y0NDkifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T23:56:25.347Z"
+    "at": "2026-12-13T10:51:04.997Z"
   }
 }

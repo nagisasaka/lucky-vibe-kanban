@@ -5,7 +5,7 @@ description: 外部 MCP の直接 file・process 操作と権限境界。
 tags: [runtime, mcp, authorization, processes, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T22:03:40.894Z
+    at: 2026-12-13T10:51:04.997Z
 sources:
   - id: openwiki-source-8ab39f439cdb152ec09eb06c
     resource: repo://crates/server/src/remote_mcp/environment_files.rs
@@ -23,7 +23,7 @@ sources:
     resource: repo://crates/server/src/remote_mcp/mod.rs
   - id: openwiki-source-f0d8bda1798aaa4d71919d5a
     resource: repo://crates/server/src/remote_mcp/self_restart.rs
-generated: { by: "codex", at: "2026-12-11T17:08:26.153Z" }
+generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
 ---
 
 # 実行環境へのアクセス
@@ -53,6 +53,8 @@ Runtime Access は認証された外部 MCP client が LVK の OS user 権限で
 worktree 内の編集は担当エージェントに委ね、Agent Run の変更として記録する。通常の管理 Workspace の共通 root にある `AGENTS.md` や `.lvk/local/` は、既存権限で直接編集できる。worktree 外の登録元 Repository や Git 管理情報へのアクセスも、既存のファイル許可 root、scope、OS 権限に従う。[ツール契約](../../crates/server/src/remote_mcp/environment.rs)・[採用時の意図](../../docs/changes/2026-12-04-LOCAL-622-58417540.md)
 
 `query_filesystem` は `list`・`read`・`glob`・`grep` を提供し、`change_filesystem` は `write`・`delete` を扱う。変更時は入力パスと開いた親ディレクトリから求めた実体パスに同じ保護判定を適用する。通常起点の検索では procfs・sysfs への暗黙の降下を抑える。仮想ファイルシステムを明示すると `list`・`glob`・個別 `read` を利用できる。[ファイル実装](../../crates/server/src/remote_mcp/environment_files.rs)・[検索実装](../../crates/server/src/remote_mcp/environment_search.rs)
+
+`query_filesystem` のページ件数は `list` が既定100・上限500件、`glob` と `grep` が既定20・上限50件である。超過した正の `limit` は各上限へ丸める。`glob` と `grep` は項目と除外理由に概算64 KiBの返却予算も持つ。[ページング定義](../../crates/server/src/remote_mcp/environment.rs)
 
 読取は既定 16 KiB、最大 512 KiB で、cursor は inode・metadata・anchor から検出可能な変更を判定する。`grep` はファイルを逐次検索し、追記がある場合も初回の観測範囲内で再開できる。書込みは既存の親の下で UTF-8 の通常ファイルを原子的に作成・置換する。期待 snapshot の比較は best effort である。再帰削除には明示指定が必要で、マウント境界や境界判定の失敗でその枝を残し、相対パスと理由を報告する。他の枝が削除済みの場合がある。[ファイル実装](../../crates/server/src/remote_mcp/environment_files.rs)・[検索実装](../../crates/server/src/remote_mcp/environment_search.rs)
 

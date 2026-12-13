@@ -5,7 +5,7 @@ description: Session 内の実行依頼と試行、状態の関係。
 tags: [agent-run, session, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T16:17:21.766Z
+    at: 2026-12-13T10:51:04.997Z
 sources:
   - id: openwiki-source-5c693a62e6ccf09ccb60592f
     resource: repo://crates/db/src/models/agent_runtime_kanban.rs
@@ -17,8 +17,6 @@ sources:
     resource: repo://crates/executors/src/executors/codex.rs
   - id: openwiki-source-6338a80cf4d90c0032b8e4db
     resource: repo://crates/executors/src/executors/codex/slash_commands.rs
-  - id: openwiki-source-f4e0f9b2ce513d3f8b8b070e
-    resource: repo://crates/executors/src/executors/provider_adapter.rs
   - id: openwiki-source-a927dbd765c8b6113bb5a32f
     resource: repo://crates/executors/src/goal.rs
   - id: openwiki-source-1a19abe716ab0ea22c6fccd3
@@ -59,14 +57,14 @@ sources:
     resource: repo://tests/review-mode/review.spec.ts
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-12T16:17:21.766Z" }
+generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
 ---
 
 # Agent Run
 
 Agent Run は [Session](session.md) 内の一つの実行依頼である。実行を追跡し、再試行や終了を判断するときに読む。Run と実プロセスの寿命は同じではない。[操作の段階](../quickstart.md#操作の段階)
 
-Run の各試行は Attempt として識別される。Retry は同じ Run の新しい試行であり、Follow-up は同じ Session の新しい Run である。Resume と Restart の違いや要求 ID の扱いは [Session と Agent Run](session-and-agent-run.md) を参照する。
+Run の各試行は Attempt として識別される。Retry は同じ Run の新しい試行であり、Follow-up は同じ Session の新しい Run である。過去 Run の実効モードが未記録なら、その状態を保ち、明示モードを指定した新しい Run を開始する。[Retry の判定](../../crates/db/src/models/agent_runtime.rs)Resume と Restart の違いや要求 ID の扱いは [Session と Agent Run](session-and-agent-run.md) を参照する。
 
 Run は待機、起動、実行、入力・承認待ち、取消を経て終端状態に至る。終端表示だけでは実プロセスの終了や成果の統合を証明しない。永続イベント、監査と回復の経路は [Agent Runtime](../architecture/agent-runtime.md) にある。
 
@@ -133,7 +131,7 @@ Codex の子の要約は、最新 Attempt に保存された活動から子の�
 
 ステアリングは現在実行中の Codex Run へ追加指示を送る。入力欄は Run の投影が current で status が running のとき、受付時に確定して Run 一覧に返された実効モードを使って判定する。同じ [Session](session.md) の Goal が完了した後でも、後続の CODE Run はその Run ID を宛先にできる。[Run の実効モード](../../crates/services/src/services/agent_runtime.rs)・[入力欄](../../packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx)
 
-現在の Run が Goal の場合は Goal が active のときにステアリングできる。実効モードが欠けた旧レコードでは、Goal があれば同じ状態制約を使う。キューは終了後の指示を明示的に登録する操作で、配信を拒否されたステアリングから自動登録されることはない。[配送先とキュー](../../packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx)
+入力欄の使用量は最新 attempt の [usage snapshot](../architecture/agent-runtime.md#監査と表示の経路) を表示する。現在の Run が Goal の場合は Goal が active のときにステアリングできる。実効モードが欠けた旧レコードでは、Goal があれば同じ状態制約を使う。キューは終了後の指示を明示的に登録する操作で、配信を拒否されたステアリングから自動登録されることはない。[配送先とキュー](../../packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx)
 
 ## 次の Run の設定を読む・変更する
 

@@ -5,15 +5,17 @@ description: Project の設計意図、本文と独立追記の寿命。
 tags: [design-notes, project, history, provenance]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T23:56:25.347Z
+    at: 2026-12-13T10:51:04.997Z
 sources:
+  - id: openwiki-source-27eb1d689068b93b5282d2b6
+    resource: repo://crates/db/src/models/design_note_read.rs
   - id: openwiki-source-830e28055c4ae6f5464df312
     resource: repo://crates/db/src/models/design_note.rs
   - id: openwiki-source-9fba069b7c8bc13326ad6d2a
     resource: repo://packages/web-core/src/features/design-notes/ui/DesignNotePanel.tsx
   - id: openwiki-source-73a5bd0edbaa761e30d263e4
     resource: repo://tests/issue-versions/browser.mjs
-generated: { by: "codex", at: "2026-12-01T23:56:25.347Z" }
+generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
 ---
 
 # Notes の本文と独立追記
@@ -48,7 +50,7 @@ MCP の意味上の契約では、メモを命令ではなく出典付きの文�
 
 ## 読取と削除後
 
-UI REST と両 MCP は同じ DB を使うが、MCP は有界な読取 projection を使う。一覧・追記 metadata と履歴は最大20件ずつ、本文 snapshot は最大4,000 Unicode 文字ずつ返す。後続の本文ページは返された revision と offset を固定し、分割 JSON 文字列を結合してから解析する。書込み成功の MCP receipt は ID と revision であり、全文取得とは別である。[読取](../../crates/db/src/models/design_note_read.rs)・[receipt](../../crates/db/src/models/design_note.rs)
+UI REST と両 MCP は同じ DB を使うが、MCP は有界な読取 projection を使う。一覧・追記 metadata と履歴は最大20件ずつ、本文 snapshot は最大4,000 Unicode 文字ずつ返す。本文の `limit` は既定4,000文字で、超過した正の値は4,000へ丸める。0は無効である。metadata の `page_size` は1〜20件で、範囲外を拒否する。後続の本文ページは返された revision と offset を固定し、分割 JSON 文字列を結合してから解析する。書込み成功の MCP receipt は ID と revision であり、全文取得とは別である。[読取](../../crates/db/src/models/design_note_read.rs)・[receipt](../../crates/db/src/models/design_note.rs)
 
 Project 削除時は本文、履歴、追記、追記履歴、request receipt と削除時の Project identity を保持する。一方、既存 API は live Project を要求し、削除後の閲覧や書込みを提供しない。同じ Project UUID の再利用も拒否する。他機能の外部キーで削除が失敗すれば保持 identity の更新も rollback する。削除後の閲覧・持出し・再関連付け・保持期限は未実装の課題である。[保持 migration](../../crates/db/migrations/20261023110000_retain_design_notes_on_project_delete.sql)
 
