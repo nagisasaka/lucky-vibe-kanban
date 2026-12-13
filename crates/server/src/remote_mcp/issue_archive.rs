@@ -61,11 +61,11 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<Archive>(
             "archive_issue",
-            "Archive the Issue in its current column. Explicitly choose whether to archive associated Workspaces and remove originals.",
+            "Archive the Issue in its current column, keeping its body, history and attachment originals. Set archive_workspaces to false to leave linked Workspaces unchanged or true to archive them as in archive_workspace.",
         ),
         definition::<Unarchive>(
             "unarchive_issue",
-            "Reactivate the Issue in its original column. Deleted originals and Workspace worktrees are not restored.",
+            "Reactivate the Issue in its original column without changing the archive status of linked Workspaces or restoring previously deleted attachment originals.",
         ),
     ] {
         let mut v = serde_json::to_value(t).unwrap();
