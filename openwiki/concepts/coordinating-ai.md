@@ -5,8 +5,12 @@ description: MCP から仕様相談、委任と進捗確認を行う AI の役�
 tags: [orchestration, mcp, agent]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T22:03:40.894Z
+    at: 2026-12-13T20:09:47.865Z
 sources:
+  - id: openwiki-source-48aa34129d88c623c7df9e47
+    resource: repo://assets/instructions/workspace/issue.md
+  - id: openwiki-source-83a4482f2da34ab38737b161
+    resource: repo://crates/executors/src/repo_skills.rs
   - id: openwiki-source-71f837a8aa36443ad9688945
     resource: repo://crates/server/src/remote_mcp/mod.rs
   - id: openwiki-source-b8d968c49ef2f35fc1a18cce
@@ -15,19 +19,13 @@ sources:
     resource: repo://crates/server/src/routes/issue_goal.rs
   - id: openwiki-source-5b54a58d1b51cd490b0e7162
     resource: repo://package.json
-  - id: openwiki-source-7f0c7d14b7cd275ac092fde1
-    resource: repo://plugins/lvk-orchestration/claude/skills/lvk-orchestration/SKILL.md
-  - id: openwiki-source-a6112f33b0e8d6ebc86d6702
-    resource: repo://plugins/lvk/skills/lvk-work/SKILL.md
-  - id: openwiki-source-c33f0de13e446dcb514a3090
-    resource: repo://scripts/claude-marketplace.py
-  - id: openwiki-source-8dce97867754548fb32565eb
-    resource: repo://skills/lvk-orchestration/references/execution.md
-  - id: openwiki-source-f17e2acfff254661c2f44b19
-    resource: repo://skills/lvk-orchestration/references/records.md
+  - id: openwiki-source-4fa8f78c200ea61a11ca3fe7
+    resource: repo://scripts/skill_distribution.py
+  - id: openwiki-source-6d88df283621a548f8021464
+    resource: repo://skills/lvk-orchestration/SKILL.md
   - id: openwiki-source-630402d061002575990cdcf9
     resource: repo://tests/review-mode/review.spec.ts
-generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
+generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
 ---
 
 # 上位AI
@@ -40,20 +38,20 @@ MCP の受付は実行や公開の成功ではない。対象の状態と receip
 
 ## TODO と Ready から着手する
 
-上位AI はユーザーの列指定を優先する。着手準備が不明な候補、調査、レビューは TODO を選ぶ。新規の調査は REVIEW を使う。既存 Issue では調査のために手動で列を変更する必要はない。実行中の表示と復帰は[自動遷移](project-and-issue.md#board-の状態と実行)に従う。Ready は目的・範囲・受入条件と前提が揃い、実装を待つ Issue に使う。MCP に送る列 ID は `get_project` の `statuses` で確認する。[列の契約](column.md)・[Claude 向け実行ガイド](../../skills/lvk-orchestration/references/execution.md)
+上位AI はユーザーの列指定を優先する。着手準備が不明な候補、調査、レビューは TODO を選ぶ。新規の調査は REVIEW を使う。既存 Issue では調査のために手動で列を変更する必要はない。実行中の表示と復帰は[自動遷移](project-and-issue.md#board-の状態と実行)に従う。Ready は目的・範囲・受入条件と前提が揃い、実装を待つ Issue に使う。MCP に送る列 ID は `get_project` の `statuses` で確認する。[列の契約](column.md)・[共通 Skill](../../skills/lvk-orchestration/SKILL.md)
 
-議論で有用な後続作業が見つかったら、判断の区切りで TODO 列の通常 Issue として選択的に提案する。優先度は通常 low とする。起票するのはユーザーが明示的に承認または指示した後である。[ChatGPT 向け Skill](../../plugins/lvk/skills/lvk-work/SKILL.md)・[Claude 向け記録ガイド](../../skills/lvk-orchestration/references/records.md)
+Ready への起票や移動は着手許可と分ける。同じ依頼で起票・移動と実装を許可された場合は、準備済みなら追加承認を求めず開始できる。現在本文から期限切れの待機文言を外し、実際の保留、未解決条件、有効な制約と非目標を残す。CODE・REVIEW・PLAN の初回に保存済み仕様を使う場合、本文と受入条件が文脈に入る。過去の受入結果は必要に応じて[対象版の記録](issue.md#仕様と受入記録)を読む。[Codex Goal](agent-run.md#現行-issue-を参照する初回-goal) は短い objective から現行仕様を読む。既存 Session の継続には今回の依頼を prompt と Run モードで渡す。[共通 Skill](../../skills/lvk-orchestration/SKILL.md)
 
-Ready への起票や移動は着手許可と分ける。同じ依頼で起票・移動と実装を許可された場合は、準備済みなら追加承認を求めず開始できる。現在本文から期限切れの待機文言を外し、実際の保留、未解決条件、有効な制約と非目標を残す。CODE・REVIEW・PLAN の初回に保存済み仕様を使う場合、本文と受入条件が文脈に入る。過去の受入結果は必要に応じて[対象版の記録](issue.md#仕様と受入記録)を読む。[Codex Goal](agent-run.md#現行-issue-を参照する初回-goal) は短い objective から現行仕様を読む。既存 Session の継続には今回の依頼を prompt と Run モードで渡す。[ChatGPT 向け本文ガイド](../../plugins/lvk/skills/lvk-work/references/issue-template.md)・[Claude 向け実行ガイド](../../skills/lvk-orchestration/references/execution.md)
+## 配布 Skill
 
-Claude 向けの配布 Skill を変更するときは正本から `python3 scripts/claude-marketplace.py --sync` で同期し、`--check --ref HEAD` でコミット済みの一致を確かめる。標準の `pnpm run check` にも作業ツリーの一致検査が含まれる。実際に利用される規則の版は、接続先に導入された Skill で確認する。[正本](../../skills/lvk-orchestration/SKILL.md)・[同期と検証](../../scripts/claude-marketplace.py)・[標準チェック](../../package.json)
+LVK Orchestration は上位AIと Workspace 内のエージェントが共用する。配布用の Skill を変更するときは正本から `python3 scripts/claude-marketplace.py --sync` で同期し、`--check --ref HEAD` でコミット済みの一致を確かめる。標準の `pnpm run check` にも作業ツリーの一致検査が含まれる。実際に利用される規則の版は、接続先に導入された Skill で確認する。[正本](../../skills/lvk-orchestration/SKILL.md)・[同期と検証](../../scripts/claude-marketplace.py)・[標準チェック](../../package.json)
 
 ## PLAN を委任する
 
 実装計画が必要なときは [PLAN](agent-run.md#実行モードと-plan-の完了) を起動し、Workspace リンクと質問への回答方法を共有する。継続監視が使える上位AI は、現在の質問と選択肢を取得し、委任された判断の範囲で回答できる。応答後に監視できない上位AI は、人間が Workspace で直接回答するか、質問の発生を次の会話で知らせるよう案内する。回答済みの質問には再回答しない。
 
-質問の回答は同じ PLAN Run を続ける。計画を取得して採否を判断し、実装が承認された範囲で CODE または GOAL と実装指示を送る。[上位AI 向け実行ガイド](../../skills/lvk-orchestration/references/execution.md)
+質問の回答は同じ PLAN Run を続ける。計画を取得して採否を判断し、実装が承認された範囲で CODE または GOAL と実装指示を送る。[共通 Skill](../../skills/lvk-orchestration/SKILL.md)
 
 ## LVK 文書の図解
 
-ChatGPT 向け `lvk-work` と Claude 向け `lvk-orchestration` は、[Issue](issue.md)、[Notes](design-notes.md)、レビューコメントで構造や手順が伝わりやすくなる場合に、GitHub 互換構文の `mermaid` フェンスを使うよう案内する。必須の制約は本文にも明記し、未確定の設計にはその旨を記す。簡単な仕様は文章だけで伝えられる。利用中の Skill に適用される時点は各配信経路に依存する。[ChatGPT 向け Skill](../../plugins/lvk/skills/lvk-work/SKILL.md)・[Claude 向け Skill の正本](../../skills/lvk-orchestration/SKILL.md)・[配布手順](../../README.ja.md#claude-webからskillとmcp接続先を導入する)
+共通 Skill は、[Issue](issue.md)、[Notes](design-notes.md)、コメントなどで構造や手順を示すときに、GitHub 互換の Mermaid を使うよう案内する。運用判断の補足は一般 MCP 操作の前後にも参照できる。[共通 Skill](../../skills/lvk-orchestration/SKILL.md)・[Interaction Editor](interaction-editor.md)

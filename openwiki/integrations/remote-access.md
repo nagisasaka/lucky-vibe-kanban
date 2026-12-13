@@ -113,7 +113,7 @@ sources:
     resource: repo://README.md
   - id: openwiki-source-f17e2acfff254661c2f44b19
     resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-13T14:37:33.934Z" }
+generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
 ---
 
 # 外部アクセス・MCP
@@ -279,6 +279,7 @@ remote と stdio の `create_issue` は対象 Project の列 ID を `status_id` 
 3. `create_tag` で対象 Project と名前を渡す。安定した `request_id` を渡す。新設時は既定色 `0 84% 60%` を使う。結果の ID・名前・色と `created` で定義結果を確認する。既存の同名タグは保存された値を返す。[名称照合と保護](../concepts/project-and-issue.md#issue-を分類するタグ)
 4. Issue に付与するときは別途、委任範囲内で `add_issue_tag` などを使う。
 
+<!-- openwiki: broken internal link [../../skills/lvk-orchestration/references/records.md] file "../../skills/lvk-orchestration/references/records.md" does not exist. Fix the href or restore the target, then delete this comment. -->
 明示承認は Skill とツール説明が定めるエージェントの行動規範である。サーバー側は既存の接続認可を適用し、remote では `lvk:read`、`lvk:write` と Project へのアクセスを検査する。[Skill](../../skills/lvk-orchestration/references/records.md)・[remote ツール](../../crates/server/src/remote_mcp/issue_tags.rs)
 
 応答が失われたら、同じ `request_id` と入力の再送または `get_operation` で、元の `created` を含む結果を回収する。この契約は remote と stdio で共通である。[receipt](../../crates/server/src/remote_mcp/issue_tags.rs)

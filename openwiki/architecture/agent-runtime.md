@@ -5,8 +5,10 @@ description: Agent Run の監査、投影、プロセス回収と回復の責任
 tags: [agent-runtime, audit, persistence, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T10:51:04.997Z
+    at: 2026-12-13T20:09:47.865Z
 sources:
+  - id: openwiki-source-8c2c8577d3d8514bfb82a583
+    resource: repo://assets/instructions/workspace/mode.md
   - id: openwiki-source-b79632d9ae9fa9c391fda80a
     resource: repo://crates/db/migrations/20261212000000_converge_agent_runtime.sql
   - id: openwiki-source-706d3e4ab2b931252207b0e2
@@ -17,12 +19,8 @@ sources:
     resource: repo://crates/db/src/ui_changes.rs
   - id: openwiki-source-84cf0d2eb22dd740b65b1d13
     resource: repo://crates/db/tests/agent_runtime_cutover.rs
-  - id: openwiki-source-a3956271cbf62ae0786e7fc7
-    resource: repo://crates/executors/src/env.rs
   - id: openwiki-source-bfcf08b9feacd16360e862a4
     resource: repo://crates/executors/src/executors/claude.rs
-  - id: openwiki-source-22b82518475034ade38104e6
-    resource: repo://crates/executors/src/executors/codex.rs
   - id: openwiki-source-c88a7c6fabdac15166554032
     resource: repo://crates/executors/src/executors/codex/client.rs
   - id: openwiki-source-1a19abe716ab0ea22c6fccd3
@@ -45,9 +43,7 @@ sources:
     resource: repo://crates/server/src/routes/sessions/question_commands.sql
   - id: openwiki-source-7272325fd3387a1cecfd5cbc
     resource: repo://crates/utils/src/process/owned_group.rs
-  - id: openwiki-source-630402d061002575990cdcf9
-    resource: repo://tests/review-mode/review.spec.ts
-generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
+generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
 ---
 
 # Agent Runtime の起動・観測・回復
@@ -120,17 +116,13 @@ Codex client は親スレッドと実行中のターンの ID が一致する `t
 
 承認や質問の waiter は provider を所有する host に置く。回答受付、元の native request への配送、実際の操作結果は別の証拠である。取消や接続終了では待機を解放する。[承認](../../crates/local-deployment/src/process_host/approvals.rs)・[Codex client](../../crates/executors/src/executors/codex/client.rs)
 
-通常起動は Run と Repository の identity を使い、必要時の詳細ガイドを準備する。継続時の固定指示は Session ごとの受付 receipt と契約の一致により省略される場合があり、不明時や契約変更時は全文へ戻る。CLI の受付はモデルが内容を読んで従った証明ではない。[環境](../../crates/executors/src/env.rs)・[指示配送](../../crates/executors/src/instruction_delivery.rs)・[ガイド](../../crates/utils/src/agent_guides.rs)
-
-Codex の指示縮約は CLI の版ではなく、同じ native thread と受付 receipt、契約の一致に基づく。版は initialize の user agent から観測するが機能制限には使わない。[Codex client](../../crates/executors/src/executors/codex/client.rs)
+LVK は各 Run の現行 developer 指示を合成し、provider の入口から全文を配信する。Codex は `developerInstructions` を使い、再開では同じ本文を `thread/inject_items` から一度適用する。Claude Code は `--append-system-prompt` を使い、再開で古いスナップショットが残らないよう `--system-prompt-snapshot off` を渡す。CLI が受理した LVK 本文は配信イベントに一度記録する。モデルの応答を試す場合は別の検証が必要になる。[Codex の配信](../../crates/executors/src/executors/codex/client.rs)・[Claude の配信](../../crates/executors/src/executors/claude.rs)・[配信記録](../../crates/executors/src/instruction_delivery.rs)
 
 不正な Goal 通知と thread ID がない完了通知はメソッド名で警告する。未対応または不正な server request は拒否し、不正な MCP elicitation は取消応答を返す。[終了と要求](../../crates/executors/src/executors/codex/client.rs)
 
 Codex と Claude の mapper は現行の投影規則で native frame を処理する。過去の監査は当時の mapper 識別子と原本を維持し、履歴には保存された canonical event を使う。過去の規則は Git 履歴で確認できる。質問、承認、usage、最終メッセージを一つの会話本文へ潰さない。Provider 固有の設定と利用可能性は[provider の設定](../integrations/agent-providers.md)を参照する。[adapter](../../crates/executors/src/executors/provider_adapter.rs)
 
-Codex と Claude Code は今回の実効モードを開始・再開時に宣言する。以前の別モードに属する LVK の一時指示は失効し、同じモードの現行指示と有効な人間の仕様・権限は継続する。Codex の固定指示の配信判定には実効モードとモード方針が含まれる。モードや方針が変わると全文を再配信でき、同一モードの有効な方針は縮約時も維持される。[指示の構成](../../crates/executors/src/instruction_delivery.rs)・[再開時の配信](../../crates/executors/src/env.rs)
-
-Codex の GOAL 方針は、[Goal の実行構成](../concepts/agent-run.md#goal-の実行構成)を定める LVK の developer 指示である。実効モードが GOAL のときに共通のモード指示経路で配送され、Objective は別に渡る。同じ thread で CODE に移ると、モード宣言によって以前の GOAL 方針は失効する。GOAL に戻ると方針を再配信し、契約が一致する GOAL の継続では短い宣言で現行方針の適用を確認できる。[指示の構成](../../crates/executors/src/instruction_delivery.rs)・[Codex の配送設定](../../crates/executors/src/executors/codex.rs)
+Codex と Claude Code は現行の実効モードを宣言し、過去 Run の別モードに属する LVK の一時指示を失効させる。有効な人間の仕様と権限はこの宣言をまたいで継続する。REVIEW には専用の方針を追加する。GOAL の Objective は [Goal の実行構成](../concepts/agent-run.md#goal-の実行構成)で扱う。[モード指示](../../crates/executors/src/instruction_delivery.rs)
 
 ## 既存環境の更新
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:63bcb6140b82ea76c2d82d8b14bbf6107714709d7b35d125a8bb277fb97913ee",
+  "pageVersion": "sha256:8a008805e5b40c66c99e707e9126d51feb2ebae941f97eee83a3ee5d3f90825c",
   "claims": [
     {
       "id": "claim_ca95919679ac4cc897fed6ae0d11c36e",
@@ -32,7 +32,7 @@
         },
         {
           "resource": "repo://packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx",
-          "version": "repo-file-v1:sha256:e5f7cf99cbb6c40fb6c622c474ced8319d852d3882564a27c181d443f06fb9fc"
+          "version": "repo-file-v1:sha256:79dad61ae26fdfd394fb13f691f38890f1933360b8d45dab51ced78aa5952e7d"
         }
       ]
     },
@@ -60,17 +60,31 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/remote_mcp/goals.rs",
-          "version": "repo-file-v1:sha256:e23dfa51e1852ffa2b35dab7d81dacedb27a4a2c24265132d5a15a1e4e6cc8a3"
+          "version": "repo-file-v1:sha256:c28f80d3bee60411ebf793fabda05aec838aec596461f792bd4f2568d1c81c98"
         },
         {
           "resource": "repo://crates/server/src/routes/sessions/agent_run.rs",
-          "version": "repo-file-v1:sha256:2e12a78945cef38f2ddeca955abc3f1b68bd671a948a07f883ac2c4717460896"
+          "version": "repo-file-v1:sha256:acbf2ad87bef4bc1e3ce6a26ce178bb3a853adb7a83ac3a334cf8ca996005d57"
+        }
+      ]
+    },
+    {
+      "id": "claim_fb3f0ddb9fea426c88ff85017504ac9e",
+      "statement": "管理者は Interaction Editor で一般 MCP 関数の呼び出し前後に提示する補足を設定できる。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/interaction_settings.rs#L185-L264",
+          "version": "repo-lines-v1:sha256:fbb87924ffafc4de3666491edb5bddc0bf412ff3664baa0c27b83f98c17ad932:eyJzZWxlY3RlZExpbmVDb3VudCI6ODAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxMjQ1MmY0YWZmMjgyMmI4Njk3ZjdhOWIwY2NhN2UwYTQ3Y2ZiNjU2YTMzODBhYjJlODg3NTA0NDhmMTExZjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZiYzU5ZjAxNzEyNjg5OTYyNDIzYmUwNGNiZGRkMTFiOWI3ZTY1OWE0ZDliMjllNjhmODNlMTEzMTVmNDBlOTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ1OWM4NzdkM2M0MGIzMjFkNjdmZTY3NjI0ZTlhNzY5N2IzNDMzMTZhNjQ0YWY1MGRkZjBhYjFlZWRiMDk0ZTIifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx",
+          "version": "repo-file-v1:sha256:79dad61ae26fdfd394fb13f691f38890f1933360b8d45dab51ced78aa5952e7d"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T17:08:26.153Z"
+    "at": "2026-12-13T20:09:47.865Z"
   }
 }

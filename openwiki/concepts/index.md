@@ -10,6 +10,7 @@
 - [Notes](design-notes.md) - Project の設計意図、本文と独立追記の寿命。
 - [Auto-merge](formal-integration.md) - 固定 source と target の統合、検証、Wiki と公開。
 - [LVK 用語集](glossary.md) - 仕事、作業場所、会話、統合と記憶の用語。
+- [Interaction Editor](interaction-editor.md) - 一般 MCP 関数の呼び出し前後に提示する判断知識の設定と配信を説明する。
 - [対話ヘルプ](interactive-help.md) - 稼働版の公開 source に基づく質問と版固定読取。
 - [Issue の共同作業](issue-collaboration.md) - コメント、レビュー、関係と添付の境界。
 - [Issue 検索](issue-search.md) - MCP で盤面の一覧と過去の判断の探索を使い分ける。キーワード・意味検索の入力、索引の同期と復旧を扱う。

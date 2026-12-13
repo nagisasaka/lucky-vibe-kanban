@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:58abc6d5d331c655be3c828ec50adaf3a508613ef3621f9da4818081cf9b92e6",
+  "pageVersion": "sha256:cd8dc3c1bbad20b9426ceab660b9cbf7c347521e4f5d1c88c7e6c62fa3b8f6f5",
   "claims": [
     {
       "id": "claim_ae0b63b6ec3744b0ba2e907f5fe44c62",
       "statement": "開始した OpenWiki writer operation は同じ所有 run を再開し、source drift のない complete finish が必要である。",
       "evidence": [
         {
-          "resource": "repo://crates/services/src/services/openwiki/completion.rs#L97-L100",
+          "resource": "repo://crates/services/src/services/openwiki/completion.rs#L85-L88",
           "version": "repo-lines-v1:sha256:17131910290a178b97fd7340ea6c7c1b28db6ee8b58625a84a99c9f068f5e2cc:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTFjY2EwYzQ1ZmI1YmI4NjFkYTlmMjczMjcwMTE4MDU3YzMyOGM3YTNkN2M1NzUyNTAwNDc3N2VhOTQ1ZDYyNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzM4ZDQ1ZDBiZTBmOGIzYWZjOTIyYzgwNTU0OGY3NGU4Yzc3NjFiMzc5YzkwNDM4Yjg1Mzg3NDgzN2I4YjA3MiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWE1MmZjMWQ0MzEzYzg3OTlkMTU3M2U1ZTcxMjE0YjM3NmIwNTljOWJhYTEyZDlkMjhmZGEzZDhjMDE3ZTcyZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDQ5NzA1NjBkOWMwOTFkZmE2YWY5NDc4ZTQ2NWU2MjIwMjA5NGM4MjQwMTU5YTdlYzVhYTU0OGVkYzIxNDAzMSJ9"
         },
         {
-          "resource": "repo://crates/services/src/services/openwiki/completion.rs#L309-L334",
+          "resource": "repo://crates/services/src/services/openwiki/completion.rs#L297-L322",
           "version": "repo-lines-v1:sha256:58a006dcc126eda728d1cb5184ffff0090d47bba71426c48c7862630e6866291:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0OTM5Y2JiYTcyMGQ2YWQ1YzFlODgzYzYwYTQ0NmRjYWIxOGIzMGMyMThlOTQ1ZTE4OWNjMTA5ZDliNTUwNDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEyMDAyZDYyZDg0NGQyZDNhN2I2MmVmZDBkNWI1MDg5N2RmNzRjM2RiZTY3NmJmODBjMjk2ZTAyMzU1YjVlNzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk2YzljNmZhOWJlZWFlNDM3YzU1NjFjNDA5OTIxOGY5NjkwODYxZjJkMWQ0ZTNiODQwODI3NmE2YmNmNWI0MmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMyODc2ZTQ0YjM1ZjliMDlkYTI1YjRjN2M5MzBhZDRkNmFhMDM4Mjk1NDI3YWI4NTQ5ZmVjZDBhYzBkYjE5OTIifQ"
         }
       ]
@@ -21,18 +21,18 @@
       "statement": "外部 MCP の sync は固定 branch と source を検査し、暗黙の初期生成を行わない。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/openwiki.rs#L332-L348",
+          "resource": "repo://crates/server/src/routes/openwiki.rs#L325-L341",
           "version": "repo-lines-v1:sha256:d6823400844b3f2f077dfd3efca5355c6fb39491da0ef8bbf8228c7d6ed197c9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1NTgxNjE4NTA2MDZlNzdmYmViNTM1YTI2ZjA1YmNiZDFkOTRhZDdiMjY1ZDhjODZhZjNjOGMwMWY2MTY5M2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhjN2U1NjQ2MjA1Mjk3ZDA1OWE3ZTljYWM2Y2I3YmRmMjBhZTgyOTQxMjhiNmU2MTg4MTk3Mjk2YzRjOTU0MmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQyNDA2ZjAxYmQxOWMwMWE4OTZhZGU1ODkxYTNlY2E4ZjdmMzQ3ZDgzMjllOWM4NGZlOTBkOGQyYjg0Yjg4ODgifQ"
         }
       ]
     },
     {
       "id": "claim_a08b15e572b6447d95ab397da771905f",
-      "statement": "OpenWiki の既定指示は、統合済みソースに基づく図で説明が明確になる場合に GitHub 互換の Mermaid フェンスを勧める。",
+      "statement": "OpenWiki の共通執筆方針は、ソースに裏付けられた図で説明が明確になる場合に GitHub 互換の Mermaid を勧める。",
       "evidence": [
         {
-          "resource": "repo://assets/openwiki-instructions.md#L47-L52",
-          "version": "repo-lines-v1:sha256:c23e28e066ea16235c9d949a37d098f5b1db1beb932df10527a3adebc99682d5:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTY2N2MyYzYwOGEwYzQxOWFmOGYxNzZhZWUyMmQ0ODNhNmRiZWRkYWNmNWNjYmNhYzkxZmI1MTY5OWI1NmYwYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTU0MzIzYWQ5Zjk2YWYxNTY3ZGY3MGM2NzkyOGVhNzU5NzY1NDRkY2E4YjQxZWVmMDIyNzM0NDQ1ODY2YTE5YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzY3YjE4ZjJhYTI1NTgzMGE3NTJiOTQ0YzRlZDQ4MDJmNGFiNzU1NGRjMTMyYjBkZDNmMDA3YzRlMGFjMTEyMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2MyYzhlNmIwNDFiZDYxNjIwOWJjYzQ0YjUwN2JjN2QxZWZiY2ExMzlkMTVlZmM5YWM2ZmQ2NmJiMzFjZGRlYiJ9"
+          "resource": "repo://assets/instructions/openwiki/authoring-guidelines.md",
+          "version": "repo-file-v1:sha256:67ee7128255cceb36d08d67dd6d790cff05603c8e199d39e32e8f2dd8f00e0ca"
         }
       ]
     },
@@ -51,30 +51,16 @@
       ]
     },
     {
-      "id": "claim_7e3aab40d03248f6bb654e3636cfec7f",
-      "statement": "設定表示は現在の有効指示のdigestを最後の適用と比較する。適用済みdigestが不明で保存済み上書きがある場合も未適用と表示する。",
-      "evidence": [
-        {
-          "resource": "repo://crates/server/src/routes/openwiki.rs#L132-L149",
-          "version": "repo-lines-v1:sha256:e04000fb8c65c3f717c68762ed712d6159fd3d9819d6f9ad84e9c14ad803682b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0ZGY1MmE3MmZhMjMyNTk5NjJkNGY4MDE1MmRkN2VkZjllNzA5Njk2NmYyNTc1MWIyZmNiODQwNTJjMGQ4OTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg2OTgyNTE3OTI0ZmU4ZDNlMTU2NjcxMTViMWY1YTIwMThlMGQ1NWNlNWEwMDFiMWUyZDVlMzFiOGIyNDEyMmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVjODQ5ZjBkMjUwODI5MmY4MTc3MWQwZmZkMTA5NWU3NmViMGFhYThmMzExM2FhNTNiZWI5YTE2N2VmNmQwMmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM1ZTYwOTQ1ZjhlMTQ5ZGZmOWRhZWQ3OTUwZTNkYThjNWNmZTJlZDQ5YmNhMWMwMTNiNDJiMmM2MWRhMzJjMDkifQ"
-        }
-      ]
-    },
-    {
       "id": "claim_af88563cf2a74e5fa136e06d2ab61933",
-      "statement": "既存 Wiki の全面再構成は人間管理ファイルを保全し、旧版を固定 Git commit から参照して強制 update を完了する。",
+      "statement": "既存 Wiki の全面再構成はユーザー指示と ignore を保全し、旧版を固定 Git commit から参照して強制 update を行う。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/openwiki.rs#L575-L594",
-          "version": "repo-lines-v1:sha256:f68b6e9a1890fd1ff4fbadbf8810b290920cf479e1576b3a598b6152d1a04209:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkNzU3NTgzYThiYzgxZTc0OWEzZGJjMTU4NWRjNmFkODU1YzI0MjM0ZmYzNzNlYWVkMzQ0OWE3YzZlYWUwOWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkNzZhNGM2ZTUxYTdmZTdkY2I3MmVjMTljYTc5ZGExZWNkYTg0NDdmMjY4OTcwOGVkZDc4NDYyOWU0MzAzNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEzZGNiYThlYmUwOTYwYmE2NmYyNjQ3NGUyNmFhNTFkNDhjNTc2MjFmZTllNjkyNDM2YjVhNGRjMzc5ZjI2YzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI5NDczMTA4NGM0ODIwYWYyYjYyZmEwNGQ0ZGJlNDkzZjhjZDY2NGI4ZTAyYzlkMzg4MzNmYjQ1ZjljMDRiZGQifQ"
+          "resource": "repo://assets/instructions/openwiki/rebuild.md",
+          "version": "repo-file-v1:sha256:07152c87db9710da4d2695e973957c273ba068c25bb3904866d7636235badf46"
         },
         {
-          "resource": "repo://crates/services/src/services/openwiki.rs#L118-L147",
-          "version": "repo-lines-v1:sha256:d9efabd139f7c5585e364ced41754ea488c0735d91feac44459bee17d52da5be:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkY2Q5YzA0MzY3OTdiOGE4MTk2NWYzNTUwYWU3ZjgzZmQ5MDMxNTUxNWZiMWI5ODcwODZiMzY1ODYyYjAwMDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk1MDYwYzI4NmJmOGYzMGMxNzgzMDA3ZGUzZDA5MGJjMWY5OTMwZDUyY2RiMzM5Y2VhN2ZjOWE3ZWY0MDY4NTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3NjIxMDU4NGM3MTVlODMwYjIwZjEwMTM3MTc5ZjA0ZjgzY2U0ZmNkOWMxYWQzOThmNzQ0NzBlNmQxYTg2OGUifQ"
-        },
-        {
-          "resource": "repo://crates/services/src/services/openwiki/management.rs#L36-L70",
-          "version": "repo-lines-v1:sha256:713ec585847a4dcc9d9051a697010ac17a4c15926faf23572b2f4113e174eafd:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZiZGI4ZGRjMjhmYjhhYWEyZDRmZmQzMDY5NTM5YzU2NWM5MWFhNGFkMzg2OWMwZjBmNWJlYWRiNzA0NjA1YjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJhNTZkMWY0YTY5YzhjZDUyMmQyZGJiNWM0NjI3MGI0ZmE2MmU4OGQ0YmNkOTI2YTVkN2Q3NDJlYWVlYjQyYWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwM2I3MGU5YjdiNjA3M2U2ZjI3NmExNzgzNGRhNTc0ZjIyNzFhN2Y1MWQzN2Y5NzE5OTRiNWU3MGRkOWZlN2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU3YTg0YTVkYzlkNTBjOTE4M2IzNmM2YWNjMThhYTQyOTMzYmE5NGZhNWUzMWJlNDdjYjZmZjY2YTg0YzAyNTcifQ"
+          "resource": "repo://crates/services/src/services/openwiki/management.rs",
+          "version": "repo-file-v1:sha256:808f94f31fd2ff2bf245a9a16f11236218b9d7c84bdc6abd57da9d279380be12"
         }
       ]
     },
@@ -83,15 +69,15 @@
       "statement": "通常の保守は所有 Run の最新 Attempt の終端を購読し、起動時は既存の該当 Run に再接続する。Git 書込後の結果は保存 checkpoint と Git の照合で判定する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/openwiki.rs#L1091-L1128",
+          "resource": "repo://crates/server/src/routes/openwiki.rs#L1038-L1075",
           "version": "repo-lines-v1:sha256:ab957a5353184f803b90182ad24481bd813f257163dff9e8245b88ba332b948d:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiZDAzMDIwNGQ2OTJjMGFkMzJiYjkwNDhkOWRjMTFkN2JjNGIwNzYyNjA2MzRmZWZiZDMyYjM0MGY0NDM0ZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4MDRkNGViYzhlYjdhNTlmZGEzM2M0YmYzOTJhNjJmODFiOTJmNDg0NTQzMjEzNjJlMmIyODQ4YWVmYTg1NWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJiNDY3MDM3ZGMzOGRjYjM1NWMxNmEyNzNlYjE1ODRjZTM0NjBhMmNhZDA2OTgwOWZlMWU0MmQzYjE0NjQ5YjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUifQ"
         },
         {
-          "resource": "repo://crates/server/src/routes/openwiki.rs#L658-L705",
+          "resource": "repo://crates/server/src/routes/openwiki.rs#L640-L687",
           "version": "repo-lines-v1:sha256:5186ecf7097ac92e4bf827b6b1735a71db487ec920b42f2402b91618bc0e1809:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMxODhhOGM0MmUxMGJjYjkzMzczMDUxYTQyN2I5MDlhNmEwYTM2NzRiMTM5NjUyZjM3ZmExZDhkOWFmODk0ZjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ4OTc3MWZlMWI2NjI4ODc1YWEyM2U3ZGJlNGFhNzE0NjFkMDBjZGZiNjZkZGYxMWI5ZDgyMGFjNTg5N2ZkZjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFlMDkxODE0YjA5ZTE2NzQ0ZTQwNjRmN2M5YmZhNjY0OTBmZTAyZjEyZTJlMWNkMzFkMDUxNzM3ZTdmNGNlMGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNjZTEwNTAzZjNkM2Y5OTRiODBkZjdmMTlkYTlhOWQ3MWM3NjRkNmU5MmJlYjMzNWMyNjY1ZjRjMzkxOWQ4YTkifQ"
         },
         {
-          "resource": "repo://crates/server/src/routes/openwiki.rs#L838-L872",
+          "resource": "repo://crates/server/src/routes/openwiki.rs#L820-L854",
           "version": "repo-lines-v1:sha256:de3822cbf0ea5a65298b30921dd5a249c43f4ad1670b313988b843466be2bc12:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ2MDZhYzM4NmM0NjE4MTcwM2RhNjA5MTkxNjg5N2ViZDhjZGNmZTY1MmJiMzkxYzRjZTA4N2I1ZTZhY2YwMjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ2ZmY1OGMyNWM5ODQ2YzhiYzM0NDI5Yjg0YzQyODVjZWJlZGVlOTBkNWUxYmEzYmEwYmFhNGYzY2JhY2IyYzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ3NDg2YTllZGQ5NmQxY2FiOTBiNjE2NDcyZTQ4ODNjOWI3NzUyNTczZGRlZGFlODFjMTI3YzdiNTRmNWE3ZjkifQ"
         }
       ]
@@ -102,14 +88,14 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/remote_mcp/repository_wiki.rs#L187-L209",
-          "version": "repo-lines-v1:sha256:4119e6da8ee1aa799961dca46e37942aba24c6fd005bfcb523de11e22a13f98e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1NDI1NzY2MGEyMDUyNTY4MDdkM2VhMTc2YWExMTgwMjgzZWEwZTJjMzM2ZTRhYmViYTNmOGIxMjljZTdiYjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFlNjczYWJkNDU3YTk3ZWVhMTdhNjAwNjJlYjBmYWVhNmJkZjA5NDg2OGNjNmI4ZjhjMGViZGEyZjYxZWQ0MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQzY2U5YmNjYjA0N2NkOWViZTU3YzM3ZTQwOGQ1MTdhN2I1ZGY1MGVhZGIyZTZlYzBhYzJiMGMxMzI1ODhjZTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZiMTZiNGRjMjUyZTlkZWNjMTU3YmVmZTg5YzNhZGFhNGE5ZmUyMzBjNDZkYjgxZDFlODE4Yjk5OWI0MzljYzIifQ"
+          "version": "repo-lines-v1:sha256:444e19e395030c3fb04a3928d9c2fffaf43a568b4984d2d24fc6a3738cced297:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1NDI1NzY2MGEyMDUyNTY4MDdkM2VhMTc2YWExMTgwMjgzZWEwZTJjMzM2ZTRhYmViYTNmOGIxMjljZTdiYjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFlNjczYWJkNDU3YTk3ZWVhMTdhNjAwNjJlYjBmYWVhNmJkZjA5NDg2OGNjNmI4ZjhjMGViZGEyZjYxZWQ0MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQzY2U5YmNjYjA0N2NkOWViZTU3YzM3ZTQwOGQ1MTdhN2I1ZGY1MGVhZGIyZTZlYzBhYzJiMGMxMzI1ODhjZTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZiMTZiNGRjMjUyZTlkZWNjMTU3YmVmZTg5YzNhZGFhNGE5ZmUyMzBjNDZkYjgxZDFlODE4Yjk5OWI0MzljYzIifQ"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/repository_wiki.rs#L287-L306",
+          "resource": "repo://crates/server/src/remote_mcp/repository_wiki.rs#L285-L304",
           "version": "repo-lines-v1:sha256:686ade303d4c41ee28cb7df60338ce8873eef1e4c598c29132bd4381171c2a88:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc5NDU5NjM1MzlmNGU5ZWU1MWI2MDVlZGM2MjMyNDhiNTRmOWM1MGUwNDI2MWM5OTliYTJhZTU2OTc4MDVhMGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM2NGNkZTNmZmEyNWRhNGQ2MjdlYjZjMzUwNjI0ZTFiZTI3ZTcyNmY4MDQyODAwNjQ1NTFkYjlhYzQ2OWZmOGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyMWYwMjJkZjAwNDAxMWUwYjQ5MGEyYTZjOTRkNzg1ZWI1OTZkOTU0MzIxYzBmNWEwNGJkZGIzYzMzZDQ4NGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjliMWM2MWI4ZTIyN2U1ZGJkNDZhZmQ3M2NjYTg1ZmNjZmFiNGI4NWIxZTkyNTQzNjg1N2U0MjRhODdlOWE3NTcifQ"
         },
         {
-          "resource": "repo://crates/server/src/routes/openwiki.rs#L366-L383",
+          "resource": "repo://crates/server/src/routes/openwiki.rs#L359-L376",
           "version": "repo-lines-v1:sha256:b058d711e444da11ef867e053226bce480363ef48c3d46e9f3e29d02539177f1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3MTNkNDdhMmI2MDYyMDU0NTgxMjAwODU4MmJjN2JjYWIyMDc4ZGIxNDAzZWE2NzlkYzM2ZGU0NDE2ODc4NjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM1ZjZmNDY2ZTU5Y2ZjMzA3MDNjNDVmNzJhZjY1ZGU1NGFjMzYzZDM1NGNjMWEzMzMwMzUwYWNkNDUyNDM0YzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhmMjNhYzNkMjY3ZjBkMGFkMjQxOTUzZjg4MGE4Zjc0Njg1YzQ0NGNlODA0OWU4N2I1NWM1OGZjZjI2YTNmYzgifQ"
         }
       ]
@@ -119,26 +105,26 @@
       "statement": "初期生成と全面再構成は保守 Workspace の owner に通常の Codex Goal を1本紐づけ、終端を購読する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/openwiki.rs#L579-L626",
-          "version": "repo-lines-v1:sha256:2a55b273f70d5bc30ff6c52db77934d2c41f240ae042278cab61974e848e45e7:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjljZDVkMDdlMTE4N2VkYTI3Zjc2MmI2NTBlN2FhYTVmYmM3Y2ZjMzVjZGMxNWJmMTg5ZmU4ODgxNzhkOGZjYTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIzN2E1NDg4ZmM3YWQ3OWQzZTRkZTEyOGM5ZDE3NDcxN2U1YTczM2NiZjRmN2I3MzMxMGJkNzc0ZDAxY2Y1ODQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjNThiYzNiZTIyMzIyNjY5OGI3YjU2MTcxY2RiYWE5YTdiMTJiNzEwZTM1YmVlZTIyNWJhZTBjZThmNWNlNjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVlYzJhOGYzMjAyMmEyYjNkZmZiMTQ4YmM2ZGYxYzc0ZjhlYjEzNmQzODIzYjk2NWM2NzFmM2UzNjU0NWRjNmMifQ"
+          "resource": "repo://crates/server/src/routes/openwiki.rs#L568-L608",
+          "version": "repo-lines-v1:sha256:044b1f4974f3915e6c4776ee76c7c6040c12385c22fd0ea1ba45b6a7f0ecc423:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxOTBhMzUyYTdlNjdhYzA3ZjE0OGEzY2Y2YTM0NGQ1YjU0ZGIwNGQ4OTA4N2MzNzY4OTc5ZGNkOTMzMDA1NjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIzN2E1NDg4ZmM3YWQ3OWQzZTRkZTEyOGM5ZDE3NDcxN2U1YTczM2NiZjRmN2I3MzMxMGJkNzc0ZDAxY2Y1ODQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjNThiYzNiZTIyMzIyNjY5OGI3YjU2MTcxY2RiYWE5YTdiMTJiNzEwZTM1YmVlZTIyNWJhZTBjZThmNWNlNjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVlYzJhOGYzMjAyMmEyYjNkZmZiMTQ4YmM2ZGYxYzc0ZjhlYjEzNmQzODIzYjk2NWM2NzFmM2UzNjU0NWRjNmMifQ"
         }
       ]
     },
     {
       "id": "claim_348ffab01bc7469aa6dd8801a34daa3a",
-      "statement": "初期生成は init を使い、初期生成と全面再構成の公開に quickstart.md が必要である。",
+      "statement": "初期生成は init を使用する。初期生成と全面再構成の公開には quickstart.md が要る。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/openwiki.rs#L1081-L1101",
-          "version": "repo-lines-v1:sha256:b2871445478357a7dafd8bc38983215a9984301cd1e569ee5cc9785645fd7403:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1ZjQ4YjhkOWIwNjVkZmExMTg3MzBlZGMyYjlkNTcxNzMxNjg1YmZkNzQ2ODE5NWEyZmZhZWI5MTY3YmJkNDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhZjJmNjNlZGE0YWYzNzk1MjQyZDBiMGQyOWZlNDk2OTBkYTRlNmQxY2U4YTBkYjlmNzc5MGE2NDI1NzU2YjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQwMDhlNTQ4OTQ5NWI5MzY3YjNjNmM2YjAyYThhYmU0OTk1ZmMyOWY2YWNmNTZlNGI4NDJlMThmYjIyYzUyMTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE0ODc0ZTgxYmU4YzdjN2JkOWVkMTAwNWNhMTNjNGJlMmUzZWU4Mjc1YjUyODcxNDk1YTkyYzM5ODc5ZTkzNDAifQ"
+          "resource": "repo://assets/instructions/openwiki/initialize.md",
+          "version": "repo-file-v1:sha256:69cfd28bf69d413e2bc8732cfb5dcc7e85cb543ec48ed6f7d92001c4c8691340"
         },
         {
-          "resource": "repo://crates/services/src/services/openwiki.rs#L118-L143",
-          "version": "repo-lines-v1:sha256:06a67645d3c716f1333d27053940ea376db8335f76cafa12f6455b52f65db441:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkY2Q5YzA0MzY3OTdiOGE4MTk2NWYzNTUwYWU3ZjgzZmQ5MDMxNTUxNWZiMWI5ODcwODZiMzY1ODYyYjAwMDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUxZTcyMzQxMTU0ZTFhNWQ0MzVjZTcxMGQ1NTNhZjQxNjBiYjRiZTFhNTRjZjYwZjhjOTUyYjhhYWJiYmZhYWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk1MDYwYzI4NmJmOGYzMGMxNzgzMDA3ZGUzZDA5MGJjMWY5OTMwZDUyY2RiMzM5Y2VhN2ZjOWE3ZWY0MDY4NTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZiZjMzNGIyNGFiZTA0YmYzNzZlMTA3MGRmZjQxNGI3NTYyZDExN2ZjYjFmZjFlNmExMWRjYzYxMjA0ODU0OGYifQ"
+          "resource": "repo://crates/server/src/routes/openwiki.rs#L1038-L1051",
+          "version": "repo-lines-v1:sha256:7ee75f1b0acb0b2394b32a271ead9814ae70f9564bab9e9c11251a80e9a61610:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiZDAzMDIwNGQ2OTJjMGFkMzJiYjkwNDhkOWRjMTFkN2JjNGIwNzYyNjA2MzRmZWZiZDMyYjM0MGY0NDM0ZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJiNDY3MDM3ZGMzOGRjYjM1NWMxNmEyNzNlYjE1ODRjZTM0NjBhMmNhZDA2OTgwOWZlMWU0MmQzYjE0NjQ5YjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIwYWNiM2ViMGQ4NTRkMTI4MzkzM2E1NmE2NWMzNDY1ODk2NTAwYmM0NWE1YTg2NDljMDdhMmVjMTliZDk4ZDcifQ"
         },
         {
-          "resource": "repo://crates/services/src/services/openwiki.rs#L357-L368",
-          "version": "repo-lines-v1:sha256:cf9dda79d3360f7c4f1744b79060e0a7afa070046f33f7063d857fa79d120161:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5NDU0M2I4NjZkZTkwMmMyYTUyMDkzYTg2YjY5NTM1YTJjMmMwMTY4ODZhNWJiOTA1Y2RmYjhlMDIxM2I1ODciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE4NDI4ZGRmYzIxNjI1YTg4YTIwMGExN2YxMjgyMTg5NzE4YjcwOWJmNWYwOTMxYzFlOTQ5MmI0OWIwMjA4YTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc1N2Q0ZTU5YmRkODdhZTQ1YTRmMDQ2MDBlYzc2NjZiYTc5MzdlZjI4YTZmMWNlOGVlM2M1ZTZiNWFhZWFjM2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY1NzM4MzdjZTFkYWQ1MTZmMmM0OTJkMzUyNmU4ODliZmE0ZjFjMjhmZDliYzZjZWI4ZDY3YTQ5NTFjZGIwNWQifQ"
+          "resource": "repo://crates/services/src/services/openwiki.rs#L362-L379",
+          "version": "repo-lines-v1:sha256:9e591af5b79bfaecb6b300c502e24a2c9e38584060f29c13d8f4682f6acea1d4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjYTU0NTNiYmEwNTkxMTlmMWEyZmFjY2Q3YWVjZTk0NmQ2M2MzZjk4MmIyMzYyMjdmYTQyYTAwZDYzNjkzNzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3MWZmNGU2N2QzZjc0MTdmZTkyMTI4MGJjZDVkOTdmMzE0YWI1ZTdjZDg5YTk1ZDRlNTk4NzliYTBlN2JkZDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU4M2ViODA3ZmQ5MTA4ZWRmOTlhMGVkODlmMmZhYjRjZDYxNzA3MDc0MzNiMGQzODZlYjczZmJhNGNkYTM1YWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM5ZjYxOTViOGVmODI5ODVlNjZiN2FjOTdmOTg3N2M5MWZkZjExMThhODA5ZjAyYjU1NzdkODQ2YTg0MWQ4NDIifQ"
         }
       ]
     },
@@ -147,11 +133,11 @@
       "statement": "隔離 fixture は初期生成の公開後に生成 Issue を Done にし、quickstart が欠けた全面再構成では Git を更新せず In Review にすることを検査する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/openwiki/maintenance_tests.rs#L247-L296",
+          "resource": "repo://crates/server/src/routes/openwiki/maintenance_tests.rs#L248-L297",
           "version": "repo-lines-v1:sha256:38f4abf4776abe70a7585a31a4acabcd81942c79a754d2eacf62ea46c546e965:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkY2ZmMjBmMzIxNDA2NDM5MDUwMDJlMjlhYTJlOTVmYjQ0MTY1ZTRjN2RiNjk0M2U1NzQ1MWVhNzEwYTJlMTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjOTM5YWY0YjJmNDhkNmIyMmFlNDAzYWJlYTNiNTFkMzBlYzRiM2RkMDE0MDFlMGJhMWFkZjA5MTkxODhiYTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQxNTlhNDZmMzk0NjU5MWJkMDkyZmU4ZTFkMzIyNzBiMTMzZDI1MmFiZDFjYzI1ZWQyMGUyZjcyMDU1ZDQ0MTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyYzQ5NWI4NWZmYTZkZDExMWVmYjdhNjE4ZjdkZTc1NTkzNWI2ZGVkNzM0OWU4ZjFhNDIzNzk3Zjc4MWU0NzIifQ"
         },
         {
-          "resource": "repo://crates/server/src/routes/openwiki/maintenance_tests.rs#L390-L461",
+          "resource": "repo://crates/server/src/routes/openwiki/maintenance_tests.rs#L392-L463",
           "version": "repo-lines-v1:sha256:75ac865d55a9ac2bbb6c7c45107687451c007643bd459e4776b505209ef722a2:eyJzZWxlY3RlZExpbmVDb3VudCI6NzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ2NTlhMDI2Yzk1YmZhNjRmNTkxMjNmYzNkZTM0ZjgzMmU5NWE2NTczZTAzZTBmMjE0NDNiMGY1NDFlY2QwYzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY0YTg5NzYwZjEzYmYzMjA3NGJiZjQ3MmUxN2RlMDE1NjdjYjgwZjQyYjQ2YzhkNDExZDJkZWI1Y2MxNjVjMWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM1NjIzYWYxNzJiZWFiMjM5OTJjMzcwYzQwMWJhMGIyZGY4YjBjMWI1NDJjYmRmNzQxZTdlMjUxZmMzZjYyODIifQ"
         }
       ]
@@ -161,7 +147,7 @@
       "statement": "実モデルの隔離 fixture は通常 Goal の一時停止と続行、保護ファイルの維持、旧ページと Claim の退役、取消時の Git 保持を検査する。",
       "evidence": [
         {
-          "resource": "repo://tests/openwiki/generation_live.py#L120-L194",
+          "resource": "repo://tests/openwiki/generation_live.py#L122-L196",
           "version": "repo-lines-v1:sha256:5d870bc46ddce30d4ccaf7c01f7466ecf6d29133608cffc7ed3fb1935b96f73d:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1MGY1ZjE3NGRmYjFhNjdhZTVhNDMyMTllNzg4NGFmNDAyMzY3ZDZhODc4N2RlODNlMWVhZGQwZTMyNmU4NmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjNTA1ZDIzMDEwNTdmNmJiNzE4ZmI2MjlmYmNhMTExNTQ1ZmEwYTZmYjlkMDc5ZDE1ZWUyZmYwNGYyMzExNmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc1NjhhYTlmNjEwNzdkYzM2YjI0NmY2MWM4YzkzMzQxYTY2MzllNmJjYzE0NTU2MTBlODExNjk5ZWI3MWQxYTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNkNDEzNDBjYzIzOWExNTljZTliNjAyMmU5ZjYzMjI4MzJlMmVhZDc2Y2FlOWU0NzU0ZDIxMGViOGZiNmQ1ZTgifQ"
         }
       ]
@@ -171,18 +157,50 @@
       "statement": "正規 Wiki 保守の公開は固定 source tree に許可 Wiki 成果物の追加・変更・削除を取り込み、指示ファイルやその他の setup 由来の差分は固定基点の内容・属性に従う。",
       "evidence": [
         {
-          "resource": "repo://crates/git/src/wiki_projection.rs#L50-L177",
-          "version": "repo-lines-v1:sha256:56df21ad6e135a8bb6fed348428fed5a5081f83ae978d694fa57d4b6dd2d48c5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyN2QxMDg2YjMzYWVhZGVhOTAyYTQwNmM4ZDMyYjczN2JhM2ZjZGIxYzkyNGE0NzI5N2IxNzc2ZThhNDBkNjAwIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmMWFmMDlmYzQwN2EwOTE0Njc5Mzg3YTg4Njg1NTAxODk1NTJiYjkyNGU1YjIyZmRhNDc2MWEwY2ZlMTFmY2ZlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIwMDY4NWRjZjRjMmQ0YmJjN2RlYmM0MjBlMDMwNzljMTVkOTE1NzkzNjBlZGI4OGFiZGFiOGFlZmViNjI5YjJhIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4ZmFiMWNlOWViMDFkZGZiYTM5ZjVkMWYzYzNhN2NlMDU5ZDVlOTJjZjBkMzk2ZmE5Yjc4YjI3MDEyZThlNDRhIn0"
+          "resource": "repo://crates/git/src/wiki_projection.rs#L57-L250",
+          "version": "repo-lines-v1:sha256:df2dbdc4d2ccbf751e6082d423092b9bcc6abe31ca1dee0e02192eb615c806a0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTk0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyN2QxMDg2YjMzYWVhZGVhOTAyYTQwNmM4ZDMyYjczN2JhM2ZjZGIxYzkyNGE0NzI5N2IxNzc2ZThhNDBkNjAwIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmMWFmMDlmYzQwN2EwOTE0Njc5Mzg3YTg4Njg1NTAxODk1NTJiYjkyNGU1YjIyZmRhNDc2MWEwY2ZlMTFmY2ZlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIwMDY4NWRjZjRjMmQ0YmJjN2RlYmM0MjBlMDMwNzljMTVkOTE1NzkzNjBlZGI4OGFiZGFiOGFlZmViNjI5YjJhIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4ZmFiMWNlOWViMDFkZGZiYTM5ZjVkMWYzYzNhN2NlMDU5ZDVlOTJjZjBkMzk2ZmE5Yjc4YjI3MDEyZThlNDRhIn0"
         },
         {
-          "resource": "repo://crates/services/src/services/openwiki.rs#L337-L370",
+          "resource": "repo://crates/services/src/services/openwiki.rs#L349-L382",
           "version": "repo-lines-v1:sha256:7985aaa6504e9982640f8bbf70729ef190aa1ff4e65de51affe8fac15316df37:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc2MGJmZmFjNTQxYTQ1ZDY5ZDk4NmVkMDZkMjg4ODU0ZWYyODU3MTI4MDMwOGY1ZTBiNTk5ZmMyMTNiYzA3NGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwYjY1ZDBiMmMyMDVjNzU1ZTczYjI5MmE1ZjYzNzBkNjY2ZWNmNWJiNTI5MmM5NjRmYjU3MzQ4ZTE0ZmQ3NWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI1ZmIxMmEwZTA0NmNkYWU4Mzk3OTU1OTNhODYzODUwNjQyN2EwMjFmODM2MTcwYjdkNjFkZDA5MTAxNjM3NzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ2YzFhMWU1NzkyYWZjMjI3ZGJhZDFiYzBmZDljOTJiOGQ1ODlkZDQ0YmQ1MzliYmYwOGQ3ZTkwYTViYzUxNzYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_c5c7e8be73e9440b93bf9120ba8fb567",
+      "statement": "文書保守方式は Repository ごとに無効・OpenWiki・一般文書から設定する。一般文書は Auto-merge の保守方針に反映される。",
+      "evidence": [
+        {
+          "resource": "repo://assets/instructions/auto-merge/general.md",
+          "version": "repo-file-v1:sha256:864203caf47d6b99d6a666a34ebc9a89e9cb633efda4f06a7bdb3e6f902ff70d"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/integrations/admission.rs#L46-L70",
+          "version": "repo-lines-v1:sha256:a7bc516619138039e49870bdeaeca96e302aef8a9834f6e4b1fa7d00ce050f45:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVkZTc5ZGJkN2NkOGQ2MDI0YWEyOTJkMGJjN2U4NzM4ZWY1Nzk3M2FkZjBhOWJlZjE3ZmIzOTYwMTRmMzFhYWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1Y2RlZjgwODVhZTc0YWI2MzZkNjQ1OWY1YzZkNWZiZmIwZGIyNjRmMWIwZDc1YmFjNTE5YzliM2Y2NzE3YWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkMmYwNGY2ZDg4ODNjNjk5MGFlZTVkNTExMGI5YmM0MDIyY2I3ZGRlZmE0MTIwZGY4ZDNiNGM4ZGVhMTMzNjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM1ZjZmNDY2ZTU5Y2ZjMzA3MDNjNDVmNzJhZjY1ZGU1NGFjMzYzZDM1NGNjMWEzMzMwMzUwYWNkNDUyNDM0YzQifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/openwiki.rs",
+          "version": "repo-file-v1:sha256:1fef5087bede1e408065073f061bb42b902ab88a3d8a7a3ab407e355be5220b6"
+        }
+      ]
+    },
+    {
+      "id": "claim_912678ad8fc0421a98a8accf4b6f1f64",
+      "statement": "OpenWiki 保守はリポジトリ固有指示を対象ソースの Git 管理ファイルから読む。Wiki ファイル設定画面では除外規則を編集する。",
+      "evidence": [
+        {
+          "resource": "repo://assets/instructions/openwiki/maintenance.md",
+          "version": "repo-file-v1:sha256:c5fa12be7737049cb618c702924922d99b6e3dc069d27f64bff6a39f8613dbc6"
+        },
+        {
+          "resource": "repo://packages/web-core/src/shared/dialogs/settings/settings/RepositoryWikiFilesSettings.tsx",
+          "version": "repo-file-v1:sha256:8b2fcf46056efa4ef17b016d6eac4a27149de621fd3393170e3b304cc632bb0b"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T17:08:26.153Z"
+    "at": "2026-12-13T20:09:47.865Z"
   }
 }

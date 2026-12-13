@@ -5,8 +5,10 @@ description: Run の意味記録、Git、Wiki と回復 artifact の境界。
 tags: [repository-memory, manifest, openwiki, reconciliation]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T17:08:26.153Z
+    at: 2026-12-13T20:09:47.865Z
 sources:
+  - id: openwiki-source-cb3e4a3551187594e70b8e40
+    resource: repo://assets/instructions/openwiki/maintenance.md
   - id: openwiki-source-21149aa9001849998cda42a2
     resource: repo://crates/db/src/models/repository_state/manifests.rs
   - id: openwiki-source-a63f928e1639ddcd68543253
@@ -25,7 +27,7 @@ sources:
     resource: repo://crates/services/src/services/openwiki/sync_scope.rs
   - id: openwiki-source-6067be8d6f85caa8ac03638f
     resource: repo://crates/services/src/services/repository_memory.rs
-generated: { by: "codex", at: "2026-12-11T17:08:26.153Z" }
+generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
 ---
 
 # Change Manifest・Run 完了と Wiki
@@ -54,13 +56,13 @@ Git 変更前には staged tree と Manifest を publication record に固定す
 
 [Auto-merge](formal-integration.md) は受付時に source commit と選択 event を固定し、同じ専用会話で候補・検証・有効な Wiki 更新を行う。Host は code SHA、Wiki SHA、完成候補と証拠を照合してから公開する。source 統合、Wiki 完了、Git 公開、receipt と現在の鮮度は別の事実である。
 
-通常 Sync の入力は Repo、maintenance Workspace、source commit、target、scope と選択 Manifest を固定した manifest と番号付き chunk である。Host は identity と各 SHA-256 を照合する。全体 Sync は Manifest を渡さず、指定 SHA からの Sync は対象範囲内の Manifest を手掛かりにする。自動マージは今回の固定採用イベントを使う。空の入力でも指定 source または差分を確認する。[Sync 入力](../../crates/services/src/services/openwiki/sync_input.rs)
+起点 SHA を指定した Sync は選択した Change Manifest を順序付きの単一 JSON 配列に凍結する。ホストは Repository、保守 Workspace、source、target、scope、イベントの識別子と資料の digest を照合する。旧 Run を再開するときは、保存済みの番号付き資料を当時の digest で検証する。全体 Sync や選択結果が空の Sync はソースを調べる。自動マージは受付で固定した採用イベントを参照する。[Sync 入力](../../crates/services/src/services/openwiki/sync_input.rs)・[Auto-merge の受付](../../crates/server/src/routes/integrations/admission.rs)
 
 対象 branch の Git は現在の Wiki 本文と存在の正本である。Sync の結果は該当 Run と Workspace に、正式自動マージの公開は既存の自動マージに記録する。正常な no-op も結果として保持される。`Available` は Wiki の存在を表し、全範囲の鮮度や個別 Manifest の反映完了を保証しない。[Wiki の状態](../../crates/server/src/routes/openwiki.rs)・[Run の公開証拠](../../crates/server/src/remote_mcp/repository_wiki.rs)
 
 ## 保存先と回復
 
-Wiki の指示設定は DB に保存され、保存や解除だけでは Git や公開 Wiki を変更しない。明示更新の受付時に DB の上書き、なければ同梱の既定テンプレートを選び、Run 全体で固定する。成功した明示更新だけが適用済みの指示を進め、自動マージは未反映の編集ではなく最後に適用した上書き、なければ既定テンプレートを使う。repository の `openwiki/INSTRUCTIONS.md` は暗黙の入力ではなく、設定画面からの明示取り込みと一時配置の入力に使う。公開 tree には固定基点の指示ファイルを引き継ぐ。[設定](../../crates/server/src/routes/openwiki/management.rs)・[選択と完了](../../crates/server/src/routes/openwiki.rs)・[保守](../operations/openwiki-maintenance.md)
+Repository ごとに文書保守方式を設定する。OpenWiki 保守で使うリポジトリ固有の指示は Git 管理の `openwiki/INSTRUCTIONS.md` に置く。共通の執筆方針と操作別の指示は LVK の同梱資産から供給する。正規の公開では固定基点にあるユーザーの指示ファイルを保全する。設定と操作手順は [OpenWiki 保守](../operations/openwiki-maintenance.md) を参照する。[保守指示](../../assets/instructions/openwiki/maintenance.md)・[公開 tree](../../crates/git/src/wiki_projection.rs)
 
 確定 Manifest、Wiki の設定・所有者と公開 checkpoint、Run の結果と coding Run の永続診断は instance DB に置く。旧同期台帳は現行処理から外れ、既存行の物理削除はこの移行に含まれない。固定 Sync 入力と source publication の中間記録は復旧用の管理 tmp に置く。共有 persistent はユーザーが保持する成果物に使う。[path と cleanup](../../crates/utils/src/repository_memory.rs)・[DB state](../../crates/db/src/models/repository_state.rs)
 

@@ -5,10 +5,12 @@ description: LVK の目的、主要概念、操作段階と調査先。
 tags: [overview, quickstart]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T17:08:26.153Z
+    at: 2026-12-13T20:09:47.865Z
 sources:
   - id: openwiki-source-c2b406887bcde85e48eb07b0
     resource: repo://crates/server/src/remote_mcp/goals.rs
+  - id: openwiki-source-c6cef0b7a19bde7c9d12ab1e
+    resource: repo://crates/server/src/remote_mcp/interaction_settings.rs
   - id: openwiki-source-406c792263884bbf462d666c
     resource: repo://crates/server/src/routes/sessions/agent_run.rs
   - id: openwiki-source-e0c2de9e01617a8949b78360
@@ -21,7 +23,7 @@ sources:
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
+generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
 ---
 
 # クイックスタートと調査案内
@@ -57,6 +59,7 @@ Lucky Vibe Kanban（LVK）は、自分のサーバーや開発環境で動かす
 - UI 言語の追加は[表示言語と通知](architecture/web-and-sync.md#ui-の表示言語と通知)、共有 dev の切替や preview は[開発と検証](operations/development.md#共有-dev-の分離ビルドと切替)を参照する。
 
 - 概念の関係は [用語集](concepts/glossary.md)、実行と回復は [Agent Runtime](architecture/agent-runtime.md) を読む。
+- 一般 MCP 操作の前後に提示する補足を調べるには [Interaction Editor](concepts/interaction-editor.md) を参照する。共通ガイドの配布経路は [上位AI](concepts/coordinating-ai.md#配布-skill) にある。
 - ファイル・差分・実行状態は [Workspace の確認](operations/workspace-inspection.md)、外部接続と receipt は [外部 MCP](integrations/remote-access.md) を参照する。
 - 設計意図は [Notes](concepts/design-notes.md) に記録する。将来の作業候補や仕様調査は [TODO 列](concepts/column.md) の Issue で管理する。一般質問は [対話ヘルプ](concepts/interactive-help.md) を参照する。
 - 知識の鮮度と保全は [Repository Memory](concepts/repository-memory.md)、[Wiki の初期生成・再構成・同期](operations/openwiki-maintenance.md)、[バックアップ](operations/server-container.md#更新前のバックアップと復元検証)を参照する。worktree の分離だけで実機や DB の排他が成立するわけではない。

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:d93cf98621ccc8aa638281ebbedf2f5a21726798f88a2e7459f3fd2abc017033",
+  "pageVersion": "sha256:4d33d7b986c7fa50f71256eef948626f81f8df7f8ddb555c35c815f4c6974f34",
   "claims": [
     {
       "id": "claim_8591a6756bec409586fb81ccc3044a30",
@@ -24,33 +24,25 @@
     },
     {
       "id": "claim_664d1f8e082244559681b4145aa87281",
-      "statement": "共通rootの生成AGENTS v2がある実行では共有/local案内の重複注入を抑え、ない場合はhostのlocal・Project共有フラグに応じて案内する。案内自体は書込権限を付与しない。",
+      "statement": "共通 root の AGENTS を使う Run では共有/local の案内を重ねず、該当フラグがない起動では host が渡した領域に応じて案内する。案内は書込権限の付与と独立する。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/env.rs#L186-L211",
-          "version": "repo-lines-v1:sha256:75430928720f705339f0a4c9a469e22e00161ba6366d8045d99a8601651779f9:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiOGQwYjVmMDM3M2QyZDM4YmJmZTQwNzA3MDc4YzA1ZWFhMjViY2VhNDI4MDBkZTQxNDNlZTg2NDdlOThiYTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRlNzA3NmE5MDg5NGE3MjQwYTcwZWQ3ZmY5ZWJiNGUwYWIzYjI2ZmJkNTNiNzE5OGIyOWM3MjM5ODc1YTJjMDkifQ"
+          "resource": "repo://assets/instructions/workspace/agents.md",
+          "version": "repo-file-v1:sha256:7bfa3d9f33b89407562a4b2e0fa91ac7c02ba6e81bc8482bf91c1b58d26935d7"
         },
         {
-          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L1140-L1151",
-          "version": "repo-lines-v1:sha256:9ef7995a70ff68e8678be49b6a73d2da3b56b29c3dfc2e1930e3613418659e8d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNlOGE4MTZjMGMyYzUxNGFjZTUyN2MwMTQxYWE1Yjg0ODU1NWQ4NzI1ZDc5ZDAxNTNlYzVmYjk4MmU0OWJjMjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY5NWUzMThiNzM4ODg2MGJhM2I2MmE5MzQ5MzQ2MTQxZDhlMDVlMmI3ZjRiOTA2MGExZjI5ZDFjZmQzMTk5MDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM0MWEzM2E5MDJhOTk4ZGE3MzUxMDRlNTYxMzRkNmY4NTM5MTI5ODFhOTE4YjYxNDNiOTYyYzg3ODNjYzAwYWIifQ"
-        },
-        {
-          "resource": "repo://crates/utils/src/path.rs#L38-L40",
-          "version": "repo-lines-v1:sha256:839c8a6c4745d75880bfdea8551790ca9d50876732185f0fa8f995f9bf179aa6:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmVkMjAyZjNmMWNmODg1YWEyODJiNjFmZmM3N2ZjYzQwMzI4NzhkZDVhN2U4N2YxNjI1ZDM0ZDdiMzI2NjliNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDI4MjcwYjg5NWY4NjYwYjg3NmFmYjRkZDMxNjRhZTU3MWY3MWNiMWY1Y2ZjMmE2ODU1NzE0Njg1ZDY3MjAyZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGFlZjFhMTM2NDQ4ZTY1MjBhMDczMTg0MGYwMDFhNjFhOTBlZDhlYjhlZGMzNWEzNGEwZDZmMDgyMGE4YTM0MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWMxOTQ2ZTRmN2E2ZWExYTEzNjI1YjJhYWEwMGQwMDQwZjQyYjQzMmNhYjI3YzZiNGU5Zjk4ODM3MGNmN2UyNiJ9"
+          "resource": "repo://crates/executors/src/env.rs#L147-L163",
+          "version": "repo-lines-v1:sha256:d27fe579900f9502cbe177dd48533b423619d228134b867b4ff337087d537689:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5ZjI5Yjk4NGY2NjQyMDgyYzU0MTA5MWUwZjNjYThmN2RmMzc4YzFjNzkyNmNhM2U4ZTQxZmVhMjljNGQ3YjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZmMGQ3NTk1MGRmMGZmOWEzZWU5NjYzOWRjYzhmZjVlYWVkYjQwZDY4MmJlYTkyNjIyYjUyMGRkODg3ZDkzZTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyM2QyODY1OTgzYmRiOGIwNTMzOTU2YWIwNDlmNmFjNmRmZmZlOWRlYmIwMzU1YzA1MmY5OWE4MTBiMzhhM2QifQ"
         }
       ]
     },
     {
       "id": "claim_208692ee5ba341ed9167e546da63e266",
-      "statement": "通常のRun起動は共通root下に内容に対応したガイドを用意し、起動指示に案内を付ける。ガイドの参照にMCP接続は不要である。",
+      "statement": "通常の Workspace は LVK Orchestration の共通 Skill を provider のネイティブな探索経路から利用できる。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/env.rs#L188-L219",
-          "version": "repo-lines-v1:sha256:660a15b4ca8f4e8769f981d6d55360bff7ad67dbc0dc4ed0374132ec0b1d9a05:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5ZjI5Yjk4NGY2NjQyMDgyYzU0MTA5MWUwZjNjYThmN2RmMzc4YzFjNzkyNmNhM2U4ZTQxZmVhMjljNGQ3YjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZmMGQ3NTk1MGRmMGZmOWEzZWU5NjYzOWRjYzhmZjVlYWVkYjQwZDY4MmJlYTkyNjIyYjUyMGRkODg3ZDkzZTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyM2QyODY1OTgzYmRiOGIwNTMzOTU2YWIwNDlmNmFjNmRmZmZlOWRlYmIwMzU1YzA1MmY5OWE4MTBiMzhhM2QifQ"
-        },
-        {
-          "resource": "repo://crates/utils/src/agent_guides.rs",
-          "version": "repo-file-v1:sha256:ab3d5b8a21468b87de753799fe8ef062feffa4b3de1746b278af9d77eeff8840"
+          "resource": "repo://crates/executors/src/repo_skills.rs#L44-L84",
+          "version": "repo-lines-v1:sha256:f4e79ffff138204c550d68069c3ed3080d447ea629ec2b500baa04c921453ec4:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiNjY0NGMxZDk3YzMxNDQ2MjJhNjYxZDk3MjQ5MWRhZWRjNDM1ODIwMWVjNTA2Zjg3NDA3N2QwYmNkMjk2N2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVlYjZjMTZiZmQ1ZTY4M2I3ZDM0OTFlZmFiMjUyMTI1YjFhNWM5ZGU2MzNjOTYxYjNjOTBmMzQ4NjczNzg5NDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNiNGMwNjRjYzM4Yjk1NGQ4OTlmZjNjNDBmMTRkZTg1N2NkYmZiNWYzOGYzNWY4YmQ2YjM5MjFmZWE2NmRmOTgifQ"
         }
       ]
     },
@@ -59,18 +51,18 @@
       "statement": "通常の起動文脈は、OpenWiki 固有の利用指示や保存済み品質警告を自動配信しない。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/env.rs#L188-L217",
-          "version": "repo-lines-v1:sha256:03b36395a065c7af6965a58f365316bd40d8f972412f01854752b7ab1e73488f:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5ZjI5Yjk4NGY2NjQyMDgyYzU0MTA5MWUwZjNjYThmN2RmMzc4YzFjNzkyNmNhM2U4ZTQxZmVhMjljNGQ3YjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhNzBkNmVjNjM0ZjZjNzBiNzZmOGMyMWZhYTE2NmI3Mzk0MzZlNTkyYmRhMjZhMWZiNWEzNzIxYjQ0ZmU0OWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZmMGQ3NTk1MGRmMGZmOWEzZWU5NjYzOWRjYzhmZjVlYWVkYjQwZDY4MmJlYTkyNjIyYjUyMGRkODg3ZDkzZTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE2MmVlNTdlNDFhOGMyMGFlMDE2NGRmMjYxNDM5ZGNjNDk5ZDM1MjA4MzQxNTE1MTZkMDQ3ZThkZWFlOGE0NjYifQ"
+          "resource": "repo://crates/executors/src/env.rs#L147-L163",
+          "version": "repo-lines-v1:sha256:d27fe579900f9502cbe177dd48533b423619d228134b867b4ff337087d537689:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5ZjI5Yjk4NGY2NjQyMDgyYzU0MTA5MWUwZjNjYThmN2RmMzc4YzFjNzkyNmNhM2U4ZTQxZmVhMjljNGQ3YjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZmMGQ3NTk1MGRmMGZmOWEzZWU5NjYzOWRjYzhmZjVlYWVkYjQwZDY4MmJlYTkyNjIyYjUyMGRkODg3ZDkzZTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyM2QyODY1OTgzYmRiOGIwNTMzOTU2YWIwNDlmNmFjNmRmZmZlOWRlYmIwMzU1YzA1MmY5OWE4MTBiMzhhM2QifQ"
         },
         {
           "resource": "repo://crates/local-deployment/src/agent_run_port.rs",
-          "version": "repo-file-v1:sha256:9c1cd9172316b8cf07b6433ed5fda5f75c0057b1dc16d2431d73c43a6ce05f3c"
+          "version": "repo-file-v1:sha256:c2ab5d2bfa342760f15e91bcfcb36df1fe4a534b1570b5b78e3a3b96b543c924"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T22:03:40.894Z"
+    "at": "2026-12-13T20:09:47.865Z"
   }
 }

@@ -33,7 +33,7 @@ sources:
     resource: repo://crates/server/src/routes/vector_search.rs
   - id: openwiki-source-7c060c65ce0a2223abcd1f12
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
-generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
+generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
 ---
 
 # Issue 検索
@@ -50,6 +50,7 @@ generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
 
 `archived: true` はアーカイブ済みだけ、`false` は未アーカイブだけ、`"all"` は両方を対象とする。remote と stdio は共通の検索処理で対象 Project の読み取り権限を検査する。キーワードは NFC 正規化と小文字化後に各語が 2 コードポイント以上必要で、空白・記号も文字として扱う。短すぎる語が一つでもあれば呼び出し全体が失敗する。全角と半角は区別する。[入力](../../crates/server/src/remote_mcp/board_input.rs)・[検索](../../crates/server/src/remote_mcp/issue_search.rs)
 
+<!-- openwiki: broken internal link [../../plugins/lvk/skills/lvk-work/references/issue-discovery.md] file "../../plugins/lvk/skills/lvk-work/references/issue-discovery.md" does not exist. Fix the href or restore the target, then delete this comment. -->
 機械条件は AND で結合する。`simple_id` は大文字小文字を区別しない完全一致、`status` は UUID または同様に完全一致する名前で指定する。`priority`、`parent_issue_id`、`assignee_user_id`、`tag_id` と `tag_name` も指定できる。タグ ID とタグ名を併用するときは同じタグを選ぶ。旧 `list_issues` の文字列検索は、必要なら `archived: false` を明示した `search_issues` の `keyword` へ移す。[入力型](../../crates/server/src/remote_mcp/board_input.rs)・[旧呼び出しからの移行案内](../../plugins/lvk/skills/lvk-work/references/issue-discovery.md)
 
 一覧と検索の `limit` は既定50件で、200件を超える正の整数は200件に丸める。0などの不正なページサイズは拒否する。同じ Project・条件・検索モード・入力で `next_cursor` を続けて使う。一覧とキーワードは作成時刻と Issue ID の降順、意味検索はコサイン距離と Issue ID の昇順で並ぶ。件数は cursor 適用前の一致件数であり、検索の `coverage` は機械条件とアーカイブ範囲で絞った母集団のうち有効な索引を持つ件数を示す。件数と結果はページ内で同じ SQLite スナップショットから取得し、次ページは取得時点の状態を読む。[ページングと集計](../../crates/server/src/remote_mcp/issue_search.rs)

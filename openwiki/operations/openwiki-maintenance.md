@@ -5,14 +5,24 @@ description: Repository Wiki の受付、所有、生成、検証と公開。
 tags: [openwiki, maintenance]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T17:08:26.153Z
+    at: 2026-12-13T20:09:47.865Z
 sources:
-  - id: openwiki-source-73a2f1e62857401883667045
-    resource: repo://assets/openwiki-instructions.md
+  - id: openwiki-source-011958f4bffc1a787c2aa476
+    resource: repo://assets/instructions/auto-merge/general.md
+  - id: openwiki-source-9bf2ea5ae8e18bf3ad0e9d19
+    resource: repo://assets/instructions/openwiki/authoring-guidelines.md
+  - id: openwiki-source-9b482ba85408307bb44c5da1
+    resource: repo://assets/instructions/openwiki/initialize.md
+  - id: openwiki-source-cb3e4a3551187594e70b8e40
+    resource: repo://assets/instructions/openwiki/maintenance.md
+  - id: openwiki-source-7b85a50cbbd049469a2623de
+    resource: repo://assets/instructions/openwiki/rebuild.md
   - id: openwiki-source-a63f928e1639ddcd68543253
     resource: repo://crates/git/src/wiki_projection.rs
   - id: openwiki-source-0545bff1ae2507a92137efaf
     resource: repo://crates/server/src/remote_mcp/repository_wiki.rs
+  - id: openwiki-source-595d5d0308d670e38ef27fbf
+    resource: repo://crates/server/src/routes/integrations/admission.rs
   - id: openwiki-source-231241ac3c842dcd67525890
     resource: repo://crates/server/src/routes/openwiki.rs
   - id: openwiki-source-94b3d302470e0bb983b2b66a
@@ -27,9 +37,11 @@ sources:
     resource: repo://packages/web-core/src/features/wiki/ui/WorkspaceWikiPanel.tsx
   - id: openwiki-source-e43fc86a21c713666db8bb2b
     resource: repo://packages/web-core/src/shared/components/MarkdownPreview.tsx
+  - id: openwiki-source-356ecdff44076964061792a9
+    resource: repo://packages/web-core/src/shared/dialogs/settings/settings/RepositoryWikiFilesSettings.tsx
   - id: openwiki-source-dc6f4c4cab2e3c0c257312d5
     resource: repo://tests/openwiki/generation_live.py
-generated: { by: "codex", at: "2026-12-11T17:08:26.153Z" }
+generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
 ---
 
 # OpenWiki の生成・同期・回復
@@ -45,19 +57,15 @@ OpenWiki は統合済み source を対象とする repository memory である�
 
 ## 開始と所有
 
-Repository settings で有効化し、local target branch と言語を選ぶ。未解決の source integration や、選択 branch に必要な統合 commit がない場合は開始しない。通常 Sync と外部 MCP の Sync には既存 Wiki が必要である。欠落時は設定画面で Initialize Wiki を選ぶ。専用 [execution-only Workspace](../concepts/workspace.md#操作用途と実行所有者) と owner は準備中から保護される。[受付](../../crates/server/src/routes/openwiki.rs)・[存在判定](../../crates/services/src/services/openwiki.rs)
+Repository settings の文書保守方式は「無効」「OpenWiki」「一般文書」から選ぶ。単独の Initialize、Rebuild、Sync を使う場合は OpenWiki を選び、local target branch と言語を確認する。一般文書では Auto-merge に既存文書の必要な更新を任せる。未解決の source integration や、選択 branch に必要な統合 commit がない場合は開始しない。通常 Sync と外部 MCP の Sync には既存 Wiki が必要である。欠落時は設定画面で Initialize Wiki を選ぶ。専用 [execution-only Workspace](../concepts/workspace.md#操作用途と実行所有者) と owner は準備中から保護される。[受付](../../crates/server/src/routes/openwiki.rs)・[存在判定](../../crates/services/src/services/openwiki.rs)
 
-初期生成と全面再構成は固定 source 上で通常の Codex Goal を各1本予約する。設定の言語と凍結した指示を使い、保守 Workspace の owner に Run ID を結び付けて終端を購読する。調査・生成・内容レビュー・修正の進め方は担当に任せる。固定 Workflow による旧 Generate、Review、Refine は退役した。[予約と所有](../../crates/server/src/routes/openwiki.rs)・[Goal の条件](../../crates/services/src/services/openwiki.rs)
+初期生成と全面再構成は固定 source 上で通常の Codex Goal を各1本予約する。設定の言語と対象ソースの指示を使い、保守 Workspace の owner に Run ID を結び付けて終端を購読する。調査・生成・内容レビュー・修正の進め方は担当に任せる。固定 Workflow による旧 Generate、Review、Refine は退役した。[予約と所有](../../crates/server/src/routes/openwiki.rs)・[Goal の条件](../../crates/services/src/services/openwiki.rs)
 
 初期生成は `openwiki_begin` の `init`、全面再構成は `update` と `force=true` を使う。開始した writer 操作は、同じ所有 Run の再開を含めて追跡され、source drift のない `openwiki_finish` の complete を要する。両操作は `openwiki/quickstart.md` の存在も検査する。[Goal の条件](../../crates/services/src/services/openwiki.rs)・[完了証跡](../../crates/services/src/services/openwiki/completion.rs)・[公開時の検査](../../crates/server/src/routes/openwiki.rs)
 
-共通の既定指示は、主要概念を正規名の個別ページで見つけやすくし、概念間の関係をリンクで説明する方針を示す。小さな話題は節で扱え、すべての用語にページを強制しない。ホストは lifecycle、完了証跡、根拠の検証と managed index の契約を引き続き担う。設定画面に保存された指示は既定テンプレートに代わって使われる。リポジトリ内の旧指示ファイルは自動採用されない。[既定指示](../../assets/openwiki-instructions.md)・[指示の選択](../../crates/server/src/routes/openwiki.rs)
+執筆には同梱の OpenWiki Skill と共通ガイドラインを使う。対象ソースに Git 管理の `openwiki/INSTRUCTIONS.md` があれば、リポジトリ固有の指示をそこから読む。設定画面で編集する Wiki ファイルは `.openwikiignore` である。[保守指示](../../assets/instructions/openwiki/maintenance.md)・[設定画面](../../packages/web-core/src/shared/dialogs/settings/settings/RepositoryWikiFilesSettings.tsx)
 
-対象 branch に旧 `openwiki/INSTRUCTIONS.md` がある場合、設定画面から内容を編集欄へ取り込める。未保存の編集がある間は取り込みできず、取り込みだけでは DB に保存されない。保存・解除は Git や公開 Wiki を変更しない。適用と自動マージの選択は [指示設定の境界](../concepts/repository-memory.md#保存先と回復) を参照する。[設定 API](../../crates/server/src/routes/openwiki/management.rs)・[設定画面](../../packages/web-core/src/shared/dialogs/settings/settings/RepositoryWikiFilesSettings.tsx)
-
-既定テンプレートは、構成、処理順序、データフローなどが伝わりやすくなる場合に、統合済みソースで裏付けた GitHub 互換の `mermaid` フェンスを勧める。Workspace の Wiki 本文は共通 Markdown プレビューで表示する。Mermaid フェンスは[図のレンダラ](../concepts/issue.md#文書での-mermaid-表示)に渡し、他のコードブロックはコードとして表示する。[既定作図指示](../../assets/openwiki-instructions.md)・[Workspace の Wiki 表示](../../packages/web-core/src/features/wiki/ui/WorkspaceWikiPanel.tsx)・[Markdown プレビュー](../../packages/web-core/src/shared/components/MarkdownPreview.tsx)
-
-保存済み個別指示を使用する Repository では、アプリ同梱の既定テンプレート更新だけで有効指示は変わらない。設定画面は有効指示の digest と最後に適用した digest を照合し、未適用を表示する。初回の digest が不明で保存済み個別指示がある場合も未適用になる。[指示の選択と表示](../../crates/server/src/routes/openwiki.rs)
+共通ガイドラインは、構成や処理順序が伝わりやすくなる場合に、統合済みソースを根拠に GitHub 互換の `mermaid` フェンスを使うよう勧める。Workspace は共通 Markdown プレビューで描画する。[執筆方針](../../assets/instructions/openwiki/authoring-guidelines.md)・[Markdown プレビュー](../../packages/web-core/src/shared/components/MarkdownPreview.tsx)
 
 全面再構成の準備は作業ツリーから旧生成物を除去し、人間管理の指示と ignore を保全する。旧版を参照する場合は固定 commit の Git オブジェクトを読む。writer は現行のソースを根拠に知識を引き継ぎ、廃止ページを整理する。[生成範囲と旧版の参照](../../crates/services/src/services/openwiki/management.rs)
 
@@ -65,7 +73,7 @@ Repository settings で有効化し、local target branch と言語を選ぶ。�
 
 MCP からは `get_wiki_status` で対象 branch、Git 上の source と既存 Wiki を確認し、`sync_wiki` に安定 request ID と期待値を渡す。全体 Sync は現在の source を読み、`from_commit` を指定した Sync はその祖先からの範囲を調べる。応答不明なら同じ入力と request ID の receipt を確認する。受付成功や AgentRun 成功だけでは host の publication 完了にならず、owner、Run、checkpoint と保存結果を照合する。`get_run(section=wiki_result)` で該当 Run の公開根拠を確認する。`Available` は既存 Wiki の存在を表し、過去の成功記録は当時の対象と範囲に属する。[MCP](../../crates/server/src/remote_mcp/repository_wiki.rs)・[receipt](../../crates/server/src/remote_mcp/operations.rs)
 
-初期生成・再構成・Sync の公開親は保守開始時に固定した source commit である。ホストはその tree から公開候補を組み立て、許可した `openwiki/` 成果物の追加・変更・削除を反映する。`openwiki/INSTRUCTIONS.md` と `openwiki/` 外のファイルには固定基点の内容・属性を使う。Auto-merge ON の公開基点は検証済みコード SHA である。Wiki OFF は正規保守を省き、採用された通常の Git 変更も候補に含める。[公開 tree](../../crates/git/src/wiki_projection.rs)・[単独保守の公開](../../crates/services/src/services/openwiki.rs)[正式 Integration](../concepts/formal-integration.md)
+初期生成・再構成・Sync の公開親は保守開始時に固定した source commit である。ホストはその tree から公開候補を組み立て、許可した `openwiki/` 成果物の追加・変更・削除を反映する。`openwiki/INSTRUCTIONS.md` と `openwiki/` 外のファイルには固定基点の内容・属性を使う。Auto-merge で OpenWiki を使う際は、保守開始前に `prepare_wiki` が記録したコード SHA が投影基点になる。[公開 tree](../../crates/git/src/wiki_projection.rs)・[単独保守の公開](../../crates/services/src/services/openwiki.rs)[正式 Integration](../concepts/formal-integration.md)
 
 通常終端は既存 Run の購読から処理し、書込前に限り公開ガードの短い競合待ちを行う。書込開始後は保存 checkpoint と Git を照合する。証拠不足では未確定を保持する。起動時は既存の保守 Run を照合し、所有者が一致する継続中の Run を再購読する。対象操作時にも前回の予約・writer・公開結果を調べる。判明した状態に応じ、Repository settings で明示的に保守操作を選ぶ。正常終了と確認済み中断では所有を解放してから archive を扱う。[終端と再購読](../../crates/server/src/routes/openwiki.rs)・[Git 公開と照合](../../crates/services/src/services/openwiki.rs)
 

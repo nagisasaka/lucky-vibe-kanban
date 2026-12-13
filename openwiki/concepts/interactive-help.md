@@ -5,8 +5,10 @@ description: 稼働版の公開 source に基づく質問と版固定読取。
 tags: [help, source, mcp, distribution]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T12:25:58.609Z
+    at: 2026-12-13T20:09:47.865Z
 sources:
+  - id: openwiki-source-137643156f359f0f06e93cc6
+    resource: repo://assets/instructions/workspace/help.md
   - id: openwiki-source-71f837a8aa36443ad9688945
     resource: repo://crates/server/src/remote_mcp/mod.rs
   - id: openwiki-source-2ac65265d4518e3d0e1d338e
@@ -17,7 +19,7 @@ sources:
     resource: repo://crates/server/src/routes/help.rs
   - id: openwiki-source-2a0e145e456438352b2e8e59
     resource: repo://packages/web-core/src/shared/components/InteractiveHelp.tsx
-generated: { by: "codex", at: "2026-12-13T12:25:58.609Z" }
+generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
 ---
 
 # 稼働版に基づく対話ヘルプ
@@ -30,13 +32,13 @@ UI のガイドから質問を送ると、既定 coding agent の認証・利用
 
 会話は既存 Session の REVIEW 設定を使い、初回は Initial、継続は FollowUp である。継続では保存された executor と provider session を使う。受付は回答成功ではなく、実行中、待機、成功、失敗、取消、crash、監査失敗を区別する。画面を閉じても取消せず、削除は終端後に Workspace 削除へ委譲する。[サービス](../../crates/server/src/routes/help.rs)・[画面](../../packages/web-core/src/shared/components/InteractiveHelp.tsx)
 
-REVIEW は強制 read-only sandbox ではない。ヘルプの目的は公開資料の調査・説明に限定し、質問だけで実装、build、deploy、再起動や新 Project 作成を始めない。利用者の Repo や秘密への包括許可にもならない。[help prompt](../../crates/server/src/routes/help.rs)
+REVIEW は強制 read-only sandbox ではない。ヘルプの目的は公開資料の調査・説明に限定し、質問だけで実装、build、deploy、再起動や新 Project 作成を始めない。利用者の Repo や秘密への包括許可にもならない。[Help の指示](../../assets/instructions/workspace/help.md)
 
 ## 質問せずに source を確認する
 
 稼働版のソースを直接調べるには、remote MCP の `query_repository` に `source: "lvk"` を指定する。Project ID は不要で、target を省略すると配布 commit を読む。履歴を調べるときは commit を明示する。読取範囲は同梱リポジトリの Git オブジェクトに限られる。[repository reader](../../crates/server/src/repository_read.rs)・[外部 MCP の公開範囲](../integrations/remote-access.md#対話ヘルプと通常-run-の入口)・[固定 head での Git 履歴と日次集計](../operations/workspace-inspection.md#mcp-でリポジトリを調べる)
 
-Workspace の stdio 接続では、同梱 Git を調べるときに確認済みの配布 commit を指定した `git show` や `git log` を使う。[実行ガイド](../../crates/utils/src/agent_guides.rs)
+Workspace の stdio 接続では、同梱 Git を調べるときに確認済みの配布 commit を指定した `git show` や `git log` を使う。[配布ソースの検査](../../crates/server/src/bundled_source.rs)
 
 ## 版と配布の検証
 
