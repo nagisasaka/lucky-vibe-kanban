@@ -48,10 +48,7 @@ export function receiptMessage(
     return t('tasks:issueArchive.receiptUnreadable', {
       requestId: receipt.request_id,
     });
-  const { workspaces, attachment_cleanup_completed } = result as {
-    workspaces?: unknown;
-    attachment_cleanup_completed?: boolean | null;
-  };
+  const { workspaces } = result as { workspaces?: unknown };
   if (
     workspaces !== undefined &&
     (!Array.isArray(workspaces) ||
@@ -63,30 +60,20 @@ export function receiptMessage(
       requestId: receipt.request_id,
     });
 
-  const messages: string[] = [];
-  if (attachment_cleanup_completed === false) {
-    messages.push(
-      t('tasks:issueArchive.attachmentCleanupWarning', {
-        requestId: receipt.request_id,
-      })
-    );
-  }
   const warnings = (workspaces ?? []).filter((ws) => ws.deletion_error);
-  if (warnings.length > 0) {
-    const workspaceIds = warnings
-      .map((ws) =>
-        typeof ws.workspace_id === 'string'
-          ? ws.workspace_id
-          : t('tasks:issueArchive.unknownWorkspace')
-      )
-      .join('\n');
-    messages.push(
-      t('tasks:issueArchive.deletionWarnings', {
-        requestId: receipt.request_id,
-        workspaceIds,
-      }),
-      ...warnings.map((ws) => String(ws.deletion_error))
-    );
-  }
-  return messages.join('\n');
+  if (!warnings.length) return '';
+  const workspaceIds = warnings
+    .map((ws) =>
+      typeof ws.workspace_id === 'string'
+        ? ws.workspace_id
+        : t('tasks:issueArchive.unknownWorkspace')
+    )
+    .join('\n');
+  return [
+    t('tasks:issueArchive.deletionWarnings', {
+      requestId: receipt.request_id,
+      workspaceIds,
+    }),
+    ...warnings.map((ws) => String(ws.deletion_error)),
+  ].join('\n');
 }

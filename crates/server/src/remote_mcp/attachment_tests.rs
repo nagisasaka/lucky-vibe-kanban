@@ -595,7 +595,17 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
             eprintln!("Verified transfer-limit fallback and a subsequent successful call through lvk-mcp");
         }
 
-        sqlx::query("UPDATE local_issues SET archived=1 WHERE id=?").bind(issue).execute(pool).await?;
+        // The active run stays in its own Workspace while the Issue is archived.
+        sqlx::query("DELETE FROM local_workspace_links WHERE workspace_id=?").bind(workspace).execute(pool).await?;
+        let archive = json!({"project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),"archive_workspaces":true});
+        let saved_archive = http.value("archive_issue", archive.clone()).await;
+        assert_eq!(saved_archive["status"], "succeeded", "{saved_archive}");
+        assert_eq!(saved_archive["result"], json!({"issue_id":issue,"archived":true,"workspaces":[]}));
+        assert_eq!(http.value("archive_issue", archive).await, saved_archive);
+        let restored = stdio("unarchive_issue", json!({"project_id":project,"issue_id":issue,"request_id":Uuid::new_v4()}), None).await?;
+        assert_eq!(restored["structuredContent"]["status"], "succeeded", "{restored}");
+        let archived = stdio("archive_issue", json!({"project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),"archive_workspaces":true}), None).await?;
+        assert_eq!(archived["structuredContent"]["result"], saved_archive["result"], "{archived}");
         ensure!(http.call("read-only", attachments::GET, target.clone()).await["isError"] == false);
         let mut archived = upload.clone();
         archived["request_id"] = json!(Uuid::new_v4());

@@ -1046,6 +1046,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn issue_delete_cleans_only_originals_of_deleted_owners() -> anyhow::Result<()> {
+        if !crate::routes::workspaces::archive::tests::in_retry_test_instance() {
+            return Ok(());
+        }
+        for cascade in [false, true] {
+            let f = fixture().await;
+            let files = FileService::new(f.pool.clone());
+            let tree = Path::new(f.ws.container_ref.as_ref().unwrap());
+            sqlx::query("DELETE FROM local_workspace_links WHERE workspace_id=?")
+                .bind(f.ws.id)
+                .execute(&f.pool)
+                .await?;
+            let local = files
+                .store_workspace_file(b"local", "local.txt", f.ws.id, tree)
+                .await?;
+            sqlx::query(
+                "INSERT INTO local_workspace_links(workspace_id,project_id,issue_id) VALUES(?,?,?)",
+            )
+            .bind(f.ws.id)
+            .bind(f.project)
+            .bind(f.issue)
+            .execute(&f.pool)
+            .await?;
+            let original = files
+                .store_issue_file(b"issue", "issue.txt", f.project, f.issue)
+                .await?;
+            let preview = prepare_for_pool(
+                &f.pool,
+                f.project,
+                f.issue,
+                "fixture".into(),
+                f.root.path(),
+                cascade,
+                false,
+            )
+            .await?;
+            let result = run(
+                &f,
+                &Confirm {
+                    project_id: f.project,
+                    confirmation_token: serde_json::from_value(
+                        preview["confirmation_token"].clone(),
+                    )?,
+                    request_id: Uuid::new_v4(),
+                },
+            )
+            .await?;
+            assert_eq!(result["attachment_cleanup_completed"], true);
+            assert!(files.read_original(&original).is_err());
+            if cascade {
+                assert_eq!(
+                    result["workspaces"][0]["attachment_cleanup_completed"],
+                    true
+                );
+                assert!(files.read_original(&local).is_err());
+            } else {
+                assert_eq!(files.read_original(&local)?, b"local");
+            }
+            let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM attachments")
+                .fetch_one(&f.pool)
+                .await?;
+            assert_eq!(remaining, i64::from(!cascade));
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn issue_delete_on_removes_history_files_keeps_branch_source_shared_and_child() {
         let f = fixture().await;
         let tree = Path::new(f.ws.container_ref.as_ref().unwrap());
