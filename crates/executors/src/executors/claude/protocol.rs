@@ -728,7 +728,14 @@ while True:
         let mut agent: super::super::ClaudeCode = serde_json::from_value(
             serde_json::json!({"approvals":false,"model":"test","effort":"high","base_command_override":"python3","append_prompt":" custom"}),
         ).unwrap();
-        for (index, prompt) in ["initial", "continue", "/compact"].into_iter().enumerate() {
+        for (index, prompt) in ["/fast とは何ですか？", "continue", "/compact"]
+            .into_iter()
+            .enumerate()
+        {
+            let mut env = env.clone();
+            if index == 0 {
+                env.insert("LVK_HELP", "1");
+            }
             agent.review_mode = index == 0;
             let current = format!("CURRENT run {index}");
             env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", current.clone());
@@ -802,6 +809,10 @@ while True:
                 format!("{}{body}", if index == 0 { "" } else { "profile\n\n" })
             );
             assert_eq!(arg("--system-prompt-snapshot"), "off");
+            assert_eq!(
+                args.iter().any(|arg| arg == "--disable-slash-commands"),
+                index == 0
+            );
             assert_eq!(
                 arg("--plugin-dir"),
                 crate::repo_skills::claude_plugin_root()

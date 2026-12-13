@@ -156,6 +156,7 @@ pub(crate) async fn create_and_start_workspace_checked(
         ));
     }
     let CreateAndStartWorkspaceRequest {
+        literal_goal,
         mode,
         name,
         repos,
@@ -204,7 +205,11 @@ pub(crate) async fn create_and_start_workspace_checked(
     } else {
         prompt.trim().to_owned()
     };
-    crate::routes::issue_goal::preflight(&executor_config, &workspace_prompt)?;
+    if literal_goal {
+        crate::routes::issue_goal::check_explicit_mode(&executor_config, Some(&workspace_prompt))?;
+    } else {
+        crate::routes::issue_goal::preflight(&executor_config, &workspace_prompt)?;
+    }
     let resume_session_id = resume_session_id
         .as_deref()
         .map(str::trim)
@@ -368,18 +373,14 @@ pub(crate) async fn create_and_start_workspace_checked(
             .collect::<Vec<_>>()
     };
 
-    let agent_run = if repos_with_setup.is_empty() {
-        sessions::start_coding_agent_execution_for_session(
-            &deployment,
-            session,
-            workspace_prompt,
-            selected_skills,
-            executor_config.clone(),
-            resume_session_id.clone(),
-            resume_scope_path.clone(),
-        )
-        .await?
-    } else if repos_with_setup
+    let launch = sessions::CreateFollowUpAttempt {
+        prompt: workspace_prompt,
+        selected_skills,
+        executor_config,
+        resume_session_id,
+        resume_scope_path,
+    };
+    let agent_run = if repos_with_setup
         .iter()
         .all(|repo| repo.parallel_setup_script)
     {
@@ -404,14 +405,13 @@ pub(crate) async fn create_and_start_workspace_checked(
                 );
             }
         }
-        sessions::start_coding_agent_execution_for_session(
+        sessions::prepare_coding_agent_execution_for_session(
             &deployment,
             session,
-            workspace_prompt,
-            selected_skills,
-            executor_config.clone(),
-            resume_session_id.clone(),
-            resume_scope_path.clone(),
+            launch,
+            sessions::AgentRunDispatch::Immediate,
+            None,
+            literal_goal,
         )
         .await?
     } else {
@@ -423,14 +423,13 @@ pub(crate) async fn create_and_start_workspace_checked(
                     "Workspace setup configuration did not produce a setup action".to_string(),
                 )
             })?;
-        let reserved = sessions::reserve_coding_agent_execution_for_session(
+        let reserved = sessions::prepare_coding_agent_execution_for_session(
             &deployment,
             session,
-            workspace_prompt,
-            selected_skills,
-            executor_config.clone(),
-            resume_session_id,
-            resume_scope_path,
+            launch,
+            sessions::AgentRunDispatch::Reserved,
+            None,
+            literal_goal,
         )
         .await?;
         sessions::setup_gate::start_reserved_after_setup(

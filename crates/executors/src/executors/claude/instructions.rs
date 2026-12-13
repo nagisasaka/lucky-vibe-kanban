@@ -1,6 +1,6 @@
 //! Opt-in provider acceptance. Native output checks are separate from mock transport tests.
 mod tests {
-    use serde_json::{Value, json};
+    use serde_json::Value;
 
     /// Opt-in, paid native acceptance. No global settings, permissions or trust changes.
     #[tokio::test]
@@ -37,8 +37,15 @@ mod tests {
         } else {
             "bypassPermissions"
         };
+        let profiles: Value =
+            serde_json::from_str(include_str!("../../../default_profiles.json")).unwrap();
+        let profile = if supervised {
+            "SUBSCRIPTION"
+        } else {
+            "DEFAULT"
+        };
         let mut agent: ClaudeCode = serde_json::from_value(
-            json!({"approvals":supervised,"require_subscription_login":true}),
+            profiles["executors"]["CLAUDE_CODE"][profile]["CLAUDE_CODE"].clone(),
         )
         .unwrap();
         if supervised {
@@ -74,6 +81,9 @@ mod tests {
                 false,
             ),
         ] {
+            if index > 2 && std::env::var_os("LVK_CLAUDE_ACCEPTANCE_SMOKE").is_some() {
+                break;
+            }
             let mut env = ExecutionEnv::new(RepoContext::new(fixture.path().to_owned(), vec![]));
             env.insert("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1");
             env.insert(

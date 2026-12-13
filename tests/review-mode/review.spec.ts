@@ -1274,7 +1274,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     } finally {
       await materialPage.close();
     }
-    const explicit = "  実装を分担できる場合も、重い試験は直列で実行する。🌏  ";
+    const explicit = "  /status の表示を改善する。重い試験は直列で実行する。🌏  ";
     const input = {
       issue_id: issue.id,
       name: issue.title,
@@ -1335,7 +1335,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
         ...input,
         request_id: randomUUID(),
         expected_revision: (await readIssue()).revision,
-        goal_objective: "🌏".repeat(maxSupplied + 1),
+        goal_objective: "/fast " + "🌏".repeat(maxSupplied - 5),
       },
       true,
     );
@@ -1383,6 +1383,44 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     });
     expect((await readIssue()).description).toBe(changed);
     expect((await runState(runId)).goal.objective).toBe(objective);
+
+    // Model an interrupted provider with an active saved Goal in the isolated fixture.
+    await expect.poll(async () => (await runState(runId)).status).toBe("succeeded");
+    const traceDir = process.env.LVK_REVIEW_FIXTURE_TRACE!;
+    const beforeResume = new Set(readdirSync(traceDir));
+    const savedGoal = readdirSync(join(traceDir, ".."))
+      .filter((name) => name.endsWith(".goal.json"))
+      .map((name) => join(traceDir, "..", name))
+      .find((path) => JSON.parse(readFileSync(path, "utf8")).objective === explicit)!;
+    writeFileSync(savedGoal, JSON.stringify({
+      ...JSON.parse(readFileSync(savedGoal, "utf8")),
+      status: "active", tokenBudget: 10000, tokensUsed: 13, timeUsedSeconds: 7,
+    }));
+    const resumed = await api("/api/sessions/" + (await runState(runId)).session_id + "/follow-up", {
+      prompt: "/goal resume",
+      executor_config: { executor: "CODEX", execution_mode: "goal" },
+    });
+    await waitForActive(resumed.agent_run_id);
+    expect((await runState(resumed.agent_run_id)).goal).toMatchObject({
+      objective: explicit, token_budget: 10000, tokens_used: 13, time_used_seconds: 7,
+    });
+    expect(await instructions(resumed.agent_run_id)).toContain("report the blocker and stop");
+    const calls = readdirSync(traceDir)
+      .filter((name) => !beforeResume.has(name) && name.endsWith(".jsonl"))
+      .map((name) => readFileSync(join(traceDir, name), "utf8").trim().split("\n")
+        .filter(Boolean).map((line) => JSON.parse(line)))
+      .find((rows) => rows.some((row) => row.goal_status === "paused"))!;
+    expect(calls.find((row) => row.method === "thread/resume").lvk_bound).toBe(true);
+    expect(calls.filter((row) => ["thread/goal/set", "thread/resume", "thread/inject_items"].includes(row.method))
+      .map((row) => row.goal_status ?? row.method)).toEqual([
+        "paused", "thread/resume", "thread/inject_items", "active",
+      ]);
+    const finish = randomUUID();
+    await api("/api/agent-runs/" + resumed.agent_run_id + "/steer", {
+      command_id: finish, idempotency_key: finish, correlation_id: randomUUID(),
+      created_at: new Date().toISOString(), content: "Finish resumed fixture.",
+    });
+    await expect.poll(async () => (await runState(resumed.agent_run_id)).status).toBe("succeeded");
 
     const shortIssue = await createIssue(
       "Short Issue Goal",

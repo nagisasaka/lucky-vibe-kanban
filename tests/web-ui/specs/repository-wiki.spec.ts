@@ -104,6 +104,18 @@ async function fixture(page: Page) {
   );
   return {
     mutations,
+    changeMode: async (mode: "general" | "disabled", branch = "main") => {
+      state.documentation_mode = mode;
+      state.status = "disabled";
+      state.target_branch = branch;
+      files.branch = branch;
+      await page.clock.fastForward(16_000);
+      await expect(
+        page.locator("#documentation-mode-wiki-fixture"),
+      ).toContainText(
+        mode === "general" ? "General documentation" : "Disabled",
+      );
+    },
     fail: () => {
       fail = true;
     },
@@ -177,6 +189,83 @@ test("saves only exclusion rules and leaves Git instructions unmanaged", async (
     source: "a".repeat(40),
   });
   expect(mutations.every((m) => m.path.endsWith("/files"))).toBe(true);
+});
+
+for (const mode of ["general", "disabled"] as const) {
+  test(`preserves a draft and explicit deletion after switching externally to ${mode}`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const api = await fixture(page);
+    const selector = page.locator("#documentation-mode-wiki-fixture");
+    const draft = page.getByLabel(".openwikiignore", { exact: true });
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await draft.fill("private/");
+    await expect(selector).toBeDisabled();
+
+    await api.changeMode(mode);
+    await expect(draft).toHaveValue("private/");
+    await expect(selector).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: "Rebuild using existing Wiki" }),
+    ).toHaveCount(0);
+    const remove = page.getByRole("button", { name: "Delete generated Wiki" });
+    await page
+      .getByLabel("Type fixture/openwiki exactly to delete")
+      .fill("fixture/openwiki");
+    await expect(remove).toBeDisabled();
+
+    if (mode === "general") {
+      const save = page
+        .getByRole("button", { name: "Save settings", exact: true })
+        .nth(1);
+      api.fail();
+      await save.click();
+      await expect(page.getByRole("alert")).toContainText(
+        "Fixture source conflict",
+      );
+      await expect(draft).toHaveValue("private/");
+      await expect(selector).toBeDisabled();
+      api.succeed();
+      await save.click();
+    } else {
+      await page.getByRole("button", { name: "Discard", exact: true }).click();
+    }
+    await expect(selector).toBeEnabled();
+    await expect(draft).toHaveCount(0);
+    await remove.click();
+    await expect(remove).toHaveCount(0);
+    expect(api.mutations.map(({ path }) => path.split("/").at(-1))).toEqual(
+      mode === "general" ? ["files", "files", "delete"] : ["delete"],
+    );
+    if (mode === "general") {
+      expect(api.mutations[1].body).toMatchObject({
+        path: ".openwikiignore",
+        content: "private/",
+      });
+    }
+    expect(api.mutations.at(-1)?.body.source).toBe(
+      (mode === "general" ? "b" : "a").repeat(40),
+    );
+  });
+}
+
+test("a simultaneous branch change cannot retarget a draft", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const api = await fixture(page);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const draft = page.getByLabel(".openwikiignore", { exact: true });
+  await draft.fill("main-only/");
+  await api.changeMode("general", "other");
+  await expect(draft).toHaveValue("main-only/");
+  await expect(
+    page.getByRole("button", { name: "Save settings", exact: true }).nth(1),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(page.locator("#documentation-mode-wiki-fixture")).toBeEnabled();
+  expect(api.mutations).toEqual([]);
 });
 
 test("deletion requires full target and preserves published state on conflict", async ({

@@ -28,6 +28,7 @@ use uuid::Uuid;
 use crate::{DeploymentImpl, error::ApiError};
 
 pub(super) struct AgentRunLaunch {
+    pub literal_goal: bool,
     pub intent: AgentRunIntent,
     pub mode: RunAttemptMode,
     pub prompt: String,
@@ -37,7 +38,7 @@ pub(super) struct AgentRunLaunch {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum AgentRunDispatch {
+pub(crate) enum AgentRunDispatch {
     Immediate,
     Reserved,
 }
@@ -436,7 +437,7 @@ pub(super) async fn create_agent_run(
         executors::executors::provider_adapter::validate_goal_prompt(
             &launch.executor_config,
             &launch.prompt,
-            None,
+            launch.literal_goal.then_some(launch.prompt.as_str()),
         )
         .map_err(|error| ApiError::BadRequest(error.to_string()))?;
     }
@@ -482,6 +483,7 @@ pub(super) async fn create_agent_run(
     };
     let request = AgentRunRequestEnvelope {
         schema_version: AGENT_REQUEST_SCHEMA_VERSION,
+        literal_goal: launch.literal_goal,
         payload_version: AGENT_REQUEST_PAYLOAD_VERSION,
         request_id,
         idempotency_key: idempotency_key.clone(),

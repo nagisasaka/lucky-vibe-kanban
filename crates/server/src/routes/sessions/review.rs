@@ -119,6 +119,7 @@ pub(crate) async fn launch_review(
         &workspace,
         container_ref,
         super::agent_run::AgentRunLaunch {
+            literal_goal: false,
             intent: run_intent(purpose_help, resumed_session),
             mode: RunAttemptMode::Launch,
             prompt,

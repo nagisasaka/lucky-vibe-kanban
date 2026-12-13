@@ -61,7 +61,9 @@ export function RepositoryMemorySettings({
   );
   const [language, setLanguage] = useState(query.data?.output_language ?? 'en');
   const [busy, setBusy] = useState(false);
-  const [filesDirty, setFilesDirty] = useState(false);
+  // Keep a pending edit on its original branch across settings refetches.
+  const [lockedBranch, setLockedBranch] = useState<string | null>(null);
+  const filesDirty = lockedBranch !== null;
   const [error, setError] = useState<string | null>(null);
   const [scope, setScope] = useState<'current' | 'since'>('current');
   const [fromCommit, setFromCommit] = useState('');
@@ -69,6 +71,8 @@ export function RepositoryMemorySettings({
   const savedMode = state?.documentation_mode;
   const savedBranch = state?.target_branch;
   const savedLanguage = state?.output_language;
+  const fileBranch = lockedBranch ?? savedBranch;
+  const wikiSettings = openwiki && savedMode === 'openwiki';
   useEffect(() => {
     if (savedMode !== undefined && savedLanguage !== undefined) {
       setMode(savedMode);
@@ -260,7 +264,7 @@ export function RepositoryMemorySettings({
       <div className="flex flex-wrap gap-base">
         <PrimaryButton
           value={t('repositoryMemory.save')}
-          disabled={busy || active || !state}
+          disabled={busy || active || filesDirty || !state}
           onClick={() => void perform(false)}
         />
         {openwiki && (
@@ -275,17 +279,18 @@ export function RepositoryMemorySettings({
           />
         )}
       </div>
-      {openwiki && savedMode === 'openwiki' && (
+      {fileBranch && (wikiSettings || filesDirty || state?.wiki_exists) && (
         <RepositoryWikiFilesSettings
-          key={`${repo.id}/${state?.target_branch}`}
+          key={`${repo.id}/${fileBranch}`}
           repo={repo}
           client={client}
-          disabled={busy || unsaved || !state}
+          disabled={busy || unsaved || !state || fileBranch !== savedBranch}
           active={active}
           wikiExists={state?.wiki_exists ?? false}
-          branch={state?.target_branch}
+          wikiSettings={wikiSettings}
+          branch={fileBranch}
           projectId={projectId}
-          onDirtyChange={setFilesDirty}
+          onLockBranch={setLockedBranch}
           refresh={() => query.refetch()}
         />
       )}

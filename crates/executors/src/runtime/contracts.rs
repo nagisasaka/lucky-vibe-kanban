@@ -220,6 +220,11 @@ pub struct AgentGoalState {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct AgentRunRequestEnvelope {
+    /// An explicit goal_objective is data, including on retry. Old prompts
+    /// and ordinary chat still use the provider's command parser.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(skip)]
+    pub literal_goal: bool,
     pub schema_version: u16,
     pub payload_version: u16,
     pub request_id: Uuid,
@@ -740,6 +745,7 @@ mod tests {
         let runtime_profile_id = executor_config.profile_id().cache_key();
         let request = AgentRunRequestEnvelope {
             schema_version: AGENT_REQUEST_SCHEMA_VERSION,
+            literal_goal: false,
             payload_version: AGENT_REQUEST_PAYLOAD_VERSION,
             request_id: Uuid::new_v4(),
             idempotency_key: "contract-test".to_string(),
@@ -794,6 +800,21 @@ mod tests {
             created_at: now,
         };
         (request, attempt)
+    }
+
+    #[test]
+    fn request_preserves_literal_goal_across_setup_and_retry() {
+        let (mut request, _) = run_attempt_requests(AgentRunIntent::Initial);
+        request.input.content = "/goal resume".into();
+        for literal in [false, true] {
+            request.literal_goal = literal;
+            let saved = serde_json::to_value(&request).unwrap();
+            assert_eq!(saved.get("literal_goal").is_some(), literal);
+            assert_eq!(
+                serde_json::from_value::<AgentRunRequestEnvelope>(saved).unwrap(),
+                request
+            );
+        }
     }
 
     #[test]

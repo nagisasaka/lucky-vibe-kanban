@@ -131,6 +131,7 @@ pub(super) fn worker_request(
     let profile = config.profile_id().cache_key();
     let request = AgentRunRequestEnvelope {
         schema_version: AGENT_REQUEST_SCHEMA_VERSION,
+        literal_goal: false,
         payload_version: AGENT_REQUEST_PAYLOAD_VERSION,
         request_id: id,
         idempotency_key: format!("integration:{}:worker:{id}", run.id),

@@ -76,6 +76,13 @@ impl CodexSlashCommand {
         Ok(())
     }
 
+    fn parse_for_run(prompt: &str, env: &ExecutionEnv) -> Option<Self> {
+        if env.contains_key("LVK_HELP") || env.contains_key("LVK_LITERAL_GOAL") {
+            return None;
+        }
+        Self::parse(prompt)
+    }
+
     pub fn parse(prompt: &str) -> Option<Self> {
         let cmd: SlashCommandCall<'_> = parse_slash_command(prompt)?;
         match cmd.name.as_str() {
@@ -472,7 +479,7 @@ impl Codex {
         selected_skills: Vec<SelectedSkill>,
         env: &ExecutionEnv,
     ) -> Result<SpawnedChild, ExecutorError> {
-        if let Some(command) = CodexSlashCommand::parse(prompt) {
+        if let Some(command) = CodexSlashCommand::parse_for_run(prompt, env) {
             if self.execution_mode == crate::profile::ExecutionMode::Review
                 && matches!(
                     command,
@@ -617,7 +624,9 @@ impl Codex {
         let command_parts = self.build_command_builder()?.build_initial()?;
         let session_id = session_id.map(|s| s.to_string());
         let (_, session_fast) = resolve_model(self.model.as_deref());
-        let thread_start_params = self.build_thread_start_params_with_resources(current_dir, env);
+        let mut thread_start_params =
+            self.build_thread_start_params_with_resources(current_dir, env);
+        let binding = super::LaunchMcp::new(env, self.execution_mode);
         let current_dir_path = current_dir.to_path_buf();
         let extra_roots =
             crate::repo_skills::codex_roots(&env.repository_roots(), env.ordinary_workspace());
@@ -754,9 +763,8 @@ impl Codex {
                             goal_command,
                             CodexGoalCommand::Resume | CodexGoalCommand::Set { .. }
                         ) {
-                            if matches!(goal_command, CodexGoalCommand::Set { .. }) {
-                                client.pause_goal_before_replacement(&thread_id).await?;
-                            }
+                            binding.apply(&client, &mut thread_start_params).await?;
+                            client.pause_active_goal_before_resume(&thread_id).await?;
                             let response = client
                                 .thread_resume(resume_params_from(thread_id, thread_start_params))
                                 .await?;
@@ -1454,6 +1462,24 @@ mod tests {
         format_rate_limit_reset_credits, format_seconds, format_skills_status,
         skill_slash_commands, supported_slash_commands,
     };
+
+    #[test]
+    fn help_and_explicit_objectives_are_literal_even_when_they_start_with_commands() {
+        for prompt in [
+            "/fast とは何ですか？",
+            "/goal とは？",
+            "  /status の表示を改善する",
+            "/goal resume",
+        ] {
+            let env = super::ExecutionEnv::new(crate::env::RepoContext::default());
+            assert!(CodexSlashCommand::parse_for_run(prompt, &env).is_some());
+            for marker in ["LVK_HELP", "LVK_LITERAL_GOAL"] {
+                let mut env = env.clone();
+                env.insert(marker, "1");
+                assert!(CodexSlashCommand::parse_for_run(prompt, &env).is_none());
+            }
+        }
+    }
 
     #[test]
     fn formats_rate_limit_reset_credit_details() {

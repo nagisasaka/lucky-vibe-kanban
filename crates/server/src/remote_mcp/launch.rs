@@ -542,9 +542,7 @@ async fn prepare_start(
         }
     };
     let prompt = match &issue {
-        Some(_) if supplied.is_some() => {
-            issue_goal::IssueLaunchSpec::objective(&executor, supplied)?
-        }
+        _ if supplied.is_some() => issue_goal::IssueLaunchSpec::objective(&executor, supplied)?,
         Some(i) if args.prompt.is_none() && !issue_goal::is_goal(&executor) => {
             ensure!(
                 i.description.as_ref().is_some_and(|d| !d.trim().is_empty()),
@@ -557,13 +555,15 @@ async fn prepare_start(
             args.prompt.as_deref().unwrap_or(""),
             args.prompt.is_none(),
         )?,
-        None => supplied.or(args.prompt.as_deref()).unwrap_or("").to_owned(),
+        None => args.prompt.clone().unwrap_or_default(),
     };
     ensure!(
         !prompt.trim().is_empty() && prompt.len() <= 256000,
         "Supply a nonempty initial prompt within the launch limit"
     );
-    issue_goal::preflight(&executor, &prompt)?;
+    if supplied.is_none() {
+        issue_goal::preflight(&executor, &prompt)?;
+    }
     let repositories = match &args.repositories {
         Some(repos) => repos.clone(),
         None => {
@@ -622,6 +622,7 @@ async fn prepare_start(
         .map_err(|_| super::errors::rejection(Category::Unavailable))?;
     }
     Ok(CreateAndStartWorkspaceRequest {
+        literal_goal: supplied.is_some(),
         mode: CreateWorkspaceMode::Worktree,
         name: Some(args.name.clone()),
         repos: repositories

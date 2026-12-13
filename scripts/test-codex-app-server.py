@@ -9,6 +9,7 @@ from contextlib import ExitStack, contextmanager
 import http.server
 import json
 import os
+from pathlib import Path
 import queue
 import subprocess
 import sys
@@ -22,14 +23,20 @@ def mode_instructions(request):
              if item.get('role') == 'developer' and any(
                  header in json.dumps(item) for header in
                  ['# Plan Mode (Conversational)', '# Collaboration Mode: Default'])]
-    assert modes, 'native collaboration instructions missing'
-    return modes[-1]
+    # A caller-provided developerInstructions can replace Codex's default
+    # collaboration header. Mode-specific tests assert their own headers.
+    if modes:
+        return modes[-1]
+    assert any(item.get('role') == 'developer' and 'The current LVK execution mode is' in json.dumps(item)
+               for item in request.get('input', [])), 'native collaboration instructions missing'
+    return ''
 
 
 class Responses(http.server.BaseHTTPRequestHandler):
     requests = queue.Queue()
     release = threading.Event()
     release.set()
+    hold_followup = False
 
     def log_message(self, *_):
         pass
@@ -39,6 +46,9 @@ class Responses(http.server.BaseHTTPRequestHandler):
         self.requests.put(request)
         if not self.release.wait(timeout=20):
             raise TimeoutError("smoke response was not released")
+        if Responses.hold_followup:
+            Responses.hold_followup = False
+            self.release.clear()
         text = '<proposed_plan>\nOffline smoke plan.\n</proposed_plan>' if '# Plan Mode (Conversational)' in mode_instructions(request) else 'Smoke complete.'
         message = {'type': 'message', 'id': 'msg_smoke', 'role': 'assistant',
                    'status': 'completed', 'content': [{'type': 'output_text', 'text': text}]}
@@ -202,7 +212,41 @@ def main():
         verify_saved_goal_across_modes(command, root)
 
 
+def issue_mcp():
+    """Minimal local stdio MCP. Its tool description identifies the current Run."""
+    for line in sys.stdin:
+        request = json.loads(line)
+        if 'id' not in request:
+            continue
+        result = {}
+        if request['method'] == 'initialize':
+            result = {'protocolVersion': request['params']['protocolVersion'],
+                      'capabilities': {'tools': {}},
+                      'serverInfo': {'name': 'lvk-smoke', 'version': '1'}}
+        elif request['method'] == 'tools/list':
+            result = {'tools': [{'name': 'get_issue', 'description': os.environ['SMOKE_RUN'],
+                                 'inputSchema': {'type': 'object', 'properties': {}},
+                                 'annotations': {'readOnlyHint': True}}]}
+        print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': result}), flush=True)
+
+
 def verify_saved_goal_across_modes(command, root):
+    def connection(run):
+        return {'mcp_servers.lvk.command': sys.executable,
+                'mcp_servers.lvk.args': [str(Path(__file__).resolve()), '--issue-mcp'],
+                'mcp_servers.lvk.required': True,
+                'mcp_servers.lvk.env.SMOKE_RUN': run}
+
+    def instructions(kind, policy, draft):
+        assets = Path(__file__).resolve().parents[1] / 'assets/instructions/workspace'
+        return '\n'.join([(assets / 'mode.md').read_text().replace('{mode}', kind),
+                          (assets / f'{policy}.md').read_text(),
+                          json.dumps([{'repository_path': root, 'draft_path': draft}])])
+
+    def expect_issue(request, run):
+        tools = json.dumps(request['tools'])
+        assert 'get_issue' in tools and run in tools, 'current get_issue missing from Responses'
+
     def mode(kind):
         return {'mode': kind, 'settings': {
             'model': 'gpt-5.4', 'reasoning_effort': 'medium',
@@ -221,13 +265,30 @@ def verify_saved_goal_across_modes(command, root):
     without_goals = {'config': {'features.goals': False},
                      'approvalPolicy': 'never', 'sandbox': 'read-only'}
     with app_server(command, root) as (rpc, wait, _):
-        started = rpc('thread/start', {'cwd': root, **without_goals})
+        started = rpc('thread/start', {'cwd': root, 'approvalPolicy': 'never', 'sandbox': 'read-only',
+                      'config': connection('initial-run'),
+                      'developerInstructions': instructions('CODE', 'general', 'old.json')})
         identity = {'threadId': started['thread']['id']}
         rpc('turn/start', {**identity, 'collaborationMode': mode('default'),
                            'input': [{'type': 'text', 'text': 'Set up the saved thread.'}]})
         wait(lambda e: e.get('method') == 'turn/completed')
+        expect_issue(Responses.requests.get(timeout=5), 'initial-run')
+        # Complete one native Goal turn before pausing so a reset to zero is detectable.
+        Responses.hold_followup = True
+        rpc('thread/goal/set', {**identity, 'objective': 'Parked Goal',
+                                'tokenBudget': 10000, 'status': 'active'})
+        wait(lambda e: e.get('method') == 'turn/completed')
         Responses.requests.get(timeout=5)
-        goal = rpc('thread/goal/set', {**identity, 'objective': 'Parked Goal', 'status': 'active'})
+        Responses.requests.get(timeout=10)
+        rpc('thread/goal/set', {**identity, 'status': 'paused'})
+        Responses.release.set()
+        wait(lambda e: e.get('method') == 'turn/completed')
+        saved = rpc('thread/goal/get', identity)['goal']
+        assert saved['tokensUsed'] > 0, saved
+
+    with app_server(command, root) as (rpc, wait, notifications):
+        rpc('thread/resume', {**identity, **without_goals})
+        goal = rpc('thread/goal/set', {**identity, 'status': 'active'})
         assert goal['goal']['status'] == 'active'
         expect_idle()
 
@@ -237,7 +298,9 @@ def verify_saved_goal_across_modes(command, root):
         rpc('turn/start', {**identity, 'collaborationMode': mode('plan'),
                            'input': [{'type': 'text', 'text': 'Prepare a plan only.'}]})
         assert wait(lambda e: e.get('method') == 'turn/completed')['params']['turn']['status'] == 'completed'
-        assert '# Plan Mode (Conversational)' in mode_instructions(Responses.requests.get(timeout=5))
+        request = Responses.requests.get(timeout=5)
+        assert '# Plan Mode (Conversational)' in mode_instructions(request)
+        assert 'get_issue' not in json.dumps(request['tools']), 'previous connection leaked'
         assert any(e.get('method') == 'item/completed' and e['params']['item']['type'] == 'plan'
                    for e in notifications)
         assert rpc('thread/goal/get', identity)['goal']['objective'] == 'Parked Goal'
@@ -253,13 +316,41 @@ def verify_saved_goal_across_modes(command, root):
         assert rpc('thread/goal/get', identity)['goal']['status'] == 'active'
         expect_idle()
 
-    with app_server(command, root) as (rpc, wait, _):
-        assert rpc('thread/goal/get', identity)['goal']['status'] == 'active'
+    with app_server(command, root) as (rpc, wait, notifications):
+        active = rpc('thread/goal/get', identity)['goal']
+        assert active['status'] == 'active' and active['objective'] == 'Parked Goal'
+        assert active['tokenBudget'] == 10000 and active['tokensUsed'] >= saved['tokensUsed']
         paused = rpc('thread/goal/set', {**identity, 'status': 'paused'})['goal']
-        assert paused['status'] == 'paused' and paused['objective'] == 'Parked Goal'
-        resumed = rpc('thread/resume', identity)
+        assert paused['status'] == 'paused'
+        latest = instructions('GOAL', 'openwiki', 'current.json')
+        Responses.release.clear()
+        resumed = rpc('thread/resume', {**identity, 'config': connection('current-run'),
+                                       'developerInstructions': latest})
         assert resumed['collaborationMode']['mode'] == 'default'
-        expect_idle()
+        # Without the cold pause, resume alone can start a stale automatic turn.
+        time.sleep(0.050)
+        assert Responses.requests.empty(), 'automatic turn before instruction refresh'
+        rpc('thread/inject_items', {**identity, 'items': [
+            {'type': 'message', 'role': 'developer',
+             'content': [{'type': 'input_text', 'text': latest}]}]})
+        ready = rpc('thread/goal/get', identity)['goal']
+        assert ready['status'] == 'paused' and Responses.requests.empty()
+        assert not any(e.get('method') == 'turn/started' for e in notifications)
+        activated = rpc('thread/goal/set', {**identity, 'status': 'active'})['goal']
+        for key in ('objective', 'tokenBudget', 'tokensUsed', 'timeUsedSeconds'):
+            assert paused[key] == ready[key] == activated[key], (key, paused, ready, activated)
+        for key in ('objective', 'tokenBudget', 'tokensUsed'):
+            assert paused[key] == active[key], (key, active, paused)
+        request = Responses.requests.get(timeout=10)
+        expect_issue(request, 'current-run')
+        assert any(item.get('role') == 'developer' and
+                   any(part.get('text') == latest for part in item['content'])
+                   for item in request['input']), 'current instructions missing on first automatic turn'
+        rpc('thread/goal/set', {**identity, 'status': 'paused'})
+        Responses.release.set()
+        wait(lambda e: e.get('method') == 'turn/completed')
+        print(f"PASS saved Goal: 50ms idle, fresh instructions and get_issue, "
+              f"objective and {activated['tokensUsed']}/{activated['tokenBudget']} tokens retained")
 
     with app_server(command, root) as (rpc, wait, _):
         rpc('thread/resume', {**identity, **without_goals})
@@ -289,4 +380,7 @@ def verify_saved_goal_across_modes(command, root):
 
 
 if __name__ == '__main__':
-    main()
+    if sys.argv[1:] == ['--issue-mcp']:
+        issue_mcp()
+    else:
+        main()

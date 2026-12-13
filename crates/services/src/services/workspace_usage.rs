@@ -354,6 +354,7 @@ mod tests {
     fn request(ws: &Workspace, session_id: Uuid, correlation_id: Uuid) -> AgentRunRequestEnvelope {
         AgentRunRequestEnvelope {
             schema_version: 1,
+            literal_goal: false,
             payload_version: 1,
             request_id: Uuid::new_v4(),
             idempotency_key: Uuid::new_v4().to_string(),

@@ -1008,11 +1008,16 @@ impl LocalAgentRunPort {
                 provider,
                 direct_intent(request.intent, attempt.mode),
                 &attempt.executor_config,
-                &request.input.content,
+                // An objective is never a control command. Still enforce mode/intent checks.
+                if request.literal_goal {
+                    ""
+                } else {
+                    &request.input.content
+                },
             );
         // Only an exact saved-Issue composition may opt into boilerplate removal.
         // Ordinary new prompts, continuations and Review examples stay untouched.
-        let saved_issue_input = if source_completion_allowed {
+        let saved_issue_input = if source_completion_allowed && !request.literal_goal {
             let issue: Option<(String, Option<String>)> = sqlx::query_as("SELECT i.title,i.description FROM local_workspace_links l JOIN local_issues i ON i.id=l.issue_id WHERE l.workspace_id=?")
                 .bind(workspace.id).fetch_optional(&self.db.pool).await.map_err(port_database)?;
             issue.is_some_and(|(title, description)| {
@@ -1132,6 +1137,7 @@ impl LocalAgentRunPort {
             }
         }
         let native_mcp = integration.is_none() && !openwiki_maintenance && local_api.is_some();
+        let mut linked_issue = false;
         if native_mcp && !workspace.is_execution_only() {
             let linked: Option<(Uuid, Uuid, Uuid, i64, bool)> = sqlx::query_as(
                 "SELECT i.project_id, i.id, v.id, v.revision, \
@@ -1140,6 +1146,7 @@ impl LocalAgentRunPort {
                  JOIN issue_versions v ON v.id=i.current_version_id AND v.issue_id=i.id WHERE l.workspace_id=?"
             ).bind(workspace.id).fetch_optional(&self.db.pool).await.map_err(port_database)?;
             if let Some((project_id, issue_id, version_id, revision, attachments)) = linked {
+                linked_issue = true;
                 let identity = serde_json::json!({ "project_id":project_id,"issue_id":issue_id,
                     "version_id":version_id,"version_revision":revision });
                 memory_instructions.push(format!(
@@ -1188,6 +1195,12 @@ impl LocalAgentRunPort {
         {
             memory_instructions.push(help);
             env.insert("LVK_HELP", "1");
+        }
+        if request.literal_goal {
+            env.insert("LVK_LITERAL_GOAL", "1");
+        }
+        if linked_issue {
+            env.insert("LVK_LINKED_ISSUE", "1");
         }
         if saved_issue_input {
             env.insert("LVK_SAVED_ISSUE_INPUT", "1");
@@ -4207,6 +4220,7 @@ mod tests {
         };
         let request = AgentRunRequestEnvelope {
             schema_version: AGENT_REQUEST_SCHEMA_VERSION,
+            literal_goal: false,
             payload_version: AGENT_REQUEST_PAYLOAD_VERSION,
             request_id: Uuid::new_v4(),
             idempotency_key: format!("fixture-run:{session_id}"),
@@ -5895,7 +5909,7 @@ mod tests {
         let (mut request, attempt) = persisted_codex_run(&setup_runtime_db().await).await;
         let sha = "a".repeat(40);
         request.input.content = format!(
-            "LVK_HELP_SOURCE_COMMIT: {sha}\nLVK_HELP_BUILD_REVISION: {sha}\n\nUser question:\nMy question"
+            "LVK_HELP_SOURCE_COMMIT: {sha}\nLVK_HELP_BUILD_REVISION: {sha}\n\nUser question:\n/fast とは何ですか？"
         );
         let developer = help_instructions(&request.input.content).unwrap();
         assert!(developer.contains(&sha));
@@ -5908,7 +5922,7 @@ mod tests {
         ] {
             assert!(developer.contains(required));
         }
-        assert!(!developer.contains("My question"));
+        assert!(!developer.contains("/fast とは何ですか？"));
         assert!(
             help_instructions(&request.input.content.replace(&sha, "arbitrary text")).is_none()
         );
@@ -5916,7 +5930,7 @@ mod tests {
         env.insert("LVK_HELP", "1");
         let launch =
             FrozenDirectProviderLaunchSpec::new(&request, &attempt, DirectProvider::Codex, env);
-        assert_eq!(launch.prompt, "My question");
+        assert_eq!(launch.prompt, "/fast とは何ですか？");
     }
 
     #[tokio::test]

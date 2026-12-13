@@ -103,7 +103,9 @@ describe('projectCanonicalAgentConversation', () => {
       sequence: number,
       status: string,
       id = 'delivery-1',
-      content = 'RUN=current draft_path=current.json'
+      content = 'RUN=current draft_path=current.json',
+      route = 'thread/inject_items',
+      role = 'developer'
     ) =>
       event('instructions', sequence, {
         type: 'provider_extension',
@@ -112,8 +114,8 @@ describe('projectCanonicalAgentConversation', () => {
           provider_event: 'instruction_delivery',
           payload: {
             id,
-            route: 'thread/inject_items',
-            role: 'developer',
+            route,
+            role,
             reason: 'current_values',
             native_session_id: 'native-1',
             content,
@@ -143,6 +145,30 @@ describe('projectCanonicalAgentConversation', () => {
           delivery(4, 'attempted'),
           delivery(5, 'accepted', 'delivery-2'),
           delivery(6, 'accepted', 'delivery-3', 'Another saved body'),
+          delivery(
+            7,
+            'accepted',
+            'delivery-4',
+            'Base config',
+            'thread/resume.baseInstructions',
+            'native_base_config'
+          ),
+          delivery(
+            8,
+            'accepted',
+            'delivery-5',
+            'Profile and Skill',
+            'turn/start.input',
+            'user'
+          ),
+          delivery(
+            9,
+            'accepted',
+            'delivery-6',
+            'Legacy mixed LVK and user content',
+            'stream-json.user_suffix',
+            'user'
+          ),
         ],
       },
     ]);
@@ -151,6 +177,7 @@ describe('projectCanonicalAgentConversation', () => {
     expect(rows[0].instructionDelivery).toEqual([
       'RUN=current draft_path=current.json',
       'Another saved body',
+      'Legacy mixed LVK and user content',
     ]);
     expect(
       result.entries.find(
@@ -165,7 +192,18 @@ describe('projectCanonicalAgentConversation', () => {
       {
         runId: 'instructions',
         status: 'failed',
-        events: [human, delivery(2, 'attempted')],
+        events: [
+          human,
+          delivery(2, 'attempted'),
+          delivery(
+            3,
+            'accepted',
+            'delivery-2',
+            'Custom base',
+            'thread/start.baseInstructions',
+            'native_base_config'
+          ),
+        ],
       },
     ]);
     expect(unknown.entries.some((row) => row.instructionDelivery)).toBe(false);

@@ -790,24 +790,31 @@ impl AppServerClient {
         self.send_request(request, "thread/goal/set").await
     }
 
-    pub(super) async fn pause_goal_before_replacement(
+    pub(super) async fn pause_active_goal_before_resume(
         &self,
         thread_id: &str,
     ) -> Result<(), ExecutorError> {
         // A cold resume can start a saved active Goal before returning.
-        // Park it before resuming for an explicitly requested replacement.
+        // Park it until the current developer instructions have been injected.
         let previous = self.thread_goal_get(thread_id.to_owned()).await?;
         if previous
             .goal
             .is_some_and(|goal| goal.status == ThreadGoalStatus::Active)
         {
-            self.thread_goal_set(ThreadGoalSetParams {
-                thread_id: thread_id.to_owned(),
-                objective: None,
-                status: Some(ThreadGoalStatus::Paused),
-                token_budget: None,
-            })
-            .await?;
+            let parked = self
+                .thread_goal_set(ThreadGoalSetParams {
+                    thread_id: thread_id.to_owned(),
+                    objective: None,
+                    status: Some(ThreadGoalStatus::Paused),
+                    token_budget: None,
+                })
+                .await?;
+            if parked.goal.status != ThreadGoalStatus::Paused {
+                return Err(std::io::Error::other(
+                    "Cannot safely resume an active Goal before updating its instructions",
+                )
+                .into());
+            }
         }
         Ok(())
     }

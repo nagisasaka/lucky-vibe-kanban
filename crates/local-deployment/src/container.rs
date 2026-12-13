@@ -1272,6 +1272,7 @@ fn build_queued_agent_run_requests(
     };
     let request = AgentRunRequestEnvelope {
         schema_version: AGENT_REQUEST_SCHEMA_VERSION,
+        literal_goal: false,
         payload_version: AGENT_REQUEST_PAYLOAD_VERSION,
         request_id,
         idempotency_key: idempotency_key.clone(),

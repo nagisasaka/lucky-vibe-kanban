@@ -11,7 +11,9 @@ function FileEditor({
   disabled,
   onSave,
   onDirty,
+  busy,
 }: {
+  busy: boolean;
   file: RepositoryWikiFile;
   disabled: boolean;
   onSave: (path: string, value: string) => Promise<void>;
@@ -69,6 +71,17 @@ function FileEditor({
           disabled={disabled || (!dirty && file.exists)}
           onClick={() => void onSave(file.path, value)}
         />
+        {dirty && (
+          <PrimaryButton
+            value={t('common:buttons.discard')}
+            variant="tertiary"
+            disabled={busy}
+            onClick={() => {
+              setValue(file.content);
+              setEditing(false);
+            }}
+          />
+        )}
       </div>
     </div>
   );
@@ -80,9 +93,10 @@ export function RepositoryWikiFilesSettings({
   disabled,
   active,
   wikiExists,
+  wikiSettings,
   branch,
   projectId,
-  onDirtyChange,
+  onLockBranch,
   refresh,
 }: {
   repo: Repo;
@@ -90,9 +104,10 @@ export function RepositoryWikiFilesSettings({
   disabled: boolean;
   active: boolean;
   wikiExists: boolean;
-  branch: string | null | undefined;
+  wikiSettings: boolean;
+  branch: string;
   projectId?: string;
-  onDirtyChange: (dirty: boolean) => void;
+  onLockBranch: (branch: string | null) => void;
   refresh: () => Promise<unknown>;
 }) {
   const { t } = useTranslation('settings');
@@ -115,8 +130,8 @@ export function RepositoryWikiFilesSettings({
   const [confirmation, setConfirmation] = useState('');
   const dirty = Object.values(dirtyFiles).some(Boolean);
   useEffect(() => {
-    onDirtyChange(dirty || busy);
-  }, [dirty, busy, onDirtyChange]);
+    onLockBranch(dirty || busy ? branch : null);
+  }, [dirty, busy, branch, onLockBranch]);
   const recordDirty = useCallback(
     (path: string, changed: boolean) =>
       setDirtyFiles((previous) =>
@@ -172,19 +187,26 @@ export function RepositoryWikiFilesSettings({
           branch: data?.branch ?? '',
         })}
       </p>
-      <p className="text-sm text-low">{t('repositoryMemory.files.saveHint')}</p>
-      {data?.files.map((file) => (
-        <FileEditor
-          key={`${repo.id}/${file.path}`}
-          file={file}
-          disabled={blocked || active}
-          onDirty={recordDirty}
-          onSave={(path, value) => perform('save', path, value)}
-        />
-      ))}
-      <p className="text-sm text-low">
-        {t('repositoryMemory.files.ignoreHint')}
-      </p>
+      {(wikiSettings || dirty) && (
+        <>
+          <p className="text-sm text-low">
+            {t('repositoryMemory.files.saveHint')}
+          </p>
+          {data?.files.map((file) => (
+            <FileEditor
+              key={`${repo.id}/${file.path}`}
+              file={file}
+              busy={busy}
+              disabled={blocked || active}
+              onDirty={recordDirty}
+              onSave={(path, value) => perform('save', path, value)}
+            />
+          ))}
+          <p className="text-sm text-low">
+            {t('repositoryMemory.files.ignoreHint')}
+          </p>
+        </>
+      )}
       {(query.error || error) && (
         <p role="alert" className="whitespace-pre-wrap text-sm text-error">
           {t('repositoryMemory.operationUnconfirmed')}{' '}
@@ -196,16 +218,18 @@ export function RepositoryWikiFilesSettings({
           <h4 className="text-base font-medium text-error">
             {t('repositoryMemory.files.danger')}
           </h4>
-          <div className="space-y-base">
-            <p className="text-sm text-normal">
-              {t('repositoryMemory.files.rebuildHint')}
-            </p>
-            <PrimaryButton
-              value={t('repositoryMemory.files.rebuild')}
-              disabled={blocked || active || dirty}
-              onClick={() => void perform('rebuild')}
-            />
-          </div>
+          {wikiSettings && (
+            <div className="space-y-base">
+              <p className="text-sm text-normal">
+                {t('repositoryMemory.files.rebuildHint')}
+              </p>
+              <PrimaryButton
+                value={t('repositoryMemory.files.rebuild')}
+                disabled={blocked || active || dirty}
+                onClick={() => void perform('rebuild')}
+              />
+            </div>
+          )}
           <div className="space-y-base">
             <p className="text-sm text-normal">
               {t('repositoryMemory.files.deleteHint', {

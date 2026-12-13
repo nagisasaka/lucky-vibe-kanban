@@ -793,6 +793,10 @@ function appendRunEntries(
           const data = jsonObject(payload.data.payload);
           if (
             data?.status !== 'accepted' ||
+            // Older Codex records also include user config, profile suffixes
+            // and Skill references. Claude's old user suffix can contain LVK text.
+            data.role === 'native_base_config' ||
+            data.route === 'turn/start.input' ||
             typeof data.content !== 'string' ||
             !data.content.trim()
           )

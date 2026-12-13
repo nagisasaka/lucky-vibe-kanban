@@ -1282,26 +1282,14 @@ impl Codex {
             crate::repo_skills::codex_roots(&env.repository_roots(), env.ordinary_workspace());
         let mut params = self.build_thread_start_params_with_resources(current_dir, env);
         let resume_session = resume_session.map(|s| s.to_string());
-        let native_mcp = env.native_mcp();
-
+        let binding = LaunchMcp::new(env, self.execution_mode);
         self.spawn_app_server(
             current_dir,
             command_parts,
             env,
             move |client, _| async move {
                 client.set_skill_extra_roots(extra_roots).await?;
-                let mut launch_config = None;
-                if let Some(native) = &native_mcp {
-                    let observed = client.config_read(params.cwd.clone()).await?.config;
-                    let effective = serde_json::to_value(&observed)
-                        .map_err(|e| ExecutorError::Io(std::io::Error::other(e)))?;
-                    launch_config = Some(observed);
-                    bind_native_mcp(
-                        params.config.get_or_insert_with(HashMap::new),
-                        &effective,
-                        native,
-                    )?;
-                }
+                let launch_config = binding.apply(&client, &mut params).await?;
                 // Native resume may retain the previous model/effort. Ordinary Runs
                 // resolve the same next-Run values as discovery, on this connection.
                 resolve_launch_model_defaults(&client, &mut params, launch_config).await;
@@ -1356,7 +1344,7 @@ impl Codex {
             }
             Some(session_id) => {
                 if client.execution_mode() == ExecutionMode::Goal {
-                    client.pause_goal_before_replacement(&session_id).await?;
+                    client.pause_active_goal_before_resume(&session_id).await?;
                 }
                 let response = client
                     .thread_resume(resume_params_from(session_id, thread_start_params))
@@ -1887,6 +1875,60 @@ fn fallback_models() -> Vec<ModelInfo> {
         ],
     );
     models
+}
+
+struct LaunchMcp {
+    native: Option<Value>,
+    linked_goal: bool,
+}
+
+impl LaunchMcp {
+    fn new(env: &ExecutionEnv, mode: ExecutionMode) -> Self {
+        Self {
+            native: env.native_mcp(),
+            linked_goal: mode == ExecutionMode::Goal && env.contains_key("LVK_LINKED_ISSUE"),
+        }
+    }
+
+    async fn apply(
+        &self,
+        client: &AppServerClient,
+        params: &mut ThreadStartParams,
+    ) -> Result<Option<codex_app_server_protocol::Config>, ExecutorError> {
+        let Some(native) = &self.native else {
+            return Ok(None);
+        };
+        let observed = client.config_read(params.cwd.clone()).await?.config;
+        let effective = serde_json::to_value(&observed)
+            .map_err(|e| ExecutorError::Io(std::io::Error::other(e)))?;
+        bind_native_mcp(
+            params.config.get_or_insert_with(HashMap::new),
+            &effective,
+            native,
+        )?;
+        // Only linked Goals require a full read. Respect the user's server and tool filters.
+        if self.linked_goal && issue_read_enabled(&effective["mcp_servers"]["lvk"]) {
+            let instructions = params
+                .developer_instructions
+                .get_or_insert_with(String::new);
+            instructions.push_str("\n\n");
+            instructions.push_str(include_str!(
+                "../../../../assets/instructions/workspace/issue-goal.md"
+            ));
+        }
+        Ok(Some(observed))
+    }
+}
+
+fn issue_read_enabled(server: &Value) -> bool {
+    let includes_issue = |tools: &Vec<Value>| tools.iter().any(|tool| tool == "get_issue");
+    server["enabled"] != false
+        && server["enabled_tools"]
+            .as_array()
+            .is_none_or(includes_issue)
+        && !server["disabled_tools"]
+            .as_array()
+            .is_some_and(includes_issue)
 }
 
 fn bind_native_mcp(
@@ -2876,6 +2918,53 @@ mod tests {
 #[cfg(test)]
 mod goal_skill_tests {
     use super::*;
+
+    #[test]
+    fn issue_read_respects_native_mcp_filters() {
+        use serde_json::json;
+        assert!(issue_read_enabled(&Value::Null));
+        assert!(issue_read_enabled(&json!({"enabled_tools":["get_issue"]})));
+        for config in [
+            json!({"enabled":false}),
+            json!({"enabled_tools":[]}),
+            json!({"enabled_tools":["list_projects"]}),
+            json!({"disabled_tools":["get_issue"]}),
+        ] {
+            assert!(!issue_read_enabled(&config));
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn large_sync_instructions_use_native_delivery_without_exec_env_duplication() {
+        let codex: Codex = serde_json::from_value(serde_json::json!({})).unwrap();
+        let mut env = ExecutionEnv::new(RepoContext::default());
+        env.insert("LVK_OPENWIKI_MAINTENANCE", "1");
+        let id = uuid::Uuid::nil();
+        let paths: Vec<_> = (0..750).map(|n| format!("/var/tmp/lvk-instances/staging/runtime/tmp/repository-memory/{id}/knowledge/sync-inputs/{id}/chunk-{n:06}.json")).collect();
+        let body =
+            serde_json::to_string_pretty(&serde_json::json!({"change_manifest_paths":paths}))
+                .unwrap();
+        assert!(body.len() > 128 * 1024);
+        env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", body.clone());
+        let mut child = tokio::process::Command::new("/bin/sh");
+        child.env("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", "inherited").args(["-c", r#"test -z "${LVK_REPOSITORY_MEMORY_INSTRUCTIONS+x}" && test "$LVK_OPENWIKI_MAINTENANCE" = 1"#]);
+        env.apply_to_command(&mut child);
+        assert!(child.status().await.unwrap().success());
+        let params = codex.build_thread_start_params_with_resources(Path::new("/workspace"), &env);
+        assert!(
+            params
+                .developer_instructions
+                .as_deref()
+                .unwrap()
+                .contains(body.as_str())
+        );
+        let resumed = resume_params_from("existing".into(), params.clone());
+        assert_eq!(
+            params.developer_instructions,
+            resumed.developer_instructions
+        );
+    }
 
     #[test]
     fn manifest_guidance_is_persistent_for_initial_and_resumed_threads() {

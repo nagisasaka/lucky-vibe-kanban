@@ -4,6 +4,8 @@ use tokio::process::Command;
 
 use crate::command::CmdOverrides;
 
+const MEMORY_INSTRUCTIONS: &str = "LVK_REPOSITORY_MEMORY_INSTRUCTIONS";
+
 // Cutover diagnostic only. A retired name is never registered or dispatched.
 pub(crate) fn retired_lvk_tool(name: &str) -> bool {
     matches!(
@@ -92,7 +94,7 @@ impl RepoContext {
     }
 }
 
-/// Environment variables to inject into executor processes
+/// Runtime inputs for the adapter and its child process.
 #[derive(Debug, Clone)]
 pub struct ExecutionEnv {
     pub vars: HashMap<String, String>,
@@ -146,7 +148,7 @@ impl ExecutionEnv {
     /// Both providers use this composition; native delivery roles stay separate.
     pub fn repository_memory_instructions(&self) -> Option<String> {
         let mut parts = Vec::new();
-        if let Some(memory) = self.get("LVK_REPOSITORY_MEMORY_INSTRUCTIONS") {
+        if let Some(memory) = self.get(MEMORY_INSTRUCTIONS) {
             parts.push(memory.as_str());
         }
         if !self.contains_key("LVK_PARENT_AGENTS") {
@@ -193,10 +195,14 @@ impl ExecutionEnv {
         }
     }
 
-    /// Apply all environment variables to a Command
     pub fn apply_to_command(&self, command: &mut Command) {
+        // Both adapters deliver instructions natively. A Sync with many frozen
+        // paths can exceed execve's per-variable limit even before CLI startup.
+        command.env_remove(MEMORY_INSTRUCTIONS);
         for (key, value) in &self.vars {
-            command.env(key, value);
+            if key != MEMORY_INSTRUCTIONS {
+                command.env(key, value);
+            }
         }
         if self.contains_key("VK_WORKSPACE_ID") {
             command.env_remove("LVK_INSTANCE_DIR");

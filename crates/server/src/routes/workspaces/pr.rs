@@ -853,6 +853,7 @@ mod tests {
         };
         let request = AgentRunRequestEnvelope {
             schema_version: AGENT_REQUEST_SCHEMA_VERSION,
+            literal_goal: false,
             payload_version: AGENT_REQUEST_PAYLOAD_VERSION,
             request_id,
             idempotency_key: format!("session:{session_id}:pr-description"),

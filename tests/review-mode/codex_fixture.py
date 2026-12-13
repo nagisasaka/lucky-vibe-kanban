@@ -61,6 +61,8 @@ for line in sys.stdin:
     input_text = next((item['text'] for item in params.get('input', []) if item['type'] == 'text'), '')
     # Never record inherited credentials, full prompts or developer context.
     trace.write(json.dumps({'method': method, 'review': review_requested,
+                            'lvk_bound': bool((params.get('config') or {}).get('mcp_servers.lvk.command')),
+                            'goal_status': params.get('status') if method == 'thread/goal/set' else None,
                             'approval': params.get('approvalPolicy'), 'sandbox': params.get('sandbox'),
                             'collaboration_mode': params.get('collaborationMode', {}).get('mode')}) + '\n')
     if method == 'initialize':
@@ -93,8 +95,11 @@ for line in sys.stdin:
         result = {'turn': {'id': turn, 'items': [], 'status': 'inProgress', 'error': None}}
     elif method == 'thread/goal/get':
         goal_path = trace_dir.parent / f'{uuid.UUID(params["threadId"])}.goal.json'
-        result = {'goal': json.loads(goal_path.read_text()) if goal_path.exists() else None}
+        goal = json.loads(goal_path.read_text()) if goal_path.exists() else None
+        result = {'goal': goal}
     elif method == 'thread/goal/set':
+        thread = params['threadId']
+        activating = params.get('status') == 'active' and (not goal or goal['status'] != 'active')
         starting_goal = goal is None or params.get('objective') is not None
         if starting_goal:
             objective = params['objective']
@@ -165,7 +170,7 @@ for line in sys.stdin:
             complete_turn(text)
     if method == 'thread/goal/set':
         notify('thread/goal/updated', {'goal': goal})
-        if starting_goal:
+        if starting_goal or activating:
             turn = str(uuid.uuid4())
             notify('turn/started', {'turn': {'id': turn, 'items': [], 'status': 'inProgress', 'error': None}})
     if method == 'turn/steer':

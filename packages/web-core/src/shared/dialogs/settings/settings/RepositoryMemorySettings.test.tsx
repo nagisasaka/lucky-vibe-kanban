@@ -148,7 +148,7 @@ describe('repository memory settings', () => {
     ['disabled', 'Disabled'],
     ['general', 'General documentation'],
   ] as const)(
-    'shows the saved %s choice without OpenWiki actions',
+    'offers deletion but no generation for an existing Wiki in %s mode',
     (documentation_mode, label) => {
       const html = render('a', 'disabled', false, { documentation_mode });
       expect(html).toContain(label);
@@ -156,6 +156,15 @@ describe('repository memory settings', () => {
       expect(html).not.toContain('Sync Wiki');
       expect(html).not.toContain('Initialize Wiki');
       expect(html).not.toContain('openwiki-language-a');
+      expect(html).toContain('Delete generated Wiki');
+      expect(html).not.toContain('Rebuild using existing Wiki');
+      expect(html).not.toContain('wiki-file-.openwikiignore');
+      expect(
+        render('a', 'disabled', false, {
+          documentation_mode,
+          wiki_exists: false,
+        })
+      ).not.toContain('Delete generated Wiki');
     }
   );
   it('keeps repository file publication active without a model run', () => {

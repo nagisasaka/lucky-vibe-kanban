@@ -2719,7 +2719,9 @@ pub fn validate_goal_prompt(
     if config.executor != crate::executors::BaseCodingAgent::Codex {
         return Ok(());
     }
-    if let Some(command) = super::codex::slash_commands::CodexSlashCommand::parse(prompt) {
+    if supplied.is_none()
+        && let Some(command) = super::codex::slash_commands::CodexSlashCommand::parse(prompt)
+    {
         if command.activates_goal() && resolve_execution_mode(config) != ExecutionMode::Goal {
             return Err(ExecutorError::InvalidInput(
                 "Select GOAL mode to start or resume a Goal.".into(),

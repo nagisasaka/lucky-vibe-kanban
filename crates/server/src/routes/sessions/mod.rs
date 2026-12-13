@@ -1,4 +1,5 @@
 mod agent_run;
+pub(crate) use agent_run::AgentRunDispatch;
 pub(crate) mod executor_config;
 mod native_history;
 pub mod questions;
@@ -335,6 +336,7 @@ pub(crate) async fn follow_up_checked(
         payload,
         agent_run::AgentRunDispatch::Immediate,
         model_continuation,
+        false,
     )
     .await?;
 
@@ -362,6 +364,7 @@ pub async fn start_coding_agent_execution_for_session(
         },
         agent_run::AgentRunDispatch::Immediate,
         None,
+        false,
     )
     .await
 }
@@ -387,16 +390,18 @@ pub(crate) async fn reserve_coding_agent_execution_for_session(
         },
         agent_run::AgentRunDispatch::Reserved,
         None,
+        false,
     )
     .await
 }
 
-async fn prepare_coding_agent_execution_for_session(
+pub(crate) async fn prepare_coding_agent_execution_for_session(
     deployment: &DeploymentImpl,
     session: Session,
     payload: CreateFollowUpAttempt,
     dispatch: agent_run::AgentRunDispatch,
     model_continuation: Option<ModelContinuation>,
+    literal_goal: bool,
 ) -> Result<AgentRunPortSnapshot, ApiError> {
     let CreateFollowUpAttempt {
         prompt,
@@ -405,7 +410,9 @@ async fn prepare_coding_agent_execution_for_session(
         resume_session_id,
         resume_scope_path,
     } = payload;
-    crate::routes::issue_goal::preflight(&executor_config, &prompt)?;
+    if !literal_goal {
+        crate::routes::issue_goal::preflight(&executor_config, &prompt)?;
+    }
     let pool = &deployment.db().pool;
 
     let workspace = Workspace::find_by_id(pool, session.workspace_id)
@@ -492,7 +499,7 @@ async fn prepare_coding_agent_execution_for_session(
 
     // The saved-Goal UI action and MCP adapter both use this exact command.
     // Never silently start a fresh provider thread when its binding is missing.
-    if prompt.trim() == "/goal resume" && provider_session.is_none() {
+    if !literal_goal && prompt.trim() == "/goal resume" && provider_session.is_none() {
         return Err(ApiError::Conflict(
             "Saved Goal resume requires an existing provider session binding".into(),
         ));
@@ -523,6 +530,7 @@ async fn prepare_coding_agent_execution_for_session(
         &workspace,
         workspace_path,
         agent_run::AgentRunLaunch {
+            literal_goal,
             intent,
             mode,
             prompt,

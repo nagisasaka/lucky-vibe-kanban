@@ -803,6 +803,7 @@ fn dispatch_envelopes(
     let executor_config = ExecutorConfig::new(BaseCodingAgent::Codex);
     let request = AgentRunRequestEnvelope {
         schema_version: AGENT_REQUEST_SCHEMA_VERSION,
+        literal_goal: false,
         payload_version: AGENT_REQUEST_PAYLOAD_VERSION,
         request_id: Uuid::new_v4(),
         idempotency_key: format!("cleanup-host-{agent_run}"),

@@ -40,6 +40,10 @@ pub enum CreateWorkspaceMode {
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct CreateAndStartWorkspaceRequest {
+    /// Set only by the dedicated MCP goal_objective argument.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub literal_goal: bool,
     #[serde(default)]
     pub mode: CreateWorkspaceMode,
     pub name: Option<String>,

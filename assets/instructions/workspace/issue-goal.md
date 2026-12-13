@@ -1,0 +1,1 @@
+Before working on this Goal, verify the Issue and Project IDs and read the complete current specification and acceptance criteria with `get_issue({})`, following all pages. After an approved steer, re-read the current specification. If it cannot be read in full, report the blocker and stop.

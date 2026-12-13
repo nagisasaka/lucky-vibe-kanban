@@ -809,6 +809,10 @@ impl ClaudeCode {
             .find(|pair| pair[0] == "--resume")
             .map(|pair| pair[1].clone());
         let combined_prompt = self.append_prompt.combine_prompt(prompt);
+        // Claude parses slash commands in the CLI, including stream-json input.
+        if env.contains_key("LVK_HELP") && combined_prompt.trim_start().starts_with('/') {
+            args.push("--disable-slash-commands".into());
+        }
         // The CLI uses only the last value. Retain a profile-supplied append
         // without including that private value in the LVK delivery record.
         if let Some(index) = args.iter().rposition(|arg| {
