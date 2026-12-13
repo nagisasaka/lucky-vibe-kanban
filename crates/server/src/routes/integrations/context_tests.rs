@@ -64,6 +64,49 @@ pub(in super::super) fn frozen_run() -> IntegrationRun {
 }
 
 #[test]
+fn repeated_re_adoption_preserves_original_material_without_copying_worker_history() {
+    let mut run = frozen_run();
+    let original = run.payload.sources[0].clone();
+    run.payload.reference_materials = Some(json!({"public_manifests":[{
+        "workspace_id":original.selection.workspace_id,"selected_commit":original.commit,
+        "events":[{"summary":"original CM"}]
+    }]}));
+    for n in 3..=5 {
+        let mut retry = frozen_run();
+        retry.payload.sources.truncate(1);
+        let selected = &mut retry.payload.sources[0];
+        selected.commit = n.to_string().repeat(40);
+        selected.issue_snapshot.as_mut().unwrap().body = "generated".into();
+        let workspace = selected.selection.workspace_id;
+        let inputs = super::super::admission::original_inputs(&run);
+        assert_eq!(inputs["sources"].as_array().unwrap().len(), 2);
+        assert_eq!(inputs["change_manifests"].as_array().unwrap().len(), 1);
+        retry.payload.reference_materials = Some(json!({
+            "prior_integrations":{workspace.to_string():inputs},
+            "public_manifests":[{"workspace_id":workspace,"selected_commit":selected.commit}],
+        }));
+        retry
+            .payload
+            .retained
+            .insert("semantic_summary".into(), json!("old report"));
+        for section in [Section::Issues, Section::ChangeManifests] {
+            let page = context_page(&retry, section, None, None, None).unwrap();
+            let content = page["content"].as_str().unwrap();
+            assert!(
+                content.contains(&original.commit) && content.contains(&n.to_string().repeat(40))
+            );
+            assert!(!content.contains("old report"));
+            assert!(content.contains(if matches!(section, Section::Issues) {
+                "採用した本文 1"
+            } else {
+                "original CM"
+            }));
+        }
+        run = retry;
+    }
+}
+
+#[test]
 fn worker_request_accepts_bound_stdio_calls_and_rejects_legacy_arguments() {
     let workspace = Uuid::new_v4();
     let agent = Uuid::new_v4();

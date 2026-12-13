@@ -12,11 +12,7 @@ use db::models::{
     workspace_repo::WorkspaceRepo,
 };
 use deployment::Deployment;
-use executors::{
-    executors::BaseCodingAgent,
-    model_selector::PermissionPolicy,
-    profile::{ExecutionMode, ExecutorConfig},
-};
+use executors::{executors::BaseCodingAgent, profile::ExecutorConfig};
 use services::services::container::ContainerService;
 use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
@@ -238,6 +234,58 @@ pub(super) fn observe_target(
     Ok(observed)
 }
 
+/// Each retry selects a repair commit. Keep its original inputs flat, replacing
+/// intermediate generated Issues with their already frozen source material.
+pub(super) fn original_inputs(previous: &IntegrationRun) -> serde_json::Value {
+    use serde_json::{Value, json};
+
+    let references = previous
+        .payload
+        .reference_materials
+        .as_ref()
+        .unwrap_or(&Value::Null);
+    let mut sources = Vec::new();
+    let mut manifests = Vec::new();
+    // Two repairs can share the same frozen ancestor. Deduplicate by reference
+    // before copying potentially long snapshots into the next payload.
+    let mut seen_sources = HashSet::new();
+    let mut seen_manifests = HashSet::new();
+    for source in &previous.payload.sources {
+        let workspace = source.selection.workspace_id.to_string();
+        let prior = &references["prior_integrations"][&workspace];
+        if let Some(originals) = prior["sources"].as_array() {
+            sources.extend(
+                originals
+                    .iter()
+                    .filter(|item| seen_sources.insert(*item))
+                    .cloned(),
+            );
+            if let Some(records) = prior["change_manifests"].as_array() {
+                manifests.extend(records.iter().filter(|item| seen_manifests.insert(*item)));
+            }
+        } else {
+            sources.push(json!({
+                "issue_id":source.selection.card_id,"workspace_id":workspace,
+                "commit":source.commit,"title":source.title,"issue":source.issue_snapshot,
+            }));
+            if let Some(record) = references["public_manifests"]
+                .as_array()
+                .and_then(|records| {
+                    records
+                        .iter()
+                        .find(|record| record["workspace_id"] == workspace)
+                })
+            {
+                manifests.push(record);
+            }
+        }
+    }
+    json!({
+        "integration_id":previous.id,"base_commit":previous.payload.observed_target,
+        "sources":sources,"change_manifests":manifests,
+    })
+}
+
 pub(super) async fn submit(
     deployment: &DeploymentImpl,
     request: CreateIntegrationRequest,
@@ -258,13 +306,6 @@ pub(super) async fn submit_with_expected_target(
         !request.selections.is_empty() && request.selections.len() <= 100,
         "Select one or more Cards (request safety bound exceeded)"
     );
-    if let Some(config) = &request.executor_config {
-        ensure!(
-            config.execution_mode.unwrap_or_default() == ExecutionMode::Code
-                && config.permission_policy != Some(PermissionPolicy::Plan),
-            "Auto-merge requires Code mode; independent Goal/Plan continuations cannot request Auto-merge publication"
-        );
-    }
     let cards: HashSet<_> = request.selections.iter().map(|s| s.card_id).collect();
     let workspaces: HashSet<_> = request.selections.iter().map(|s| s.workspace_id).collect();
     ensure!(
@@ -300,6 +341,11 @@ pub(super) async fn submit_with_expected_target(
     let repo = Repo::find_by_id(pool, request.repository_id)
         .await?
         .context("Repository missing")?;
+    let config = request
+        .executor_config
+        .clone()
+        .unwrap_or_else(|| ExecutorConfig::new(BaseCodingAgent::Codex));
+    super::support::require_code_mode(&config, executors::runtime::AgentRunIntent::Initial)?;
     let project_repositories = super::project_repository_ids(pool, request.project_id).await?;
     ensure!(
         project_repositories.contains(&repo.id),
@@ -320,15 +366,7 @@ pub(super) async fn submit_with_expected_target(
         if let Some(previous)=sqlx::query_as::<_,IntegrationRun>(
             "SELECT * FROM integration_runs WHERE workspace_id=? AND repository_id=? AND project_id=? AND status IN ('blocked','cancelled','failed')")
             .bind(selection.workspace_id).bind(repo.id).bind(request.project_id).fetch_optional(pool).await? {
-            let inputs=previous.payload.sources.iter().map(|item|serde_json::json!({
-                "issue_id":item.selection.card_id,"workspace_id":item.selection.workspace_id,
-                "commit":item.commit,"title":item.title,"issue":item.issue_snapshot,
-            })).collect::<Vec<_>>();
-            let manifests=previous.payload.reference_materials.as_ref().and_then(|m|m.get("public_manifests"));
-            prior.insert(selection.workspace_id.to_string(),serde_json::json!({
-                "integration_id":previous.id,"base_commit":previous.payload.observed_target,
-                "sources":inputs,"change_manifests":manifests,
-            }));
+            prior.insert(selection.workspace_id.to_string(), original_inputs(&previous));
         }
         sources.push(selected);
     }
@@ -372,12 +410,7 @@ pub(super) async fn submit_with_expected_target(
 
         skip_validation: request
             .resolved_skip_validation(deployment.config().read().await.integration_skip_validation),
-        executor_config: Some(serde_json::to_value(
-            request
-                .executor_config
-                .clone()
-                .unwrap_or_else(|| ExecutorConfig::new(BaseCodingAgent::Codex)),
-        )?),
+        executor_config: Some(serde_json::to_value(config)?),
         ..Default::default()
     };
     // Suggested commands are context, not a host-owned mandatory workflow.

@@ -64,8 +64,11 @@ pub(crate) async fn validation_suggestions(
                     "repository:{repository_id}:validation-settings:{}",
                     settings.revision
                 ),
-                environment_requirements:
-                    "Check repository prerequisites before using this suggestion".into(),
+                environment_requirements: include_str!(
+                    "../../../../../assets/instructions/auto-merge/prerequisites.md"
+                )
+                .trim_end()
+                .into(),
             })
             .collect(),
     ))
@@ -88,12 +91,32 @@ pub(super) fn worker_content(run: &IntegrationRun) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     let target = run.target_ref.trim_start_matches("refs/heads/");
-    let mut content = format!("Execute Auto-merge for {issues} into `{target}`.");
+    let mut content = include_str!("../../../../../assets/instructions/auto-merge/request.md")
+        .trim_end()
+        .replace("{issues}", &issues)
+        .replace("{target}", target);
     if !run.payload.instructions.is_empty() {
         content.push_str("\n\n");
         content.push_str(&run.payload.instructions);
     }
     content
+}
+
+pub(crate) fn require_code_mode(
+    config: &ExecutorConfig,
+    intent: AgentRunIntent,
+) -> anyhow::Result<()> {
+    use executors::{
+        executors::provider_adapter::resolve_execution_mode, model_selector::PermissionPolicy,
+        profile::ExecutionMode,
+    };
+    ensure!(
+        intent != AgentRunIntent::Review
+            && resolve_execution_mode(config) == ExecutionMode::Code
+            && config.permission_policy != Some(PermissionPolicy::Plan),
+        "Auto-merge requires Code mode"
+    );
+    Ok(())
 }
 
 pub(super) fn worker_request(
@@ -111,6 +134,7 @@ pub(super) fn worker_request(
         config.executor == BaseCodingAgent::Codex,
         "Auto-merge requires Codex"
     );
+    require_code_mode(&config, AgentRunIntent::Initial)?;
     let provider = DirectProvider::Codex;
     let now = chrono::Utc::now();
     let id = Uuid::new_v4();

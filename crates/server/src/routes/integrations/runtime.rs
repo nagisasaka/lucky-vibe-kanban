@@ -359,6 +359,7 @@ pub(super) async fn publish(
         Some(request.agent_run_id) == run.agent_run_id,
         "Publication belongs to an earlier worker"
     );
+    super::conversation::require_code_worker(pool, request.agent_run_id).await?;
     ensure!(
         !deployment
             .queued_message_service()

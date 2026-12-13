@@ -457,6 +457,11 @@ pub(super) async fn create_agent_run(
             .fetch_optional(&deployment.db().pool)
             .await?;
     let correlation_id = if let Some(mut product) = product {
+        super::super::integrations::support::require_code_mode(
+            &launch.executor_config,
+            launch.intent,
+        )
+        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
         db::models::integration::guard_agent_dispatch(
             &deployment.db().pool,
             workspace.id,

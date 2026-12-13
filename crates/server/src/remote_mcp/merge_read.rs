@@ -341,7 +341,7 @@ mod tests {
         )
     }
     #[tokio::test]
-    async fn wiki_writer_head_is_never_substituted_for_the_recorded_code() {
+    async fn unaudited_wiki_receipt_cannot_select_code_or_fall_back_to_writer_head() {
         let (temp, remote, target, _) = fixture().await;
         let code = git(temp.path(), &["rev-parse", "HEAD"]);
         git(
@@ -364,7 +364,9 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(page["items"][0]["source_commit"], code);
+        // This historical receipt has no auditable preparation time or Session.
+        assert_eq!(page["items"][0]["status"], "unknown");
+        assert!(page["items"][0]["source_commit"].is_null());
         assert_eq!(page["items"][0]["git"]["source_head"], writer);
         sqlx::query("UPDATE integration_runs SET payload=json_remove(payload,'$.history[0].candidate_commit') WHERE id=?").bind(id).execute(&remote.pool).await.unwrap();
         let missing = remote.merge_status(target).await.unwrap();

@@ -47,54 +47,128 @@ pub fn worker_context(
         "validation_suggestions":run.payload.validation_suggestions
     });
     format!(
-        "{instructions}\n# Auto-merge Execution Context\n\nWhen skip_validation is true, the user requests omission of additional verification. False means no omission was requested. It does not require running all checks or repeating valid verification.\n\n{context}"
+        "{instructions}\n{}\n{context}",
+        include_str!("../../../../assets/instructions/auto-merge/context.md")
     )
 }
 
-/// Once Wiki maintenance starts the private branch can contain setup side effects.
-/// Missing map entry means ordinary selection. A present entry without a verified
-/// Code commit disables selection instead of falling back to the writer's HEAD.
+/// A missing preparation permits ordinary branch selection only when the
+/// conversation stopped before openwiki_begin. Check every writer attempt,
+/// including earlier Runs in a resumed Session, using the existing native audit.
+pub async fn verify_wiki_order(
+    pool: &sqlx::SqlitePool,
+    session: Option<uuid::Uuid>,
+    preparation: Option<&serde_json::Value>,
+) -> anyhow::Result<()> {
+    use anyhow::{Context, ensure};
+    use executors::runtime::{NATIVE_AUDIT_FRAME_BYTES, NativeAuditChannel, NativeAuditReader};
+
+    let session = session.context("Missing Wiki worker session")?;
+    let prepared_at: Option<chrono::DateTime<chrono::Utc>> = preparation
+        .map(|entry| serde_json::from_value(entry["prepared_at"].clone()))
+        .transpose()?;
+    let attempts: Vec<(uuid::Uuid, uuid::Uuid, Option<String>)> = sqlx::query_as(
+        "SELECT r.id,a.id,s.manifest_relative_path FROM agent_runs r
+         JOIN agent_run_attempts a ON a.agent_run_id=r.id
+         LEFT JOIN native_audit_streams s ON s.run_attempt_id=a.id
+         LEFT JOIN agent_process_registry p ON p.run_attempt_id=a.id
+         WHERE r.session_id=? AND (s.id IS NOT NULL OR p.registry_status IS NOT 'not_started')",
+    )
+    .bind(session)
+    .fetch_all(pool)
+    .await?;
+    ensure!(
+        prepared_at.is_none() || !attempts.is_empty(),
+        "Missing Wiki worker audit"
+    );
+    tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+        for (agent, attempt, path) in attempts {
+            let path = utils::assets::asset_dir().join(path.context("Missing Wiki worker audit")?);
+            let dir = path.parent().context("Invalid audit path")?;
+            let manifest = NativeAuditReader::read_manifest(dir)?;
+            ensure!(
+                manifest.session_id == session
+                    && manifest.agent_run_id == agent
+                    && manifest.run_attempt_id == attempt,
+                "Wiki worker audit identity mismatch"
+            );
+            let mut out_of_order = false;
+            NativeAuditReader::visit_frames(
+                dir,
+                &manifest,
+                NATIVE_AUDIT_FRAME_BYTES,
+                || Ok(()),
+                |frame, payload| {
+                    if frame.channel == NativeAuditChannel::Stdout
+                        && prepared_at.is_none_or(|at| frame.timestamp < at)
+                    {
+                        let value: serde_json::Value = serde_json::from_slice(payload)?;
+                        let item = &value["params"]["item"];
+                        out_of_order |= item["type"] == "mcpToolCall"
+                            && item["server"] == "openwiki"
+                            && item["tool"] == "openwiki_begin";
+                    }
+                    Ok(())
+                },
+            )?;
+            ensure!(
+                !out_of_order,
+                "OpenWiki begin preceded preparation of the recorded code candidate"
+            );
+        }
+        Ok(())
+    })
+    .await?
+}
+
+/// A missing map entry permits ordinary selection. A present entry without
+/// a verified Code commit must never fall back to the writer's HEAD.
 pub async fn wiki_code_candidates(
     pool: &sqlx::SqlitePool,
     repo: &db::models::repo::Repo,
     ids: &[uuid::Uuid],
 ) -> anyhow::Result<std::collections::HashMap<uuid::Uuid, Option<String>>> {
-    let rows: Vec<(
-        uuid::Uuid,
-        String,
-        sqlx::types::Json<Vec<serde_json::Value>>,
-    )> = sqlx::query_as(
-        "SELECT workspace_id,status,json_extract(payload,'$.history') FROM integration_runs
+    #[derive(sqlx::FromRow)]
+    struct Candidate {
+        workspace_id: uuid::Uuid,
+        session_id: Option<uuid::Uuid>,
+        status: String,
+        history: sqlx::types::Json<Vec<serde_json::Value>>,
+    }
+    let rows: Vec<Candidate> = sqlx::query_as(
+        "SELECT workspace_id,session_id,status,coalesce(json_extract(payload,'$.history'),'[]') AS history FROM integration_runs
          WHERE repository_id=? AND lower(hex(workspace_id)) IN (SELECT value FROM json_each(?))
-           AND json_extract(payload,'$.wiki_enabled')=1
-           AND json_type(payload,'$.history')='array'",
+           AND json_extract(payload,'$.wiki_enabled')=1",
     )
     .bind(repo.id)
-    .bind(sqlx::types::Json(
-        ids.iter()
-            .map(|id| id.simple().to_string())
-            .collect::<Vec<_>>(),
-    ))
+    .bind(sqlx::types::Json(ids.iter().map(|id| id.simple().to_string()).collect::<Vec<_>>()))
     .fetch_all(pool)
     .await?;
     let mut candidates = std::collections::HashMap::new();
-    for (id, status, history) in rows {
-        let Some(receipt) = history
+    for row in rows {
+        let receipt = row
+            .history
             .iter()
-            .find(|entry| entry["input"]["action"] == "prepare_wiki")
-        else {
+            .find(|entry| entry["input"]["action"] == "prepare_wiki");
+        if !matches!(row.status.as_str(), "blocked" | "cancelled" | "failed")
+            || verify_wiki_order(pool, row.session_id, receipt)
+                .await
+                .is_err()
+        {
+            candidates.insert(row.workspace_id, None);
             continue;
-        };
-        let code = receipt["candidate_commit"].as_str().filter(|sha| {
-            matches!(status.as_str(), "blocked" | "cancelled" | "failed")
-                && receipt["state"] == "recorded"
-                && sha.len() == 40
-                && sha.bytes().all(|c| c.is_ascii_hexdigit())
-                && git::GitService::new()
-                    .is_ancestor(&repo.path, sha, sha)
-                    .unwrap_or(false)
-        });
-        candidates.insert(id, code.map(str::to_owned));
+        }
+        if let Some(receipt) = receipt {
+            let code = receipt["candidate_commit"].as_str().filter(|sha| {
+                receipt["state"] == "recorded"
+                    && sha.len() == 40
+                    && sha.bytes().all(|c| c.is_ascii_hexdigit())
+                    && git::GitService::new()
+                        .is_ancestor(&repo.path, sha, sha)
+                        .unwrap_or(false)
+            });
+            candidates.insert(row.workspace_id, code.map(str::to_owned));
+        }
     }
     Ok(candidates)
 }

@@ -58,6 +58,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         "queued",
         "late-question",
         "late-steer",
+        "non-code-publication",
         "archive-off",
         "target-change",
         "archive-collision",
@@ -98,6 +99,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 mode,
                 "late-question"
                     | "late-steer"
+                    | "non-code-publication"
                     | "wiki-error"
                     | "wiki-before-preparation"
                     | "archive-collision"
@@ -520,7 +522,30 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         if mode == "safe-drift" {
             git(&["merge", "--ff-only", &source])?;
         }
-        let code_candidate = candidate.clone();
+        if mode == "non-code-publication" {
+            for mode in ["review", "plan", "goal"] {
+                sqlx::query("UPDATE agent_runs SET execution_mode=? WHERE id=?")
+                    .bind(mode)
+                    .bind(agent)
+                    .execute(pool)
+                    .await?;
+                ensure!(action(deployment, status_call()).await.is_ok());
+                let err = action(deployment, publication(mode)).await.unwrap_err();
+                ensure!(err.to_string().contains("Code worker"));
+                ensure!(
+                    IntegrationRun::find(pool, id)
+                        .await?
+                        .payload
+                        .publication_request
+                        .is_none()
+                );
+            }
+            sqlx::query("UPDATE agent_runs SET execution_mode='code' WHERE id=?")
+                .bind(agent)
+                .execute(pool)
+                .await?;
+        }
+        let mut code_candidate = candidate.clone();
         if wiki {
             let mut configured = IntegrationRun::find(pool, id).await?;
             use utils::repository_memory::DocumentationMode;
@@ -543,7 +568,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                     !next.wiki_enabled && next.documentation_mode == DocumentationMode::General
                 );
             }
-            if mode == "wiki-before-preparation" {
+            if matches!(mode, "wiki-before-preparation" | "wiki-missing-preparation") {
                 record_wiki_audit(
                     pool,
                     &request,
@@ -555,6 +580,13 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                     false,
                 )
                 .await?;
+                std::fs::write(checkout.join("AGENTS.md"), "temporary writer setup")?;
+                support::git(&checkout, &["add", "AGENTS.md"])?;
+                support::git(
+                    &checkout,
+                    &["commit", "-m", "private setup before preparation"],
+                )?;
+                code_candidate = support::git(&checkout, &["rev-parse", "HEAD"])?;
             }
             if mode != "wiki-missing-preparation" {
                 let prepare = call(WorkerOperation::PrepareWiki {
@@ -614,7 +646,6 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 std::fs::read_to_string(checkout.join("AGENTS.md"))? == "temporary writer setup"
             );
             ensure!(git(&["rev-parse", "main"])? == base);
-            // This reserved, unlaunched fixture agent is settled below as well.
             sqlx::query("UPDATE agent_runs SET status='failed' WHERE id=?")
                 .bind(agent)
                 .execute(pool)
@@ -623,7 +654,11 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 .bind(agent)
                 .execute(pool)
                 .await?;
-            sqlx::query("UPDATE agent_process_registry SET registry_status='not_started' WHERE run_attempt_id=?").bind(attempt.run_attempt_id).execute(pool).await?;
+            sqlx::query("UPDATE agent_process_registry SET registry_status='exited',pid=999999997,process_started_at=datetime('now','subsec'),observed_exited_at=datetime('now','subsec') WHERE run_attempt_id=?").bind(attempt.run_attempt_id).execute(pool).await?;
+            advance(deployment, IntegrationRun::find(pool, id).await?).await?;
+            let stopped = IntegrationRun::find(pool, id).await?;
+            ensure!(stopped.status == "blocked");
+            reject_wiki_setup(deployment, &stopped, &candidate).await?;
             continue;
         }
         if !wiki_resume {
@@ -929,6 +964,13 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             sqlx::query("INSERT INTO agent_run_commands(command_id,agent_run_id,idempotency_key,command_schema_version,command_envelope,delivery_status) VALUES(?,?,?,1,?,'delivered')")
                 .bind(cmd).bind(agent).bind(cmd.to_string()).bind(json!({"command_id":cmd,"command":{"type":"steer","data":{"content":"Stop and check the new instructions"}}}).to_string()).execute(pool).await?;
         }
+        if mode == "non-code-publication" {
+            // Simulate a publication request saved by an older host.
+            sqlx::query("UPDATE agent_runs SET execution_mode='review' WHERE id=?")
+                .bind(agent)
+                .execute(pool)
+                .await?;
+        }
         let mut next = IntegrationRun::find(pool, id).await?;
         if mode == "intent-crash" {
             next.payload.result_commit = Some(candidate.clone());
@@ -994,6 +1036,12 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             runtime::request_recovery(deployment, pending).await?;
         } else if blocked {
             let reason = result.unwrap_err().to_string();
+            if mode == "non-code-publication" {
+                ensure!(reason.contains("Code worker") && git(&["rev-parse", "main"])? == base);
+            }
+            if mode == "wiki-before-preparation" {
+                ensure!(reason.contains("preceded preparation"), "{reason}");
+            }
             if mode == "late-steer" {
                 ensure!(reason.contains("Instructions changed"), "{reason}");
             }
@@ -1014,6 +1062,10 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             );
             let ws = Workspace::find_by_id(pool, workspace).await?.unwrap();
             ensure!(!ws.archived);
+            if mode == "wiki-before-preparation" {
+                reject_wiki_setup(deployment, &end, &code_candidate).await?;
+                reject_wiki_setup(deployment, &end, &candidate).await?;
+            }
             if mode == "wiki-drift" {
                 let target = git(&["rev-parse", "main"])?;
                 let mut retry = super::super::CreateIntegrationRequest {
@@ -1328,6 +1380,49 @@ async fn frozen_source_workspace(
         .execute(pool)
         .await?;
     Ok(workspace)
+}
+
+async fn reject_wiki_setup(
+    deployment: &DeploymentImpl,
+    stopped: &IntegrationRun,
+    sha: &str,
+) -> anyhow::Result<()> {
+    let pool = &deployment.db().pool;
+    let repo = Repo::find_by_id(pool, stopped.repository_id)
+        .await?
+        .unwrap();
+    let store = RepositoryMemoryStore::for_repository(pool, &repo.name, repo.id)?;
+    let mut state = store.state().await?;
+    state.documentation_mode = utils::repository_memory::DocumentationMode::General;
+    store.save_state(&state).await?;
+    let workspace_id = stopped.workspace_id.unwrap();
+    let choices = services::services::integration_admission::wiki_code_candidates(
+        pool,
+        &repo,
+        &[workspace_id],
+    )
+    .await?;
+    ensure!(choices.get(&workspace_id) == Some(&None));
+    let retry = super::super::CreateIntegrationRequest {
+        request_id: Uuid::new_v4(),
+        project_id: stopped.project_id,
+        repository_id: repo.id,
+        target_branch: "main".into(),
+        executor_config: None,
+        skip_validation: None,
+        instructions: None,
+        selections: vec![IntegrationSelection {
+            card_id: stopped.payload.card_id.unwrap(),
+            workspace_id,
+            expected_commit: sha.to_owned(),
+        }],
+    };
+    let err = admission::submit(deployment, retry).await.unwrap_err();
+    ensure!(
+        err.to_string().contains("no stopped Code candidate"),
+        "{err}"
+    );
+    Ok(())
 }
 
 /// Audits belong to the isolated instance and are removed with that instance.

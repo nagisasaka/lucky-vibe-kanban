@@ -250,6 +250,20 @@ pub(super) async fn latest_steer(
     .await?)
 }
 
+// The persisted mode includes provider defaults and the dedicated review intent.
+pub(super) async fn require_code_worker(
+    pool: &sqlx::SqlitePool,
+    agent: Uuid,
+) -> anyhow::Result<()> {
+    let code: bool =
+        sqlx::query_scalar("SELECT execution_mode IS 'code' FROM agent_runs WHERE id=?")
+            .bind(agent)
+            .fetch_one(pool)
+            .await?;
+    ensure!(code, "Auto-merge requires a Code worker");
+    Ok(())
+}
+
 pub(crate) async fn action(
     deployment: &DeploymentImpl,
     request: WorkerRequest,
@@ -294,6 +308,7 @@ pub(crate) async fn action(
         WorkerOperation::PrepareWiki { request_id } => ("prepare_wiki", request_id),
         WorkerOperation::PublishAutoMerge { request_id } => ("publish_auto_merge", request_id),
     };
+    require_code_worker(pool, agent.id).await?;
     let request_id =
         utils::mcp_request::request_uuid(raw, agent.id).context("Invalid request_id")?;
     let latest: Uuid = sqlx::query_scalar(
@@ -423,39 +438,12 @@ pub(super) async fn validate_prepared_wiki_proof(
     let preparation = wiki_preparation(run)
         .filter(|entry| entry["candidate_commit"] == code)
         .context("Missing Wiki preparation on code candidate")?;
-    let prepared_at: chrono::DateTime<chrono::Utc> =
-        serde_json::from_value(preparation["prepared_at"].clone())?;
-    let streams: Vec<db::models::agent_runtime::NativeAuditStreamRecord> =
-        sqlx::query_as("SELECT * FROM native_audit_streams WHERE session_id=?")
-            .bind(run.session_id)
-            .fetch_all(pool)
-            .await?;
-    for stream in streams {
-        let path = utils::assets::asset_dir().join(&stream.manifest_relative_path);
-        let audit = executors::runtime::NativeAuditReader::read(
-            path.parent().context("Invalid audit path")?,
-        )?;
-        for frame in audit.frames() {
-            if frame.channel != executors::runtime::NativeAuditChannel::Stdout {
-                continue;
-            }
-            let Ok(value) = serde_json::from_slice::<serde_json::Value>(&frame.payload_bytes()?)
-            else {
-                continue;
-            };
-            let item = &value["params"]["item"];
-            if item["type"] == "mcpToolCall"
-                && item["server"] == "openwiki"
-                && item["tool"] == "openwiki_begin"
-            {
-                ensure!(
-                    frame.timestamp >= prepared_at,
-                    "OpenWiki begin preceded preparation of the recorded code candidate"
-                );
-            }
-        }
-    }
-    Ok(())
+    services::services::integration_admission::verify_wiki_order(
+        pool,
+        run.session_id,
+        Some(preparation),
+    )
+    .await
 }
 
 pub(super) async fn advance(
