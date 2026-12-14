@@ -4,10 +4,7 @@ use axum::{Extension, extract::State, response::Json};
 use db::models::session::Session;
 use deployment::Deployment;
 use executors::{
-    executors::{
-        BaseCodingAgent, CodingAgent, StandardCodingAgentExecutor, claude::claude_model_options,
-        codex::resolve_model,
-    },
+    executors::{BaseCodingAgent, CodingAgent, StandardCodingAgentExecutor, codex::resolve_model},
     model_selector::ModelInfo,
     profile::{ExecutorConfig, ExecutorConfigs},
     runtime::ProviderSessionReference,
@@ -191,14 +188,9 @@ async fn next_run_capabilities(config: &ExecutorConfig, workdir: &Path) -> NextR
                 .await
             {
                 Ok(selection) => {
-                    result.effective_model_id = selection
-                        .resolved_model(model_id.as_deref())
-                        .map(str::to_owned);
-                    if let Some(model) = selection
-                        .models
-                        .iter()
-                        .find(|model| Some(&model.id) == result.effective_model_id.as_ref())
-                    {
+                    let model = selection.resolved_model_info(model_id.as_deref());
+                    result.effective_model_id = model.map(|entry| entry.id.clone());
+                    if let Some(model) = model {
                         result.reasoning_options = model.reasoning_options.clone();
                         if result.reasoning_options.is_empty() {
                             result.unavailable_reason =
@@ -241,12 +233,7 @@ pub(crate) async fn initial_model_capabilities(
         .get_coding_agent(&config.profile_id())
         .ok_or_else(|| ApiError::BadRequest("Runtime profile does not exist".into()))?;
     agent.apply_overrides(config);
-    let mut preset = agent.get_preset_options();
-    // Claude's UI picker uses a suggested model even when the runtime does not
-    // pass --model. Its actual provider default is not observable here.
-    if let CodingAgent::ClaudeCode(claude) = &agent {
-        preset.model_id = claude.model.clone();
-    }
+    let preset = agent.get_preset_options();
     // The provider adapters may ignore values they cannot parse. Never report
     // such an override as accepted merely because discovery advertises it.
     if config
@@ -267,14 +254,24 @@ pub(crate) async fn initial_model_capabilities(
         .map_err(|_| ApiError::BadRequest("Codex model discovery timed out".into()))?
         .map_err(|_| ApiError::BadRequest("Unable to verify Codex model discovery".into()))?,
         CodingAgent::ClaudeCode(claude) => {
-            let supported = claude.supports_effort_flag().await.map_err(|_| {
-                ApiError::BadRequest("Unable to verify Claude Code CLI --effort support".into())
-            })?;
-            (
-                claude_model_options(supported),
-                preset.model_id,
-                preset.reasoning_id,
-            )
+            let selection = claude
+                .discover_model_choices(workdir, preset.model_id.as_deref().as_slice())
+                .await
+                .map_err(|_| {
+                    ApiError::BadRequest("Unable to verify Claude Code model discovery".into())
+                })?;
+            // Resolve aliases for comparison only. Keep the requested ID in
+            // the launch config and never borrow another model's default effort.
+            let selected = selection.resolved_model_info(preset.model_id.as_deref());
+            let model = selected.map(|entry| entry.id.clone());
+            let reasoning = preset.reasoning_id.or_else(|| {
+                selected?
+                    .reasoning_options
+                    .iter()
+                    .find(|option| option.is_default)
+                    .map(|option| option.id.clone())
+            });
+            (selection.models, model, reasoning)
         }
         #[cfg(feature = "qa-mode")]
         CodingAgent::QaMock(_) => {
@@ -389,57 +386,11 @@ pub(crate) async fn apply_next_run_overrides(
     }
     if let Some(reasoning) = &overrides.reasoning_id {
         if let Some(value) = reasoning {
-            validate_reasoning_override(&config, workdir, value).await?;
+            validate_reasoning(value, &next_run_capabilities(&config, workdir).await)?;
         }
         config.reasoning_id = reasoning.clone();
     }
     Ok(config)
-}
-
-async fn validate_reasoning_override(
-    config: &ExecutorConfig,
-    cwd: &Path,
-    value: &str,
-) -> Result<(), ApiError> {
-    if config.executor != BaseCodingAgent::ClaudeCode {
-        return validate_reasoning(value, &next_run_capabilities(config, cwd).await);
-    }
-    let Some(CodingAgent::ClaudeCode(mut claude)) =
-        ExecutorConfigs::get_cached().get_coding_agent(&config.profile_id())
-    else {
-        return Err(ApiError::BadRequest(
-            "Runtime profile does not exist".into(),
-        ));
-    };
-    claude.apply_overrides(config);
-    let model_id = claude.model.as_deref().ok_or_else(|| {
-        ApiError::BadRequest("Select a model before setting reasoning for Claude Code".into())
-    })?;
-    // Keep validation of known aliases on the existing static options. Resolve
-    // other IDs from the same CLI catalog used by get_settings.
-    let aliases = claude_model_options(true);
-    let (models, resolved) = if aliases.iter().any(|model| model.id == model_id) {
-        (aliases, Some(model_id.to_owned()))
-    } else {
-        let selection = claude
-            .discover_model_choices(cwd, &[model_id])
-            .await
-            .map_err(|_| {
-                ApiError::BadRequest("Unable to verify Claude Code model discovery".into())
-            })?;
-        let resolved = selection.resolved_model(Some(model_id)).map(str::to_owned);
-        (selection.models, resolved)
-    };
-    validate_model_change(config, false, Some(value), &models, None, resolved)?;
-    match claude.supports_effort_flag().await {
-        Ok(true) => Ok(()),
-        Ok(false) => Err(ApiError::BadRequest(
-            "Installed Claude Code CLI does not support --effort".into(),
-        )),
-        Err(_) => Err(ApiError::BadRequest(
-            "Unable to verify Claude Code CLI --effort support".into(),
-        )),
-    }
 }
 
 async fn validate_model_override(
@@ -494,11 +445,6 @@ async fn validate_model_override(
                 .map_err(|_| {
                     ApiError::BadRequest("Unable to verify Claude Code model discovery".into())
                 })?;
-            if explicit_effort.is_some() && !claude.supports_effort_flag().await.unwrap_or(false) {
-                return Err(ApiError::BadRequest(
-                    "reasoning_id cannot be applied by the selected Claude Code CLI".into(),
-                ));
-            }
             let previous = selection
                 .resolved_model(previous.as_deref())
                 .map(str::to_owned);
@@ -608,6 +554,130 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn claude_catalog_matches_across_initial_and_next_runs() -> anyhow::Result<()> {
+        use std::{fs, os::unix::fs::PermissionsExt};
+
+        // Isolate the process-wide profile cache from other server tests.
+        let root = tempfile::tempdir()?;
+        let cli = root.path().join("claude");
+        fs::write(
+            &cli,
+            include_str!("../../../../../tests/run-selection/fake-claude.py"),
+        )?;
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700))?;
+        let profile = |mode| {
+            json!({"CLAUDE_CODE": {
+                "base_command_override": cli,
+                "disable_api_key": true,
+                "env": {"LVK480_RECORD": root.path().join("calls.jsonl"), "LVK480_CASE": mode}
+            }})
+        };
+        let profiles = json!({"executors": {"CLAUDE_CODE": {
+            "CATALOG": profile("catalog"),
+            "OLD": profile("no-effort"),
+            "BROKEN": profile("models-fail"),
+            "SUBSCRIPTION_WRAPPER": {"CLAUDE_CODE": {
+                "base_command_override": cli,
+                "require_subscription_login": true,
+                "env": {"LVK480_RECORD": root.path().join("rejected.jsonl")}
+            }}
+        }}});
+        fs::create_dir(root.path().join("data"))?;
+        fs::write(root.path().join("data/profiles.json"), profiles.to_string())?;
+        let output = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--ignored",
+                "--exact",
+                "routes::sessions::executor_config::tests::claude_catalog_fixture",
+            ])
+            .env("LVK_INSTANCE_DIR", root.path())
+            .env("ANTHROPIC_API_KEY", "fixture-disabled")
+            .output()?;
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!root.path().join("rejected.jsonl").exists());
+        for line in fs::read_to_string(root.path().join("calls.jsonl"))?.lines() {
+            assert!(
+                !line.contains("--model") && !line.contains("--effort"),
+                "{line}"
+            );
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    #[ignore = "uses isolated profiles created by claude_catalog_matches_across_initial_and_next_runs"]
+    async fn claude_catalog_fixture() -> anyhow::Result<()> {
+        let root = std::path::PathBuf::from(std::env::var("LVK_INSTANCE_DIR")?);
+        let mut config = ExecutorConfig {
+            variant: Some("CATALOG".into()),
+            ..ExecutorConfig::new(BaseCodingAgent::ClaudeCode)
+        };
+        let choices = initial_model_capabilities(&config, &root).await?;
+        assert_eq!(choices.effective_model_id.as_deref(), Some("astra"));
+        assert_eq!(choices.effective_reasoning_id.as_deref(), Some("medium"));
+        assert!(choices.models.iter().any(|model| model.id == "beta"));
+        let next = next_run_capabilities(&config, &root).await;
+        assert_eq!(json!(choices.models), json!(next.models));
+        for (id, effort, valid) in [
+            ("beta", "high", true),
+            ("opus", "high", true),
+            ("opus-current", "high", true),
+            ("opus", "low", false),
+            ("opus", "future", false),
+            ("unsupported", "high", false),
+            ("unknown", "high", false),
+            ("beta", "max", false),
+        ] {
+            let overrides = serde_json::from_value(json!({"model_id":id, "reasoning_id":effort}))?;
+            let updated = apply_next_run_overrides(&config, &overrides, &root).await;
+            assert_eq!(updated.is_ok(), valid, "{id} / {effort}");
+            let mut selected = config.clone();
+            selected.model_id = Some(id.into());
+            let reasoning = serde_json::from_value(json!({"reasoning_id":effort}))?;
+            assert_eq!(
+                apply_next_run_overrides(&selected, &reasoning, &root)
+                    .await
+                    .is_ok(),
+                valid,
+                "{id} / {effort}"
+            );
+            selected.reasoning_id = Some(effort.into());
+            assert_eq!(
+                validate_initial_config(&selected, &root).await.is_ok(),
+                valid,
+                "{id} / {effort}"
+            );
+            if valid {
+                assert_eq!(updated?, selected);
+            }
+        }
+        config.reasoning_id = Some("high".into());
+        validate_initial_config(&config, &root).await?;
+        config.variant = Some("OLD".into());
+        assert!(validate_initial_config(&config, &root).await.is_err());
+        assert!(
+            next_run_capabilities(&config, &root)
+                .await
+                .reasoning_options
+                .is_empty()
+        );
+        for profile in ["BROKEN", "SUBSCRIPTION_WRAPPER"] {
+            config.variant = Some(profile.into());
+            assert!(initial_model_capabilities(&config, &root).await.is_err());
+        }
+        config.reasoning_id = None;
+        validate_initial_config(&config, &root).await?;
+        Ok(())
+    }
 
     #[test]
     fn initial_choices_validate_effective_model_and_reasoning() {

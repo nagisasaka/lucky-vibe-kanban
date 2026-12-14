@@ -25,14 +25,14 @@ pub struct Selection {
 }
 
 impl Selection {
-    pub fn resolved_model(&self, model: Option<&str>) -> Option<&str> {
+    pub fn resolved_model_info(&self, model: Option<&str>) -> Option<&ModelInfo> {
         let value = model.or(self.defaults.model.as_deref())?;
-        if let Some(id) = self.aliases.get(value) {
-            return Some(id);
-        }
-        self.models
-            .iter()
-            .find(|entry| entry.id == value)
+        let id = self.aliases.get(value).map_or(value, String::as_str);
+        self.models.iter().find(|entry| entry.id == id)
+    }
+
+    pub fn resolved_model(&self, model: Option<&str>) -> Option<&str> {
+        self.resolved_model_info(model)
             .map(|entry| entry.id.as_str())
     }
 }
@@ -157,6 +157,7 @@ impl ClaudeCode {
     }
 
     pub(super) async fn read_run_selection(&self, cwd: &Path) -> Result<Selection, ExecutorError> {
+        self.validate_subscription_profile()?;
         if self.claude_code_router == Some(true)
             || !crate::command::supports_passive_launcher(&self.cmd)
         {
@@ -177,9 +178,7 @@ impl ClaudeCode {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true);
-        ExecutionEnv::new(RepoContext::default())
-            .with_profile(&self.cmd)
-            .apply_to_command(&mut command);
+        self.apply_profile_env(&mut command, ExecutionEnv::new(RepoContext::default()));
         let requested_model = self.model.clone();
         let cancel = CancellationToken::new();
         let _on_drop = cancel.clone().drop_guard();
@@ -217,6 +216,12 @@ impl ClaudeCode {
         probe.model = None;
         probe.effort = None;
         let mut selection = probe.read_run_selection(cwd).await?;
+        if selection.models.is_empty() {
+            return Err(ExecutorError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Claude Code did not return a model catalog",
+            )));
+        }
         if selection.resolved_model(Some("opus[1m]")).is_none()
             && let Some(opus) = selection.resolved_model(Some("opus"))
         {
@@ -240,8 +245,11 @@ impl ClaudeCode {
                 }
             }
         }
+        // The runtime can only pass an advertised effort if this CLI accepts
+        // --effort. Check the same cached flag for listing and admission.
+        let supports_effort = self.supports_effort_flag().await?;
         for model in &mut selection.models {
-            if selection.unsupported.contains(&model.id) {
+            if !supports_effort || selection.unsupported.contains(&model.id) {
                 model.reasoning_options.clear();
             } else {
                 model

@@ -8,6 +8,12 @@ args = sys.argv[1:]
 with open(os.environ['LVK480_RECORD'], 'a') as log:
     log.write(json.dumps({'args': args, 'time': time.monotonic()}) + '\n')
 mode = os.environ.get('LVK480_CASE', '')
+if mode == 'catalog':
+    assert 'ANTHROPIC_API_KEY' not in os.environ
+if args == ['--help']:
+    if mode != 'no-effort':
+        print('--effort')
+    sys.exit(0)
 model = args[args.index('--model') + 1] if '--model' in args else 'astra'
 effort = args[args.index('--effort') + 1] if '--effort' in args else ('low' if model == 'beta' else 'medium')
 if model == 'beta':
@@ -23,6 +29,9 @@ for line in sys.stdin:
                               'supportsEffort': m != 'unsupported',
                               'supportedEffortLevels': [] if m == 'unsupported' else ['low', 'medium', 'high']}
                              for m in ['astra', 'beta', 'unsupported']]}
+        if mode == 'catalog':
+            result['models'].append({'value': 'opus', 'resolvedModel': 'opus-current',
+                                     'supportsEffort': True, 'supportedEffortLevels': ['high', 'future']})
     else:
         result = {'effective': {}, 'applied': {'model': model, 'effort': effort}}
         if mode == 'model-missing':

@@ -258,7 +258,16 @@ impl ClaudeCode {
         Ok(self.build_command_builder_with_effort_support(supports_effort)?)
     }
 
-    pub async fn supports_effort_flag(&self) -> Result<bool, ExecutorError> {
+    fn apply_profile_env(&self, command: &mut Command, env: ExecutionEnv) {
+        env.with_profile(&self.cmd).apply_to_command(command);
+        if self.disable_api_key.unwrap_or(false)
+            && !self.require_subscription_login.unwrap_or(false)
+        {
+            command.env_remove("ANTHROPIC_API_KEY");
+        }
+    }
+
+    async fn supports_effort_flag(&self) -> Result<bool, ExecutorError> {
         self.validate_subscription_profile()?;
         use crate::{
             executor_discovery::ExecutorConfigCacheKey, executors::utils::executor_options_cache,
@@ -294,15 +303,10 @@ impl ClaudeCode {
             .env("NPM_CONFIG_LOGLEVEL", "error")
             .args(&args);
 
-        ExecutionEnv::new(crate::env::RepoContext::default())
-            .with_profile(&self.cmd)
-            .apply_to_command(&mut command);
-
-        if self.disable_api_key.unwrap_or(false)
-            && !self.require_subscription_login.unwrap_or(false)
-        {
-            command.env_remove("ANTHROPIC_API_KEY");
-        }
+        self.apply_profile_env(
+            &mut command,
+            ExecutionEnv::new(crate::env::RepoContext::default()),
+        );
 
         let output = tokio::time::timeout(Duration::from_secs(5), command.output())
             .await
@@ -395,7 +399,7 @@ impl ClaudeCode {
     }
 }
 
-pub fn claude_model_options(supports_effort: bool) -> Vec<crate::model_selector::ModelInfo> {
+fn claude_model_options(supports_effort: bool) -> Vec<crate::model_selector::ModelInfo> {
     use crate::model_selector::{ModelInfo, ReasoningOption};
 
     let effort_options =
@@ -872,17 +876,7 @@ impl ClaudeCode {
             command.arg("--add-dir").arg(root);
         }
 
-        env.clone()
-            .with_profile(&self.cmd)
-            .apply_to_command(&mut command);
-
-        // Remove ANTHROPIC_API_KEY if disable_api_key is enabled
-        if self.disable_api_key.unwrap_or(false)
-            && !self.require_subscription_login.unwrap_or(false)
-        {
-            command.env_remove("ANTHROPIC_API_KEY");
-            tracing::info!("ANTHROPIC_API_KEY removed from environment");
-        }
+        self.apply_profile_env(&mut command, env.clone());
 
         let mut child = command.group_spawn_no_window()?;
         let child_stdout = child.inner().stdout.take().ok_or_else(|| {

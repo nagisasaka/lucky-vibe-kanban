@@ -740,7 +740,7 @@ fn initial_validation_error(error: ApiError) -> (&'static str, Value) {
         ApiError::BadRequest(ref message)
             if message == "Codex model discovery timed out"
                 || message == "Unable to verify Codex model discovery"
-                || message == "Unable to verify Claude Code CLI --effort support"
+                || message == "Unable to verify Claude Code model discovery"
                 || message == "Model discovery is unavailable for this provider"
                 || message == "Runtime profile does not exist" =>
         {
