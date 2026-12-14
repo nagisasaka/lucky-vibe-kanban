@@ -143,6 +143,18 @@ pub(super) async fn current(pool: &SqlitePool) -> Option<Settings> {
     load(pool).await.map_err(unavailable).ok()
 }
 
+// A complete tool result passed back as input. The flattened domain type
+// validates the remaining fields, including rejection of unknown fields.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub(super) struct Delivered<T> {
+    #[serde(flatten)]
+    pub value: T,
+    /// Optional guidance from the previous response. It never grants approval.
+    #[serde(default, rename = "post_call_instructions")]
+    _post: String,
+}
+
 pub(super) async fn add_post(pool: &SqlitePool, name: &str, value: &mut Value) {
     if name == "get_run_result" && value["offset"].as_u64() != Some(0) {
         return;

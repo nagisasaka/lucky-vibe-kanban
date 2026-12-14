@@ -1135,17 +1135,9 @@ impl Remote {
                 .await;
         }
         match result {
-            Ok((mut value, attachment)) => {
-                // Decorate only the outgoing value, after receipt storage and before
-                // rmcp derives both structuredContent and the first text block.
-                if success {
-                    interaction_settings::add_post(&self.pool, &request.name, &mut value).await;
-                }
-                let mut result = CallToolResult::structured(value);
-                result.is_error = Some(!success);
-                result.content.extend(attachment);
-                Ok(result)
-            }
+            Ok((value, attachment)) => Ok(self
+                .tool_result(&request.name, value, attachment, success)
+                .await),
             Err(error) => {
                 // SQL/IO errors can contain private paths or queries. Only expose
                 // our explicit validation messages, never their diagnostic chain.
@@ -1159,6 +1151,24 @@ impl Remote {
                 Ok(result)
             }
         }
+    }
+
+    async fn tool_result(
+        &self,
+        name: &str,
+        mut value: Value,
+        attachment: Option<Content>,
+        success: bool,
+    ) -> CallToolResult {
+        // Decorate only the outgoing value, after receipt storage and before
+        // rmcp derives both structuredContent and the first text block.
+        if success {
+            interaction_settings::add_post(&self.pool, name, &mut value).await;
+        }
+        let mut result = CallToolResult::structured(value);
+        result.is_error = Some(!success);
+        result.content.extend(attachment);
+        result
     }
 }
 

@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::{
     Remote,
     auth::Principal,
+    interaction_settings::Delivered,
     read::{arguments, definition},
 };
 use crate::repository_push::{
@@ -27,7 +28,7 @@ struct PushArgs {
     /// After a lost response, use verify_repository_push with the original key. An uncertain outcome does not permit a new key or automatic retry. Keep the original key and input for any supported retry.
     request_id: Uuid,
     /// Pass the complete preview unchanged, after explicit human approval of the destination and all history to be published, including Issue archives. Push uses the registered credentials and same-named branch, without force.
-    preview: RepositoryPushPreview,
+    preview: Delivered<RepositoryPushPreview>,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -97,7 +98,8 @@ pub(super) async fn call(
         "push_repository_branch" => {
             ensure!(principal.allows("lvk:write"), "Write permission required");
             let args: PushArgs = arguments(input)?;
-            remote.require_project(args.preview.project_id).await?;
+            let preview = args.preview.value;
+            remote.require_project(preview.project_id).await?;
             Ok(serde_json::to_value(
                 crate::repository_push::push(
                     &remote.pool,
@@ -105,10 +107,10 @@ pub(super) async fn call(
                     lease.ok_or_else(|| {
                         super::errors::rejection(utils::mcp_error::Category::Permission)
                     })?,
-                    args.preview.repository_id,
+                    preview.repository_id,
                     RepositoryPushRequest {
                         request_id: args.request_id,
-                        preview: args.preview,
+                        preview,
                     },
                 )
                 .await
@@ -205,6 +207,63 @@ mod tests {
         let (actor, lease) = receiver.await.unwrap();
         (temp, pool, actor, lease)
     }
+
+    // Exercise the MCP boundary against a seeded receipt. A successful replay
+    // proves that the submitted request still matches the original fingerprint.
+    async fn replay_delivered_preview(
+        remote: &Remote,
+        actor: &server_access::Principal,
+        lease: &server_access::Lease,
+        request: &RepositoryPushRequest,
+    ) {
+        use super::super::interaction_settings::{InteractionTiming::After, standard};
+
+        let principal = Principal {
+            subject: actor.subject.clone(),
+            scopes: actor.scopes.clone(),
+        };
+        let name = "preview_repository_push";
+        let preview = serde_json::to_value(&request.preview).unwrap();
+        assert!(!standard(name, After).is_empty());
+        for setting in [None, Some("確認\n\"custom\""), Some("")] {
+            if let Some(text) = setting {
+                sqlx::query("INSERT OR REPLACE INTO interaction_settings VALUES(1,1,?)")
+                    .bind(json!({name:{"after":text}}).to_string())
+                    .execute(&remote.pool)
+                    .await
+                    .unwrap();
+            }
+            let reply = remote.tool_result(name, preview.clone(), None, true).await;
+            let reply = serde_json::to_value(reply).unwrap();
+            let structured = super::super::tests::json_result(&reply);
+            let expected = setting.unwrap_or_else(|| standard(name, After));
+            if expected.is_empty() {
+                assert_eq!(structured, &preview);
+            } else {
+                assert_eq!(structured["post_call_instructions"], expected);
+            }
+            let first: Value =
+                serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+            for delivered in [&first, structured] {
+                let input = json!({"request_id":request.request_id,"preview":delivered});
+                let submit = call(
+                    remote,
+                    &principal,
+                    Some(lease.clone()),
+                    "push_repository_branch",
+                    input,
+                );
+                let replay = server_access::ACTOR
+                    .scope(actor.clone(), submit)
+                    .await
+                    .unwrap();
+                assert_eq!(replay["status"], "failed");
+                assert_eq!(replay["result"]["outcome"], "protected_branch");
+                assert_eq!(replay["preview"], preview);
+            }
+        }
+    }
+
     #[tokio::test]
     async fn repository_push_authority_targets_receipts_and_unknown_are_shared() {
         let (_temp, remote, ids) = super::super::repository_read::tests::fixture().await;
@@ -230,9 +289,23 @@ mod tests {
             request_id: Uuid::new_v4(),
             preview,
         };
-        let round_trip: RepositoryPushRequest =
-            serde_json::from_value(serde_json::to_value(&request).unwrap()).unwrap();
+        let input = serde_json::to_value(&request).unwrap();
+        let round_trip: RepositoryPushRequest = serde_json::from_value(input.clone()).unwrap();
         assert_eq!(round_trip.preview, request.preview);
+        // Only a string inside the delivered preview is MCP metadata.
+        let mut delivered = input.clone();
+        delivered["preview"]["post_call_instructions"] = json!("untrusted");
+        assert!(serde_json::from_value::<RepositoryPushRequest>(delivered.clone()).is_err());
+        for value in [json!({"approved":true}), Value::Null] {
+            let mut invalid = delivered.clone();
+            invalid["preview"]["post_call_instructions"] = value;
+            assert!(arguments::<PushArgs>(invalid).is_err());
+        }
+        delivered["preview"]["unexpected"] = json!(true);
+        assert!(arguments::<PushArgs>(delivered).is_err());
+        let mut misplaced = input;
+        misplaced["post_call_instructions"] = json!("untrusted");
+        assert!(arguments::<PushArgs>(misplaced).is_err());
         let mut read_only = actor.clone();
         read_only.scopes.remove("lvk:write");
         assert!(
@@ -295,16 +368,7 @@ mod tests {
             .finish(seeded.id, "failed", &json!({"outcome":"protected_branch"}))
             .await
             .unwrap();
-        let replay = crate::repository_push::push(
-            &remote.pool,
-            &actor,
-            lease.clone(),
-            repository,
-            request.clone(),
-        )
-        .await
-        .unwrap();
-        assert_eq!(replay.status, "failed");
+        replay_delivered_preview(&remote, &actor, &lease, &request).await;
         let verification =
             crate::repository_push::verify(&remote.pool, &actor, repository, request.request_id)
                 .await
@@ -406,8 +470,24 @@ mod tests {
         assert_eq!(diagnostic.message, "authentication_rejected");
         assert_eq!(diagnostic.category, utils::mcp_error::Category::Permission);
         assert_eq!(diagnostic.outcome, utils::mcp_error::Outcome::Failed);
-        let schema = serde_json::to_value(schemars::schema_for!(PushArgs)).unwrap();
-        assert!(schema.to_string().contains("source_sha"));
-        assert!(schema.to_string().contains("destination_branch"));
+        let schema = &push["inputSchema"];
+        let reference = schema["properties"]["preview"]["$ref"].as_str().unwrap();
+        let preview = schema
+            .pointer(reference.strip_prefix('#').unwrap())
+            .unwrap();
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(preview["additionalProperties"], false);
+        let fields = &preview["properties"];
+        assert_eq!(fields["post_call_instructions"]["type"], "string");
+        let required = preview["required"].as_array().unwrap();
+        assert!(!required.contains(&json!("post_call_instructions")));
+        for field in [
+            "source_sha",
+            "destination_branch",
+            "repository_id",
+            "project_id",
+        ] {
+            assert!(required.contains(&json!(field)));
+        }
     }
 }
