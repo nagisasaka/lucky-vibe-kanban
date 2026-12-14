@@ -4,8 +4,19 @@ use axum::{
     Form,
     http::{HeaderMap, StatusCode},
 };
+use interaction_settings::{InteractionTiming::After, standard};
 
 use super::*;
+
+pub(super) fn json_result(result: &Value) -> &Value {
+    assert_eq!(result["isError"], false);
+    assert_eq!(result["content"].as_array().unwrap().len(), 1);
+    let block = &result["content"][0];
+    assert_eq!(block["type"], "text");
+    let parsed = serde_json::from_str::<Value>(block["text"].as_str().unwrap()).unwrap();
+    assert_eq!(parsed, result["structuredContent"]);
+    &result["structuredContent"]
+}
 
 pub(super) fn config() -> Config {
     Config {
@@ -2278,11 +2289,9 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
                     .unwrap()
             };
             let read = call("get_issue", json!({"issue_id":"FIX-1"})).await;
-            assert!(
-                read["result"]["content"][1]["text"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("Post-call Instructions\n")
+            assert_eq!(
+                json_result(&read["result"])["post_call_instructions"],
+                standard("get_issue", After)
             );
             let observed = &read["result"]["structuredContent"];
             let status_input = json!({
@@ -2294,11 +2303,9 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
                 moved["result"]["structuredContent"]["status"], "succeeded",
                 "{face}: {moved}"
             );
-            assert!(
-                moved["result"]["content"][1]["text"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("Post-call Instructions\n")
+            assert_eq!(
+                json_result(&moved["result"])["post_call_instructions"],
+                standard("set_issue_status", After)
             );
             assert_eq!(
                 serde_json::from_value::<CallToolResult>(moved["result"].clone())
@@ -2434,7 +2441,7 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     .unwrap();
     let confirmation = preview["result"]["structuredContent"]["confirmation_token"].clone();
     assert!(confirmation.is_string(), "{preview}");
-    let request_id = Uuid::new_v4();
+    let request_id = format!("{usage_run}/delete");
     let confirm = |args| request_with_args(&operator, "confirm_issue_delete", args);
     let omitted = json!({"confirmation_token":confirmation,"request_id":request_id});
     let first: Value = confirm(omitted.clone())
@@ -2444,9 +2451,15 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         .json()
         .await
         .unwrap();
-    let receipt = &first["result"]["structuredContent"];
+    let receipt = json_result(&first["result"]);
+    assert_eq!(receipt["request_key"], request_id);
     assert_eq!(receipt["status"], "succeeded", "{first}");
     assert_eq!(receipt["result"]["issue_deleted"], true, "{first}");
+    sqlx::query("INSERT INTO interaction_settings VALUES(1,1,?)")
+        .bind(json!({"confirm_issue_delete":{"after":"Updated Post"}}).to_string())
+        .execute(&operations.pool)
+        .await
+        .unwrap();
     let replay: Value = confirm(json!({
         "confirmation_token":confirmation, "request_id":request_id,
         "issue_id":deleted_issue, "project_id":project,
@@ -2457,8 +2470,15 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     .json()
     .await
     .unwrap();
-    assert_eq!(&replay["result"]["structuredContent"], receipt, "{replay}");
+    let mut expected = receipt.clone();
+    expected["post_call_instructions"] = json!("Updated Post");
+    assert_eq!(json_result(&replay["result"]), &expected);
     let late: Value = confirm(omitted).send().await.unwrap().json().await.unwrap();
+    assert!(
+        late["result"]["structuredContent"]
+            .get("post_call_instructions")
+            .is_none()
+    );
     assert_eq!(
         late["result"]["structuredContent"]["error"]["category"], "conflict",
         "{late}"
@@ -2471,21 +2491,22 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             .json()
             .await
             .unwrap();
-    // The deletion Post belongs to confirm_issue_delete, not the durable
-    // receipt returned by get_operation. Check every original field.
-    let stored = &observed["result"]["structuredContent"];
-    assert_eq!(
-        stored,
-        &serde_json::from_str::<Value>(first["result"]["content"][0]["text"].as_str().unwrap(),)
-            .unwrap()
-    );
+    // Only confirm_issue_delete carries the deletion Post. Check every receipt field.
+    let stored = json_result(&observed["result"]);
+    assert!(stored.get("post_call_instructions").is_none());
     let mut expected = stored.clone();
-    assert!(expected.get("post_call_instructions").is_none());
-    expected["post_call_instructions"] = json!(interaction_settings::standard(
-        "confirm_issue_delete",
-        interaction_settings::InteractionTiming::After,
-    ));
-    assert_eq!(&expected, receipt, "{observed}");
+    expected["post_call_instructions"] = json!(standard("confirm_issue_delete", After));
+    assert_eq!(&expected, receipt);
+    let saved: String =
+        sqlx::query_scalar("SELECT result FROM remote_mcp_operations WHERE request_id=?")
+            .bind(serde_json::from_value::<Uuid>(receipt["request_id"].clone()).unwrap())
+            .fetch_one(&operations.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&saved).unwrap(),
+        stored["result"]
+    );
     let request = |token: &str, tool: &str| request_with_args(token, tool, json!({"limit":2}));
     assert_eq!(
         request("invalid", "list_projects")
@@ -2920,37 +2941,52 @@ async fn run_events_remote_cursor_resumes_through_stdio_relay() -> anyhow::Resul
     }
     let read = |name: &str, args: Value| json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":name,"arguments":args}});
     let run = target.agent_run_id;
-    for (name, args) in [
-        ("get_run", json!({"run_id":run})),
-        ("get_run_result", json!({"run_id":run, "limit":16001})),
+    let request = read("get_run", json!({"run_id":run}));
+    for reply in [
+        remote_request(request.clone()).await?,
+        exchange(request, &mut input, &mut output).await?,
     ] {
-        let request = read(name, args);
-        let http = remote_request(request.clone()).await?;
-        let stdio = exchange(request, &mut input, &mut output).await?;
-        for reply in [&http, &stdio] {
-            assert_ne!(reply["result"]["isError"], true);
-            let page = &reply["result"]["structuredContent"];
-            assert_eq!(page["status"], "failed");
-            let post = reply["result"]["content"][1]["text"].as_str().unwrap();
-            assert_eq!(
-                page["post_call_instructions"],
-                post.strip_prefix("Post-call Instructions\n").unwrap()
-            );
-            assert_eq!(
-                post.len(),
-                "Post-call Instructions\n".len() + if name == "get_run" { 287 } else { 7541 }
-            );
-            if name == "get_run" {
-                assert!(page.get("content").is_none());
-                assert!(page.get("token_usage_observation").is_some());
-            } else {
-                assert_eq!(page["next_offset"], 16000);
-                assert_eq!(
-                    page["content"],
-                    saved.chars().take(16000).collect::<String>()
-                );
-            }
-        }
+        let run = json_result(&reply["result"]);
+        assert_eq!(run["status"], "failed");
+        assert!(run.get("content").is_none());
+        assert!(run.get("token_usage_observation").is_some());
+        assert_eq!(run["post_call_instructions"], standard("get_run", After));
+    }
+
+    let request = read("get_run_result", json!({"run_id":run,"limit":16001}));
+    let first = remote_request(request.clone()).await?;
+    let stdio = exchange(request, &mut input, &mut output).await?;
+    let page = json_result(&first["result"]);
+    assert_eq!(json_result(&stdio["result"]), page);
+    assert_eq!(page["status"], "failed");
+    assert_eq!(
+        page["post_call_instructions"],
+        standard("get_run_result", After)
+    );
+    assert_eq!(page["next_offset"], 16000);
+    assert_eq!(
+        page["content"],
+        saved.chars().take(16000).collect::<String>()
+    );
+
+    // Follow the delivered cursor on both transports and check the entire remainder.
+    let request = read(
+        "get_run_result",
+        json!({"run_id":run, "offset":page["next_offset"], "expected_revision":page["revision"]}),
+    );
+    for reply in [
+        remote_request(request.clone()).await?,
+        exchange(request, &mut input, &mut output).await?,
+    ] {
+        let last = json_result(&reply["result"]);
+        assert_eq!(last["offset"], page["next_offset"]);
+        assert_eq!(last["revision"], page["revision"]);
+        assert_eq!(last["has_more"], false);
+        assert!(last.get("post_call_instructions").is_none());
+        assert_eq!(
+            last["content"],
+            saved.chars().skip(16000).collect::<String>()
+        );
     }
     // No reconnect or tools/list between the settings write and the next call.
     sqlx::query("INSERT INTO interaction_settings VALUES(1,1,?)")
@@ -2963,12 +2999,8 @@ async fn run_events_remote_cursor_resumes_through_stdio_relay() -> anyhow::Resul
         exchange(request, &mut input, &mut output).await?,
     ] {
         assert_eq!(
-            reply["result"]["structuredContent"]["post_call_instructions"],
+            json_result(&reply["result"])["post_call_instructions"],
             "New Post"
-        );
-        assert_eq!(
-            reply["result"]["content"][1]["text"],
-            "Post-call Instructions\nNew Post"
         );
     }
     let list = json!({"jsonrpc":"2.0","id":5,"method":"tools/list"});

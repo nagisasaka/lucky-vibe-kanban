@@ -319,8 +319,14 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
         sqlx::query("INSERT INTO interaction_settings VALUES(1,1,?)")
             .bind(json!({"get_issue_attachment":{"after":"Check the attachment."}}).to_string())
             .execute(pool).await?;
+        let check_attachment = |result: &Value| {
+            assert_eq!(result["content"].as_array().unwrap().len(), 2);
+            let metadata = serde_json::from_str::<Value>(result["content"][0]["text"].as_str().unwrap()).unwrap();
+            assert_eq!(metadata, result["structuredContent"]);
+            assert_eq!(metadata["post_call_instructions"], "Check the attachment.");
+        };
         let result = http.call("read-only", attachments::GET, target.clone()).await;
-        ensure!(result["content"][2]["text"] == "Post-call Instructions\nCheck the attachment.");
+        check_attachment(&result);
         ensure!(result["isError"] == false);
         ensure!(result["content"][1]["type"] == "image");
         ensure!(result["content"][1]["mimeType"] == "image/png");
@@ -543,7 +549,7 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
         let id_length = STDIO_RESPONSE_LIMIT.checked_sub(baseline).unwrap() + 1;
         let (size, result) = stdio_rpc(attachments::GET, args.clone(), Some(workspace), json!("x".repeat(id_length))).await?;
         ensure!(size == STDIO_RESPONSE_LIMIT);
-        ensure!(result["content"][2]["text"] == "Post-call Instructions\nCheck the attachment.");
+        check_attachment(&result);
         ensure!(result["content"][1]["text"].as_str().unwrap().as_bytes() == escaped);
         let (_, exceeded) = stdio_rpc(attachments::GET, args.clone(), Some(workspace), json!("x".repeat(id_length + 1))).await?;
         let download = format!("{attach_url}/{}/file", attachment.id);
@@ -615,6 +621,7 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
                         ensure!(reply["result"]["structuredContent"]["download_path"] == rejected["structuredContent"]["download_path"]);
                     }
                     _ => {
+                        check_attachment(&reply["result"]);
                         let blob = reply["result"]["content"][1]["resource"]["blob"].as_str().unwrap();
                         ensure!(STANDARD.decode(blob)? == document);
                     }

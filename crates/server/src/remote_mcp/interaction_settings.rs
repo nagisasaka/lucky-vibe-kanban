@@ -6,8 +6,9 @@ use std::{
 };
 
 use axum::{Extension, Json, Router, extract::State, http::StatusCode, routing::get};
-use rmcp::model::{CallToolResult, Content, Tool};
+use rmcp::model::Tool;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sqlx::{Executor, Sqlite, SqlitePool};
 use ts_rs::TS;
 
@@ -142,15 +143,8 @@ pub(super) async fn current(pool: &SqlitePool) -> Option<Settings> {
     load(pool).await.map_err(unavailable).ok()
 }
 
-pub(super) async fn add_post(pool: &SqlitePool, name: &str, result: &mut CallToolResult) {
-    if result.is_error == Some(true)
-        || (name == "get_run_result"
-            && result
-                .structured_content
-                .as_ref()
-                .and_then(|v| v["offset"].as_u64())
-                != Some(0))
-    {
+pub(super) async fn add_post(pool: &SqlitePool, name: &str, value: &mut Value) {
+    if name == "get_run_result" && value["offset"].as_u64() != Some(0) {
         return;
     }
     // The authenticated dispatcher has already resolved the catalog name.
@@ -168,17 +162,12 @@ pub(super) async fn add_post(pool: &SqlitePool, name: &str, result: &mut CallToo
         .as_ref()
         .and_then(|v| v.as_deref())
         .unwrap_or_else(|| standard(name, After));
-    if !text.is_empty() {
-        // Claude Code and Codex CLI can forward only structuredContent.
-        // Decorate the response after receipt storage, never the operation itself.
-        if let Some(serde_json::Value::Object(fields)) = &mut result.structured_content {
-            fields
-                .entry("post_call_instructions")
-                .or_insert_with(|| text.into());
-        }
-        result
-            .content
-            .push(Content::text(format!("Post-call Instructions\n{text}")));
+    if !text.is_empty()
+        && let Value::Object(fields) = value
+    {
+        fields
+            .entry("post_call_instructions")
+            .or_insert_with(|| text.into());
     }
 }
 

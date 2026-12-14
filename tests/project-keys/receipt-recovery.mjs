@@ -5,6 +5,13 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+export function readJsonResult(reply) {
+  assert.equal(reply.content.length, 1);
+  assert.equal(reply.content[0].type, "text");
+  assert.deepEqual(JSON.parse(reply.content[0].text), reply.structuredContent);
+  return reply.structuredContent;
+}
+
 export async function checkReceiptRecovery(
   rpc,
   instance,
@@ -18,6 +25,14 @@ export async function checkReceiptRecovery(
   const url = `/projects/${project.id}/issues/${issue.id}`;
   const lookup = (args) =>
     call("get_operation", { request_id: args.request_id });
+  async function assertStoredReceipt(args, submitted) {
+    const observed = await lookup(args);
+    // The submitting tool's Post belongs only to that delivery.
+    const fields = { ...readJsonResult(submitted) };
+    delete fields.post_call_instructions;
+    assert.equal(observed.isError, submitted.isError);
+    assert.deepEqual(readJsonResult(observed), fields);
+  }
   const db = new DatabaseSync(join(instance, "data/db.v2.sqlite"));
   const originals = join(instance, "data/attachments", issue.id);
   async function triplet(name, args, first, status) {
@@ -25,7 +40,7 @@ export async function checkReceiptRecovery(
     assert.equal(first.structuredContent.url, url);
     assert.equal(first.isError, status === "failed");
     assert.deepEqual(await call(name, { ...args, ...ids }), first);
-    assert.deepEqual(await lookup(args), first);
+    await assertStoredReceipt(args, first);
   }
   const category = (reply, expected) => {
     assert.equal(reply.isError, true);
@@ -239,8 +254,9 @@ export async function checkReceiptRecovery(
     };
     const removed = await call("confirm_issue_delete", confirm);
     assert.equal(removed.structuredContent.status, "succeeded");
-    assert.deepEqual(await lookup(confirm), removed);
-    assert.deepEqual(await lookup(newUpload), savedUpload);
+    assert.ok(removed.structuredContent.post_call_instructions);
+    await assertStoredReceipt(confirm, removed);
+    await assertStoredReceipt(newUpload, savedUpload);
     console.log(
       "PASS: clone fencing/retry, original and receipt rollback, key/UUID and concurrent replay, empty patches, conditional Project diagnostics.",
     );

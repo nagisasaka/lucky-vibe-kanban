@@ -8,7 +8,7 @@ use api_types::issue_attachments_mcp::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use db::models::{file::File, workspace::Workspace};
-use rmcp::model::{CallToolResult, Content, ResourceContents, Tool};
+use rmcp::model::{Content, ResourceContents, Tool};
 use serde_json::{Value, json};
 use services::services::{
     file::{FileError, FileService, MAX_SIZE, valid_filename},
@@ -69,7 +69,7 @@ pub(super) async fn call(
     path_context: Option<(Option<super::native_issue::Binding>, &str)>,
     name: &str,
     input: Value,
-) -> Result<CallToolResult> {
+) -> Result<(Value, Option<Content>)> {
     let project_id = input["project_id"]
         .as_str()
         .and_then(|id| id.parse().ok())
@@ -124,10 +124,13 @@ pub(super) async fn call(
                 (arguments::<Upload>(input)?, None)
             };
             let result = upload(remote, principal, args, source, lease).await?;
-            Ok(CallToolResult::structured(result))
+            Ok((result, None))
         }
-        LIST => list(&remote.pool, arguments(input)?).await,
-        GET => get(&remote.pool, arguments(input)?).await,
+        LIST => Ok((list(&remote.pool, arguments(input)?).await?, None)),
+        GET => {
+            let (metadata, content) = get(&remote.pool, arguments(input)?).await?;
+            Ok((metadata, Some(content)))
+        }
         _ => unreachable!("attachment dispatch uses the attachment tool names"),
     }
 }
@@ -339,7 +342,7 @@ fn save_failure(category: Category, message: &'static str) -> (&'static str, Val
     )
 }
 
-pub(super) async fn list(pool: &SqlitePool, args: List) -> Result<CallToolResult> {
+async fn list(pool: &SqlitePool, args: List) -> Result<Value> {
     let limit = args.limit.unwrap_or(25).min(50) as i64;
     anyhow::ensure!(limit > 0, invalid("limit must be positive"));
     let mut files =
@@ -357,12 +360,10 @@ pub(super) async fn list(pool: &SqlitePool, args: List) -> Result<CallToolResult
         .into_iter()
         .map(AttachmentResponse::from_file)
         .collect();
-    Ok(CallToolResult::structured(
-        json!({"items":items,"has_more":has_more,"next_cursor":next}),
-    ))
+    Ok(json!({"items":items,"has_more":has_more,"next_cursor":next}))
 }
 
-pub(super) async fn get(pool: &SqlitePool, args: Get) -> Result<CallToolResult> {
+async fn get(pool: &SqlitePool, args: Get) -> Result<(Value, Content)> {
     let file = issue_attachments::find(pool, args.project_id, args.issue_id, args.attachment_id)
         .await
         .map_err(issue_lookup_error)?;
@@ -396,7 +397,7 @@ pub(super) async fn get(pool: &SqlitePool, args: Get) -> Result<CallToolResult> 
     Ok(attachment_content(file, bytes, &uri))
 }
 
-fn attachment_content(file: File, bytes: Vec<u8>, uri: &str) -> CallToolResult {
+fn attachment_content(file: File, bytes: Vec<u8>, uri: &str) -> (Value, Content) {
     let image_mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
     } else if bytes.starts_with(b"\xff\xd8\xff") {
@@ -439,10 +440,9 @@ fn attachment_content(file: File, bytes: Vec<u8>, uri: &str) -> CallToolResult {
             }
         }
     };
-    let mut result = CallToolResult::structured(json!({
+    let metadata = json!({
         "attachment":AttachmentResponse::from_file(file),
         "download_path":uri,
-    }));
-    result.content.push(content);
-    result
+    });
+    (metadata, content)
 }

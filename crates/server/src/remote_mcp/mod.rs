@@ -829,6 +829,18 @@ impl ServerHandler for Remote {
     }
 }
 
+fn tool_result_is_error(name: &str, value: &Value) -> bool {
+    if name == "run_process" {
+        return value["status"] != "succeeded";
+    }
+    let operation = value["operation"].as_str().unwrap_or_default();
+    let receipt = operations::state_tool(operation).is_some()
+        || (value.get("operation_id").is_some() && native_tool(operation));
+    receipt
+        && (value["wait_status"] == "timed_out"
+            || matches!(value["status"].as_str(), Some("failed" | "uncertain")))
+}
+
 impl Remote {
     async fn call_tool_authenticated(
         &self,
@@ -904,36 +916,10 @@ impl Remote {
             )
         });
         let mut args = Value::Object(request.arguments.unwrap_or_default());
-        let result: anyhow::Result<CallToolResult> = async {
+        let result: anyhow::Result<(Value, Option<Content>)> = async {
             let binding = native.and_then(|n| n.0);
             let request_key =
                 board_input::request_key(self, &request.name, &mut args, binding).await?;
-            let board_result = |mut result: CallToolResult| {
-                if let Some(receipt) = &result.structured_content {
-                    let operation = receipt["operation"].as_str().unwrap_or_default();
-                    if request.name == "run_process" {
-                        result.is_error = Some(receipt["status"] != "succeeded");
-                    } else if operations::state_tool(operation).is_some()
-                        || (receipt.get("operation_id").is_some() && native_tool(operation))
-                    {
-                        result.is_error = Some(
-                            receipt["wait_status"] == "timed_out"
-                                || matches!(
-                                    receipt["status"].as_str(),
-                                    Some("failed" | "uncertain")
-                                ),
-                        );
-                    }
-                }
-                if let Some(key) = &request_key
-                    && let Some(receipt) = result.structured_content.as_mut()
-                    && receipt.get("request_id").is_some()
-                {
-                    receipt["request_key"] = json!(key);
-                    result.content = vec![rmcp::model::Content::text(receipt.to_string())];
-                }
-                result
-            };
             if request.name == "confirm_issue_delete"
                 && (args["issue_id"].is_null() || args["project_id"].is_null())
             {
@@ -950,7 +936,7 @@ impl Remote {
                 .await?;
             }
             run_input::resolve(self, &request.name, &mut args).await?;
-            match request.name.as_ref() {
+            let (mut value, attachment) = match request.name.as_ref() {
                 name @ (attachments::UPLOAD | attachments::LIST | attachments::GET) => {
                     let lease = context
                         .extensions
@@ -1128,30 +1114,36 @@ impl Remote {
                     }
                     _ => Err(errors::rejection(utils::mcp_error::Category::Validation)),
                 })
-                .map(CallToolResult::structured),
+                .map(|value| (value, None)),
+            }?;
+            if let Some(key) = request_key
+                && value.get("request_id").is_some()
+            {
+                value["request_key"] = Value::String(key);
             }
-            .map(board_result)
+            Ok((value, attachment))
         }
         .await;
+        let success = result
+            .as_ref()
+            .is_ok_and(|(value, _)| !tool_result_is_error(&request.name, value));
         if let Some(id) = audit_id {
             let _ = sqlx::query("UPDATE access_audit SET outcome=? WHERE id=?")
-                .bind(
-                    if result
-                        .as_ref()
-                        .is_ok_and(|result| result.is_error != Some(true))
-                    {
-                        "success"
-                    } else {
-                        "rejected"
-                    },
-                )
+                .bind(if success { "success" } else { "rejected" })
                 .bind(id)
                 .execute(&self.pool)
                 .await;
         }
         match result {
-            Ok(mut result) => {
-                interaction_settings::add_post(&self.pool, &request.name, &mut result).await;
+            Ok((mut value, attachment)) => {
+                // Decorate only the outgoing value, after receipt storage and before
+                // rmcp derives both structuredContent and the first text block.
+                if success {
+                    interaction_settings::add_post(&self.pool, &request.name, &mut value).await;
+                }
+                let mut result = CallToolResult::structured(value);
+                result.is_error = Some(!success);
+                result.content.extend(attachment);
                 Ok(result)
             }
             Err(error) => {

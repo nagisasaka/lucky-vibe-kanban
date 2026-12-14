@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 
 use super::*;
-use crate::remote_mcp::{self, runtime_write_tests};
+use crate::remote_mcp::{self, runtime_write_tests, tests::json_result};
 
 const PRIVATE: [&str; 3] = [
     "get_auto_merge_context",
@@ -191,7 +191,11 @@ async fn administrator_only_atomic_edits_reload_and_next_response() {
     let list = || http.rpc("valid", "tools/list", json!({}));
     let call = || http.call("valid", "list_projects", json!({"limit":1}));
     let initial = call().await;
-    assert_eq!(initial["content"].as_array().unwrap().len(), 1);
+    assert!(
+        json_result(&initial)
+            .get("post_call_instructions")
+            .is_none()
+    );
     let original_catalog = list().await.1;
     let (ok, stale) = tokio::join!(put(patch.clone()), put(patch));
     let (ok, stale) = if ok.0 == StatusCode::OK {
@@ -202,14 +206,7 @@ async fn administrator_only_atomic_edits_reload_and_next_response() {
     assert_eq!(ok.0, StatusCode::OK);
     assert_eq!(stale.0, StatusCode::CONFLICT);
     let result = call().await;
-    assert_eq!(
-        result["content"][1]["text"],
-        format!("Post-call Instructions\n{custom}")
-    );
-    assert_eq!(
-        result["structuredContent"]["post_call_instructions"],
-        custom
-    );
+    assert_eq!(json_result(&result)["post_call_instructions"], custom);
     assert_eq!(
         result["structuredContent"]["items"],
         initial["structuredContent"]["items"]
@@ -240,16 +237,20 @@ async fn administrator_only_atomic_edits_reload_and_next_response() {
     );
     assert!(description(&original_catalog, "create_issue").contains("Pre-call Instructions"));
     assert!(!description(&catalog, "create_issue").contains("Pre-call Instructions"));
-    let mut disabled = CallToolResult::structured(json!({"offset":0}));
+    let mut disabled = json!({"offset":0});
     add_post(&pool, "get_issue", &mut disabled).await;
-    assert_eq!(disabled.content.len(), 1);
-    assert_eq!(disabled.structured_content, Some(json!({"offset":0})));
+    assert_eq!(disabled, json!({"offset":0}));
     let reset = json!({"revision":1,"changes":[
         {"function":"list_projects","timing":"after","content":null},
         {"function":"create_issue","timing":"before","content":null}
     ]});
     assert_eq!(put(reset).await.0, StatusCode::OK);
-    assert_eq!(call().await["content"].as_array().unwrap().len(), 1);
+    let reset = call().await;
+    assert!(json_result(&reset).get("post_call_instructions").is_none());
+    assert_eq!(
+        reset["structuredContent"]["items"],
+        initial["structuredContent"]["items"]
+    );
     assert_eq!(
         description(&list().await.1, "create_issue"),
         description(&original_catalog, "create_issue")
@@ -317,18 +318,12 @@ async fn run_result_post_only_on_successful_first_pages() {
                 args["offset"] = json!(offset);
             }
             let first = result(args).await;
-            assert_eq!(first["structuredContent"]["status"], status, "{first}");
-            assert_eq!(first["structuredContent"]["content"], "");
+            let page = json_result(&first);
+            assert_eq!(page["status"], status);
+            assert_eq!(page["content"], "");
             assert_eq!(
-                first["structuredContent"]["post_call_instructions"],
+                page["post_call_instructions"],
                 standard("get_run_result", After)
-            );
-            assert_eq!(
-                first["content"][1]["text"],
-                format!(
-                    "Post-call Instructions\n{}",
-                    standard("get_run_result", After)
-                )
             );
         }
     }
@@ -339,22 +334,37 @@ async fn run_result_post_only_on_successful_first_pages() {
         .await
         .unwrap();
     let first = result(json!({"run_id":run,"limit":1})).await;
-    assert_eq!(
-        first["content"][1]["text"],
-        "Post-call Instructions\nreview this"
-    );
-    let page = &first["structuredContent"];
+    let page = json_result(&first);
+    assert_eq!(page["post_call_instructions"], "review this");
     let next = result(
         json!({"run_id":run,"offset":page["next_offset"],"expected_revision":page["revision"]}),
     )
     .await;
-    assert_eq!(next["structuredContent"]["content"], "bc");
-    assert!(
-        next["structuredContent"]
-            .get("post_call_instructions")
-            .is_none()
+    let next = json_result(&next);
+    assert_eq!(next["content"], "bc");
+    assert!(next.get("post_call_instructions").is_none());
+    sqlx::query(
+        "UPDATE interaction_settings SET settings=json_set(settings, '$.get_run_result.after', '')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let disabled = result(json!({"run_id":run,"limit":1})).await;
+    let mut expected = page.clone();
+    expected
+        .as_object_mut()
+        .unwrap()
+        .remove("post_call_instructions");
+    assert_eq!(json_result(&disabled), &expected);
+    sqlx::query("DELETE FROM interaction_settings")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let reset = result(json!({"run_id":run,"limit":1})).await;
+    assert_eq!(
+        json_result(&reset)["post_call_instructions"],
+        standard("get_run_result", After)
     );
-    assert_eq!(next["content"].as_array().unwrap().len(), 1);
     for args in [
         json!({"run_id":run,"offset":1}),
         json!({"run_id":run,"limit":0}),
@@ -367,51 +377,11 @@ async fn run_result_post_only_on_successful_first_pages() {
                 .is_none()
         );
         assert_eq!(error["content"].as_array().unwrap().len(), 1);
-    }
-    provider.abort();
-}
-
-#[tokio::test]
-async fn supplemental_text_preserves_receipts_and_binary_content() {
-    let (remote, _, provider) = remote_mcp::tests::fixture().await;
-    let overrides = json!({
-        "get_issue_attachment":{"after":"read"},
-        "get_issue":{"after":"also on later pages"}
-    });
-    sqlx::query("INSERT INTO interaction_settings VALUES(1,1,?)")
-        .bind(overrides.to_string())
-        .execute(&remote.pool)
-        .await
-        .unwrap();
-    for (name, status) in [
-        ("get_issue_attachment", "succeeded"),
-        ("start_workspace", "accepted"),
-        ("get_issue", "running"),
-    ] {
-        let mut result =
-            CallToolResult::structured(json!({"status":status,"request_id":"key","offset":8}));
-        result.is_error = Some(false);
-        result.content.push(Content::image("AA==", "image/png"));
-        let original = serde_json::to_value(&result).unwrap();
-        add_post(&remote.pool, name, &mut result).await;
-        assert_eq!(result.content.len(), 3);
-        let text = result.content.pop().unwrap();
-        let post = result
-            .structured_content
-            .as_mut()
-            .unwrap()
-            .as_object_mut()
-            .unwrap()
-            .remove("post_call_instructions")
-            .unwrap();
+        assert!(!error["content"][0]["text"].as_str().unwrap().is_empty());
         assert_eq!(
-            serde_json::to_value(text).unwrap()["text"],
-            format!("Post-call Instructions\n{}", post.as_str().unwrap())
+            error["structuredContent"]["error"]["category"],
+            "validation"
         );
-        assert_eq!(serde_json::to_value(&result).unwrap(), original);
-        result.is_error = Some(true);
-        add_post(&remote.pool, name, &mut result).await;
-        assert_eq!(result.content.len(), 2);
     }
     provider.abort();
 }
@@ -424,9 +394,9 @@ async fn storage_failure_does_not_reinstate_defaults_or_change_the_receipt() {
         .await
         .unwrap();
     assert!(current(&remote.pool).await.is_none());
-    let mut result = CallToolResult::structured(json!({"status":"accepted","request_id":"one"}));
-    let original = serde_json::to_value(&result).unwrap();
+    let mut result = json!({"status":"accepted","request_id":"one"});
+    let original = result.clone();
     add_post(&remote.pool, "start_workspace", &mut result).await;
-    assert_eq!(serde_json::to_value(&result).unwrap(), original);
+    assert_eq!(result, original);
     provider.abort();
 }

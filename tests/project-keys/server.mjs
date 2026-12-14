@@ -15,7 +15,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline";
 import { isolatedEnvironment } from "../server/fixtures/issue-comments-env.mjs";
-import { checkReceiptRecovery } from "./receipt-recovery.mjs";
+import { checkReceiptRecovery, readJsonResult } from "./receipt-recovery.mjs";
 const workspace = resolve("../.lvk");
 const scratch = await access(workspace).then(
   () => resolve(workspace, "local"),
@@ -217,10 +217,7 @@ try {
         : { project_id: project.key, ...args },
     });
     assert.equal(result.isError === true, expectError, JSON.stringify(result));
-    return (
-      result.structuredContent ??
-      JSON.parse(result.content.find((c) => c.type === "text").text)
-    );
+    return readJsonResult(result);
   }
   const tools = (await rpc("tools/list", {})).tools;
   const names = tools.map((tool) => tool.name);
@@ -318,6 +315,7 @@ try {
     true,
   );
   assert.equal(failed.status, "failed");
+  assert.ok(!("post_call_instructions" in failed));
   assert.equal(failed.error.category, "not_found");
   assert.equal(failed.error.related_issue_id, failedId);
 
@@ -446,6 +444,10 @@ try {
     };
     continuations.push([tool, continuation]);
     const next = await call(tool, continuation);
+    if (tool === "get_issue") {
+      assert.ok(first.post_call_instructions);
+      assert.equal(next.post_call_instructions, first.post_call_instructions);
+    }
     assert.equal(
       first.acceptance_criteria_page + next.acceptance_criteria_page,
       criteria,
