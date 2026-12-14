@@ -526,7 +526,7 @@ impl StandardCodingAgentExecutor for ClaudeCode {
             executor_discovery::ExecutorConfigCacheKey, executors::utils::executor_options_cache,
         };
 
-        let this = self.discovery_profile()?;
+        self.validate_subscription_profile()?;
         // Resolve models independently of the UI-only discovery cache. A
         // failed model read must not prevent the other patches from streaming.
         let target_path = workdir.or(repo_path).map(Path::to_path_buf);
@@ -573,6 +573,8 @@ impl StandardCodingAgentExecutor for ClaudeCode {
             )));
         }
 
+        // Native tools depend on the full profile used to key this cache.
+        let this = self.clone();
         let discovery_stream = async_stream::stream! {
             let discovery_path = target_path.or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from("."));
             let mut final_options = options.with_loading(false);

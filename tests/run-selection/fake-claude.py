@@ -11,8 +11,13 @@ mode = os.environ.get('LVK480_CASE', '')
 if mode == 'catalog':
     assert 'ANTHROPIC_API_KEY' not in os.environ
 if args[-2:] == ['--', '/']:
-    print(json.dumps({'type': 'system', 'subtype': 'init', 'agents': ['fixture-agent'],
-                      'slash_commands': ['fixture-command'], 'skills': ['fixture-skill']}), flush=True)
+    init = {'type': 'system', 'subtype': 'init', 'agents': ['fixture-agent'],
+            'slash_commands': ['fixture-command'], 'skills': ['fixture-skill']}
+    # LVK may add its own plugin directory independently of the profile.
+    if ('--plugin-dir', '/example') in zip(args, args[1:]):
+        init['slash_commands'].append('example:profile-command')
+        init['skills'].append('example:profile-skill')
+    print(json.dumps(init), flush=True)
     sys.exit(0)
 if args == ['--help']:
     if mode != 'no-effort':

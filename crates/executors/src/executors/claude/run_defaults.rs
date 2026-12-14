@@ -235,17 +235,8 @@ impl ClaudeCode {
         }).await.map_err(|e| ExecutorError::Io(std::io::Error::other(e)))?
     }
 
-    // A catalog query can use the configured CLI and environment, never
-    // arbitrary launch arguments. Check the original profile before stripping.
-    pub(super) fn discovery_profile(&self) -> Result<Self, ExecutorError> {
-        self.validate_subscription_profile()?;
-        let mut probe = self.clone();
-        probe.cmd.additional_params = None;
-        Ok(probe)
-    }
-
     fn model_discovery_probe(&self) -> Result<Self, ExecutorError> {
-        let probe = self.discovery_profile()?;
+        self.validate_subscription_profile()?;
         if let Some(args) = &self.cmd.additional_params
             && !args.is_empty()
         {
@@ -268,6 +259,12 @@ impl ClaudeCode {
                 ));
             }
         }
+        // Only the passive model catalog needs an unselected, argument-free
+        // copy. Keep the configured launcher, environment and authentication.
+        let mut probe = self.clone();
+        probe.cmd.additional_params = None;
+        probe.model = None;
+        probe.effort = None;
         Ok(probe)
     }
 
@@ -280,8 +277,6 @@ impl ClaudeCode {
         read_profile_default: bool,
     ) -> Result<Selection, ExecutorError> {
         let mut probe = self.model_discovery_probe()?;
-        probe.model = None;
-        probe.effort = None;
         let mut selection = probe.read_run_selection(cwd).await?;
         if selection.models.is_empty() {
             return Err(ExecutorError::Io(std::io::Error::new(
@@ -486,6 +481,7 @@ mod tests {
         .unwrap();
         let probe = agent.model_discovery_probe().unwrap();
         assert!(probe.cmd.additional_params.is_none());
+        assert!(probe.model.is_none() && probe.effort.is_none());
         let runtime = ClaudeCodeCommandAdapter::new(&agent)
             .build_runtime(true)
             .unwrap()
@@ -515,7 +511,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn custom_arguments_are_isolated_from_ui_discovery()
+    async fn profile_arguments_reach_ui_tools_but_not_model_probes()
     -> Result<(), Box<dyn std::error::Error>> {
         use std::os::unix::fs::PermissionsExt;
 
@@ -531,11 +527,15 @@ mod tests {
         )?;
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700))?;
         for args in [
-            ["--append-system-prompt", "test"],
             ["--plugin-dir", "/example"],
+            ["--plugin-dir", "/other"],
+            ["--append-system-prompt", "test"],
             ["--model", "unverified"],
         ] {
-            let record = root.path().join(args[0]);
+            // Keep cwd, command and environment identical across profiles so
+            // only the profile arguments distinguish their cache entries.
+            let record = root.path().join("calls.jsonl");
+            std::fs::write(&record, "")?;
             let agent: ClaudeCode = serde_json::from_value(json!({
                 "base_command_override": executable, "additional_params": args,
                 "env": {"LVK480_RECORD": record}
@@ -569,6 +569,20 @@ mod tests {
                         .any(|c| c["name"] == "fixture-command")
                 );
                 assert_eq!(options["skills"][0]["name"], "fixture-skill");
+                for (field, name) in [
+                    ("slash_commands", "example:profile-command"),
+                    ("skills", "example:profile-skill"),
+                ] {
+                    assert_eq!(
+                        options[field]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|row| row["name"] == name),
+                        args == ["--plugin-dir", "/example"],
+                        "{name} for {args:?}, cached={cached}"
+                    );
+                }
                 for flag in ["loading_agents", "loading_slash_commands", "loading_skills"] {
                     assert_eq!(options[flag], false);
                 }
@@ -595,14 +609,22 @@ mod tests {
             for line in calls.lines() {
                 let call: Value = serde_json::from_str(line)?;
                 let argv = call["args"].as_array().unwrap();
-                assert!(
-                    argv == &[json!("--help")]
-                        || argv.ends_with(&[json!("--"), json!("/")])
-                        || argv.contains(&json!("--no-session-persistence"))
-                );
-                assert!(!argv.contains(&json!("--append-system-prompt")));
-                assert!(!argv.contains(&json!("--model")));
-                assert!(!argv.contains(&json!(args[1])));
+                if argv.ends_with(&[json!("--"), json!("/")]) {
+                    assert!(argv.ends_with(&[
+                        json!(args[0]),
+                        json!(args[1]),
+                        json!("--"),
+                        json!("/")
+                    ]));
+                } else {
+                    assert!(
+                        argv == &[json!("--help")]
+                            || argv.contains(&json!("--no-session-persistence"))
+                    );
+                    for arg in args {
+                        assert!(!argv.contains(&json!(arg)), "{line}");
+                    }
+                }
             }
             let runtime = ClaudeCodeCommandAdapter::new(&agent)
                 .build_runtime(true)?
