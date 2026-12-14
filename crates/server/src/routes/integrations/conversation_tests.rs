@@ -4,6 +4,7 @@ use db::models::{
     integration::{IntegrationPayload, IntegrationSelection, IntegrationSource},
     repo::Repo,
     repository_state::RepositoryMemoryStore,
+    workspace_diff_stats::WorkspaceDiffStats,
 };
 use executors::{executors::BaseCodingAgent, profile::ExecutorConfig};
 
@@ -83,6 +84,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         "wiki-cancel",
         "intent-crash",
         "receipt-crash",
+        "diff-unavailable",
     ];
     let requested = std::env::var("LVK_INTEGRATION_TEST_MODES").ok();
     let selected = requested
@@ -96,6 +98,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             "Unknown integration scenario: {name:?}"
         );
     }
+    let mut unchanged = Vec::new();
     for (index, mode) in modes.into_iter().enumerate() {
         if !selected.contains(&mode) {
             continue;
@@ -986,6 +989,32 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 .await?;
         }
         let mut next = IntegrationRun::find(pool, id).await?;
+        let source_path = instance
+            .join(format!("{mode}-source"))
+            .join(repo.worktree_name());
+        let stale = || measured_diff(7, 521, 167);
+        for source in &next.payload.sources {
+            WorkspaceDiffStats::save(pool, source.selection.workspace_id, Some(stale()), &[])
+                .await?;
+        }
+        if mode == "multi-source" {
+            // A related, unselected checkout with the same target must stay untouched.
+            git(&["branch", "peer", &base])?;
+            let peer = frozen_source_workspace(pool, &repo, &instance.join("peer"), "peer").await?;
+            next.payload.sources[0].related_workspaces.push(peer.id);
+            next.save(pool).await?;
+            WorkspaceDiffStats::save(pool, peer.id, Some(stale()), &[]).await?;
+            unchanged.push((peer.id, stale()));
+            std::fs::write(source_path.join("later"), "new work\n")?;
+        } else if mode == "diff-unavailable" {
+            db::models::workspace_repo::WorkspaceRepo::update_target_branch(
+                pool,
+                source_workspace.id,
+                repo.id,
+                "missing",
+            )
+            .await?;
+        }
         if mode == "intent-crash" {
             next.payload.result_commit = Some(candidate.clone());
             next.payload.publication_intent = true;
@@ -1001,6 +1030,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                     && !stopped.payload.publication_intent
             );
             ensure!(git(&["rev-parse", "main"])? == base);
+            unchanged.push((source_workspace.id, stale()));
             continue;
         }
         if mode.ends_with("receipt-crash") {
@@ -1027,6 +1057,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                         == Some(git(&["rev-parse", "main"])?.as_str())
             );
             ensure!(uncertain.payload.publication_intent && !uncertain.payload.published);
+            check_source_diff(deployment, source_workspace.id, stale()).await?;
             sqlx::query("DROP TRIGGER fixture_receipt_failure")
                 .execute(pool)
                 .await?;
@@ -1047,7 +1078,10 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             sqlx::query("DROP TRIGGER fixture_finish_failure")
                 .execute(pool)
                 .await?;
+            check_source_diff(deployment, source_workspace.id, measured_diff(0, 0, 0)).await?;
+            std::fs::write(source_path.join("after-receipt"), "later edit\n")?;
             runtime::request_recovery(deployment, pending.id).await?;
+            unchanged.push((source_workspace.id, measured_diff(0, 0, 0)));
         } else if blocked {
             let reason = result.unwrap_err().to_string();
             if mode == "non-code-publication" {
@@ -1068,6 +1102,21 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         }
         let end = IntegrationRun::find(pool, id).await?;
         ensure!(!end.payload.retained.contains_key("evidence"));
+        for selected in &end.payload.sources {
+            let ws = selected.selection.workspace_id;
+            if !end.payload.published
+                || (mode == "source-head-unavailable" && ws == source_workspace.id)
+            {
+                unchanged.push((ws, stale()));
+                continue;
+            }
+            let expected = match mode {
+                "diff-unavailable" => WorkspaceDiffStats::default(),
+                "multi-source" if ws == source_workspace.id => measured_diff(1, 1, 0),
+                _ => measured_diff(0, 0, 0),
+            };
+            check_source_diff(deployment, ws, expected).await?;
+        }
         if blocked {
             ensure!(
                 end.status == "blocked"
@@ -1355,7 +1404,63 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             }
         }
     }
+    // Check negative cases after subsequent publications have drained the queue.
+    for (workspace, expected) in unchanged {
+        check_source_diff(deployment, workspace, expected).await?;
+    }
     anyhow::Ok(())
+}
+
+fn measured_diff(files: i64, additions: i64, removals: i64) -> WorkspaceDiffStats {
+    WorkspaceDiffStats {
+        files_changed: Some(files),
+        lines_added: Some(additions),
+        lines_removed: Some(removals),
+    }
+}
+
+async fn check_source_diff(
+    deployment: &DeploymentImpl,
+    workspace: Uuid,
+    expected: WorkspaceDiffStats,
+) -> anyhow::Result<()> {
+    use std::time::Duration;
+
+    use crate::routes::workspaces::workspace_summary::{
+        WorkspaceSummaryRequest, get_workspace_summaries,
+    };
+
+    let pool = &deployment.db().pool;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while WorkspaceDiffStats::for_archived_status(pool, false)
+            .await?
+            .get(&workspace)
+            != Some(&expected)
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await
+    .context("source diff did not settle")??;
+    let Json(response) = get_workspace_summaries(
+        State(deployment.clone()),
+        Json(WorkspaceSummaryRequest { archived: false }),
+    )
+    .await?;
+    let row = response
+        .into_data()
+        .unwrap()
+        .summaries
+        .into_iter()
+        .find(|row| row.workspace_id == workspace)
+        .context("missing source summary")?;
+    ensure!(
+        row.files_changed == expected.files_changed
+            && row.lines_added == expected.lines_added
+            && row.lines_removed == expected.lines_removed
+    );
+    Ok(())
 }
 
 async fn frozen_source_workspace(

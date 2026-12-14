@@ -14,7 +14,7 @@ use git::{GitService, GitServiceError};
 use services::services::workspace_lifecycle;
 use sqlx::SqlitePool;
 use tokio::{
-    sync::broadcast,
+    sync::{broadcast, mpsc},
     task::JoinSet,
     time::{MissedTickBehavior, interval},
 };
@@ -26,18 +26,28 @@ use crate::agent_run_port::AgentRunTerminalEvent;
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(15);
 const MAX_CONCURRENT_WORKSPACES: usize = 2;
 
+// Coalesce requests for the same Workspace without losing a publication
+// when a Run sweep arrives before the worker can start.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Sample {
+    Final,
+    Periodic,
+    Published,
+}
+
 pub(crate) fn spawn(
     pool: SqlitePool,
     git: GitService,
     mut terminal_events: broadcast::Receiver<AgentRunTerminalEvent>,
     shutdown: CancellationToken,
-) {
+) -> mpsc::UnboundedSender<Uuid> {
+    let (sender, mut publications) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         let mut periodic = interval(SAMPLE_INTERVAL);
         periodic.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut workers = JoinSet::new();
         let mut running = HashMap::new();
-        let mut queued = BTreeMap::<Uuid, bool>::new();
+        let mut queued = BTreeMap::<Uuid, Sample>::new();
         let mut sweep = None;
         let mut next_periodic = false;
         let mut next_final = false;
@@ -48,7 +58,7 @@ pub(crate) fn spawn(
                 break;
             }
             while workers.len() < MAX_CONCURRENT_WORKSPACES {
-                let Some((&workspace, &periodic)) = queued
+                let Some((&workspace, &kind)) = queued
                     .iter()
                     .find(|(id, _)| !running.values().any(|running_id| running_id == *id))
                 else {
@@ -57,8 +67,7 @@ pub(crate) fn spawn(
                 queued.remove(&workspace);
                 let pool = pool.clone();
                 let git = git.clone();
-                let task =
-                    workers.spawn(async move { sample(&pool, &git, workspace, periodic).await });
+                let task = workers.spawn(async move { sample(&pool, &git, workspace, kind).await });
                 running.insert(task.id(), workspace);
             }
 
@@ -90,6 +99,9 @@ pub(crate) fn spawn(
                         None => {}
                     }
                 }
+                Some(id) = publications.recv() => {
+                    queued.insert(id, Sample::Published);
+                }
                 event = terminal_events.recv(), if terminal_open => {
                     match event {
                         Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => next_final = true,
@@ -103,7 +115,11 @@ pub(crate) fn spawn(
                             if page.len() == SAMPLE_PAGE_SIZE {
                                 sweep = Some((periodic, page.last().copied()));
                             }
-                            queued.extend(page.into_iter().map(|id| (id, periodic)));
+                            let kind = if periodic { Sample::Periodic } else { Sample::Final };
+                            for id in page {
+                                let entry = queued.entry(id).or_insert(kind);
+                                *entry = (*entry).max(kind);
+                            }
                         }
                         Err(error) => tracing::warn!(%error, "Workspace diff candidate query failed"),
                     }
@@ -111,16 +127,18 @@ pub(crate) fn spawn(
             }
         }
     });
+    sender
 }
 
 async fn sample(
     pool: &SqlitePool,
     git: &GitService,
     workspace_id: Uuid,
-    periodic: bool,
+    kind: Sample,
 ) -> Result<(), sqlx::Error> {
-    let pending = WorkspaceDiffStats::pending_sample(pool, workspace_id, periodic).await?;
-    if pending.is_empty() {
+    let pending =
+        WorkspaceDiffStats::pending_sample(pool, workspace_id, kind == Sample::Periodic).await?;
+    if pending.is_empty() && kind != Sample::Published {
         return Ok(());
     }
     let completed: Vec<_> = pending

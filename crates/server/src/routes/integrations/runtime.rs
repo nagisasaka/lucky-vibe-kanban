@@ -453,7 +453,7 @@ pub(super) async fn publish(
     }
     IntegrationRun::record_publication_intent(&mut tx, &run).await?;
     tx.commit().await?;
-    publish_candidate(deployment.git(), pool, &repo, &mut run, &targets).await?;
+    publish_candidate(deployment, &repo, &mut run, &targets).await?;
     drop(admission_guard);
     finish(deployment, run).await
 }
@@ -461,8 +461,7 @@ pub(super) async fn publish(
 /// The real Git/DB hand-off, deliberately not one fictitious transaction. The
 /// durable intent above remains authoritative if recording the receipt fails.
 async fn publish_candidate(
-    git: &git::GitService,
-    pool: &SqlitePool,
+    deployment: &DeploymentImpl,
     repo: &Repo,
     run: &mut IntegrationRun,
     targets: &[PathBuf],
@@ -471,7 +470,7 @@ async fn publish_candidate(
         run.payload.publication_intent && !run.payload.published,
         "Publication requires an unconsumed durable intent"
     );
-    git.promote_exact(
+    deployment.git().promote_exact(
         &repo.path,
         &run.target_ref,
         run.payload
@@ -483,11 +482,26 @@ async fn publish_candidate(
         targets,
         &run.id.to_string(),
     )?;
-    run.payload.published = true;
-    run.status = "post_processing".into();
     let event = serde_json::json!({"event":"target_published","id":run.id,"candidate_commit":run.payload.result_commit});
     run.payload.history.push(event);
-    run.save(pool).await?;
+    confirm_publication(deployment, run).await
+}
+
+async fn confirm_publication(
+    deployment: &DeploymentImpl,
+    run: &mut IntegrationRun,
+) -> anyhow::Result<()> {
+    let newly_published = !run.payload.published;
+    run.payload.published = true;
+    run.status = "post_processing".into();
+    run.save(&deployment.db().pool).await?;
+
+    // The receipt, independent of Card completion, also gates recovery replays.
+    if newly_published {
+        for source in &run.payload.sources {
+            deployment.refresh_published_workspace_diff(source.selection.workspace_id);
+        }
+    }
     Ok(())
 }
 
@@ -544,10 +558,8 @@ pub(super) async fn recover_publication(
                 .await;
         }
     }
-    run.payload.published = true;
-    run.status = "post_processing".into();
     run.error = None;
-    run.save(&deployment.db().pool).await?;
+    confirm_publication(deployment, &mut run).await?;
     drop(admission_guard);
     finish(deployment, run).await
 }

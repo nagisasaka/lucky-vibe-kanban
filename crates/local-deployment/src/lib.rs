@@ -20,9 +20,10 @@ use services::services::{
 };
 #[cfg(test)]
 use sqlite_test_init as _;
-use tokio::sync::{Notify, RwLock};
+use tokio::sync::{Notify, RwLock, mpsc};
 use tokio_util::sync::CancellationToken;
 use utils::assets::config_path;
+use uuid::Uuid;
 use workspace_manager::WorkspaceManager;
 use worktree_manager::WorktreeManager;
 
@@ -58,6 +59,7 @@ pub struct LocalDeployment {
     client_info: Arc<ClientInfo>,
     pty: PtyService,
     pr_sync_notify: Arc<Notify>,
+    published_workspaces: mpsc::UnboundedSender<Uuid>,
 }
 
 impl LocalDeployment {
@@ -151,7 +153,7 @@ impl LocalDeployment {
         container.spawn_agent_run_terminal_monitor();
         let diff_terminal_events = agent_run_port.subscribe_terminal_events();
         agent_run_port.reconcile_process_hosts().await;
-        workspace_diff_stats::spawn(
+        let published_workspaces = workspace_diff_stats::spawn(
             db.pool.clone(),
             git.clone(),
             diff_terminal_events,
@@ -182,6 +184,7 @@ impl LocalDeployment {
             client_info,
             pty,
             pr_sync_notify,
+            published_workspaces,
         };
 
         Ok((deployment, startup_resource))
@@ -246,6 +249,12 @@ impl Deployment for LocalDeployment {
 }
 
 impl LocalDeployment {
+    pub fn refresh_published_workspace_diff(&self, workspace_id: Uuid) {
+        if self.published_workspaces.send(workspace_id).is_err() {
+            tracing::warn!(%workspace_id, "Workspace diff sampler stopped");
+        }
+    }
+
     pub fn agent_run_port(&self) -> &agent_run_port::LocalAgentRunPort {
         &self.agent_run_port
     }
