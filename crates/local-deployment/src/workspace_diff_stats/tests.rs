@@ -203,7 +203,11 @@ async fn workspace_diff_stats_recovers_short_runs_and_rolls_back_failed_ack() {
     .execute(&pool)
     .await
     .unwrap();
-    assert!(sample(&pool, &GitService::new(), ws, false).await.is_err());
+    assert!(
+        sample(&pool, &GitService::new(), ws, Sample::Final)
+            .await
+            .is_err()
+    );
     assert!(counts(&pool, ws).await.is_none());
     assert_eq!(
         WorkspaceDiffStats::pending_sample(&pool, ws, false)
@@ -285,12 +289,12 @@ async fn workspace_diff_stats_uses_local_251_and_preserves_deleted_worktrees() {
     let (b, _) = attempt(&pool, ws).await;
     start(&pool, a, 41).await;
     start(&pool, b, 42).await;
-    sample(&pool, &git, ws, true).await.unwrap();
+    sample(&pool, &git, ws, Sample::Periodic).await.unwrap();
     assert_eq!(counts(&pool, ws).await, Some(stats(0, Some(0), Some(0))));
 
     std::fs::write(first.join("binary"), b"binary\0").unwrap();
     finish(&pool, a, "cancelled").await;
-    sample(&pool, &git, ws, false).await.unwrap();
+    sample(&pool, &git, ws, Sample::Final).await.unwrap();
     assert_eq!(counts(&pool, ws).await, Some(stats(1, Some(0), Some(0))));
     assert_eq!(
         WorkspaceDiffStats::pending_sample(&pool, ws, true)
@@ -300,10 +304,10 @@ async fn workspace_diff_stats_uses_local_251_and_preserves_deleted_worktrees() {
     );
 
     std::fs::write(second.join("untracked"), "untracked\n").unwrap();
-    sample(&pool, &git, ws, true).await.unwrap();
+    sample(&pool, &git, ws, Sample::Periodic).await.unwrap();
     assert_eq!(counts(&pool, ws).await, Some(stats(2, Some(1), Some(0))));
     std::fs::write(second.join("large.txt"), vec![b'x'; 2 * 1024 * 1024 + 1]).unwrap();
-    sample(&pool, &git, ws, true).await.unwrap();
+    sample(&pool, &git, ws, Sample::Periodic).await.unwrap();
     assert_eq!(counts(&pool, ws).await, Some(stats(3, None, None)));
 
     sqlx::query("UPDATE workspace_repos SET target_branch='missing' WHERE repo_id=?")
@@ -311,21 +315,25 @@ async fn workspace_diff_stats_uses_local_251_and_preserves_deleted_worktrees() {
         .execute(&pool)
         .await
         .unwrap();
-    sample(&pool, &git, ws, true).await.unwrap();
+    sample(&pool, &git, ws, Sample::Periodic).await.unwrap();
     assert_eq!(counts(&pool, ws).await, Some(WorkspaceDiffStats::default()));
     sqlx::query("UPDATE workspace_repos SET target_branch='main' WHERE repo_id=?")
         .bind(second_repository)
         .execute(&pool)
         .await
         .unwrap();
-    sample(&pool, &git, ws, true).await.unwrap();
+    sample(&pool, &git, ws, Sample::Periodic).await.unwrap();
 
     // Hold the same lock used by managed deletion so that it wins over save.
     let lifecycle = workspace_lifecycle::lock(ws).await;
     finish(&pool, b, "crashed").await;
     let worker = {
         let pool = pool.clone();
-        tokio::spawn(async move { sample(&pool, &GitService::new(), ws, false).await.unwrap() })
+        tokio::spawn(async move {
+            sample(&pool, &GitService::new(), ws, Sample::Final)
+                .await
+                .unwrap()
+        })
     };
     std::fs::remove_dir_all(&second).unwrap();
     drop(lifecycle);
@@ -547,7 +555,9 @@ async fn workspace_diff_stats_upgrade_adopts_started_attempts_with_unsettled_sta
         );
 
         finish(&pool, id, "succeeded").await;
-        sample(&pool, &GitService::new(), ws, false).await.unwrap();
+        sample(&pool, &GitService::new(), ws, Sample::Final)
+            .await
+            .unwrap();
         assert_eq!(
             counts(&pool, ws).await,
             adopted.then(|| stats(0, Some(0), Some(0))),
@@ -575,6 +585,8 @@ async fn workspace_diff_stats_finishes_another_workspace_while_first_save_is_blo
     std::fs::create_dir(&second_root).unwrap();
     let a = workspace(&pool, &first_root).await;
     let b = workspace(&pool, &second_root).await;
+    repo(&pool, a, &first_root.join("repo")).await;
+    repo(&pool, a, &first_root.join("other")).await;
     repo(&pool, b, &second_root.join("repo")).await;
     std::fs::write(second_root.join("repo/untracked.txt"), "one\ntwo\n").unwrap();
 
@@ -586,7 +598,7 @@ async fn workspace_diff_stats_finishes_another_workspace_while_first_save_is_blo
     let blocked = workspace_lifecycle::lock(a).await;
     let (sender, receiver) = broadcast::channel(8);
     let shutdown = CancellationToken::new();
-    spawn(pool.clone(), GitService::new(), receiver, shutdown.clone());
+    let publications = spawn(pool.clone(), GitService::new(), receiver, shutdown.clone());
 
     // Let the initial tick claim A. Additional terminal hints queue A again
     // while its first sample is still blocked on the lifecycle lock.
@@ -622,9 +634,16 @@ async fn workspace_diff_stats_finishes_another_workspace_while_first_save_is_blo
             .is_empty()
     );
 
+    // A's final sample already captured the old tree. The publication must
+    // follow it even if another terminal sweep queues A and the old save
+    // clears its last pending attempt. Include residual work in another repo.
+    std::fs::write(first_root.join("other/new.txt"), "after selection\n").unwrap();
+    publications.send(a).unwrap();
+    sender.send(a_terminal).unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
     drop(blocked);
     tokio::time::timeout(Duration::from_secs(3), async {
-        while counts(&pool, a).await.is_none() {
+        while counts(&pool, a).await != Some(stats(1, Some(1), Some(0))) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
