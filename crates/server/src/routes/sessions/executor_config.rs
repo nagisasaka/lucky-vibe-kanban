@@ -184,7 +184,11 @@ async fn next_run_capabilities(config: &ExecutorConfig, workdir: &Path) -> NextR
         }
         CodingAgent::ClaudeCode(claude) => {
             match claude
-                .discover_model_choices(workdir, model_id.as_deref().as_slice())
+                .discover_model_choices(
+                    workdir,
+                    model_id.as_deref().as_slice(),
+                    config.model_id.is_none(),
+                )
                 .await
             {
                 Ok(selection) => {
@@ -255,7 +259,11 @@ pub(crate) async fn initial_model_capabilities(
         .map_err(|_| ApiError::BadRequest("Unable to verify Codex model discovery".into()))?,
         CodingAgent::ClaudeCode(claude) => {
             let selection = claude
-                .discover_model_choices(workdir, preset.model_id.as_deref().as_slice())
+                .discover_model_choices(
+                    workdir,
+                    preset.model_id.as_deref().as_slice(),
+                    config.model_id.is_none(),
+                )
                 .await
                 .map_err(|_| {
                     ApiError::BadRequest("Unable to verify Claude Code model discovery".into())
@@ -440,7 +448,7 @@ async fn validate_model_override(
                 .flatten()
                 .collect();
             let selection = claude
-                .discover_model_choices(cwd, &requested)
+                .discover_model_choices(cwd, &requested, false)
                 .await
                 .map_err(|_| {
                     ApiError::BadRequest("Unable to verify Claude Code model discovery".into())
@@ -575,7 +583,17 @@ mod tests {
                 "env": {"LVK480_RECORD": root.path().join("calls.jsonl"), "LVK480_CASE": mode}
             }})
         };
+        let mut verbose = profile("catalog");
+        verbose["CLAUDE_CODE"]["additional_params"] = json!(["--verbose"]);
+        let mut beta = profile("catalog");
+        beta["CLAUDE_CODE"]["model"] = json!("beta");
+        beta["CLAUDE_CODE"]["env"]["LVK480_RECORD"] = json!(root.path().join("beta.jsonl"));
+        let mut unconfirmed = beta.clone();
+        unconfirmed["CLAUDE_CODE"]["env"]["LVK480_CASE"] = json!("model-missing");
         let profiles = json!({"executors": {"CLAUDE_CODE": {
+            "UNCONFIRMED": unconfirmed,
+            "VERBOSE": verbose,
+            "BETA": beta,
             "CATALOG": profile("catalog"),
             "OLD": profile("no-effort"),
             "BROKEN": profile("models-fail"),
@@ -604,6 +622,11 @@ mod tests {
         );
         assert!(!root.path().join("rejected.jsonl").exists());
         for line in fs::read_to_string(root.path().join("calls.jsonl"))?.lines() {
+            // The passive protocol itself requires exactly one --verbose.
+            assert_eq!(
+                line.matches("--verbose").count(),
+                usize::from(!line.contains("--help"))
+            );
             assert!(
                 !line.contains("--model") && !line.contains("--effort"),
                 "{line}"
@@ -616,11 +639,82 @@ mod tests {
     #[tokio::test]
     #[ignore = "uses isolated profiles created by claude_catalog_matches_across_initial_and_next_runs"]
     async fn claude_catalog_fixture() -> anyhow::Result<()> {
+        use futures_util::StreamExt;
+
         let root = std::path::PathBuf::from(std::env::var("LVK_INSTANCE_DIR")?);
         let mut config = ExecutorConfig {
             variant: Some("CATALOG".into()),
             ..ExecutorConfig::new(BaseCodingAgent::ClaudeCode)
         };
+        // Compare the actual first UI discovery patch with both MCP catalogs.
+        for variant in ["VERBOSE", "CATALOG", "OLD", "BETA"] {
+            let profile = ExecutorConfig {
+                variant: Some(variant.into()),
+                ..ExecutorConfig::new(BaseCodingAgent::ClaudeCode)
+            };
+            let agent = ExecutorConfigs::get_cached()
+                .get_coding_agent(&profile.profile_id())
+                .unwrap();
+            let mut ui = agent.discover_options(Some(&root), None, &[]).await?;
+            let patch = json!(ui.next().await.unwrap());
+            let selector = &patch[0]["value"]["model_selector"];
+            let initial = initial_model_capabilities(&profile, &root).await?;
+            let next = next_run_capabilities(&profile, &root).await;
+            assert_eq!(selector["models"], json!(initial.models), "{variant}");
+            assert_eq!(selector["models"], json!(next.models), "{variant}");
+            assert_eq!(
+                selector["run_defaults"]["model"],
+                json!(initial.effective_model_id),
+                "{variant}"
+            );
+            assert_eq!(
+                selector["run_defaults"]["reasoning"],
+                json!(initial.effective_reasoning_id),
+                "{variant}"
+            );
+            if variant == "BETA" {
+                assert_eq!(initial.effective_model_id.as_deref(), Some("beta"));
+                assert_eq!(initial.effective_reasoning_id.as_deref(), Some("low"));
+            }
+            if variant == "OLD" {
+                assert!(
+                    initial
+                        .models
+                        .iter()
+                        .all(|m| m.reasoning_options.is_empty())
+                );
+                assert!(initial.effective_reasoning_id.is_none());
+            }
+            if variant == "VERBOSE" {
+                let opus = initial
+                    .models
+                    .iter()
+                    .find(|m| m.id == "opus-current")
+                    .unwrap();
+                assert_eq!(opus.reasoning_options.len(), 1);
+                assert_eq!(opus.reasoning_options[0].id, "high");
+                let mut selected = profile.clone();
+                selected.model_id = Some("opus".into());
+                let overrides = serde_json::from_value(json!({"reasoning_id":"high"}))?;
+                let continued = apply_next_run_overrides(&selected, &overrides, &root).await?;
+                selected.reasoning_id = Some("high".into());
+                assert_eq!(continued, selected);
+                validate_initial_config(&selected, &root).await?;
+                for invalid in ["unknown", "unsupported"] {
+                    selected.model_id = Some(invalid.into());
+                    assert!(validate_initial_config(&selected, &root).await.is_err());
+                }
+            }
+        }
+        // The selected settings report an effort but no applied model.
+        let unconfirmed = ExecutorConfig {
+            variant: Some("UNCONFIRMED".into()),
+            ..ExecutorConfig::new(BaseCodingAgent::ClaudeCode)
+        };
+        let partial = initial_model_capabilities(&unconfirmed, &root).await?;
+        assert_eq!(partial.effective_model_id.as_deref(), Some("beta"));
+        assert!(partial.effective_reasoning_id.is_none());
+
         let choices = initial_model_capabilities(&config, &root).await?;
         assert_eq!(choices.effective_model_id.as_deref(), Some("astra"));
         assert_eq!(choices.effective_reasoning_id.as_deref(), Some("medium"));

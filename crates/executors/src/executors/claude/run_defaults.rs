@@ -35,6 +35,37 @@ impl Selection {
         self.resolved_model_info(model)
             .map(|entry| entry.id.as_str())
     }
+
+    // A CLI can advertise newer effort names than our runtime accepts. The UI
+    // also consumes defaults separately, including on selected-model updates.
+    pub(super) fn retain_supported_efforts(&mut self, supports_effort: bool) {
+        for model in &mut self.models {
+            if !supports_effort || self.unsupported.contains(&model.id) {
+                model.reasoning_options.clear();
+            } else {
+                model
+                    .reasoning_options
+                    .retain(|option| option.id.parse::<ClaudeEffort>().is_ok());
+            }
+        }
+        self.filter_default_effort(supports_effort);
+    }
+
+    fn filter_default_effort(&mut self, supports_effort: bool) {
+        if let Some(effort) = &self.defaults.reasoning
+            && (!supports_effort
+                || effort.parse::<ClaudeEffort>().is_err()
+                || self.resolved_model_info(None).is_some_and(|model| {
+                    !model
+                        .reasoning_options
+                        .iter()
+                        .any(|option| option.id == *effort)
+                }))
+        {
+            self.defaults.reasoning = None;
+            self.defaults.reasoning_source = None;
+        }
+    }
 }
 
 fn selection_from_responses(
@@ -205,14 +236,49 @@ impl ClaudeCode {
         }).await.map_err(|e| ExecutorError::Io(std::io::Error::other(e)))?
     }
 
+    // Only omit switches known to leave model selection and authentication
+    // unchanged. Never forward profile arguments to a passive settings request.
+    pub(super) fn model_discovery_probe(&self) -> Result<Self, ExecutorError> {
+        self.validate_subscription_profile()?;
+        let mut probe = self.clone();
+        let Some(args) = probe
+            .cmd
+            .additional_params
+            .take()
+            .filter(|args| !args.is_empty())
+        else {
+            return Ok(probe);
+        };
+        let neutral = args.iter().all(|arg| {
+            matches!(
+                arg.as_str(),
+                "--verbose"
+                    | "--include-partial-messages"
+                    | "--replay-user-messages"
+                    | "--include-hook-events"
+                    | "--no-session-persistence"
+                    | "--debug"
+                    | "-d"
+            )
+        });
+        if !neutral || self.approvals == Some(true) || self.plan == Some(true) {
+            return Err(ExecutorError::Io(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "Cannot verify model settings with these Claude Code profile arguments",
+            )));
+        }
+        Ok(probe)
+    }
+
     /// Probe the unselected catalog first, so an arbitrary requested model cannot
     /// make itself appear available in the response.
     pub async fn discover_model_choices(
         &self,
         cwd: &Path,
         requested_models: &[&str],
+        read_profile_default: bool,
     ) -> Result<Selection, ExecutorError> {
-        let mut probe = self.clone();
+        let mut probe = self.model_discovery_probe()?;
         probe.model = None;
         probe.effort = None;
         let mut selection = probe.read_run_selection(cwd).await?;
@@ -245,16 +311,34 @@ impl ClaudeCode {
                 }
             }
         }
-        // The runtime can only pass an advertised effort if this CLI accepts
-        // --effort. Check the same cached flag for listing and admission.
         let supports_effort = self.supports_effort_flag().await?;
-        for model in &mut selection.models {
-            if !supports_effort || selection.unsupported.contains(&model.id) {
-                model.reasoning_options.clear();
-            } else {
-                model
-                    .reasoning_options
-                    .retain(|option| option.id.parse::<ClaudeEffort>().is_ok());
+        selection.retain_supported_efforts(supports_effort);
+        // Only a verified profile model can supply its own default. Ignore
+        // candidate rows from the selected read, including any new aliases.
+        if read_profile_default
+            && self.effort.is_none()
+            && let Some(requested) = self.model.as_deref()
+            && let Some(model) = selection.resolved_model_info(Some(requested))
+            && !model.reasoning_options.is_empty()
+            && Some(model.id.as_str()) != selection.resolved_model(None)
+        {
+            let id = model.id.clone();
+            probe.model = Some(requested.to_owned());
+            let selected = probe.read_run_selection(cwd).await.ok();
+            selection.defaults = selected
+                .map(|read| read.defaults)
+                .filter(|defaults| {
+                    defaults.model.as_deref().is_some_and(|applied| {
+                        selection.resolved_model(Some(applied)) == Some(id.as_str())
+                    })
+                })
+                .unwrap_or_default();
+            selection.filter_default_effort(supports_effort);
+            for row in &mut selection.models {
+                for option in &mut row.reasoning_options {
+                    option.is_default =
+                        row.id == id && selection.defaults.reasoning.as_ref() == Some(&option.id);
+                }
             }
         }
         Ok(selection)
@@ -266,10 +350,13 @@ impl ClaudeCode {
         cwd: &Path,
         model: &str,
     ) -> Result<json_patch::Patch, ExecutorError> {
-        let mut probe = self.clone();
+        let mut probe = self.model_discovery_probe()?;
         probe.model = Some(model.to_owned());
         probe.effort = None;
-        let selection = probe.read_run_selection(cwd).await.ok();
+        let mut selection = probe.read_run_selection(cwd).await.ok();
+        if let Some(selection) = &mut selection {
+            selection.retain_supported_efforts(self.supports_effort_flag_or_false().await);
+        }
         let mut options = crate::executor_discovery::ExecutorDiscoveredOptions::default();
         super::apply_run_selection(&mut options, selection.as_ref());
         Ok(super::patch::executor_discovered_options(options))
@@ -384,6 +471,41 @@ mod tests {
         assert!(explicit.resolved_run_arguments(&selection).is_empty());
     }
 
+    #[test]
+    fn discovery_keeps_runtime_arguments_and_rejects_ambiguous_profiles() {
+        let mut agent: ClaudeCode = serde_json::from_value(json!({
+            "model":"opus", "effort":"high", "additional_params":["--verbose", "--debug"]
+        }))
+        .unwrap();
+        let probe = agent.model_discovery_probe().unwrap();
+        assert!(probe.cmd.additional_params.is_none());
+        let runtime = ClaudeCodeCommandAdapter::new(&agent)
+            .build_runtime(true)
+            .unwrap()
+            .params
+            .unwrap();
+        assert!(runtime.ends_with(&["--verbose".to_owned(), "--debug".to_owned()]));
+        assert!(runtime.windows(2).any(|args| args == ["--model", "opus"]));
+        assert!(runtime.windows(2).any(|args| args == ["--effort", "high"]));
+
+        agent.approvals = Some(true);
+        assert!(agent.model_discovery_probe().is_err());
+        agent.approvals = None;
+        agent.require_subscription_login = Some(true);
+        assert!(agent.model_discovery_probe().is_err());
+        agent.require_subscription_login = None;
+        for flag in [
+            "--model=other",
+            "--effort",
+            "--settings",
+            "--resume",
+            "prompt",
+        ] {
+            agent.cmd.additional_params = Some(vec!["--verbose".into(), flag.into()]);
+            assert!(agent.model_discovery_probe().is_err(), "{flag}");
+        }
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn next_run_discovery_never_probes_unselected_candidates_even_with_cache() {
@@ -436,7 +558,12 @@ mod tests {
             );
             assert!(elapsed < Duration::from_secs(2));
             let calls = std::fs::read_to_string(&record).unwrap();
-            assert_eq!(calls.lines().count(), if cached { 2 } else { 1 });
+            // --help is shared across UI and MCP, with a single cold probe.
+            assert_eq!(
+                calls.lines().filter(|line| line.contains("--help")).count(),
+                1
+            );
+            assert_eq!(calls.lines().count(), if cached { 3 } else { 2 });
             assert!(!calls.contains("beta"));
             eprintln!(
                 "first usable cached={cached}: {}ms, total children={}",
@@ -455,12 +582,13 @@ mod tests {
             data["options"]["model_selector"]["run_defaults"]["reasoning"],
             "low"
         );
-        assert_eq!(std::fs::read_to_string(record).unwrap().lines().count(), 3);
+        assert_eq!(std::fs::read_to_string(record).unwrap().lines().count(), 4);
         eprintln!(
-            "selected beta: {}ms, total children=3",
+            "selected beta: {}ms, total children=4",
             started.elapsed().as_millis()
         );
         for (case, expected) in [
+            ("no-effort", None),
             ("models-fail", Some("low")),
             ("effort-missing", None),
             ("settings-fail", None),

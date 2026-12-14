@@ -533,8 +533,9 @@ impl StandardCodingAgentExecutor for ClaudeCode {
             executor_discovery::ExecutorConfigCacheKey, executors::utils::executor_options_cache,
         };
 
-        let selection = if let Some(cwd) = workdir.or(repo_path) {
-            self.read_run_selection(cwd).await.ok()
+        let probe = self.model_discovery_probe()?;
+        let mut selection = if let Some(cwd) = workdir.or(repo_path) {
+            probe.read_run_selection(cwd).await.ok()
         } else {
             None
         };
@@ -542,14 +543,10 @@ impl StandardCodingAgentExecutor for ClaudeCode {
         let cmd_key =
             crate::repo_skills::discovery_cache_key(self.compute_cmd_key(), &repository_roots);
         let base_executor = BaseCodingAgent::ClaudeCode;
-        let supports_effort = if let Some(selection) = &selection {
-            selection
-                .models
-                .iter()
-                .any(|m| !m.reasoning_options.is_empty())
-        } else {
-            self.supports_effort_flag_or_false().await
-        };
+        let supports_effort = self.supports_effort_flag_or_false().await;
+        if let Some(selection) = &mut selection {
+            selection.retain_supported_efforts(supports_effort);
+        }
 
         let (target_path, mut initial_options) = if let Some(wd) = workdir {
             let wd_buf = wd.to_path_buf();
@@ -652,7 +649,7 @@ impl StandardCodingAgentExecutor for ClaudeCode {
         apply_run_selection(&mut initial_options, selection.as_ref());
         let initial_patch = patch::executor_discovered_options(initial_options);
 
-        let this = self.clone();
+        let this = probe;
         let cmd_key_for_discovery = cmd_key.clone();
 
         let discovery_stream = async_stream::stream! {
