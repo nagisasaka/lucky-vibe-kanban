@@ -1725,7 +1725,8 @@
             "access": "Authentication and members",
             "host-pet": "Host and pet",
             "speech-synthesis": "Speech Synthesis",
-            "vector-search": "Vector Search"
+            "vector-search": "Vector Search",
+            "webhooks": "Webhooks"
           }
         },
         "hostPicker": {
@@ -2294,7 +2295,8 @@
           "onboarding": "Show onboarding again saves immediately to the instance config.json.",
           "host-pet": "Display name and pet settings for this instance.",
           "speech-synthesis": "Saved immediately in this browser. Applies to previews and subsequent board speech, including changes from another tab.",
-          "vector-search": "Includes archived issues across all projects on this server."
+          "vector-search": "Includes archived issues across all projects on this server.",
+          "webhooks": "Administrators manage outgoing HTTP notifications for this LVK instance."
         },
         "repositoryPush": {
           "commitCount": "Unpublished commits: {{count}}",
@@ -3346,6 +3348,35 @@
         "confirmTitle": "Regenerate the vector index?",
         "confirmMessage": "This deletes the vector index for all projects and rebuilds it with the current model. Semantic search results will be incomplete until indexing finishes. Issue and development data will be preserved.",
         "regenerateError": "Could not confirm vector index regeneration. Check the current status before retrying."
+      },
+      "webhooks": {
+        "title": "Destinations",
+        "description": "Send selected events as JSON. The payload includes Issue titles. Choose only trusted destinations.",
+        "add": "Add destination",
+        "edit": "Edit destination",
+        "delete": "Delete {{name}}?",
+        "name": "Display name",
+        "enabled": "Enabled",
+        "disabled": "Disabled",
+        "url": "Destination URL",
+        "scheme": "Use HTTPS. HTTP is allowed for local and private networks.",
+        "preserve": "Leave blank to keep the URL at {{origin}}. Saved credentials stay hidden.",
+        "auth": "Authentication",
+        "keep": "Keep saved header",
+        "none": "No authentication",
+        "replace": "Set a new HTTP header",
+        "changeAuth": "To change the URL, set a new header or select no authentication.",
+        "header": "Header name",
+        "value": "Header value",
+        "projects": "Projects",
+        "allProjects": "All Projects, including future ones",
+        "events": "Events selected · {{count}}",
+        "selectAll": "Select all",
+        "clear": "Clear selection",
+        "stop": "Changing the URL, authentication or filters, disabling the destination or deleting it cancels pending deliveries.",
+        "invalid": "Check the URL, header, Projects and events. The server must be able to resolve the host.",
+        "failed": "Could not confirm the Webhook settings. Check your access and reload.",
+        "conflict": "This destination changed. Cancel your edits and reopen it."
       }
     },
     "projects": {

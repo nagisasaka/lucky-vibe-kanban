@@ -965,3 +965,113 @@ async fn number_issue_version_migration_preserves_adopted_id_and_existing_refere
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn public_events_describe_only_committed_current_issue_changes() {
+    use db::domain_events::Detail;
+    let f = Fixture::new().await;
+    let (_guard, mut recv) = crate::outbound::observe(&f.pool);
+    let id = f.issue.id;
+    let first = versions::list(&f.pool, id)
+        .await
+        .unwrap()
+        .current_version_id;
+    let parent=super::create_local_issue(&f.pool,serde_json::from_value(serde_json::json!({
+        "project_id":f.issue.project_id,"status_id":f.issue.status_id,"title":"parent","sort_order":0,"extension_metadata":{}
+    })).unwrap()).await.unwrap();
+    assert_eq!(recv.try_recv().unwrap().name(), "issue.created");
+    super::update_local_issue(
+        &f.pool,
+        id,
+        UpdateIssueRequest {
+            title: Some("original".into()),
+            sort_order: Some(17.),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    versions::edit(
+        &f.pool,
+        id,
+        first,
+        versions::EditVersion {
+            acceptance_result: Some("evidence".into()),
+            expected_acceptance_result_updated_at: Some(None),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    duplicate(&f, first).await;
+    versions::edit(
+        &f.pool,
+        id,
+        first,
+        versions::EditVersion {
+            description: Some(Some("past version".into())),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(recv.try_recv().is_err());
+    duplicate(&f, first).await;
+    let event = recv.try_recv().unwrap();
+    assert!(
+        matches!(event.detail,Detail::IssueUpdated{ref changed_fields} if changed_fields==&["description"])
+    );
+    assert!(!event.mcp_payload().to_string().contains("past version"));
+    super::update_local_issue(
+        &f.pool,
+        id,
+        UpdateIssueRequest {
+            title: Some("changed".into()),
+            parent_issue_id: Some(Some(parent.id)),
+            status_id: Some(f.destination),
+            priority: Some(Some(api_types::IssuePriority::High)),
+            target_date: Some(Some(chrono::Utc::now())),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(recv.try_recv().unwrap().detail, Detail::IssueUpdated{changed_fields} if changed_fields==["title","priority","target_date","parent_issue_id"])
+    );
+    assert!(
+        matches!(recv.try_recv().unwrap().detail,Detail::IssueStatusChanged{previous_status_id} if previous_status_id==f.issue.status_id)
+    );
+    let current = versions::list(&f.pool, id)
+        .await
+        .unwrap()
+        .current_version_id;
+    versions::edit(
+        &f.pool,
+        id,
+        current,
+        versions::EditVersion {
+            acceptance_criteria: Some("new criteria".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(recv.try_recv().unwrap().detail, Detail::IssueUpdated{changed_fields} if changed_fields==["acceptance_criteria"])
+    );
+    sqlx::query("CREATE TRIGGER reject_title BEFORE UPDATE OF title ON local_issues BEGIN SELECT RAISE(ABORT,'rejected'); END").execute(&f.pool).await.unwrap();
+    assert!(
+        super::update_local_issue(
+            &f.pool,
+            id,
+            UpdateIssueRequest {
+                title: Some("reject".into()),
+                ..Default::default()
+            }
+        )
+        .await
+        .is_err()
+    );
+    assert!(recv.try_recv().is_err());
+}

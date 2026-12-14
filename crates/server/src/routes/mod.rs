@@ -64,6 +64,10 @@ pub async fn router(
         .merge(config::router())
         .merge(vector_search::router(deployment.db().pool.clone()))
         .merge(web_push::router(push))
+        .merge(crate::outbound::admin::router(
+            deployment.db().pool.clone(),
+            access.clone(),
+        ))
         .merge(agent_settings::router())
         .merge(provider_usage::router())
         .merge(repository_read::router(&deployment))

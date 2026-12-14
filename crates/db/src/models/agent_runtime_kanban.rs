@@ -287,8 +287,12 @@ pub async fn unlink_workspace_from_issue(
     workspace_id: Uuid,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let before = crate::domain_events::linked_issue(pool, &mut tx, workspace_id).await;
     unlink_workspace_from_issue_in(&mut tx, workspace_id).await?;
-    tx.commit().await
+    let notices = crate::domain_events::status_change(&mut tx, before).await;
+    tx.commit().await?;
+    crate::domain_events::publish(pool, notices).await;
+    Ok(())
 }
 
 pub async fn unlink_workspace_from_issue_in(

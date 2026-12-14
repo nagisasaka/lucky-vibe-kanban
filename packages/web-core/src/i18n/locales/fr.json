@@ -625,7 +625,8 @@
             "agent-toolsDesc": "Native MCP servers and Skills",
             "remote-projects": "Projets",
             "remote-projectsDesc": "Gérer les projets",
-            "mcp-integration": "MCP integration"
+            "mcp-integration": "MCP integration",
+            "webhooks": "Webhooks"
           }
         },
         "general": {
@@ -1127,7 +1128,9 @@
           "unpublished": "The remote branch does not currently point to the confirmed source SHA.",
           "newReview": "Review another push"
         },
-        "scope": {}
+        "scope": {
+          "webhooks": "Les administrateurs gèrent les notifications HTTP sortantes de cette instance LVK."
+        }
       },
       "integrations": {
         "github": {
@@ -1192,6 +1195,35 @@
         "delegate": "Select a link to hand it to your browser and OS. LVK cannot confirm that the editor opened or connected.",
         "loading": "Resolving links…",
         "empty": "No external editors configured. Add an integration in Settings."
+      },
+      "webhooks": {
+        "title": "Destinations",
+        "description": "Les événements sélectionnés sont envoyés en JSON et contiennent les titres des tickets. Utilisez uniquement des destinations de confiance.",
+        "add": "Ajouter une destination",
+        "edit": "Modifier la destination",
+        "delete": "Supprimer {{name}} ?",
+        "name": "Nom affiché",
+        "enabled": "Activée",
+        "disabled": "Désactivée",
+        "url": "URL de destination",
+        "scheme": "Utilisez HTTPS. HTTP est autorisé sur les réseaux locaux et privés.",
+        "preserve": "Laissez ce champ vide pour conserver l’URL de {{origin}}. Les identifiants enregistrés restent masqués.",
+        "auth": "Authentification",
+        "keep": "Conserver l’en-tête enregistré",
+        "none": "Sans authentification",
+        "replace": "Définir un nouvel en-tête HTTP",
+        "changeAuth": "Pour changer l’URL, définissez un nouvel en-tête ou choisissez l’option sans authentification.",
+        "header": "Nom de l’en-tête",
+        "value": "Valeur de l’en-tête",
+        "projects": "Projets",
+        "allProjects": "Tous les projets, y compris les futurs",
+        "events": "Événements sélectionnés · {{count}}",
+        "selectAll": "Tout sélectionner",
+        "clear": "Tout désélectionner",
+        "stop": "Modifier l’URL, l’authentification ou les filtres, désactiver ou supprimer la destination annule les envois en attente.",
+        "invalid": "Vérifiez l’URL, l’en-tête, les projets et les événements. Le serveur doit pouvoir résoudre le nom d’hôte.",
+        "failed": "Impossible de confirmer les paramètres du webhook. Vérifiez vos droits et rechargez la page.",
+        "conflict": "Cette destination a changé. Annulez vos modifications et rouvrez-la."
       }
     },
     "projects": {

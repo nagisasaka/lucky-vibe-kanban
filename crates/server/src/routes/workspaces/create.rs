@@ -21,7 +21,8 @@ use crate::{
     DeploymentImpl,
     error::ApiError,
     routes::{
-        filesystem::validate_directory_path, sessions, workspaces::links::link_workspace_to_issue,
+        filesystem::validate_directory_path, sessions,
+        workspaces::links::link_new_workspace_to_issue,
     },
 };
 
@@ -312,8 +313,8 @@ pub(crate) async fn create_and_start_workspace_checked(
     tracing::info!("Created workspace {}", workspace.id);
 
     if let Some(linked_issue) = &linked_issue {
-        link_workspace_to_issue(
-            &deployment,
+        link_new_workspace_to_issue(
+            &deployment.db().pool,
             &workspace,
             linked_issue.remote_project_id,
             linked_issue.issue_id,

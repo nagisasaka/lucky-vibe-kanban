@@ -1253,6 +1253,7 @@ impl AppServerClient {
                     &serde_json::json!({
                         "type": "approval_resolved", "approval_id": approval_id,
                         "approved": approved, "reason": reason,
+                        "explicit": matches!(&result, Ok(ApprovalStatus::Approved | ApprovalStatus::Denied { .. })),
                     })
                     .to_string(),
                 )

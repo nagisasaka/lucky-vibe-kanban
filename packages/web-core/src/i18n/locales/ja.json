@@ -1713,7 +1713,8 @@
             "access": "認証・メンバー",
             "host-pet": "ホストとペット",
             "speech-synthesis": "音声合成",
-            "vector-search": "ベクトル検索"
+            "vector-search": "ベクトル検索",
+            "webhooks": "Webhook"
           }
         },
         "general": {
@@ -2281,7 +2282,8 @@
           "onboarding": "オンボーディング再表示はインスタンス共通のconfig.jsonに即時保存します。",
           "host-pet": "このインスタンスの表示名とペットを設定します。",
           "speech-synthesis": "このブラウザに即時保存します。試聴と次回以降のボード読み上げに適用され、別タブでの変更も反映されます。",
-          "vector-search": "このサーバー上の全ProjectのIssueを、アーカイブ済みも含めて索引化します。"
+          "vector-search": "このサーバー上の全ProjectのIssueを、アーカイブ済みも含めて索引化します。",
+          "webhooks": "管理者がこのLVKインスタンスから外部へのHTTP通知を設定します。"
         },
         "repositoryPush": {
           "commitCount": "未公開コミット数: {{count}}",
@@ -3330,6 +3332,35 @@
         "confirmTitle": "ベクトル索引を再生成しますか？",
         "confirmMessage": "全Projectのベクトル索引を削除し、現在のモデルで再生成します。再生成中は意味検索の結果が一時的に不完全になります。Issueや開発データは保持されます。",
         "regenerateError": "ベクトル索引の再生成を確認できませんでした。再試行する前に現在の状態を確認してください。"
+      },
+      "webhooks": {
+        "title": "送信先",
+        "description": "選択したイベントをJSONで送信します。Issueタイトルが含まれるため、信頼できる送信先だけを登録してください。",
+        "add": "送信先を追加",
+        "edit": "送信先を編集",
+        "delete": "「{{name}}」を削除しますか？",
+        "name": "表示名",
+        "enabled": "有効",
+        "disabled": "無効",
+        "url": "送信先URL",
+        "scheme": "HTTPSを使用してください。ローカル・内部ネットワークではHTTPも使えます。",
+        "preserve": "空欄なら {{origin}} のURLを維持します。保存済みの認証情報は表示されません。",
+        "auth": "認証",
+        "keep": "保存済みのヘッダーを維持",
+        "none": "認証なし",
+        "replace": "新しいHTTPヘッダーを設定",
+        "changeAuth": "URLを変更する場合はヘッダーを再設定するか、認証なしを選択してください。",
+        "header": "ヘッダー名",
+        "value": "ヘッダー値",
+        "projects": "プロジェクト",
+        "allProjects": "今後作成するものを含む全プロジェクト",
+        "events": "選択したイベント数 {{count}}",
+        "selectAll": "すべて選択",
+        "clear": "選択を解除",
+        "stop": "URL・認証・絞り込み条件を変更した場合や、送信先を無効化・削除した場合は待機中の配送を打ち切ります。",
+        "invalid": "URL、ヘッダー、プロジェクト、イベントを確認してください。サーバーからホスト名を解決できる必要があります。",
+        "failed": "Webhook設定を確認できませんでした。権限を確認し、再読み込みしてください。",
+        "conflict": "この送信先は変更されました。編集をキャンセルして開き直してください。"
       }
     },
     "projects": {

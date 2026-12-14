@@ -576,6 +576,7 @@ where
             .await
             .map_err(conflict)?;
     }
+    let children = super::issue_events::children(pool, &mut tx, issue).await;
     sqlx::query("DELETE FROM local_issues WHERE id=? AND project_id=?")
         .bind(issue)
         .bind(request.project_id)
@@ -594,6 +595,7 @@ where
             json!({"outcome":"uncertain","issue_deleted":null,"attachment_cleanup_completed":null,"message":error.to_string(),"workspaces":[]}),
         );
     }
+    super::issue_events::orphaned(pool, children).await;
     let files = FileService::new(pool.clone());
     let attachment_cleanup_completed = files
         .cleanup_originals(Some(AttachmentOwner::Issue(issue)))

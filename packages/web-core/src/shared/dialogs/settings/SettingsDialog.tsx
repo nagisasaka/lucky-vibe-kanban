@@ -57,7 +57,7 @@ function SettingsDialogNavigation({
     connections: [
       'mcp-integration',
       'mcp',
-      ...(access?.management ? ['access'] : []),
+      ...(access?.management ? ['webhooks', 'access'] : []),
     ],
     ...(access?.account ? { account: ['account'] } : {}),
   };
@@ -126,7 +126,7 @@ function SettingsDialogContent({
   const resolvedInitialSection = useMemo<SettingsSectionType>(() => {
     if (
       initialSection &&
-      (!['access', 'interaction-editor'].includes(initialSection) ||
+      (!['access', 'interaction-editor', 'webhooks'].includes(initialSection) ||
         access?.management) &&
       (initialSection !== 'account' || access?.account) &&
       SETTINGS_SECTION_DEFINITIONS.some(

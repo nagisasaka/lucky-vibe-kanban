@@ -6878,6 +6878,7 @@ dependencies = [
  "ort",
  "pulldown-cmark",
  "rand 0.8.5",
+ "rcgen",
  "regex",
  "reqwest 0.13.2",
  "rfd",

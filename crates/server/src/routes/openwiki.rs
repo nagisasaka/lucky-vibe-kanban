@@ -906,10 +906,13 @@ async fn settle_sync(
     finish_state(state, result.is_ok());
     let pool = &deployment.db().pool;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let before = db::domain_events::linked_issue(pool, &mut tx, workspace_id).await;
     Workspace::save_execution_result_on(&mut tx, workspace_id, OPENWIKI_SYNC, run_id, &outcome)
         .await?;
     store.save_state_on(&mut tx, state).await?;
+    let events = db::domain_events::status_change(&mut tx, before).await;
     db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
+    db::domain_events::publish(pool, events).await;
     cleanup_artifacts(store, workspace_id);
     release_maintenance(deployment, workspace_id);
     Ok(())

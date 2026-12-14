@@ -421,6 +421,9 @@ pub(super) async fn finish_file_operation(
     state.error = None;
     state.maintenance_session_id = None;
     let mut tx = deployment.db().pool.begin_with("BEGIN IMMEDIATE").await?;
+    let before =
+        db::domain_events::linked_issue(&deployment.db().pool, &mut tx, operation.workspace_id)
+            .await;
     Workspace::save_execution_result_on(
         &mut tx,
         operation.workspace_id,
@@ -430,12 +433,14 @@ pub(super) async fn finish_file_operation(
     )
     .await?;
     store.save_state_on(&mut tx, state).await?;
+    let events = db::domain_events::status_change(&mut tx, before).await;
     db::ui_changes::commit(
         tx,
         &deployment.db().pool,
         db::ui_changes::UiChange::Workspaces,
     )
     .await?;
+    db::domain_events::publish(&deployment.db().pool, events).await;
     release_maintenance(deployment, operation.workspace_id);
     if publish {
         result?;

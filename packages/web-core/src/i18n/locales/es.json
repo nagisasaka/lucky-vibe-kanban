@@ -625,7 +625,8 @@
             "agent-toolsDesc": "Native MCP servers and Skills",
             "remote-projects": "Proyectos",
             "remote-projectsDesc": "Gestionar proyectos",
-            "mcp-integration": "MCP integration"
+            "mcp-integration": "MCP integration",
+            "webhooks": "Webhooks"
           }
         },
         "general": {
@@ -1127,7 +1128,9 @@
           "unpublished": "The remote branch does not currently point to the confirmed source SHA.",
           "newReview": "Review another push"
         },
-        "scope": {}
+        "scope": {
+          "webhooks": "Los administradores gestionan las notificaciones HTTP salientes de esta instancia de LVK."
+        }
       },
       "integrations": {
         "github": {
@@ -1192,6 +1195,35 @@
         "delegate": "Select a link to hand it to your browser and OS. LVK cannot confirm that the editor opened or connected.",
         "loading": "Resolving links…",
         "empty": "No external editors configured. Add an integration in Settings."
+      },
+      "webhooks": {
+        "title": "Destinos",
+        "description": "Envía los eventos seleccionados en JSON. Incluyen títulos de incidencias. Usa solo destinos de confianza.",
+        "add": "Añadir destino",
+        "edit": "Editar destino",
+        "delete": "¿Eliminar {{name}}?",
+        "name": "Nombre para mostrar",
+        "enabled": "Activado",
+        "disabled": "Desactivado",
+        "url": "URL de destino",
+        "scheme": "Usa HTTPS. Se admite HTTP en redes locales y privadas.",
+        "preserve": "Deja el campo vacío para conservar la URL de {{origin}}. Las credenciales guardadas permanecen ocultas.",
+        "auth": "Autenticación",
+        "keep": "Conservar la cabecera guardada",
+        "none": "Sin autenticación",
+        "replace": "Definir una nueva cabecera HTTP",
+        "changeAuth": "Para cambiar la URL, define otra cabecera o selecciona la opción sin autenticación.",
+        "header": "Nombre de la cabecera",
+        "value": "Valor de la cabecera",
+        "projects": "Proyectos",
+        "allProjects": "Todos los proyectos, incluidos los futuros",
+        "events": "Eventos seleccionados · {{count}}",
+        "selectAll": "Seleccionar todo",
+        "clear": "Borrar selección",
+        "stop": "Cambiar la URL, la autenticación o los filtros, desactivar el destino o eliminarlo cancela los envíos pendientes.",
+        "invalid": "Revisa la URL, la cabecera, los proyectos y los eventos. El servidor debe poder resolver el nombre de host.",
+        "failed": "No se pudo confirmar la configuración del webhook. Revisa tus permisos y vuelve a cargar la página.",
+        "conflict": "El destino ha cambiado. Cancela los cambios y vuelve a abrirlo."
       }
     },
     "projects": {

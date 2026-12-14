@@ -5,6 +5,7 @@ pub mod error;
 mod host_display_name;
 pub mod issue_embedding;
 pub mod middleware;
+pub mod outbound;
 pub mod remote_mcp;
 mod resource_observation;
 pub mod routes;

@@ -900,14 +900,22 @@ impl AgentRunCommandRecord {
         command_id: Uuid,
     ) -> Result<bool, AgentRuntimePersistenceError> {
         let now = Utc::now();
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let event = events::command_ack(pool, &mut tx, command_id).await;
         let result = sqlx::query(
             "UPDATE agent_run_commands SET delivery_status = 'delivered', delivered_at = ?, last_error = NULL, updated_at = ? WHERE command_id = ? AND delivery_status = 'delivering'",
         )
         .bind(now)
         .bind(now)
         .bind(command_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
+        if result.rows_affected() == 1
+            && let Some(event) = event
+        {
+            publish(pool, vec![event]).await;
+        }
         Ok(result.rows_affected() == 1)
     }
 
@@ -1147,6 +1155,12 @@ impl AgentRunRecord {
         let state = RunState::pending(request);
         let state_json = serde_json::to_string(&state)?;
         let process_registry_id = Uuid::new_v4();
+        let before = crate::domain_events::linked_issue(
+            pool,
+            &mut transaction,
+            request.workspace.workspace_id,
+        )
+        .await;
 
         sqlx::query(
             r#"
@@ -1249,6 +1263,7 @@ impl AgentRunRecord {
         .await?;
 
         use crate::ui_changes::{UiChange, commit_many};
+        let notices = crate::domain_events::status_change(&mut transaction, before).await;
         commit_many(
             transaction,
             pool,
@@ -1258,6 +1273,7 @@ impl AgentRunRecord {
             ],
         )
         .await?;
+        publish(pool, notices).await;
         Ok(PersistedAgentRunIdentity {
             agent_run_id: request.agent_run_id,
             turn_id: request.turn_id,
@@ -1347,6 +1363,7 @@ impl AgentRunRecord {
         let attempt_json = serde_json::to_string(attempt)?;
         let capabilities_json = serde_json::to_string(&attempt.capability_snapshot)?;
         let process_registry_id = Uuid::new_v4();
+        let expired = events::replaced(pool, &mut transaction, request.agent_run_id).await;
 
         sqlx::query(
             r#"
@@ -1384,6 +1401,7 @@ impl AgentRunRecord {
         .await?;
 
         transaction.commit().await?;
+        publish(pool, expired).await;
         Ok(PersistedAgentRunIdentity {
             agent_run_id: request.agent_run_id,
             turn_id: request.turn_id,
@@ -1400,7 +1418,9 @@ impl AgentRunRecord {
         executable: Option<&str>,
         started_at: DateTime<Utc>,
     ) -> Result<(), AgentRuntimePersistenceError> {
-        sqlx::query(
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let event = events::first_start(pool, &mut tx, run_attempt_id, started_at).await;
+        let result = sqlx::query(
             r#"
             UPDATE agent_process_registry
             SET registry_status = 'running', pid = ?, process_group_id = ?,
@@ -1415,8 +1435,14 @@ impl AgentRunRecord {
         .bind(executable)
         .bind(Utc::now())
         .bind(run_attempt_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
+        if result.rows_affected() == 1
+            && let Some(event) = event
+        {
+            publish(pool, vec![event]).await;
+        }
         Ok(())
     }
 
@@ -1676,6 +1702,10 @@ fn merge_provider_session_metadata(
     }
 }
 
+#[path = "agent_runtime_events.rs"]
+mod events;
+use crate::domain_events::publish;
+
 #[path = "agent_runtime_kanban.rs"]
 mod kanban;
 use kanban::sync_kanban_lifecycle;
@@ -1794,6 +1824,7 @@ impl AgentEventRecord {
             None
         };
         let mut inserted = Vec::new();
+        let mut notices = events::Projection::new(pool, &mut transaction, events).await;
 
         for incoming in events {
             if let Some(existing) = sqlx::query_as::<_, ExistingAgentEvent>(
@@ -1829,6 +1860,9 @@ impl AgentEventRecord {
             event.sequence = state.last_event_sequence.saturating_add(1);
             let previous = (state.status, state.last_run_attempt_id);
             let applied = reduce_agent_event(state, &event)?;
+            notices
+                .observe(&mut transaction, &event, state.status, previous, applied)
+                .await;
             sync_kanban_lifecycle(&mut transaction, &event, &previous, applied).await?;
             let event_json = serde_json::to_string(&event)?;
             sqlx::query(
@@ -2027,11 +2061,13 @@ impl AgentEventRecord {
             .await?;
         }
 
+        let notices = notices.finish(&mut transaction).await;
         crate::ui_changes::commit(transaction, pool, crate::ui_changes::UiChange::Workspaces)
             .await?;
         if !inserted.is_empty() {
             notify_agent_event_change(persisted_run_id);
         }
+        publish(pool, notices).await;
         Ok(inserted)
     }
 
@@ -2207,6 +2243,11 @@ impl AgentEventRecord {
         }
         let previous = (state.status, state.last_run_attempt_id);
         let applied = reduce_agent_event(&mut state, event)?;
+        let mut notices =
+            events::Projection::new(pool, &mut transaction, std::slice::from_ref(event)).await;
+        notices
+            .observe(&mut transaction, event, state.status, previous, applied)
+            .await;
         sync_kanban_lifecycle(&mut transaction, event, &previous, applied).await?;
         sqlx::query(
             r#"
@@ -2281,9 +2322,11 @@ impl AgentEventRecord {
         .bind(event.run_attempt_id)
         .execute(&mut *transaction)
         .await?;
+        let notices = notices.finish(&mut transaction).await;
         crate::ui_changes::commit(transaction, pool, crate::ui_changes::UiChange::Workspaces)
             .await?;
         notify_agent_event_change(event.agent_run_id);
+        publish(pool, notices).await;
         Ok(applied)
     }
 }
@@ -2352,6 +2395,9 @@ mod tests {
 
     include!("agent_runtime_kanban_tests.rs");
     include!("agent_runtime_reservation_tests.rs");
+    mod run_events {
+        include!("agent_runtime_events_tests.rs");
+    }
 
     async fn setup_pool() -> SqlitePool {
         let pool = SqlitePoolOptions::new()
@@ -3795,6 +3841,7 @@ mod tests {
         AgentEventRecord::append_and_project(
             &pool,
             &append(AgentEventPayload::ApprovalResolved {
+                explicit: Some(true),
                 approval_id: "first".into(),
                 approved: true,
                 reason: None,
@@ -3930,6 +3977,7 @@ mod tests {
         AgentEventRecord::append_and_project(
             &pool,
             &append(AgentEventPayload::ApprovalResolved {
+                explicit: Some(true),
                 approval_id: "second".into(),
                 approved: false,
                 reason: None,

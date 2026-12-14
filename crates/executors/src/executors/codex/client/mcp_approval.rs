@@ -289,6 +289,7 @@ impl AppServerClient {
                 &json!({
                     "type":"approval_resolved", "approval_id":approval_id,
                     "approved":action == Action::Accept,"reason":reason,
+                    "explicit":matches!(action, Action::Accept | Action::Decline),
                 })
                 .to_string(),
             )

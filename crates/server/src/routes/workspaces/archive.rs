@@ -406,6 +406,17 @@ where
                     error.into()
                 }
             })?;
+    let events = if workspace.archived {
+        vec![]
+    } else {
+        db::domain_events::for_workspace(
+            pool,
+            &mut tx,
+            id,
+            db::domain_events::Detail::WorkspaceArchived { workspace_id: id },
+        )
+        .await
+    };
     db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces)
         .await
         .map_err(|error| {
@@ -415,6 +426,7 @@ where
                 ArchiveFailure::unknown(ApiError::from(error), physical_effects_possible, false)
             }
         })?;
+    db::domain_events::publish(pool, events).await;
     Ok(ArchiveResult {
         workspace: Workspace::find_by_id(pool, id)
             .await

@@ -323,7 +323,7 @@ pub(super) async fn call(
                     }
                     let value=json!({"issue_id":issue.id,"simple_id":issue.simple_id,"url":owned.config.issue_url(args.project_id,id),"implementation_started":false});
                     owned.operations().succeed_in(&mut tx,id,&value).await?;
-                    db::issue_search::commit(tx,&owned.pool).await.map_err(local_remote::issue_commit_failure)?;
+                    local_remote::issue_events::added(&owned.pool,tx,issue.id,None).await.map_err(local_remote::issue_commit_failure)?;
                     Ok(value)
                 }.await;
                 match result {
@@ -417,17 +417,14 @@ pub(super) async fn call(
                                 &mut request,
                             )?;
                             let mut tx = owned.pool.begin_with("BEGIN IMMEDIATE").await?;
+                            let edit=local_remote::issue_events::Edit::begin(&owned.pool,&mut tx,args.issue_id).await;
                             let (issue, search_changed) = local_remote::update_issue_on(
                                 &mut tx, args.issue_id, request, Some(expected), None,
                             )
                             .await?;
                             let value = json!({"issue_id":issue.id,"url":owned.config.issue_url(args.project_id,issue.id),"implementation_started":false});
                             owned.operations().succeed_in(&mut tx, id, &value).await?;
-                            if search_changed {
-                                db::issue_search::commit(tx, &owned.pool).await
-                            } else {
-                                tx.commit().await
-                            }
+                            edit.commit(&owned.pool,tx,search_changed).await
                             .map_err(local_remote::issue_commit_failure)?;
                             Ok(value)
                         }

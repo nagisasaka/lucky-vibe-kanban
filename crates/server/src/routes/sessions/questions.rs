@@ -52,9 +52,9 @@ async fn pending_snapshot(
         None => (None, None, None),
     };
     Ok(sqlx::query_as(concat!(
-        include_str!("question_commands.sql"),
+        include_str!("../../../../db/src/models/question_commands.sql"),
         include_str!("active_question_attempts.sql"),
-        include_str!("pending_async_questions.sql"),
+        include_str!("../../../../db/src/models/pending_async_questions.sql"),
         "SELECT id, agent_run_id, workspace_id, title, options,
                 CASE WHEN request_id IS NOT NULL AND EXISTS(
                    SELECT 1 FROM question_commands c WHERE c.session_id=q.session_id
@@ -78,9 +78,9 @@ async fn pending_snapshot(
 /// the delivery evidence for questions asked just before the worker exited.
 pub(crate) async fn unanswered_at_exit(pool: &SqlitePool, run: Uuid) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(concat!(
-        include_str!("question_commands.sql"),
+        include_str!("../../../../db/src/models/question_commands.sql"),
         ", question_attempts AS (SELECT * FROM agent_run_attempts WHERE agent_run_id=?) ",
-        include_str!("pending_async_questions.sql"),
+        include_str!("../../../../db/src/models/pending_async_questions.sql"),
         "SELECT EXISTS(SELECT 1 FROM pending_async_questions WHERE title IS NOT NULL)"
     ))
     .bind(run)
@@ -294,7 +294,7 @@ async fn release_unstarted_answer(
     question: &str,
 ) -> Result<(), ApiError> {
     sqlx::query(concat!(
-        include_str!("question_commands.sql"),
+        include_str!("../../../../db/src/models/question_commands.sql"),
         "DELETE FROM agent_question_answers WHERE session_id=? AND question_id=? AND result IS NULL
          AND NOT EXISTS(SELECT 1 FROM question_commands c
                         WHERE c.question_id=agent_question_answers.question_id
@@ -311,7 +311,7 @@ async fn reconcile_answers(pool: &SqlitePool, session: Uuid) -> Result<(), ApiEr
     let result = json!({"accepted":true,"reconciled":true,"agent_run_id":null,
         "command_delivery":"delivered","completion_unverified":true});
     sqlx::query(concat!(
-        include_str!("question_commands.sql"),
+        include_str!("../../../../db/src/models/question_commands.sql"),
         "UPDATE agent_question_answers SET result=? WHERE session_id=? AND result IS NULL
          AND EXISTS(SELECT 1 FROM question_commands c
                     WHERE c.question_id=agent_question_answers.question_id
@@ -331,7 +331,7 @@ async fn question_command_status(
     question: &str,
 ) -> Result<Option<String>, ApiError> {
     Ok(sqlx::query_scalar(concat!(
-        include_str!("question_commands.sql"),
+        include_str!("../../../../db/src/models/question_commands.sql"),
         "SELECT delivery_status FROM question_commands WHERE session_id=? AND question_id=?
          ORDER BY CASE delivery_status WHEN 'delivered' THEN 0 WHEN 'delivering' THEN 1 ELSE 2 END
          LIMIT 1",

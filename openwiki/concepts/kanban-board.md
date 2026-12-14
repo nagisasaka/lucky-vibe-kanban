@@ -16,7 +16,7 @@ sources:
   - id: openwiki-source-1ffb01d1ba3953937e0771bf
     resource: repo://crates/server/src/routes/local_remote.rs
   - id: openwiki-source-7bfc4f09216ae8ed82449315
-    resource: repo://crates/server/src/routes/sessions/pending_async_questions.sql
+    resource: repo://crates/db/src/models/pending_async_questions.sql
   - id: openwiki-source-92cb09ac7279f8310b0dd21e
     resource: repo://packages/local-web/src/routes/_app.projects.%24projectId.tsx
   - id: openwiki-source-5e4c1802d2c1ee81cad7ac45

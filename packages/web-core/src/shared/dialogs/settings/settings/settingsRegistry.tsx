@@ -9,6 +9,7 @@ import {
   MagnifyingGlassIcon,
   CpuIcon,
   PlugIcon,
+  WebhooksLogoIcon,
   WrenchIcon,
 } from '@phosphor-icons/react';
 import type { Icon } from '@phosphor-icons/react';
@@ -65,6 +66,11 @@ const InteractionSettingsSection = lazy(() =>
     default: module.InteractionSettingsSection,
   }))
 );
+const WebhookSettingsSection = lazy(() =>
+  import('./WebhookSettingsSection').then((module) => ({
+    default: module.WebhookSettingsSection,
+  }))
+);
 const RuntimeAccessSettingsSection = lazy(() =>
   import('./RuntimeAccessSettingsSection').then((module) => ({
     default: module.RuntimeAccessSettingsSection,
@@ -79,6 +85,7 @@ export type SettingsSectionType =
   | 'vector-search'
   | 'notifications'
   | 'access'
+  | 'webhooks'
   | 'account'
   | 'repos'
   | 'remote-projects'
@@ -98,6 +105,7 @@ export type SettingsSectionInitialState = {
   'vector-search': undefined;
   notifications: undefined;
   access: undefined;
+  webhooks: undefined;
   account: undefined;
   repos: { repoId?: string } | undefined;
   'remote-projects': { projectId?: string } | undefined;
@@ -136,6 +144,7 @@ export const SETTINGS_SECTION_DEFINITIONS: SettingsSectionDefinition[] = [
   { id: 'interaction-editor', icon: ChatTextIcon, group: 'universal' },
   { id: 'mcp-integration', icon: PlugIcon, group: 'host' },
   { id: 'agent-tools', icon: WrenchIcon, group: 'host' },
+  { id: 'webhooks', icon: WebhooksLogoIcon, group: 'host' },
   { id: 'access', icon: GearIcon, group: 'universal' },
   { id: 'account', icon: GearIcon, group: 'universal' },
   { id: 'remote-projects', icon: KanbanIcon, group: 'universal' },
@@ -184,6 +193,8 @@ export function renderSettingsSection(
       return <AgentsSettingsSection />;
     case 'interaction-editor':
       return <InteractionSettingsSection />;
+    case 'webhooks':
+      return <WebhookSettingsSection />;
     case 'mcp-integration':
       return <RuntimeAccessSettingsSection />;
     case 'mcp':

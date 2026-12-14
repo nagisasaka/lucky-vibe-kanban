@@ -10,9 +10,11 @@ import unittest
 import uuid
 
 ROUTES = Path('crates/server/src/routes')
+MODELS = Path('crates/db/src/models')
 SOURCE = (ROUTES / 'board_run_events.rs').read_text()
-QUERY = ((ROUTES / 'sessions/question_commands.sql').read_text()
-         + (ROUTES / 'sessions/pending_async_questions.sql').read_text()
+QUERY = ((MODELS / 'question_commands.sql').read_text()
+         + (ROUTES / 'sessions/active_question_attempts.sql').read_text()
+         + (MODELS / 'pending_async_questions.sql').read_text()
          + re.search(r'let pending_rows:.*?r#"(.*?)"#', SOURCE, re.S).group(1))
 SCHEMA = re.search(r'sqlx::raw_sql\(r#"(.*?)"#', SOURCE, re.S).group(1)
 

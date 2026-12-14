@@ -62,6 +62,44 @@ pub(crate) fn ensure_key(path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 impl Access {
+    /// Bind encrypted delivery credentials to their protocol and row. These
+    /// envelopes are never interpreted as a browser or OAuth credential.
+    pub async fn seal_outbound(
+        &self,
+        purpose: &str,
+        id: Uuid,
+        value: &serde_json::Value,
+    ) -> Option<Vec<u8>> {
+        // Default loopback-only deployments can be used without ever issuing
+        // a setup token. Only provision a first key, never replace a lost key.
+        if purpose == "webhook" && !self.0.key_path.try_exists().ok()? {
+            let _guard = self.0.provisioning.lock().await;
+            if !matches!(self.load().await.ok()?, (Some(Config::Local), 0))
+                || sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT 1 FROM webhook_destinations)",
+                )
+                .fetch_one(self.pool())
+                .await
+                .ok()?
+            {
+                return None;
+            }
+            ensure_key(&self.0.key_path).ok()?;
+        }
+        self.encrypt(&("outbound_v1", purpose, id, value)).ok()
+    }
+
+    pub async fn open_outbound(
+        &self,
+        purpose: &str,
+        id: Uuid,
+        sealed: &[u8],
+    ) -> Option<serde_json::Value> {
+        let (version, channel, owner, value): (String, String, Uuid, serde_json::Value) =
+            self.decrypt(sealed).ok()?;
+        (version == "outbound_v1" && channel == purpose && owner == id).then_some(value)
+    }
+
     pub(crate) fn encrypt<T: Serialize>(&self, value: &T) -> Result<Vec<u8>, Error> {
         let cipher =
             Aes256Gcm::new_from_slice(&key(&self.0.key_path)?).map_err(|_| Error::unavailable())?;

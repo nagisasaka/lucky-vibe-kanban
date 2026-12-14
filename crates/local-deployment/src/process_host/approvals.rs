@@ -560,6 +560,10 @@ mod tests {
                         if value["type"] == "approval_resolved" {
                             assert_eq!(value["approval_id"], id);
                             assert_eq!(
+                                value["explicit"],
+                                !matches!(case, "cancel" | "disconnect" | "native-cancel")
+                            );
+                            assert_eq!(
                                 value["approved"],
                                 !matches!(case, "deny" | "cancel" | "disconnect" | "native-cancel")
                             );

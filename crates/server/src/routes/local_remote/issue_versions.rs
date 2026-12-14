@@ -173,8 +173,9 @@ pub(crate) async fn clone_version(
     destination: Uuid,
 ) -> Result<VersionState, IssueMutationError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let edit = super::issue_events::Edit::begin(pool, &mut tx, issue).await;
     let state = clone_on(&mut tx, project, issue, source, destination).await?;
-    db::issue_search::commit(tx, pool)
+    edit.commit(pool, tx, true)
         .await
         .map_err(super::issue_commit_failure)?;
     Ok(state)
@@ -349,14 +350,12 @@ pub(crate) async fn edit_outcome(
     include_description: bool,
 ) -> Result<VersionState, IssueMutationError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let edit = super::issue_events::Edit::begin(pool, &mut tx, issue).await;
     let (state, search_changed) =
         edit_on(&mut tx, issue, version, request, include_description).await?;
-    if search_changed {
-        db::issue_search::commit(tx, pool).await
-    } else {
-        tx.commit().await
-    }
-    .map_err(super::issue_commit_failure)?;
+    edit.commit(pool, tx, search_changed)
+        .await
+        .map_err(super::issue_commit_failure)?;
     Ok(state)
 }
 

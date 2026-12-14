@@ -288,7 +288,8 @@ async fn provision(
     )
     .await?;
     if let Err(error) =
-        workspaces::links::link_workspace_to_issue(d, &workspace, project, target.issue).await
+        workspaces::links::link_new_workspace_to_issue(pool, &workspace, project, target.issue)
+            .await
     {
         sqlx::query("DELETE FROM workspaces WHERE id=? AND NOT EXISTS(SELECT 1 FROM local_workspace_links WHERE workspace_id=?)")
             .bind(workspace.id).bind(workspace.id).execute(pool).await?;

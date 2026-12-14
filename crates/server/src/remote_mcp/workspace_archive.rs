@@ -220,6 +220,7 @@ pub(super) async fn call(
             if let Some(p)=patch {
                 let mut tx=owned.pool.begin_with("BEGIN IMMEDIATE").await?;
                 ensure!(owned.workspace_membership_on(&mut tx,id).await?==membership,errors::rejection(Category::Conflict));
+                let before=db::domain_events::linked_issue(&owned.pool,&mut tx,id).await;
                 if change_link {
                     if let Some(issue)=p.issue_id {
                         let project=p.project_id.ok_or_else(||errors::rejection(Category::Validation))?;
@@ -232,7 +233,9 @@ pub(super) async fn call(
                 let updated=Workspace::find_by_id(&mut *tx,id).await?.ok_or_else(||errors::rejection(Category::NotFound))?;
                 let result=json!({"workspace_id":id,"name":updated.name,"pinned":updated.pinned,"archived":updated.archived,"issue_id":if change_link{p.issue_id}else{membership.1}});
                 owned.operations().succeed_in(&mut tx,operation,&result).await?;
+                let events=db::domain_events::status_change(&mut tx,before).await;
                 db::ui_changes::commit(tx,&owned.pool,db::ui_changes::UiChange::Workspaces).await?;
+                db::domain_events::publish(&owned.pool,events).await;
                 return Ok(result);
             }
             let prepare=ws.archived && (ws.is_direct_folder() || !db::models::workspace_repo::WorkspaceRepo::find_by_workspace_id(&owned.pool,id).await?.is_empty());

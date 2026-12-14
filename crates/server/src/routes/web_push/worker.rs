@@ -40,6 +40,7 @@ const SUBSCRIPTION_MAX_AGE: i64 = 90 * 24 * 60 * 60;
 pub struct WebPushRuntime {
     pub(super) service: Arc<PushService>,
     monitor: Option<JoinHandle<()>>,
+    _outbound: Option<Arc<db::domain_events::Registration>>,
     stop: CancellationToken,
 }
 
@@ -72,6 +73,7 @@ impl WebPushRuntime {
                 Self {
                     service,
                     monitor: None,
+                    _outbound: None,
                     stop,
                 },
                 None,
@@ -99,16 +101,26 @@ impl WebPushRuntime {
                 }
             })
         });
-        let monitor = Some(tokio::spawn(run(
-            service.clone(),
-            storage,
-            client,
-            stop.clone(),
-        )));
+        let jobs = storage.pool().clone();
+        let outbound = crate::outbound::worker::register(&service.pool, &jobs);
+        let worker = service.clone();
+        let shutdown = stop.clone();
+        let monitor = Some(tokio::spawn(async move {
+            tokio::join!(
+                crate::outbound::worker::run(
+                    worker.pool.clone(),
+                    jobs,
+                    worker.access.clone(),
+                    shutdown.clone()
+                ),
+                run(worker, storage, client, shutdown)
+            );
+        }));
         (
             Self {
                 service,
                 monitor,
+                _outbound: Some(outbound),
                 stop,
             },
             Some(publisher),

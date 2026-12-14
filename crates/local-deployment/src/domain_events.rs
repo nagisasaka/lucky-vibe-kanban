@@ -1,13 +1,10 @@
 //! Selected live events derived from committed AgentRun state.
-use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use executors::runtime::{AgentEventEnvelope, AgentEventPayload, AgentRunStatus};
-use futures::future::BoxFuture;
 use uuid::Uuid;
 
-pub type DomainEventPublisher =
-    Arc<dyn Fn(Vec<DomainEvent>) -> BoxFuture<'static, ()> + Send + Sync>;
+pub type DomainEventPublisher = db::domain_events::DomainEventPublisher<DomainEvent>;
 
 pub struct DomainEvent {
     pub run_id: Uuid,

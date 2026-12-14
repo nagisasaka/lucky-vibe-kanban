@@ -361,6 +361,13 @@ where
         }
         return Err(error.into());
     }
+    use db::domain_events::Detail;
+    let details = std::iter::once(Detail::IssueArchived).chain(workspaces.iter().map(|(ws, _)| {
+        Detail::WorkspaceArchived {
+            workspace_id: ws.id,
+        }
+    }));
+    let events = db::domain_events::for_issue(pool, &mut tx, issue, details).await;
     if let Err(error) = db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await
     {
         if !physical_effects_possible && db::commit_definitely_rejected(&error) {
@@ -368,6 +375,7 @@ where
         }
         return Ok(uncertain(error, outcomes));
     }
+    db::domain_events::publish(pool, events).await;
     Ok(value)
 }
 
@@ -634,7 +642,12 @@ where
         let issue_archived = sqlx::query("UPDATE local_issues SET archived=1,updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=? AND NOT EXISTS(SELECT 1 FROM local_workspace_links l JOIN workspaces w ON w.id=l.workspace_id WHERE l.issue_id=? AND w.id!=? AND w.archived=0)")
             .bind(issue).bind(project).bind(issue).bind(ws.id).execute(&mut *tx).await?.rows_affected() == 1;
         let deletion_error = archive::archive_checked(&mut tx, &ws, &repos).await?;
+        use db::domain_events::Detail;
+        let details=std::iter::once(Detail::WorkspaceArchived{workspace_id:ws.id})
+            .chain(issue_archived.then_some(Detail::IssueArchived));
+        let events=db::domain_events::for_issue(pool,&mut tx,issue,details).await;
         db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
+        db::domain_events::publish(pool,events).await;
         Ok::<_, ApiError>(json!({"workspace_id":ws.id,"archived":true,"worktree_deleted":ws.can_delete_container_path() && deletion_error.is_none(),"issue_id":issue,"issue_archived":issue_archived,"deletion_error":deletion_error}))
     }.await;
     let detail = match &result {
@@ -901,6 +914,7 @@ mod tests {
             return Ok(());
         }
         let (_root, pool, ws, repo, _) = fixture().await;
+        let (_guard, mut notifications) = crate::outbound::observe(&pool);
         let tree = std::path::Path::new(ws.container_ref.as_ref().unwrap());
         let files = services::services::file::FileService::new(pool.clone());
         let local = files
@@ -965,6 +979,20 @@ mod tests {
             unarchive(&pool, project, id, None).await?;
             assert!(Workspace::find_by_id(&pool, ws.id).await?.unwrap().archived);
         }
+        let names: Vec<_> = std::iter::from_fn(|| notifications.try_recv().ok())
+            .map(|e| e.name())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "issue.archived",
+                "workspace.archived",
+                "issue.archived",
+                "workspace.archived",
+                "workspace.archived",
+                "issue.archived"
+            ]
+        );
         Workspace::set_archived(&pool, ws.id, false).await?;
         workspace_manager::WorkspaceManager::ensure_workspace_exists(
             tree,

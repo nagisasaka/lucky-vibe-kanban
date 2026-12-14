@@ -333,7 +333,7 @@ async fn settle(remote: &Remote, principal: &Principal, target: &Target, args: &
     )
     .await
 }
-pub(super) async fn emit_questions(pool: &SqlitePool, target: &Target) -> String {
+async fn insert_question_attempt(pool: &SqlitePool, target: &Target) -> (Uuid, Uuid) {
     let turn = Uuid::new_v4();
     let attempt = Uuid::new_v4();
     sqlx::query(
@@ -346,6 +346,11 @@ pub(super) async fn emit_questions(pool: &SqlitePool, target: &Target) -> String
     .await
     .unwrap();
     sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope,status) VALUES(?,?,?,?,?,1,'launch','stdio_rpc',1,1,'{}','{}','running')").bind(attempt).bind(target.agent_run_id).bind(turn).bind(Uuid::new_v4()).bind(attempt.to_string()).execute(pool).await.unwrap();
+    (turn, attempt)
+}
+
+pub(super) async fn emit_questions(pool: &SqlitePool, target: &Target) -> String {
+    let (turn, attempt) = insert_question_attempt(pool, target).await;
     sqlx::query("INSERT INTO agent_run_state(agent_run_id,state_schema_version,reducer_version,last_run_attempt_number,last_event_sequence,state_json) VALUES(?,1,1,1,3,'{}')").bind(target.agent_run_id).execute(pool).await.unwrap();
     let payloads = [
         json!({"type":"provider_extension","data":{"provider_namespace":"codex","provider_event":"async_questions","payload":{"schema_version":1,"message_id":"msg","questions":[{"title":"Choose a colour","options":["Blue","Green"]}]}}}),
@@ -357,6 +362,158 @@ pub(super) async fn emit_questions(pool: &SqlitePool, target: &Target) -> String
             .bind(Uuid::new_v4()).bind(target.session_id).bind(target.agent_run_id).bind(turn).bind(attempt).bind(n as i64+1).bind(Uuid::new_v4()).bind(json!({"agent_run_id":target.agent_run_id,"session_id":target.session_id,"run_attempt_id":attempt,"event_id":Uuid::new_v4(),"payload":payload}).to_string()).execute(pool).await.unwrap();
     }
     format!("{attempt}:msg:0")
+}
+
+pub(super) struct PlanAttempt {
+    pool: SqlitePool,
+    session_id: Uuid,
+    run_id: Uuid,
+    turn: Uuid,
+    pub(super) id: Uuid,
+    sequence: u64,
+}
+
+pub(super) async fn plan_attempt(pool: &SqlitePool, target: &Target) -> PlanAttempt {
+    use executors::runtime::{RUN_STATE_REDUCER_VERSION, RUN_STATE_SCHEMA_VERSION};
+    let (turn, attempt) = insert_question_attempt(pool, target).await;
+    let now = chrono::Utc::now();
+    let state = json!({
+        "state_schema_version":RUN_STATE_SCHEMA_VERSION, "reducer_version":RUN_STATE_REDUCER_VERSION,
+        "agent_run_id":target.agent_run_id, "session_id":target.session_id, "turn_id":turn,
+        "status":"running", "projection_status":"current",
+        "last_run_attempt_number":0, "last_event_sequence":0, "unknown_event_count":0, "updated_at":now
+    });
+    // No provider event has been projected yet. The first append advances both
+    // cursor components from (0, 0) to (1, 1) and supplies the attempt ID.
+    sqlx::query("INSERT INTO agent_run_state(agent_run_id,state_schema_version,reducer_version,last_run_attempt_number,last_event_sequence,status,state_json) VALUES(?,?,?,0,0,'running',?)")
+        .bind(target.agent_run_id).bind(i64::from(RUN_STATE_SCHEMA_VERSION))
+        .bind(i64::from(RUN_STATE_REDUCER_VERSION)).bind(state.to_string()).execute(pool).await.unwrap();
+    sqlx::query("UPDATE agent_runs SET execution_mode='plan' WHERE id=?")
+        .bind(target.agent_run_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    PlanAttempt {
+        pool: pool.clone(),
+        session_id: target.session_id,
+        run_id: target.agent_run_id,
+        turn,
+        id: attempt,
+        sequence: 0,
+    }
+}
+
+impl PlanAttempt {
+    pub(super) async fn append(&mut self, payload: executors::runtime::AgentEventPayload) {
+        use db::models::agent_runtime::AgentEventRecord;
+        use executors::runtime::{
+            AGENT_EVENT_PAYLOAD_VERSION, AGENT_EVENT_SCHEMA_VERSION, AgentEventEnvelope,
+        };
+        self.sequence += 1;
+        let event = AgentEventEnvelope {
+            schema_version: AGENT_EVENT_SCHEMA_VERSION,
+            payload_version: AGENT_EVENT_PAYLOAD_VERSION,
+            event_id: Uuid::new_v4(),
+            session_id: self.session_id,
+            agent_run_id: self.run_id,
+            turn_id: self.turn,
+            run_attempt_id: self.id,
+            run_attempt_number: 1,
+            sequence: self.sequence,
+            correlation_id: Uuid::new_v4(),
+            timestamp: chrono::Utc::now(),
+            native_refs: vec![],
+            payload,
+        };
+        AgentEventRecord::append_and_project(&self.pool, &event)
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn public_notifications_reference_the_existing_get_question_answer_units() {
+    use db::domain_events;
+    use executors::runtime::AgentEventPayload;
+    let (remote, _, _, target, _) = fixture().await;
+    let pool = &remote.pool;
+    let mut attempt = plan_attempt(pool, &target).await;
+    let events: Arc<std::sync::Mutex<Vec<domain_events::Event>>> = Default::default();
+    let output = events.clone();
+    let _guard = domain_events::register(
+        pool,
+        Arc::new(move |batch| {
+            output.lock().unwrap().extend(batch);
+            Box::pin(async {})
+        }),
+    );
+    let requests = [
+        AgentEventPayload::InputRequested {
+            input_id: "first".into(),
+            prompt: "secret".into(),
+            provider_metadata: None,
+        },
+        AgentEventPayload::InputRequested {
+            input_id: "native".into(),
+            prompt: "secret".into(),
+            provider_metadata: Some(
+                json!({"params":{"isBlocking":false,"questions":[{"id":"inner-1"},{"id":"inner-2"}]}}),
+            ),
+        },
+        AgentEventPayload::ProviderExtension {
+            provider_namespace: "codex".into(),
+            provider_event: "async_questions".into(),
+            payload: json!({"schema_version":1,"message_id":"batch","questions":[{"title":"secret A"},{"title":"secret B"},{"title":"secret C"}]}),
+        },
+        AgentEventPayload::ApprovalRequested {
+            approval_id: "approval".into(),
+            tool_name: "secret".into(),
+            tool_call_id: None,
+        },
+    ];
+    for request in requests {
+        attempt.append(request).await;
+    }
+    let events = std::mem::take(&mut *events.lock().unwrap());
+    assert_eq!(events.len(), 4);
+    for (i, event) in events.into_iter().enumerate() {
+        let data = event.mcp_payload();
+        assert!(!data.to_string().contains("secret"));
+        assert_eq!(data["execution_mode"], "plan");
+        let ids = if i == 3 {
+            assert_eq!(event.name(), "approval.requested");
+            vec![data["approval_id"].clone()]
+        } else {
+            assert_eq!(event.name(), "question.requested");
+            data["question_ids"].as_array().unwrap().clone()
+        };
+        assert_eq!(ids.len(), [1, 1, 3, 1][i]);
+        for (ordinal, id) in ids.into_iter().enumerate() {
+            let mut input = json!({"run_id":data["run_id"],"kind":data["kind"],"question_id":id});
+            super::run_input::resolve(&remote, "get_question", &mut input)
+                .await
+                .unwrap();
+            let result = questions::call(&remote, "get_question", input)
+                .await
+                .unwrap();
+            assert_eq!(result["question_id"], id);
+            let content: Value = serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
+            if i == 1 {
+                assert_eq!(
+                    content["provider_metadata"]["params"]["questions"]
+                        .as_array()
+                        .unwrap()
+                        .len(),
+                    2
+                );
+            } else if i == 2 {
+                assert_eq!(
+                    content["title"],
+                    ["secret A", "secret B", "secret C"][ordinal]
+                );
+            }
+        }
+    }
 }
 
 struct QuestionDeliveryPort {

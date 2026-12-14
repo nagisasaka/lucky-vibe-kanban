@@ -147,6 +147,7 @@ impl ClaudeAgentClient {
                 &serde_json::json!({
                     "type": "approval_resolved", "approval_id": approval_id,
                     "approved": matches!(status, ApprovalStatus::Approved),
+                    "explicit": matches!(status, ApprovalStatus::Approved | ApprovalStatus::Denied { .. }),
                     "reason": match &status {
                         ApprovalStatus::Denied { reason } => reason.clone(),
                         ApprovalStatus::TimedOut => Some("Approval request timed out".into()),
@@ -191,7 +192,7 @@ impl ClaudeAgentClient {
                 .log_writer
                 .log_raw(
                     &serde_json::json!({
-                        "type":"approval_resolved", "approval_id":id, "approved":false,
+                        "type":"approval_resolved", "approval_id":id, "approved":false, "explicit":false,
                         "reason":format!("Approval service error: {err}")
                     })
                     .to_string(),

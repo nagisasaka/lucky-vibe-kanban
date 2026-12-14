@@ -34,6 +34,14 @@ export type SharedStorageSize = { bytes: number | null, error: string | null, };
 
 export type SharedStorageUsage = { cache: SharedStorageSize, };
 
+export type WebhookAuth = { "mode": "keep" } | { "mode": "remove" } | { "mode": "replace", name: string, value: string, };
+
+export type SaveWebhook = { revision: string | null, name: string, enabled: boolean, project_ids: Array<string> | null, events: Array<string>, url: string | null, auth: WebhookAuth, };
+
+export type WebhookDestination = { id: string, revision: string, name: string, enabled: boolean, project_ids: Array<string> | null, events: Array<string>, origin: string, has_auth: boolean, };
+
+export type WebhookSettings = { destinations: Array<WebhookDestination>, projects: Array<[string, string]>, events: Array<string>, };
+
 export type RuntimeAccessSettings = { files_enabled: boolean, execution_enabled: boolean, file_roots: Array<string>, };
 
 export type RuntimeAccessView = { revision: number, source: string, settings: RuntimeAccessSettings, };
@@ -1305,7 +1313,12 @@ export type RunAttemptRequest = { schema_version: number, payload_version: numbe
 
 export type NativeAuditReference = { stream_id: string, sequence: bigint, checksum?: string | null, };
 
-export type AgentEventPayload = { "type": "agent_activity", "data": { activity: AgentActivity, } } | { "type": "lifecycle_changed", "data": { status: AgentRunStatus, } } | { "type": "session_observed", "data": { provider_session: ProviderSessionReference, } } | { "type": "message", "data": { message: CanonicalMessage, final_output: boolean, } } | { "type": "thinking", "data": { content: string, } } | { "type": "tool_call", "data": { tool_call_id?: string | null, tool_name: string, status: AgentRuntimeToolStatus, arguments?: JsonValue | null, result?: JsonValue | null, } } | { "type": "approval_requested", "data": { approval_id: string, tool_call_id?: string | null, tool_name: string, } } | { "type": "approval_resolved", "data": { approval_id: string, approved: boolean, reason?: string | null, } } | { "type": "input_requested", "data": { input_id: string, prompt: string,
+export type AgentEventPayload = { "type": "agent_activity", "data": { activity: AgentActivity, } } | { "type": "lifecycle_changed", "data": { status: AgentRunStatus, } } | { "type": "session_observed", "data": { provider_session: ProviderSessionReference, } } | { "type": "message", "data": { message: CanonicalMessage, final_output: boolean, } } | { "type": "thinking", "data": { content: string, } } | { "type": "tool_call", "data": { tool_call_id?: string | null, tool_name: string, status: AgentRuntimeToolStatus, arguments?: JsonValue | null, result?: JsonValue | null, } } | { "type": "approval_requested", "data": { approval_id: string, tool_call_id?: string | null, tool_name: string, } } | { "type": "approval_resolved", "data": { approval_id: string,
+/**
+ * Set by the provider waiter. Timeouts, cancellations and errors
+ * close the waiter but are not explicit approval decisions.
+ */
+explicit?: boolean, approved: boolean, reason?: string | null, } } | { "type": "input_requested", "data": { input_id: string, prompt: string,
 /**
  * Original provider request identity and structured question fields.
  */

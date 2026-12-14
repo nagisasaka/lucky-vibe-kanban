@@ -38,9 +38,9 @@ sources:
   - id: openwiki-source-162bcfe1ee47c1047ccf7d52
     resource: repo://crates/server/src/routes/agent_runs.rs
   - id: openwiki-source-7bfc4f09216ae8ed82449315
-    resource: repo://crates/server/src/routes/sessions/pending_async_questions.sql
+    resource: repo://crates/db/src/models/pending_async_questions.sql
   - id: openwiki-source-c1ce58d503769272032b437a
-    resource: repo://crates/server/src/routes/sessions/question_commands.sql
+    resource: repo://crates/db/src/models/question_commands.sql
   - id: openwiki-source-7272325fd3387a1cecfd5cbc
     resource: repo://crates/utils/src/process/owned_group.rs
 generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
@@ -74,7 +74,7 @@ Agent Runtime は [Session 内の Agent Run](../concepts/session-and-agent-run.m
 
 Run の入力は request の input、attempt の使用量は snapshot の event_json に保存する。UI は最新 attempt の snapshot を native_sequence 順で扱い、canonical cursor を進めない。観測がなければ前の attempt の値を引き継がない。累積使用量と圧縮で減る context 占有量は別に表示する。
 
-非同期質問は attempt ID、message ID、質問の位置から作る質問 ID で識別する。Session、Board、Push、MCP は同じ判定で未回答を抽出する。同名質問への回答は独立する。配送済みコマンドまたは対応する後続 user event の末尾を、質問 ID とコマンド UUID で照合する。末尾はバイト単位で比較し、回答に NUL や Unicode を含んでも配送を認識できる。後続メッセージの検索は同じ attempt の user message に限り、部分インデックスを使う。配送失敗や未確定の予約は、追加の配送証拠が得られるまで保全する。[回答の照合](../../crates/server/src/routes/sessions/pending_async_questions.sql)
+非同期質問は attempt ID、message ID、質問の位置から作る質問 ID で識別する。Session、Board、Push、MCP は同じ判定で未回答を抽出する。同名質問への回答は独立する。配送済みコマンドまたは対応する後続 user event の末尾を、質問 ID とコマンド UUID で照合する。末尾はバイト単位で比較し、回答に NUL や Unicode を含んでも配送を認識できる。後続メッセージの検索は同じ attempt の user message に限り、部分インデックスを使う。配送失敗や未確定の予約は、追加の配送証拠が得られるまで保全する。[回答の照合](../../crates/db/src/models/pending_async_questions.sql)
 
 Host 接続・再接続・死亡 Host の回復は Protocol 2 を使い、Native Audit 済みの frame を `Projected` として渡す。通信の Protocol 1 と `Mapped` は撤去済みである。保存済み Host journal の batch version 1 は保存形式の識別子として扱う。[Host 通信](../../crates/local-deployment/src/process_host.rs)・[復旧](../../crates/local-deployment/src/agent_run_port.rs)
 

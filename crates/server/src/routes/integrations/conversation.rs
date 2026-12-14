@@ -209,7 +209,7 @@ pub(super) async fn latest_steer(
     agent: Uuid,
 ) -> anyhow::Result<Option<Uuid>> {
     Ok(sqlx::query_scalar(concat!(
-        include_str!("../sessions/question_commands.sql"),
+        include_str!("../../../../db/src/models/question_commands.sql"),
         "SELECT c.command_id FROM agent_run_commands c WHERE c.agent_run_id=?
         AND json_extract(c.command_envelope,'$.command.type')='steer'
         AND NOT EXISTS (SELECT 1 FROM question_commands q WHERE q.command_id=c.command_id)

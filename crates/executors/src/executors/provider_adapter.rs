@@ -2512,6 +2512,11 @@ fn project_typed_event(
             approved,
             reason,
         } => AgentEventPayload::ApprovalResolved {
+            explicit: event
+                .raw
+                .payload_json
+                .as_ref()
+                .and_then(|raw| raw["explicit"].as_bool()),
             approval_id: id.clone(),
             approved: *approved,
             reason: reason.clone(),

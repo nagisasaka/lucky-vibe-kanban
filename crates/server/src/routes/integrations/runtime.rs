@@ -266,7 +266,11 @@ pub(super) async fn cancel(
     Ok(())
 }
 
-async fn hold(deployment: &DeploymentImpl, id: Uuid, error: String) -> anyhow::Result<()> {
+pub(super) async fn hold(
+    deployment: &DeploymentImpl,
+    id: Uuid,
+    error: String,
+) -> anyhow::Result<()> {
     let mut conversation = IntegrationRun::find(&deployment.db().pool, id).await?;
     if conversation.payload.publication_intent {
         conversation
@@ -451,8 +455,15 @@ pub(super) async fn publish(
             .bind(ws).bind(ws).fetch_one(&mut *tx).await?;
         ensure!(!busy, "Target writer started before publication");
     }
+    let before = if let Some(id) = run.workspace_id {
+        db::domain_events::linked_issue(pool, &mut tx, id).await
+    } else {
+        None
+    };
     IntegrationRun::record_publication_intent(&mut tx, &run).await?;
+    let changes = db::domain_events::status_change(&mut tx, before).await;
     tx.commit().await?;
+    db::domain_events::publish(pool, changes).await;
     publish_candidate(deployment, &repo, &mut run, &targets).await?;
     drop(admission_guard);
     finish(deployment, run).await
