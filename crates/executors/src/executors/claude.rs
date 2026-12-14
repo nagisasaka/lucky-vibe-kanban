@@ -441,13 +441,6 @@ fn apply_run_selection(
     }
 }
 
-fn apply_claude_effort_support(
-    options: &mut crate::executor_discovery::ExecutorDiscoveredOptions,
-    supports_effort: bool,
-) {
-    options.model_selector.models = claude_model_options(supports_effort);
-}
-
 fn default_discovered_options(
     supports_effort: bool,
 ) -> crate::executor_discovery::ExecutorDiscoveredOptions {
@@ -533,129 +526,56 @@ impl StandardCodingAgentExecutor for ClaudeCode {
             executor_discovery::ExecutorConfigCacheKey, executors::utils::executor_options_cache,
         };
 
-        let probe = self.model_discovery_probe()?;
-        let mut selection = if let Some(cwd) = workdir.or(repo_path) {
-            probe.read_run_selection(cwd).await.ok()
+        let this = self.discovery_profile()?;
+        // Resolve models independently of the UI-only discovery cache. A
+        // failed model read must not prevent the other patches from streaming.
+        let target_path = workdir.or(repo_path).map(Path::to_path_buf);
+        let selection = if let Some(cwd) = &target_path {
+            self.discover_model_choices(cwd, self.model.as_deref().as_slice(), true)
+                .await
+                .ok()
         } else {
             None
         };
+        let mut options = default_discovered_options(
+            selection.is_none() && self.supports_effort_flag_or_false().await,
+        );
+        apply_run_selection(&mut options, selection.as_ref());
+
         let cache = executor_options_cache();
         let cmd_key =
             crate::repo_skills::discovery_cache_key(self.compute_cmd_key(), &repository_roots);
-        let base_executor = BaseCodingAgent::ClaudeCode;
-        let supports_effort = self.supports_effort_flag_or_false().await;
-        if let Some(selection) = &mut selection {
-            selection.retain_supported_efforts(supports_effort);
+        let key = |path: Option<&PathBuf>| {
+            ExecutorConfigCacheKey::new(path, cmd_key.clone(), BaseCodingAgent::ClaudeCode)
+        };
+        let target_key = key(target_path.as_ref());
+        let cached = cache.get(&target_key);
+        let complete = cached.is_some();
+        let provisional = cached.or_else(|| {
+            let repo = repo_path.map(Path::to_path_buf);
+            repo.as_ref()
+                .filter(|_| workdir.is_some())
+                .and_then(|rp| cache.get(&key(Some(rp))))
+                .or_else(|| target_path.as_ref().and_then(|_| cache.get(&key(None))))
+        });
+        if let Some(previous) = provisional {
+            options.model_selector.agents = previous.model_selector.agents.clone();
+            options.slash_commands = previous.slash_commands.clone();
+            options.skills = previous.skills.clone();
+        }
+        options.loading_agents = !complete;
+        options.loading_slash_commands = !complete;
+        options.loading_skills = !complete;
+        let initial_patch = patch::executor_discovered_options(options.clone());
+        if complete {
+            return Ok(Box::pin(futures::stream::once(
+                async move { initial_patch },
+            )));
         }
 
-        let (target_path, mut initial_options) = if let Some(wd) = workdir {
-            let wd_buf = wd.to_path_buf();
-            let target_key =
-                ExecutorConfigCacheKey::new(Some(&wd_buf), cmd_key.clone(), base_executor);
-            if let Some(cached) = cache.get(&target_key) {
-                let mut options = cached.as_ref().clone().with_loading(false);
-                apply_claude_effort_support(&mut options, supports_effort);
-                apply_run_selection(&mut options, selection.as_ref());
-                return Ok(Box::pin(futures::stream::once(async move {
-                    patch::executor_discovered_options(options)
-                })));
-            }
-            let provisional = repo_path
-                .and_then(|rp| {
-                    let rp_buf = rp.to_path_buf();
-                    let repo_key =
-                        ExecutorConfigCacheKey::new(Some(&rp_buf), cmd_key.clone(), base_executor);
-                    cache.get(&repo_key)
-                })
-                .or_else(|| {
-                    let global_key =
-                        ExecutorConfigCacheKey::new(None, cmd_key.clone(), base_executor);
-                    cache.get(&global_key)
-                });
-            (
-                Some(wd.to_path_buf()),
-                provisional
-                    .map(|p| {
-                        let mut opts = p.as_ref().clone();
-                        apply_claude_effort_support(&mut opts, supports_effort);
-                        opts.loading_models = false;
-                        opts.loading_agents = true;
-                        opts.loading_slash_commands = true;
-                        opts.loading_skills = true;
-                        opts
-                    })
-                    .unwrap_or_else(|| {
-                        let mut opts = default_discovered_options(supports_effort);
-                        opts.loading_models = false;
-                        opts.loading_agents = true;
-                        opts.loading_slash_commands = true;
-                        opts.loading_skills = true;
-                        opts
-                    }),
-            )
-        } else if let Some(rp) = repo_path {
-            let rp_buf = rp.to_path_buf();
-            let target_key =
-                ExecutorConfigCacheKey::new(Some(&rp_buf), cmd_key.clone(), base_executor);
-            if let Some(cached) = cache.get(&target_key) {
-                let mut options = cached.as_ref().clone().with_loading(false);
-                apply_claude_effort_support(&mut options, supports_effort);
-                apply_run_selection(&mut options, selection.as_ref());
-                return Ok(Box::pin(futures::stream::once(async move {
-                    patch::executor_discovered_options(options)
-                })));
-            }
-            let global_key = ExecutorConfigCacheKey::new(None, cmd_key.clone(), base_executor);
-            let provisional = cache.get(&global_key);
-            (
-                Some(rp.to_path_buf()),
-                provisional
-                    .map(|p| {
-                        let mut opts = p.as_ref().clone();
-                        apply_claude_effort_support(&mut opts, supports_effort);
-                        opts.loading_models = false;
-                        opts.loading_agents = true;
-                        opts.loading_slash_commands = true;
-                        opts.loading_skills = true;
-                        opts
-                    })
-                    .unwrap_or_else(|| {
-                        let mut opts = default_discovered_options(supports_effort);
-                        opts.loading_models = false;
-                        opts.loading_agents = true;
-                        opts.loading_slash_commands = true;
-                        opts.loading_skills = true;
-                        opts
-                    }),
-            )
-        } else {
-            let global_key = ExecutorConfigCacheKey::new(None, cmd_key.clone(), base_executor);
-            if let Some(cached) = cache.get(&global_key) {
-                let mut options = cached.as_ref().clone().with_loading(false);
-                apply_claude_effort_support(&mut options, supports_effort);
-                apply_run_selection(&mut options, selection.as_ref());
-                return Ok(Box::pin(futures::stream::once(async move {
-                    patch::executor_discovered_options(options)
-                })));
-            }
-            let mut opts = default_discovered_options(supports_effort);
-            opts.loading_models = false;
-            opts.loading_agents = true;
-            opts.loading_slash_commands = true;
-            opts.loading_skills = true;
-            (None, opts)
-        };
-
-        apply_run_selection(&mut initial_options, selection.as_ref());
-        let initial_patch = patch::executor_discovered_options(initial_options);
-
-        let this = probe;
-        let cmd_key_for_discovery = cmd_key.clone();
-
         let discovery_stream = async_stream::stream! {
-            let discovery_path = target_path.clone().or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from("."));
-            let mut final_options = default_discovered_options(supports_effort);
-            apply_run_selection(&mut final_options, selection.as_ref());
+            let discovery_path = target_path.or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from("."));
+            let mut final_options = options.with_loading(false);
 
             match this.discover_agents_and_slash_commands_initial(&discovery_path, &repository_roots).await {
                 Ok((mut agent_options, slash_commands_initial, plugins, skills)) => {
@@ -700,20 +620,8 @@ impl StandardCodingAgentExecutor for ClaudeCode {
                     yield patch::update_skills(skills);
                     yield patch::skills_loaded();
 
-                    let cache = executor_options_cache();
-                    if let Some(path) = &target_path {
-                        let target_cache_key = ExecutorConfigCacheKey::new(
-                            Some(path),
-                            cmd_key_for_discovery.clone(),
-                            BaseCodingAgent::ClaudeCode,
-                        );
-                        cache.put(target_cache_key, final_options.clone());
-                    }
                     // Never advertise a Workspace's local skills as global options.
-                    if target_path.is_none() {
-                        let global_cache_key = ExecutorConfigCacheKey::new(None, cmd_key_for_discovery, BaseCodingAgent::ClaudeCode);
-                        cache.put(global_cache_key, final_options);
-                    }
+                    executor_options_cache().put(target_key, final_options);
                 }
                 Err(e) => {
                     tracing::warn!("Failed to discover Claude Code options: {}", e);

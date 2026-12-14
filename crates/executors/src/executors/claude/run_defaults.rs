@@ -36,9 +36,25 @@ impl Selection {
             .map(|entry| entry.id.as_str())
     }
 
+    // The picker matches profile IDs literally. Only duplicate a row for
+    // an alias the unselected provider catalog actually resolves.
+    fn include_alias(&mut self, alias: Option<&str>) {
+        if let Some(alias) = alias
+            && !self.models.iter().any(|row| row.id == alias)
+            && let Some(mut row) = self.resolved_model_info(Some(alias)).cloned()
+        {
+            if self.unsupported.contains(&row.id) {
+                self.unsupported.push(alias.to_owned());
+            }
+            row.id = alias.to_owned();
+            self.models.push(row);
+        }
+    }
+
     // A CLI can advertise newer effort names than our runtime accepts. The UI
     // also consumes defaults separately, including on selected-model updates.
-    pub(super) fn retain_supported_efforts(&mut self, supports_effort: bool) {
+    fn retain_supported_efforts(&mut self, supports_effort: bool) {
+        let default_model = self.resolved_model(None).map(str::to_owned);
         for model in &mut self.models {
             if !supports_effort || self.unsupported.contains(&model.id) {
                 model.reasoning_options.clear();
@@ -46,12 +62,13 @@ impl Selection {
                 model
                     .reasoning_options
                     .retain(|option| option.id.parse::<ClaudeEffort>().is_ok());
+                let id = self.aliases.get(&model.id).unwrap_or(&model.id);
+                for option in &mut model.reasoning_options {
+                    option.is_default = default_model.as_ref() == Some(id)
+                        && self.defaults.reasoning.as_ref() == Some(&option.id);
+                }
             }
         }
-        self.filter_default_effort(supports_effort);
-    }
-
-    fn filter_default_effort(&mut self, supports_effort: bool) {
         if let Some(effort) = &self.defaults.reasoning
             && (!supports_effort
                 || effort.parse::<ClaudeEffort>().is_err()
@@ -122,25 +139,7 @@ fn selection_from_responses(
             reasoning_options: ReasoningOption::from_names_with_default(names, default),
         });
     }
-    // Keep explicitly configured aliases matchable, without guessing their target.
-    if let Some(alias) = requested_model
-        .map(str::to_owned)
-        .or_else(|| string(&effective["model"]))
-        && let Some(native) = initial["models"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|m| m["value"].as_str() == Some(&alias))
-        && let Some(target) = native["resolvedModel"].as_str()
-        && let Some(mut row) = selection.models.iter().find(|m| m.id == target).cloned()
-        && alias != target
-    {
-        row.id = alias.clone();
-        if selection.unsupported.iter().any(|m| m == target) {
-            selection.unsupported.push(alias);
-        }
-        selection.models.push(row);
-    }
+    selection.include_alias(requested_model.or(effective["model"].as_str()));
     selection.defaults = RunDefaults {
         model_source: model.as_ref().map(|_| {
             if effective["model"].is_string() {
@@ -236,36 +235,38 @@ impl ClaudeCode {
         }).await.map_err(|e| ExecutorError::Io(std::io::Error::other(e)))?
     }
 
-    // Only omit switches known to leave model selection and authentication
-    // unchanged. Never forward profile arguments to a passive settings request.
-    pub(super) fn model_discovery_probe(&self) -> Result<Self, ExecutorError> {
+    // A catalog query can use the configured CLI and environment, never
+    // arbitrary launch arguments. Check the original profile before stripping.
+    pub(super) fn discovery_profile(&self) -> Result<Self, ExecutorError> {
         self.validate_subscription_profile()?;
         let mut probe = self.clone();
-        let Some(args) = probe
-            .cmd
-            .additional_params
-            .take()
-            .filter(|args| !args.is_empty())
-        else {
-            return Ok(probe);
-        };
-        let neutral = args.iter().all(|arg| {
-            matches!(
-                arg.as_str(),
-                "--verbose"
-                    | "--include-partial-messages"
-                    | "--replay-user-messages"
-                    | "--include-hook-events"
-                    | "--no-session-persistence"
-                    | "--debug"
-                    | "-d"
-            )
-        });
-        if !neutral || self.approvals == Some(true) || self.plan == Some(true) {
-            return Err(ExecutorError::Io(std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                "Cannot verify model settings with these Claude Code profile arguments",
-            )));
+        probe.cmd.additional_params = None;
+        Ok(probe)
+    }
+
+    fn model_discovery_probe(&self) -> Result<Self, ExecutorError> {
+        let probe = self.discovery_profile()?;
+        if let Some(args) = &self.cmd.additional_params
+            && !args.is_empty()
+        {
+            // Runtime appends these arguments after LVK's own selection.
+            // Competing selectors make explicit overrides unverifiable.
+            let conflicts = args.iter().any(|arg| {
+                matches!(
+                    arg.split_once('=').map_or(arg.as_str(), |(key, _)| key),
+                    "--model"
+                        | "--effort"
+                        | "--fallback-model"
+                        | "--settings"
+                        | "--resume"
+                        | "--agent"
+                )
+            });
+            if conflicts || self.approvals == Some(true) || self.plan == Some(true) {
+                return Err(ExecutorError::InvalidInput(
+                    "Cannot verify model settings with these Claude Code profile arguments".into(),
+                ));
+            }
         }
         Ok(probe)
     }
@@ -311,11 +312,21 @@ impl ClaudeCode {
                 }
             }
         }
-        let supports_effort = self.supports_effort_flag().await?;
-        selection.retain_supported_efforts(supports_effort);
-        // Only a verified profile model can supply its own default. Ignore
-        // candidate rows from the selected read, including any new aliases.
-        if read_profile_default
+        let supports_effort = self.supports_effort_flag_or_false().await;
+        if read_profile_default {
+            selection.include_alias(self.model.as_deref());
+        }
+        // Only a verified profile model can supply its own default.
+        if self
+            .cmd
+            .additional_params
+            .as_ref()
+            .is_some_and(|args| !args.is_empty())
+        {
+            // A sanitized catalog proves available IDs, not the launch defaults.
+            selection.defaults = RunDefaults::default();
+        } else if read_profile_default
+            && supports_effort
             && self.effort.is_none()
             && let Some(requested) = self.model.as_deref()
             && let Some(model) = selection.resolved_model_info(Some(requested))
@@ -333,14 +344,8 @@ impl ClaudeCode {
                     })
                 })
                 .unwrap_or_default();
-            selection.filter_default_effort(supports_effort);
-            for row in &mut selection.models {
-                for option in &mut row.reasoning_options {
-                    option.is_default =
-                        row.id == id && selection.defaults.reasoning.as_ref() == Some(&option.id);
-                }
-            }
         }
+        selection.retain_supported_efforts(supports_effort);
         Ok(selection)
     }
 
@@ -350,7 +355,9 @@ impl ClaudeCode {
         cwd: &Path,
         model: &str,
     ) -> Result<json_patch::Patch, ExecutorError> {
-        let mut probe = self.model_discovery_probe()?;
+        // A default requires the original profile. read_run_selection
+        // already declines custom arguments without launching a child.
+        let mut probe = self.clone();
         probe.model = Some(model.to_owned());
         probe.effort = None;
         let mut selection = probe.read_run_selection(cwd).await.ok();
@@ -499,11 +506,111 @@ mod tests {
             "--effort",
             "--settings",
             "--resume",
-            "prompt",
+            "--fallback-model=other",
         ] {
             agent.cmd.additional_params = Some(vec!["--verbose".into(), flag.into()]);
             assert!(agent.model_discovery_probe().is_err(), "{flag}");
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn custom_arguments_are_isolated_from_ui_discovery()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::PermissionsExt;
+
+        use futures::StreamExt;
+
+        use crate::executors::StandardCodingAgentExecutor;
+
+        let root = tempfile::tempdir()?;
+        let executable = root.path().join("claude");
+        std::fs::write(
+            &executable,
+            include_str!("../../../../../tests/run-selection/fake-claude.py"),
+        )?;
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700))?;
+        for args in [
+            ["--append-system-prompt", "test"],
+            ["--plugin-dir", "/example"],
+            ["--model", "unverified"],
+        ] {
+            let record = root.path().join(args[0]);
+            let agent: ClaudeCode = serde_json::from_value(json!({
+                "base_command_override": executable, "additional_params": args,
+                "env": {"LVK480_RECORD": record}
+            }))?;
+            // Consume the full stream, then verify the cached response too.
+            for cached in [false, true] {
+                let mut stream = agent.discover_options(Some(root.path()), None, &[]).await?;
+                let mut data = json!({"options":null});
+                let first = stream.next().await.unwrap();
+                json_patch::patch(&mut data, &first)?;
+                assert_eq!(data["options"]["loading_agents"], !cached);
+                while let Some(patch) = stream.next().await {
+                    json_patch::patch(&mut data, &patch)?;
+                }
+                let options = &data["options"];
+                let models = &options["model_selector"]["models"];
+                if args[0] == "--model" {
+                    assert_eq!(*models, json!(super::super::claude_model_options(true)));
+                } else {
+                    assert_eq!(models[0]["id"], "astra");
+                }
+                assert_eq!(
+                    options["model_selector"]["agents"][0]["id"],
+                    "fixture-agent"
+                );
+                assert!(
+                    options["slash_commands"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|c| c["name"] == "fixture-command")
+                );
+                assert_eq!(options["skills"][0]["name"], "fixture-skill");
+                for flag in ["loading_agents", "loading_slash_commands", "loading_skills"] {
+                    assert_eq!(options[flag], false);
+                }
+            }
+            let selected = agent
+                .discover_selected_model(root.path(), "unknown")
+                .await?;
+            let patch = json!(selected);
+            let selector = &patch[0]["value"]["model_selector"];
+            assert!(selector["run_defaults"]["model"].is_null());
+            assert!(
+                !selector["models"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["id"] == "unknown")
+            );
+            let calls = std::fs::read_to_string(record)?;
+            assert_eq!(
+                calls.lines().count(),
+                if args[0] == "--model" { 2 } else { 4 },
+                "{calls}"
+            );
+            for line in calls.lines() {
+                let call: Value = serde_json::from_str(line)?;
+                let argv = call["args"].as_array().unwrap();
+                assert!(
+                    argv == &[json!("--help")]
+                        || argv.ends_with(&[json!("--"), json!("/")])
+                        || argv.contains(&json!("--no-session-persistence"))
+                );
+                assert!(!argv.contains(&json!("--append-system-prompt")));
+                assert!(!argv.contains(&json!("--model")));
+                assert!(!argv.contains(&json!(args[1])));
+            }
+            let runtime = ClaudeCodeCommandAdapter::new(&agent)
+                .build_runtime(true)?
+                .params
+                .unwrap();
+            assert!(runtime.ends_with(&args.map(str::to_owned)));
+        }
+        Ok(())
     }
 
     #[cfg(unix)]

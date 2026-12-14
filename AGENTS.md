@@ -5,6 +5,8 @@
 - Before the first official public release, maintaining backward compatibility is generally unnecessary. Do not introduce or retain backward compatibility layers for hypothetical external users.
 - Remove obsolete APIs, schemas, response formats, and adapters to avoid keeping parallel versions. Update actual consumers to use the new specification.
 - Do not complicate interfaces or internal implementations for normal use merely to accommodate extreme edge cases.
+- When a fix introduces a regression, revisit the original approach. Consider the original defect and all regressions uncovered during the fix together. Prefer a simpler design that addresses their shared cause over adding a special case for each symptom. Apply the same review to the cumulative diff before accepting the fix.
+- As soon as an issue passes acceptance evaluation and is eligible for auto-merge, move it to `Ready to Merge`.
 - Preserve existing user data, necessary migration paths, security, and data integrity.
 - Do not commit secrets to Git.
 - Do not read or modify files in other Workspaces, or run commands in those Workspaces, unless explicitly instructed by the user.

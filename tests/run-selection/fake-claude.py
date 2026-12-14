@@ -10,6 +10,10 @@ with open(os.environ['LVK480_RECORD'], 'a') as log:
 mode = os.environ.get('LVK480_CASE', '')
 if mode == 'catalog':
     assert 'ANTHROPIC_API_KEY' not in os.environ
+if args[-2:] == ['--', '/']:
+    print(json.dumps({'type': 'system', 'subtype': 'init', 'agents': ['fixture-agent'],
+                      'slash_commands': ['fixture-command'], 'skills': ['fixture-skill']}), flush=True)
+    sys.exit(0)
 if args == ['--help']:
     if mode != 'no-effort':
         print('--effort')
@@ -30,6 +34,8 @@ for line in sys.stdin:
                               'supportedEffortLevels': [] if m == 'unsupported' else ['low', 'medium', 'high']}
                              for m in ['astra', 'beta', 'unsupported']]}
         if mode == 'catalog':
+            result['models'].append({'value': 'claude-fable-5-2', 'supportsEffort': True,
+                                     'supportedEffortLevels': ['high']})
             result['models'].append({'value': 'opus', 'resolvedModel': 'opus-current',
                                      'supportsEffort': True, 'supportedEffortLevels': ['high', 'future']})
     else:

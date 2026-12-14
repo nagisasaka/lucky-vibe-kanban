@@ -583,17 +583,27 @@ mod tests {
                 "env": {"LVK480_RECORD": root.path().join("calls.jsonl"), "LVK480_CASE": mode}
             }})
         };
-        let mut verbose = profile("catalog");
-        verbose["CLAUDE_CODE"]["additional_params"] = json!(["--verbose"]);
+        let custom = |mode, args: &[&str]| {
+            let mut result = profile(mode);
+            result["CLAUDE_CODE"]["additional_params"] = json!(args);
+            result
+        };
         let mut beta = profile("catalog");
         beta["CLAUDE_CODE"]["model"] = json!("beta");
         beta["CLAUDE_CODE"]["env"]["LVK480_RECORD"] = json!(root.path().join("beta.jsonl"));
+        let mut alias = beta.clone();
+        alias["CLAUDE_CODE"]["model"] = json!("opus");
         let mut unconfirmed = beta.clone();
         unconfirmed["CLAUDE_CODE"]["env"]["LVK480_CASE"] = json!("model-missing");
         let profiles = json!({"executors": {"CLAUDE_CODE": {
             "UNCONFIRMED": unconfirmed,
-            "VERBOSE": verbose,
+            "VERBOSE": custom("catalog", &["--verbose"]),
+            "APPEND": custom("catalog", &["--append-system-prompt", "test"]),
+            "PLUGIN": custom("catalog", &["--plugin-dir", "/example"]),
+            "PLUGIN_OLD": custom("no-effort", &["--plugin-dir", "/example"]),
+            "CONFLICT": custom("catalog", &["--model=other"]),
             "BETA": beta,
+            "ALIAS": alias,
             "CATALOG": profile("catalog"),
             "OLD": profile("no-effort"),
             "BROKEN": profile("models-fail"),
@@ -628,7 +638,15 @@ mod tests {
                 usize::from(!line.contains("--help"))
             );
             assert!(
-                !line.contains("--model") && !line.contains("--effort"),
+                ![
+                    "--model",
+                    "--effort",
+                    "--append-system-prompt",
+                    "--plugin-dir",
+                    "/example"
+                ]
+                .iter()
+                .any(|arg| line.contains(arg)),
                 "{line}"
             );
         }
@@ -647,7 +665,16 @@ mod tests {
             ..ExecutorConfig::new(BaseCodingAgent::ClaudeCode)
         };
         // Compare the actual first UI discovery patch with both MCP catalogs.
-        for variant in ["VERBOSE", "CATALOG", "OLD", "BETA"] {
+        for variant in [
+            "VERBOSE",
+            "CATALOG",
+            "OLD",
+            "BETA",
+            "ALIAS",
+            "APPEND",
+            "PLUGIN",
+            "PLUGIN_OLD",
+        ] {
             let profile = ExecutorConfig {
                 variant: Some(variant.into()),
                 ..ExecutorConfig::new(BaseCodingAgent::ClaudeCode)
@@ -662,6 +689,13 @@ mod tests {
             let next = next_run_capabilities(&profile, &root).await;
             assert_eq!(selector["models"], json!(initial.models), "{variant}");
             assert_eq!(selector["models"], json!(next.models), "{variant}");
+            if variant == "ALIAS" {
+                let alias = initial.models.iter().find(|m| m.id == "opus").unwrap();
+                assert_eq!(alias.reasoning_options[0].id, "high");
+                assert_eq!(initial.effective_model_id.as_deref(), Some("opus-current"));
+                assert_eq!(next.effective_model_id, initial.effective_model_id);
+                continue;
+            }
             assert_eq!(
                 selector["run_defaults"]["model"],
                 json!(initial.effective_model_id),
@@ -676,7 +710,7 @@ mod tests {
                 assert_eq!(initial.effective_model_id.as_deref(), Some("beta"));
                 assert_eq!(initial.effective_reasoning_id.as_deref(), Some("low"));
             }
-            if variant == "OLD" {
+            if matches!(variant, "OLD" | "PLUGIN_OLD") {
                 assert!(
                     initial
                         .models
@@ -685,7 +719,7 @@ mod tests {
                 );
                 assert!(initial.effective_reasoning_id.is_none());
             }
-            if variant == "VERBOSE" {
+            if matches!(variant, "VERBOSE" | "APPEND" | "PLUGIN") {
                 let opus = initial
                     .models
                     .iter()
@@ -693,6 +727,23 @@ mod tests {
                     .unwrap();
                 assert_eq!(opus.reasoning_options.len(), 1);
                 assert_eq!(opus.reasoning_options[0].id, "high");
+                assert!(initial.models.iter().any(|m| m.id == "beta"));
+                assert!(initial.effective_model_id.is_none());
+                assert!(initial.effective_reasoning_id.is_none());
+                for (id, effort, valid) in [
+                    ("beta", "high", true),
+                    ("unknown", "high", false),
+                    ("opus", "future", false),
+                ] {
+                    let overrides =
+                        serde_json::from_value(json!({"model_id":id,"reasoning_id":effort}))?;
+                    assert_eq!(
+                        apply_next_run_overrides(&profile, &overrides, &root)
+                            .await
+                            .is_ok(),
+                        valid
+                    );
+                }
                 let mut selected = profile.clone();
                 selected.model_id = Some("opus".into());
                 let overrides = serde_json::from_value(json!({"reasoning_id":"high"}))?;
@@ -723,6 +774,7 @@ mod tests {
         assert_eq!(json!(choices.models), json!(next.models));
         for (id, effort, valid) in [
             ("beta", "high", true),
+            ("claude-fable-5-2", "high", true),
             ("opus", "high", true),
             ("opus-current", "high", true),
             ("opus", "low", false),
@@ -764,7 +816,7 @@ mod tests {
                 .reasoning_options
                 .is_empty()
         );
-        for profile in ["BROKEN", "SUBSCRIPTION_WRAPPER"] {
+        for profile in ["BROKEN", "CONFLICT", "SUBSCRIPTION_WRAPPER"] {
             config.variant = Some(profile.into());
             assert!(initial_model_capabilities(&config, &root).await.is_err());
         }
