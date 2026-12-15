@@ -412,11 +412,15 @@ impl IntegrationRun {
     pub async fn request_cancel(pool: &SqlitePool, id: Uuid) -> Result<Self, sqlx::Error> {
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let before = if events::enabled(pool) {
-            events::capture(sqlx::query_as("SELECT i.project_id,i.id AS issue_id,i.simple_id,i.status_id,
-                COALESCE(s.kind,'custom') AS status,i.archived,i.title FROM integration_runs r
-                JOIN local_workspace_links l ON l.workspace_id=r.workspace_id
-                JOIN local_issues i ON i.id=l.issue_id JOIN local_project_statuses s ON s.id=i.status_id WHERE r.id=?")
-                .bind(id).fetch_optional(&mut *tx).await)
+            events::capture(
+                sqlx::query_as(concat!(
+                    include_str!("../issue_snapshot.sql"),
+                    " JOIN local_workspace_links l ON i.id=l.issue_id AND i.project_id=l.project_id
+                     JOIN integration_runs r ON l.workspace_id=r.workspace_id AND l.project_id=r.project_id
+                     WHERE r.id=?"
+                ))
+                .bind(id).fetch_optional(&mut *tx).await,
+            )
         } else {
             None
         };
@@ -491,11 +495,7 @@ impl IntegrationRun {
         } else {
             None
         };
-        let before = if let Some(id) = self.workspace_id {
-            events::linked_issue(pool, &mut tx, id).await
-        } else {
-            None
-        };
+        let before = events::linked_issue(pool, &mut tx, self.workspace_id).await;
         self.save_on(&mut tx).await?;
         let mut changes = events::status_change(&mut tx, before).await;
         if let Some(previous) = previous

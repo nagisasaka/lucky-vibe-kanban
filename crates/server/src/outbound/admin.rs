@@ -100,8 +100,8 @@ impl Secrets {
         Some(headers)
     }
 
-    async fn load(access: &Access, id: Uuid, sealed: &[u8]) -> Option<Self> {
-        serde_json::from_value(access.open_outbound("webhook", id, sealed).await?).ok()
+    fn load(access: &Access, id: Uuid, sealed: &[u8]) -> Option<Self> {
+        serde_json::from_value(access.open_outbound("webhook", id, sealed).ok()?).ok()
     }
 }
 
@@ -244,11 +244,7 @@ impl Admin {
             }
         }
         let stored = if let Some(row) = &previous {
-            Some(
-                Secrets::load(&self.access, id, &row.sealed)
-                    .await
-                    .ok_or(Code::SERVICE_UNAVAILABLE)?,
-            )
+            Some(Secrets::load(&self.access, id, &row.sealed).ok_or(Code::SERVICE_UNAVAILABLE)?)
         } else {
             None
         };
@@ -396,7 +392,6 @@ pub(super) async fn prepare(
         return Ok(None);
     };
     let secrets = Secrets::load(access, job.target.id, &sealed)
-        .await
         .ok_or_else(|| anyhow::anyhow!("Unreadable Webhook configuration"))?;
     let headers = secrets
         .headers()

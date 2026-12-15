@@ -359,31 +359,31 @@ async fn all_19_independent_subscriptions_share_one_fact_and_redact_titles() {
     runtime.join().await;
 }
 
-#[tokio::test]
-async fn persisted_http_failures_survive_restart_and_stop_at_six() {
-    // Isolate the log assertion from unrelated tests installing thread-local
-    // tracing dispatchers and changing callsite interest while workers restart.
-    const PROBE: &str = "LVK_OUTBOUND_RESTART_LOG_TEST";
-    if std::env::var_os(PROBE).is_none() {
-        let child = tokio::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "outbound::worker::tests::persisted_http_failures_survive_restart_and_stop_at_six",
-            ])
-            .env(PROBE, "1")
-            .kill_on_drop(true)
-            .output()
-            .await
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&child.stdout);
-        assert!(
-            child.status.success() && stdout.contains("1 passed"),
-            "{stdout}\n{}",
-            String::from_utf8_lossy(&child.stderr)
-        );
-        return;
+// Isolate log assertions from other tests changing tracing callsite interest
+// while workers restart. Only the child installs a global subscriber.
+async fn log_probe(name: &str) -> bool {
+    const PROBE: &str = "LVK_OUTBOUND_LOG_TEST";
+    if std::env::var_os(PROBE).is_some() {
+        return true;
     }
-    let mut f = Fixture::new(StatusCode::SERVICE_UNAVAILABLE, Duration::ZERO).await;
+    let child = tokio::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--exact")
+        .arg(format!("outbound::worker::tests::{name}"))
+        .env(PROBE, "1")
+        .kill_on_drop(true)
+        .output()
+        .await
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&child.stdout);
+    assert!(
+        child.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&child.stderr)
+    );
+    false
+}
+
+fn warning_log(f: &Fixture) -> std::path::PathBuf {
     let log = f.dir.path().join("failures.log");
     let subscriber = tracing_subscriber::fmt()
         .with_writer(std::fs::File::create(&log).unwrap())
@@ -391,6 +391,16 @@ async fn persisted_http_failures_survive_restart_and_stop_at_six() {
         .with_ansi(false)
         .finish();
     tracing::subscriber::set_global_default(subscriber).unwrap();
+    log
+}
+
+#[tokio::test]
+async fn persisted_http_failures_survive_restart_and_stop_at_six() {
+    if !log_probe("persisted_http_failures_survive_restart_and_stop_at_six").await {
+        return;
+    }
+    let mut f = Fixture::new(StatusCode::SERVICE_UNAVAILABLE, Duration::ZERO).await;
+    let log = warning_log(&f);
     let event = Event::for_issue(f.issue.clone(), Detail::IssueCreated);
     f.webhook(event.name(), false).await;
     f.subscribe(event.name()).await;
@@ -504,6 +514,148 @@ async fn timeout_and_deadline_do_not_block_commit_or_start_an_overdue_request() 
     wait_status(&jobs, "Done", 2).await;
     assert!(f.messages.try_recv().is_err());
     runtime.join().await;
+}
+
+#[tokio::test]
+async fn mcp_preflight_failures_are_distinct_from_stale_grants() {
+    if !log_probe("mcp_preflight_failures_are_distinct_from_stale_grants").await {
+        return;
+    }
+    let mut f = Fixture::new(StatusCode::OK, Duration::ZERO).await;
+    let log = warning_log(&f);
+    let (runtime, jobs) = f.start().await;
+    runtime.join().await;
+    let mut events: Vec<_> = f
+        .events()
+        .into_iter()
+        .filter(|e| e.name().starts_with("issue."))
+        .collect();
+    for event in &events {
+        f.subscribe(event.name()).await;
+    }
+    f.subscribe("session.created").await;
+    events.push(Event::for_issue(
+        f.issue.clone(),
+        Detail::SessionCreated {
+            workspace_id: Uuid::new_v4(),
+            session_id: Uuid::new_v4(),
+        },
+    ));
+
+    // Measure the complete signed JSON envelope and pad a public ID with ASCII
+    // to hit exactly 256 KiB and one byte over it. Keep timestamp width fixed.
+    let subscription = f.subscribe("question.answered").await;
+    let question = f
+        .events()
+        .into_iter()
+        .find(|e| e.name() == "question.answered")
+        .unwrap();
+    let job = Job {
+        target: mcp::targets(&f.pool, &question)
+            .await
+            .unwrap()
+            .pop()
+            .unwrap(),
+        delivery_id: Uuid::new_v4(),
+        event: question.clone(),
+    };
+    let post = mcp::prepare(&f.pool, &f.access, &job)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut padded = question.clone();
+    let Detail::QuestionAnswered { question_ids, .. } = &mut padded.detail else {
+        unreachable!()
+    };
+    question_ids[0].push_str(&"x".repeat(256 * 1024 - post.body.len()));
+    let mut oversized = padded.clone();
+    oversized.event_id = Uuid::new_v4();
+    let Detail::QuestionAnswered { question_ids, .. } = &mut oversized.detail else {
+        unreachable!()
+    };
+    question_ids[0].push('x');
+    let accepted = padded.event_id;
+    events.extend([oversized, padded]);
+    Channel::Mcp.enqueue(&f.pool, &jobs, &events).await;
+
+    // After registration: corrupt one ciphertext, one signing key (even with
+    // a usable old key), then revoke, expire and replace three other grants.
+    let id = f.subscribe("issue.updated").await;
+    let bad = f
+        .access
+        .seal_outbound(
+            "mcp",
+            id,
+            &json!({"url":f.url,"resource":f.access.resource(),"key":"secret-key-canary"}),
+        )
+        .await
+        .unwrap();
+    sqlx::query("UPDATE mcp_event_subscriptions SET encrypted=?,previous_key=encrypted,rotate_until_ns=? WHERE id=?")
+        .bind(bad).bind(i64::MAX).bind(id).execute(&f.pool).await.unwrap();
+    sqlx::raw_sql(
+        "UPDATE mcp_event_subscriptions SET encrypted=zeroblob(40) WHERE event_name='issue.created';
+         DELETE FROM mcp_event_subscriptions WHERE event_name='issue.archived';
+         UPDATE mcp_event_subscriptions SET expires_ns=0 WHERE event_name='issue.status_changed';
+         UPDATE mcp_event_subscriptions SET generation=~generation WHERE event_name='issue.comment_added';"
+    ).execute(&f.pool).await.unwrap();
+    let (runtime, _) = f.start().await;
+    wait_status(&jobs, "Done", 8).await;
+    let (_, body) = f.next().await;
+    assert_eq!(body["data"]["event_id"], json!(accepted));
+    assert_eq!(serde_json::to_vec(&body).unwrap().len(), 256 * 1024);
+    assert!(f.messages.try_recv().is_err());
+    let attempts: Vec<i64> = sqlx::query_scalar("SELECT attempts FROM Jobs")
+        .fetch_all(&jobs)
+        .await
+        .unwrap();
+    assert_eq!(attempts, [1; 8]);
+
+    // Key store outage is retryable. Restore the same key before advancing
+    // only the schedule of this job. No replacement subscription is needed.
+    let key = f.dir.path().join("access.key");
+    let saved = f.dir.path().join("offline.key");
+    std::fs::rename(&key, &saved).unwrap();
+    let mut next = question;
+    next.event_id = Uuid::new_v4();
+    let next_id = next.event_id;
+    Channel::Mcp.enqueue(&f.pool, &jobs, &[next]).await;
+    wait_status(&jobs, "Failed", 1).await;
+    assert!(f.messages.try_recv().is_err());
+    std::fs::rename(saved, key).unwrap();
+    sqlx::query("UPDATE Jobs SET run_at=0 WHERE status='Failed'")
+        .execute(&jobs)
+        .await
+        .unwrap();
+    let (headers, body) = f.next().await;
+    assert_eq!(headers["x-mcp-subscription-id"], subscription.to_string());
+    assert_eq!(body["data"]["event_id"], json!(next_id));
+    wait_status(&jobs, "Done", 9).await;
+    runtime.join().await;
+    let warnings = std::fs::read_to_string(log).unwrap();
+    assert_eq!(
+        warnings
+            .matches("Outbound delivery permanently failed")
+            .count(),
+        3
+    );
+    for reason in [
+        "invalid_credential",
+        "invalid_signing_key",
+        "payload_too_large",
+    ] {
+        let line = warnings.lines().find(|line| line.contains(reason)).unwrap();
+        assert!(line.contains("delivery_id=") && line.contains("mcp_events_v1"));
+    }
+    for private in [
+        "private-title",
+        "endpoint-token",
+        "secret-key-canary",
+        "xxxxxxxxxx",
+    ] {
+        assert!(!warnings.contains(private));
+    }
+    Channel::Mcp.storage(&jobs).vacuum().await.unwrap();
+    wait_status(&jobs, "Done", 0).await;
 }
 
 #[tokio::test]

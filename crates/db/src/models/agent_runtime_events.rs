@@ -161,9 +161,9 @@ impl Projection {
             run_status: super::enum_string("run_status", status).expect("unit variant"),
             ..ctx.run.clone()
         };
-        let already_closed = ctx.replaced
-            || (previous.1 == Some(event.run_attempt_id)
-                && (previous.0.is_terminal() || previous.0 == Status::Cancelling));
+        let same_attempt = previous.1 == Some(event.run_attempt_id);
+        let finished = ctx.replaced || (same_attempt && previous.0.is_terminal());
+        let already_closed = finished || (same_attempt && previous.0 == Status::Cancelling);
         let detail = match &event.payload {
             // Recoverable provider observations are progress/errors. Only an
             // applied canonical terminal closes this attempt. A subsequent
@@ -171,8 +171,15 @@ impl Projection {
             Payload::LifecycleChanged { status }
                 if status.is_terminal() || *status == Status::Cancelling =>
             {
+                // Cancelling can overtake the host's already written answer.
+                // The host drains its output before recording the terminal.
+                if !finished && status.is_terminal() {
+                    for detail in self.native.expire_native(&run) {
+                        self.facts.push((Uuid::new_v4(), event.timestamp, detail));
+                    }
+                }
                 if !already_closed {
-                    for detail in self.native.expired(db, &run).await {
+                    for detail in NativeRequests::expired_async(db, &run).await {
                         self.facts.push((Uuid::new_v4(), event.timestamp, detail));
                     }
                 }
@@ -227,6 +234,25 @@ impl Projection {
                     question_ids: vec![id],
                 }
             }
+            Payload::InputResolved { input_id, answered }
+                if !finished && self.native.questions.remove(input_id) =>
+            {
+                let question_ids = vec![input_id.clone()];
+                let kind = BLOCKING.into();
+                if *answered {
+                    Detail::QuestionAnswered {
+                        run,
+                        kind,
+                        question_ids,
+                    }
+                } else {
+                    Detail::QuestionExpired {
+                        run,
+                        kind,
+                        question_ids,
+                    }
+                }
+            }
             _ if already_closed => return,
             Payload::InputRequested {
                 input_id,
@@ -246,25 +272,6 @@ impl Projection {
                 },
                 question_ids: vec![input_id.clone()],
             },
-            Payload::InputResolved { input_id, answered }
-                if self.native.questions.remove(input_id) =>
-            {
-                let question_ids = vec![input_id.clone()];
-                let kind = BLOCKING.into();
-                if *answered {
-                    Detail::QuestionAnswered {
-                        run,
-                        kind,
-                        question_ids,
-                    }
-                } else {
-                    Detail::QuestionExpired {
-                        run,
-                        kind,
-                        question_ids,
-                    }
-                }
-            }
             Payload::ApprovalRequested { approval_id, .. }
                 if self.native.approvals.insert(approval_id.clone()) =>
             {
@@ -375,7 +382,11 @@ impl NativeRequests {
         open
     }
 
-    async fn expired(&mut self, db: &mut SqliteConnection, run: &Run) -> Vec<Detail> {
+    fn expire_native(&mut self, run: &Run) -> Vec<Detail> {
+        expired_questions(run, BLOCKING, std::mem::take(&mut self.questions))
+    }
+
+    async fn expired_async(db: &mut SqliteConnection, run: &Run) -> Vec<Detail> {
         // A reservation is not a claim. Only an actual in-flight answer defers
         // expiration. The last such command to finish owns its resolution.
         let unanswered: Vec<String> = capture(
@@ -390,24 +401,18 @@ impl NativeRequests {
             .fetch_all(db)
             .await,
         );
-        let mut details = Vec::new();
-        for (kind, ids) in [
-            (
-                BLOCKING,
-                std::mem::take(&mut self.questions).into_iter().collect(),
-            ),
-            (ASYNC, unanswered),
-        ] {
-            for id in ids {
-                details.push(Detail::QuestionExpired {
-                    run: run.clone(),
-                    kind: kind.into(),
-                    question_ids: vec![id],
-                });
-            }
-        }
-        details
+        expired_questions(run, ASYNC, unanswered)
     }
+}
+
+fn expired_questions(run: &Run, kind: &str, ids: impl IntoIterator<Item = String>) -> Vec<Detail> {
+    ids.into_iter()
+        .map(|id| Detail::QuestionExpired {
+            run: run.clone(),
+            kind: kind.into(),
+            question_ids: vec![id],
+        })
+        .collect()
 }
 
 pub(super) async fn replaced(
@@ -425,12 +430,13 @@ pub(super) async fn replaced(
     );
     if let Some(attempt) = attempt
         && let Some(Context { run, scope, .. }) = capture(context(db, attempt).await)
-        && active(&run)
+        && (active(&run) || run.run_status == "cancelling")
     {
-        return NativeRequests::load(db, attempt)
-            .await
-            .expired(db, &run)
-            .await
+        let mut details = NativeRequests::load(db, attempt).await.expire_native(&run);
+        if active(&run) {
+            details.extend(NativeRequests::expired_async(db, &run).await);
+        }
+        return details
             .into_iter()
             .map(|detail| scope.event(detail))
             .collect();

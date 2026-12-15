@@ -2939,28 +2939,14 @@ impl LocalAgentRunPort {
         .await
         .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
 
-        // The host collects observations *after* the control result. Commit
-        // successful input before processing a terminal in that same response.
-        // A separate observer can still win, so the DB also fences open claims.
+        // SubmitInput only hands the answer to the host waiter. The journal
+        // reports the native write outcome, including after reconnect. Steer
+        // still needs its successful message recorded ahead of the terminal.
         let result = match (response.error, &command.command) {
             (Some(error), _) => Err(AgentRunPortError::Unavailable(error)),
             (None, AgentRunPortCommand::Steer { content }) => {
                 self.record_user_message(request, attempt, command, content)
                     .await
-            }
-            (None, AgentRunPortCommand::SubmitInput { input_id, .. }) => {
-                self.append_event(
-                    request,
-                    attempt,
-                    AgentEventPayload::InputResolved {
-                        input_id: input_id.clone(),
-                        answered: true,
-                    },
-                    Vec::new(),
-                    Utc::now(),
-                    None,
-                )
-                .await
             }
             _ => Ok(()),
         };
@@ -4657,12 +4643,183 @@ mod tests {
         assert!(port.children.read().await.is_empty());
     }
 
+    #[tokio::test]
+    async fn native_acceptance_never_settles_before_the_replayable_host_result() {
+        use services::services::agent_runtime::AgentRunCommandService;
+
+        use crate::process_host::{AuthenticatedHostCommand, HostResponse, native_round_trip};
+
+        // Use real Codex client frames from a child process, including the
+        // accepted answer lost to cancellation and a broken provider pipe.
+        for case in ["duplicate", "accepted-cancel", "write-error"] {
+            let frames = native_round_trip(case).await;
+            let id = frames[0]["input_id"].as_str().unwrap();
+            for order in ["control", "observer", "disconnect"] {
+                let (root, port, request, attempt) = notification_host().await;
+                let pool = &port.db.pool;
+                let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
+                let _guard = db::domain_events::register(
+                    pool,
+                    Arc::new(move |events| {
+                        for event in events {
+                            if event.name().starts_with("question.") {
+                                sent.send(event).unwrap();
+                            }
+                        }
+                    }),
+                );
+                let (host, path, page) = replay_frames(
+                    root.path(),
+                    &request,
+                    &attempt,
+                    123,
+                    frames.clone().into_iter(),
+                    true,
+                )
+                .await;
+                port.apply_host_events(&request, &attempt, page[..2].to_vec())
+                    .await
+                    .unwrap();
+                assert_eq!(received.try_recv().unwrap().name(), "question.requested");
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                sqlx::query("UPDATE agent_process_registry SET host_endpoint=?,host_token='fixture',host_protocol_version=? WHERE run_attempt_id=?")
+                    .bind(listener.local_addr().unwrap().to_string())
+                    .bind(i64::from(HOST_PROTOCOL_VERSION)).bind(attempt.run_attempt_id)
+                    .execute(pool).await.unwrap();
+                let command_id = Uuid::new_v4();
+                let command = AgentRunPortCommandEnvelope {
+                    schema_version: executors::runtime::AGENT_RUN_COMMAND_SCHEMA_VERSION,
+                    command_id,
+                    idempotency_key: command_id.to_string(),
+                    agent_run_id: request.agent_run_id,
+                    correlation_id: command_id,
+                    created_at: Utc::now(),
+                    command: AgentRunPortCommand::SubmitInput {
+                        input_id: id.into(),
+                        content: "Blue".into(),
+                    },
+                };
+                let instance = Uuid::parse_str(host.host_instance_id.as_ref().unwrap()).unwrap();
+                let control = async {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    drop(listener);
+                    let frame: AuthenticatedHostCommand =
+                        read_json_frame(&mut stream).await.unwrap();
+                    assert!(matches!(frame.command, HostCommand::Control {
+                        control: Some(DirectControl::Input { request_id, text }), after_sequence: 2, ..
+                    } if request_id == id && text == "Blue"));
+                    // The audit message must already exist, but proves no delivery.
+                    let text: String = sqlx::query_scalar("SELECT json_extract(event_envelope,'$.payload.data.message.content') FROM agent_events WHERE event_id=?")
+                        .bind(command_id).fetch_one(pool).await.unwrap();
+                    assert_eq!(text, "Blue");
+                    if order == "disconnect" {
+                        return;
+                    }
+                    if order == "observer" {
+                        port.apply_host_events(&request, &attempt, page[2..].to_vec())
+                            .await
+                            .unwrap();
+                    }
+                    write_json_frame(
+                        &mut stream,
+                        &HostResponse {
+                            host_instance_id: instance,
+                            events: if order == "observer" {
+                                page[2..].to_vec()
+                            } else {
+                                vec![]
+                            },
+                            terminal: order == "observer",
+                            error: None,
+                        },
+                    )
+                    .await
+                    .unwrap();
+                };
+                let service = AgentRunCommandService::new(pool, &port);
+                let ((), result) = tokio::time::timeout(Duration::from_secs(8), async {
+                    tokio::join!(control, service.dispatch(command))
+                })
+                .await
+                .unwrap();
+                assert_eq!(result.is_err(), order == "disconnect", "{result:?}");
+                if order != "observer" {
+                    port.append_lifecycle(&request, &attempt, AgentRunStatus::Cancelling)
+                        .await
+                        .unwrap();
+                    assert!(received.try_recv().is_err());
+                }
+                let mut replay =
+                    HostJournalReplay::open(&path, attempt.run_attempt_id, instance, 2)
+                        .await
+                        .unwrap();
+                replay
+                    .verify_audit(
+                        &root.path().join(utils::native_audit::attempt_relative_dir(
+                            request.session_id,
+                            request.agent_run_id,
+                            attempt.run_attempt_id,
+                        )),
+                        request.session_id,
+                        request.agent_run_id,
+                    )
+                    .await
+                    .unwrap();
+                let batch = replay.next_page().await.unwrap();
+                assert_eq!(batch.len(), 2);
+                for _ in 0..2 {
+                    port.apply_host_events(&request, &attempt, batch.clone())
+                        .await
+                        .unwrap();
+                }
+                let event = received.try_recv().unwrap();
+                let name = if case == "duplicate" {
+                    "question.answered"
+                } else {
+                    "question.expired"
+                };
+                assert_eq!(event.name(), name);
+                assert_eq!(
+                    serde_json::to_value(event).unwrap()["question_ids"],
+                    serde_json::json!([id])
+                );
+                assert!(received.try_recv().is_err());
+                let count: i64 = sqlx::query_scalar("SELECT count(*) FROM agent_events WHERE json_extract(event_envelope,'$.payload.type')='input_resolved'")
+                    .fetch_one(pool).await.unwrap();
+                assert_eq!(count, 1);
+                eprintln!("native {case} {order} {name} once");
+            }
+        }
+    }
+
     async fn replay_fixture(
         root: &Path,
         request: &AgentRunRequestEnvelope,
         attempt: &RunAttemptRequest,
         provider_pid: u32,
         deltas: usize,
+        terminal: bool,
+    ) -> (
+        HostObservation,
+        PathBuf,
+        Vec<crate::process_host::HostEvent>,
+    ) {
+        let frames = (0..=deltas).map(|index| {
+            if index == deltas {
+                serde_json::json!({"method":"item/completed", "params":{"threadId":"fixture-root", "turnId":"fixture-turn", "item":{"id":"answer", "type":"agentMessage", "text":"completed semantic answer"}}})
+            } else {
+                serde_json::json!({"method":"item/agentMessage/delta", "params":{"threadId":"fixture-root", "turnId":"fixture-turn", "itemId":"answer", "delta":"streaming fragment"}})
+            }
+        });
+        replay_frames(root, request, attempt, provider_pid, frames, terminal).await
+    }
+
+    async fn replay_frames(
+        root: &Path,
+        request: &AgentRunRequestEnvelope,
+        attempt: &RunAttemptRequest,
+        provider_pid: u32,
+        frames: impl Iterator<Item = serde_json::Value>,
         terminal: bool,
     ) -> (
         HostObservation,
@@ -4714,12 +4871,7 @@ mod tests {
             },
         }];
         journal.append(events[0].clone()).await.unwrap();
-        for index in 0..=deltas {
-            let value = if index == deltas {
-                serde_json::json!({"method":"item/completed", "params":{"threadId":"fixture-root", "turnId":"fixture-turn", "item":{"id":"answer", "type":"agentMessage", "text":"completed semantic answer"}}})
-            } else {
-                serde_json::json!({"method":"item/agentMessage/delta", "params":{"threadId":"fixture-root", "turnId":"fixture-turn", "itemId":"answer", "delta":"streaming fragment"}})
-            };
+        for (index, value) in frames.enumerate() {
             let frame = NativeAuditFrame::from_bytes(
                 index as u64 + 2,
                 Utc::now(),
@@ -4751,11 +4903,14 @@ mod tests {
                 },
             };
             journal.append(host_event.clone()).await.unwrap();
+            if value["type"] == "input_resolved" {
+                assert_eq!(journal.committed_sequence(), host_event.sequence);
+            }
             events.push(host_event);
         }
         if terminal {
             let event = HostEvent {
-                sequence: deltas as u64 + 3,
+                sequence: journal.next_sequence(),
                 event_id: Uuid::new_v4(),
                 timestamp: Utc::now(),
                 payload: HostEventPayload::Terminal {

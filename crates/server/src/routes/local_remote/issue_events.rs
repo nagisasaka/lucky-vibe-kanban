@@ -81,14 +81,7 @@ impl Edit {
                         Detail::IssueUpdated { changed_fields },
                     ));
                 }
-                if old.status_id != current.status_id {
-                    events.push(Event::for_issue(
-                        item,
-                        Detail::IssueStatusChanged {
-                            previous_status_id: old.status_id,
-                        },
-                    ));
-                }
+                events.extend(item.status_change_from(old.status_id));
             }
         }
         if search {
@@ -127,11 +120,10 @@ pub(crate) async fn children(
         return vec![];
     }
     capture(
-        sqlx::query_as(
-            "SELECT i.project_id,i.id AS issue_id,i.simple_id,i.status_id,
-        COALESCE(s.kind,'custom') AS status,i.archived,i.title FROM local_issues i
-        JOIN local_project_statuses s ON s.id=i.status_id WHERE i.parent_issue_id=?",
-        )
+        sqlx::query_as(concat!(
+            include_str!("../../../../db/src/issue_snapshot.sql"),
+            " WHERE i.parent_issue_id=?"
+        ))
         .bind(id)
         .fetch_all(conn)
         .await,

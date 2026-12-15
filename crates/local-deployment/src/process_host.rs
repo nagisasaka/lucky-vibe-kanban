@@ -46,6 +46,8 @@ use uuid::Uuid;
 use crate::transport::{TransportError, read_json_frame, write_json_frame};
 
 mod approvals;
+#[cfg(test)]
+pub(crate) use approvals::tests::native_round_trip;
 pub(crate) mod journal;
 use journal::HostJournal;
 

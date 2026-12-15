@@ -210,8 +210,8 @@ async fn encrypted_destinations_filter_independently_and_only_material_edits_can
         .await
         .unwrap();
     assert!(!String::from_utf8_lossy(&sealed).contains("sensitive"));
-    assert!(Secrets::load(&f.access, other_id, &sealed).await.is_none());
-    assert!(f.access.open_outbound("mcp", id, &sealed).await.is_none());
+    assert!(Secrets::load(&f.access, other_id, &sealed).is_none());
+    assert!(f.access.open_outbound("mcp", id, &sealed).is_err());
 
     let unrelated = Event::new(Uuid::new_v4(), Detail::IssueCreated);
     let matches = targets(&f.pool, &unrelated).await.unwrap();

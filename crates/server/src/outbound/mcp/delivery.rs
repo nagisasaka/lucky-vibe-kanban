@@ -3,7 +3,7 @@ use db::domain_events::Event;
 use super::*;
 use crate::{
     middleware::model_loaders::workspace_membership,
-    outbound::{Job, Post, Target},
+    outbound::{Job, Post, Target, worker::Outcome},
 };
 
 pub(crate) async fn targets(pool: &SqlitePool, event: &Event) -> anyhow::Result<Vec<Target>> {
@@ -80,17 +80,21 @@ struct Active {
     issue_id: Option<Uuid>,
 }
 
+struct Authorized {
+    active: Active,
+    event: Event,
+    url: String,
+    key: Vec<u8>,
+}
+
 // Recheck both before DNS and immediately before constructing the signed
 // request. Expiry or revocation during a slow lookup cancels this delivery.
 async fn authorized(
     pool: &SqlitePool,
     access: &Access,
     job: &Job,
-) -> anyhow::Result<Option<(Active, Event, Value)>> {
-    let (config, revision) = access
-        .configuration()
-        .await
-        .map_err(|_| anyhow::anyhow!("access unavailable"))?;
+) -> Result<Option<Authorized>, Outcome> {
+    let (config, revision) = access.configuration().await.map_err(|_| Outcome::Retry)?;
     let Some(server_access::Config::Auth0 {
         issuer,
         mcp_enabled: true,
@@ -124,46 +128,55 @@ async fn authorized(
         return Ok(None);
     }
     tx.commit().await?;
-    let Some(secret) = access
+    let secret = access
         .open_outbound("mcp", job.target.id, &active.encrypted)
-        .await
-    else {
-        return Ok(None);
-    };
-    if secret["resource"] != json!(access.resource()) {
+        .map_err(|error| match error {
+            server_access::OutboundError::KeyUnavailable => Outcome::Retry,
+            server_access::OutboundError::InvalidCredential => {
+                Outcome::Permanent("invalid_credential")
+            }
+        })?;
+    let resource = secret["resource"]
+        .as_str()
+        .ok_or(Outcome::Permanent("invalid_credential"))?;
+    if Some(resource) != access.resource().as_deref() {
         return Ok(None);
     }
-    Ok(Some((active, event, secret)))
+    let url = secret["url"]
+        .as_str()
+        .ok_or(Outcome::Permanent("invalid_credential"))?;
+    let key = secret["key"]
+        .as_str()
+        .and_then(signing_key)
+        .ok_or(Outcome::Permanent("invalid_signing_key"))?;
+    Ok(Some(Authorized {
+        active,
+        event,
+        url: url.to_owned(),
+        key,
+    }))
 }
 
 pub(crate) async fn endpoint(
     pool: &SqlitePool,
     access: &Access,
     job: &Job,
-) -> anyhow::Result<Option<String>> {
-    Ok(authorized(pool, access, job)
-        .await?
-        .and_then(|(_, _, secret)| secret["url"].as_str().map(str::to_owned)))
+) -> Result<Option<String>, Outcome> {
+    Ok(authorized(pool, access, job).await?.map(|a| a.url))
 }
 
 pub(crate) async fn prepare(
     pool: &SqlitePool,
     access: &Access,
     job: &Job,
-) -> anyhow::Result<Option<Post>> {
-    let Some((active, event, secret)) = authorized(pool, access, job).await? else {
-        return Ok(None);
-    };
-    let Some(url) = secret["url"].as_str() else {
-        return Ok(None);
-    };
-    let decode = |value: &Value| {
-        value["key"]
-            .as_str()
-            .and_then(|s| STANDARD.decode(s).ok())
-            .filter(|k| (24..=64).contains(&k.len()))
-    };
-    let Some(key) = decode(&secret) else {
+) -> Result<Option<Post>, Outcome> {
+    let Some(Authorized {
+        active,
+        event,
+        url,
+        key,
+    }) = authorized(pool, access, job).await?
+    else {
         return Ok(None);
     };
     let previous = if let Some(bytes) = active.previous_key
@@ -171,18 +184,21 @@ pub(crate) async fn prepare(
     {
         access
             .open_outbound("mcp", job.target.id, &bytes)
-            .await
-            .as_ref()
-            .and_then(decode)
+            .ok()
+            .and_then(|old| old["key"].as_str().and_then(signing_key))
     } else {
         None
     };
     let body = serde_json::to_vec(&json!({
         "eventId":job.delivery_id,"name":event.name(),"timestamp":event.occurred_at,
         "cursor":null,"data":event.mcp_payload()
-    }))?;
-    if body.len() > 256 * 1024 || active.expires_ns <= now_ns() {
+    }))
+    .map_err(|_| Outcome::Permanent("invalid_payload"))?;
+    if active.expires_ns <= now_ns() {
         return Ok(None);
+    }
+    if body.len() > 256 * 1024 {
+        return Err(Outcome::Permanent("payload_too_large"));
     }
     let headers = callback::headers(
         job.target.id,
@@ -191,9 +207,5 @@ pub(crate) async fn prepare(
         &key,
         previous.as_deref(),
     );
-    Ok(Some(Post {
-        url: url.into(),
-        headers,
-        body,
-    }))
+    Ok(Some(Post { url, headers, body }))
 }

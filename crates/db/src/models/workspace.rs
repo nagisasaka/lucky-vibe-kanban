@@ -127,7 +127,21 @@ pub struct CreateWorkspace {
     pub name: Option<String>,
 }
 
+pub type WorkspaceMembership = (Option<Uuid>, Option<Uuid>);
+
 impl Workspace {
+    /// An existing unassigned Workspace returns Some((None, None)).
+    /// Missing, conflicting or inconsistent associations return None.
+    pub async fn membership(
+        conn: &mut sqlx::SqliteConnection,
+        id: Uuid,
+    ) -> sqlx::Result<Option<WorkspaceMembership>> {
+        sqlx::query_as(include_str!("workspace_membership.sql"))
+            .bind(id)
+            .fetch_optional(conn)
+            .await
+    }
+
     pub fn is_direct_folder(&self) -> bool {
         self.workspace_kind == WorkspaceKind::DirectFolder
     }

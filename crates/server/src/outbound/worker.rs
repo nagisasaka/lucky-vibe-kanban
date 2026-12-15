@@ -146,40 +146,58 @@ pub(crate) async fn run(db: SqlitePool, jobs: SqlitePool, access: Access, stop: 
     }
 }
 
-enum Outcome {
-    Done,
+// Only a successful POST returns Ok. Stale jobs stop silently and failures
+// carry only static reasons, never response bodies, credentials or URLs.
+#[derive(Debug)]
+pub(crate) enum Outcome {
     Discard,
-    Permanent,
+    Permanent(&'static str),
     Retry,
 }
 
+impl From<sqlx::Error> for Outcome {
+    fn from(_: sqlx::Error) -> Self {
+        Self::Retry
+    }
+}
+
 impl Service {
-    async fn send(&self, job: &Job, deadline: i64) -> anyhow::Result<Outcome> {
+    async fn send(&self, job: &Job, deadline: i64) -> Result<(), Outcome> {
         let (client, mut post) = match self.channel {
             Channel::Webhook => {
-                let Some(post) = admin::prepare(&self.db, &self.access, job).await? else {
-                    return Ok(Outcome::Discard);
-                };
-                (http_client::client(&post.url, false).await?, post)
+                let post = admin::prepare(&self.db, &self.access, job)
+                    .await
+                    .map_err(|_| Outcome::Retry)?
+                    .ok_or(Outcome::Discard)?;
+                let client = http_client::client(&post.url, false)
+                    .await
+                    .map_err(|_| Outcome::Retry)?;
+                (client, post)
             }
             Channel::Mcp => {
-                let Some(url) = mcp::endpoint(&self.db, &self.access, job).await? else {
-                    return Ok(Outcome::Discard);
-                };
-                let client = http_client::client(&url, true).await?;
+                let url = mcp::endpoint(&self.db, &self.access, job)
+                    .await?
+                    .ok_or(Outcome::Discard)?;
+                let client = http_client::client(&url, true).await.map_err(|error| {
+                    if error.is::<http_client::Prohibited>() {
+                        Outcome::Permanent("prohibited_endpoint")
+                    } else {
+                        Outcome::Retry
+                    }
+                })?;
                 // DNS can outlive a short grant. Recheck consent and visibility
                 // after resolution, then sign exactly the bytes about to be sent.
-                let Some(post) = mcp::prepare(&self.db, &self.access, job).await? else {
-                    return Ok(Outcome::Discard);
-                };
+                let post = mcp::prepare(&self.db, &self.access, job)
+                    .await?
+                    .ok_or(Outcome::Discard)?;
                 if post.url != url {
-                    return Ok(Outcome::Discard);
+                    return Err(Outcome::Discard);
                 }
                 (client, post)
             }
         };
         if Utc::now().timestamp() >= deadline {
-            return Ok(Outcome::Permanent);
+            return Err(Outcome::Permanent("deadline"));
         }
         post.headers.insert(
             http::header::CONTENT_TYPE,
@@ -190,14 +208,15 @@ impl Service {
             .headers(post.headers)
             .body(post.body)
             .send()
-            .await?
+            .await
+            .map_err(|_| Outcome::Retry)?
             .status()
             .as_u16();
-        Ok(match (self.channel, status) {
-            (_, 200..=299) => Outcome::Done,
-            (Channel::Webhook, _) | (_, 408 | 429 | 500..=599) => Outcome::Retry,
-            _ => Outcome::Permanent,
-        })
+        match (self.channel, status) {
+            (_, 200..=299) => Ok(()),
+            (Channel::Webhook, _) | (_, 408 | 429 | 500..=599) => Err(Outcome::Retry),
+            _ => Err(Outcome::Permanent("http_rejection")),
+        }
     }
 }
 
@@ -231,7 +250,7 @@ async fn deliver(
         return Ok(());
     }
     if !(0..LIMIT).contains(&prior) || now >= first + WINDOW {
-        tracing::warn!(delivery_id=%job.delivery_id, "Delivery stopped at limit or deadline");
+        tracing::warn!(delivery_id=%job.delivery_id,queue=service.channel.queue(), reason="retry_limit", "Delivery stopped at limit or deadline");
         return Ok(());
     }
     let id = id.to_string();
@@ -256,27 +275,24 @@ async fn deliver(
     if reserved.rows_affected() != 1 {
         return Err("delivery claim changed".into());
     }
-    let outcome = match tokio::time::timeout(
-        http_client::TIMEOUT,
-        service.send(&job, first + WINDOW),
-    )
-    .await
-    {
-        Ok(Ok(outcome)) => outcome,
-        Ok(Err(error))
-            if matches!(service.channel, Channel::Mcp) && error.is::<http_client::Prohibited>() =>
-        {
-            Outcome::Permanent
-        }
-        _ => Outcome::Retry,
-    };
+    let outcome = tokio::time::timeout(http_client::TIMEOUT, service.send(&job, first + WINDOW))
+        .await
+        .unwrap_or(Err(Outcome::Retry));
     let now = Utc::now().timestamp();
     let first = if attempt == 1 { now } else { first };
     let next = now + delay;
-    let retry = matches!(outcome, Outcome::Retry) && attempt < LIMIT && next < first + WINDOW;
-    if !retry && matches!(outcome, Outcome::Retry | Outcome::Permanent) {
-        tracing::warn!(delivery_id=%job.delivery_id,attempt,queue=service.channel.queue(),"Outbound delivery permanently failed");
-    }
+    let retry = match outcome {
+        Ok(()) | Err(Outcome::Discard) => false,
+        Err(Outcome::Retry) if attempt < LIMIT && next < first + WINDOW => true,
+        Err(failure) => {
+            let reason = match failure {
+                Outcome::Permanent(reason) => reason,
+                _ => "retry_limit",
+            };
+            tracing::warn!(delivery_id=%job.delivery_id,attempt,queue=service.channel.queue(),reason,"Outbound delivery permanently failed");
+            false
+        }
+    };
     let recorded = sqlx::query(
         "UPDATE Jobs SET run_at=?,metadata=json_patch(metadata,json_object('first',?,'terminal',?))
          WHERE id=? AND job_type=? AND lock_by=? AND status IN ('Queued','Running')",

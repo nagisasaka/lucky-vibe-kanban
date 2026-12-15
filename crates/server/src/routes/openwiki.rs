@@ -910,9 +910,7 @@ async fn settle_sync(
     Workspace::save_execution_result_on(&mut tx, workspace_id, OPENWIKI_SYNC, run_id, &outcome)
         .await?;
     store.save_state_on(&mut tx, state).await?;
-    let events = db::domain_events::status_change(&mut tx, before).await;
-    db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
-    db::domain_events::publish(pool, events);
+    db::domain_events::commit_workspace_update(tx, pool, before).await?;
     cleanup_artifacts(store, workspace_id);
     release_maintenance(deployment, workspace_id);
     Ok(())

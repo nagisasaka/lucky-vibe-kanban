@@ -433,14 +433,7 @@ pub(super) async fn finish_file_operation(
     )
     .await?;
     store.save_state_on(&mut tx, state).await?;
-    let events = db::domain_events::status_change(&mut tx, before).await;
-    db::ui_changes::commit(
-        tx,
-        &deployment.db().pool,
-        db::ui_changes::UiChange::Workspaces,
-    )
-    .await?;
-    db::domain_events::publish(&deployment.db().pool, events);
+    db::domain_events::commit_workspace_update(tx, &deployment.db().pool, before).await?;
     release_maintenance(deployment, operation.workspace_id);
     if publish {
         result?;

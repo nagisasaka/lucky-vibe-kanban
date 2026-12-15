@@ -233,9 +233,7 @@ pub(super) async fn call(
                 let updated=Workspace::find_by_id(&mut *tx,id).await?.ok_or_else(||errors::rejection(Category::NotFound))?;
                 let result=json!({"workspace_id":id,"name":updated.name,"pinned":updated.pinned,"archived":updated.archived,"issue_id":if change_link{p.issue_id}else{membership.1}});
                 owned.operations().succeed_in(&mut tx,operation,&result).await?;
-                let events=db::domain_events::status_change(&mut tx,before).await;
-                db::ui_changes::commit(tx,&owned.pool,db::ui_changes::UiChange::Workspaces).await?;
-                db::domain_events::publish(&owned.pool,events);
+                db::domain_events::commit_workspace_update(tx,&owned.pool,before).await?;
                 return Ok(result);
             }
             let prepare=ws.archived && (ws.is_direct_folder() || !db::models::workspace_repo::WorkspaceRepo::find_by_workspace_id(&owned.pool,id).await?.is_empty());

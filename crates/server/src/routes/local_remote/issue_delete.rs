@@ -1133,6 +1133,7 @@ mod tests {
         }
         let child = Uuid::new_v4();
         sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order,parent_issue_id) SELECT ?,project_id,2,'DEL-2',status_id,'Child',1,id FROM local_issues WHERE id=?").bind(child).bind(f.issue).execute(&f.pool).await.unwrap();
+        let (_guard, mut events) = crate::outbound::observe(&f.pool);
         let request = prepare(&f).await;
         let result = run(&f, &request).await.unwrap();
         assert_eq!(result["issue_deleted"], true);
@@ -1168,6 +1169,13 @@ mod tests {
                 .await
                 .unwrap();
         assert!(parent.is_none());
+        let event = events.try_recv().unwrap();
+        assert_eq!(event.issue.unwrap().issue_id, child);
+        assert!(
+            matches!(event.detail, db::domain_events::Detail::IssueUpdated { changed_fields }
+            if changed_fields == ["parent_issue_id"])
+        );
+        assert!(events.try_recv().is_err());
         assert!(run(&f, &request).await.is_err());
     }
 

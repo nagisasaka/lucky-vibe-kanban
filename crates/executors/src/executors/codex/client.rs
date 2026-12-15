@@ -22,9 +22,9 @@ use codex_app_server_protocol::{
     ThreadGoalSetParams, ThreadGoalSetResponse, ThreadGoalStatus, ThreadInjectItemsParams,
     ThreadInjectItemsResponse, ThreadReadParams, ThreadReadResponse, ThreadResumeParams,
     ThreadSettingsUpdateParams, ThreadSettingsUpdateResponse, ThreadStartParams,
-    ThreadStartResponse, ToolRequestUserInputAnswer, ToolRequestUserInputQuestion,
-    ToolRequestUserInputResponse, TurnInterruptParams, TurnStartParams, TurnStartResponse,
-    TurnStatus, TurnSteerParams, TurnSteerResponse, UserInput,
+    ThreadStartResponse, ToolRequestUserInputAnswer, ToolRequestUserInputParams,
+    ToolRequestUserInputQuestion, ToolRequestUserInputResponse, TurnInterruptParams,
+    TurnStartParams, TurnStartResponse, TurnStatus, TurnSteerParams, TurnSteerResponse, UserInput,
 };
 use codex_protocol::{
     config_types::{CollaborationMode, ModeKind, Settings},
@@ -1060,51 +1060,8 @@ impl AppServerClient {
                 Ok(())
             }
             ServerRequest::ToolRequestUserInput { request_id, params } => {
-                let call_id = params.item_id.clone();
-                let status = self
-                    .request_question_answer(
-                        &params.questions,
-                        original_request,
-                        params.auto_resolution_ms.map(Duration::from_millis),
-                    )
+                self.respond_to_question(peer, request_id, params, original_request)
                     .await
-                    .inspect_err(|err| {
-                        if !matches!(
-                            err,
-                            ExecutorError::ExecutorApprovalError(ExecutorApprovalError::Cancelled)
-                        ) {
-                            tracing::error!(
-                                "Codex question approval failed for call_id={}: {err}",
-                                call_id
-                            );
-                        }
-                    });
-                let status = match status {
-                    Ok(status) => status,
-                    Err(ExecutorError::ExecutorApprovalError(ExecutorApprovalError::Cancelled)) => {
-                        QuestionStatus::TimedOut
-                    }
-                    Err(error) => return Err(error),
-                };
-                self.log_writer
-                    .log_raw(
-                        &ClientLogEvent::question_response(call_id.clone(), status.clone()).raw(),
-                    )
-                    .await?;
-                let response = match &status {
-                    QuestionStatus::Answered { answers } => {
-                        let answers_map: HashMap<String, Vec<String>> = answers
-                            .iter()
-                            .map(|qa| (qa.question.clone(), qa.answer.clone()))
-                            .collect();
-                        answers_to_codex_format(&params.questions, &answers_map)
-                    }
-                    _ => ToolRequestUserInputResponse {
-                        answers: HashMap::new(),
-                    },
-                };
-                send_server_response(peer, request_id, response).await?;
-                Ok(())
             }
             ServerRequest::CurrentTimeRead { request_id, .. } => {
                 send_server_response(
@@ -1293,12 +1250,109 @@ impl AppServerClient {
             .await;
     }
 
-    async fn request_question_answer(
+    async fn respond_to_question(
+        &self,
+        peer: &JsonRpcPeer,
+        request_id: RequestId,
+        params: ToolRequestUserInputParams,
+        original_request: Value,
+    ) -> Result<(), ExecutorError> {
+        let questions = &params.questions;
+        let Some((id, cancel)) = self
+            .register_question(
+                questions,
+                &original_request,
+                params.auto_resolution_ms.map(Duration::from_millis),
+            )
+            .await?
+        else {
+            self.log_writer
+                .log_raw(
+                    &ClientLogEvent::question_response(params.item_id, QuestionStatus::TimedOut)
+                        .raw(),
+                )
+                .await?;
+            return send_server_response(
+                peer,
+                request_id,
+                ToolRequestUserInputResponse {
+                    answers: HashMap::new(),
+                },
+            )
+            .await;
+        };
+        let service = self
+            .approvals
+            .as_ref()
+            .expect("registered question has a waiter");
+        let result = async {
+            let prompt = questions
+                .iter()
+                .map(|q| q.question.as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            self.log_writer
+                .log_raw(
+                    &serde_json::json!({
+                        "type":"input_requested", "input_id":id, "prompt":prompt,
+                        "provider_metadata":original_request,
+                    })
+                    .to_string(),
+                )
+                .await?;
+            self.log_question_count().await?;
+            let status = match service.wait_question_answer(&id, cancel.clone()).await {
+                Ok(status) => status,
+                Err(ExecutorApprovalError::Cancelled) => QuestionStatus::TimedOut,
+                Err(error) => return Err(ExecutorError::from(error)),
+            };
+            // This audit entry records the waiter's decision, not delivery.
+            self.log_writer
+                .log_raw(&ClientLogEvent::question_response(params.item_id, status.clone()).raw())
+                .await?;
+            let response = match status {
+                QuestionStatus::Answered { answers } if !cancel.is_cancelled() => {
+                    let answers = answers
+                        .into_iter()
+                        .map(|qa| (qa.question, qa.answer))
+                        .collect();
+                    answers_to_codex_format(questions, &answers)
+                }
+                _ => ToolRequestUserInputResponse {
+                    answers: HashMap::new(),
+                },
+            };
+            let answered = !response.answers.is_empty();
+            // Once writing starts, use the write + flush outcome even if the
+            // turn completes before this task resumes. Never abort a partial frame.
+            send_server_response(peer, request_id, response).await?;
+            Ok(answered)
+        }
+        .await;
+        self.pending_questions.lock().await.remove(&id);
+        if result.is_err() {
+            // Also release the waiter on audit failure before wait began.
+            cancel.cancel();
+            let _ = service.wait_question_answer(&id, cancel).await;
+        }
+        self.log_writer
+            .log_raw(
+                &serde_json::json!({
+                    "type":"input_resolved", "input_id":id, "answered":matches!(result, Ok(true)),
+                })
+                .to_string(),
+            )
+            .await?;
+        self.log_question_count().await?;
+        result.map(|_| ())
+    }
+
+    async fn register_question(
         &self,
         questions: &[ToolRequestUserInputQuestion],
-        original_request: Value,
+        original_request: &Value,
         timeout: Option<Duration>,
-    ) -> Result<QuestionStatus, ExecutorError> {
+    ) -> Result<Option<(String, CancellationToken)>, ExecutorError> {
         // Serialize registration against turn completion. A late request must
         // never survive the turn which owns its original native request ID.
         let turn = self.turn_id.lock().await;
@@ -1314,7 +1368,7 @@ impl AppServerClient {
         {
             // Reply only to this stale native request. It cannot create a UI
             // question or terminate the newer active turn.
-            return Ok(QuestionStatus::TimedOut);
+            return Ok(None);
         }
         if questions.is_empty() {
             return Err(
@@ -1349,46 +1403,7 @@ impl AppServerClient {
                 blocking,
             },
         );
-        drop(turn);
-        let prompt = questions
-            .iter()
-            .map(|q| q.question.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        let result = async {
-            self.log_writer
-                .log_raw(
-                    &serde_json::json!({
-                        "type":"input_requested", "input_id":id, "prompt":prompt,
-                        "provider_metadata":original_request,
-                    })
-                    .to_string(),
-                )
-                .await?;
-            self.log_question_count().await?;
-            service
-                .wait_question_answer(&id, cancel.clone())
-                .await
-                .map_err(ExecutorError::from)
-        }
-        .await;
-        self.pending_questions.lock().await.remove(&id);
-        // Even log/transport failure must release the host-owned waiter.
-        if result.is_err() {
-            cancel.cancel();
-            let _ = service.wait_question_answer(&id, cancel).await;
-        }
-        self.log_writer
-            .log_raw(
-                &serde_json::json!({
-                    "type":"input_resolved", "input_id":id,
-                    "answered":matches!(&result, Ok(QuestionStatus::Answered { .. })),
-                })
-                .to_string(),
-            )
-            .await?;
-        self.log_question_count().await?;
-        result
+        Ok(Some((id, cancel)))
     }
 
     async fn log_question_count(&self) -> Result<(), ExecutorError> {
@@ -2217,7 +2232,6 @@ mod version_check_tests {
 
     #[tokio::test]
     async fn stale_native_question_does_not_create_waiters_or_disturb_a_new_turn() {
-        use super::QuestionStatus;
         let client = AppServerClient::new(
             LogWriter::new(tokio::io::sink()),
             None,
@@ -2232,13 +2246,13 @@ mod version_check_tests {
             *client.turn_id.lock().await = active.clone();
             let request =
                 serde_json::json!({"id":73,"params":{"threadId":"root","turnId":"old-turn"}});
-            assert!(matches!(
+            assert!(
                 client
-                    .request_question_answer(&[], request, None)
+                    .register_question(&[], &request, None)
                     .await
-                    .unwrap(),
-                QuestionStatus::TimedOut
-            ));
+                    .unwrap()
+                    .is_none()
+            );
             assert!(client.pending_questions.lock().await.is_empty());
             assert_eq!(*client.turn_id.lock().await, active);
         }

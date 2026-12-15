@@ -362,11 +362,11 @@ where
         return Err(error.into());
     }
     use db::domain_events::Detail;
-    let details = std::iter::once(Detail::IssueArchived).chain(workspaces.iter().map(|(ws, _)| {
-        Detail::WorkspaceArchived {
+    let details = std::iter::once(Detail::IssueArchived)
+        .chain(workspaces.iter().map(|(ws, _)| Detail::WorkspaceArchived {
             workspace_id: ws.id,
-        }
-    }));
+        }))
+        .collect::<Vec<_>>();
     let events = db::domain_events::for_issue(pool, &mut tx, issue, details).await;
     if let Err(error) = db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await
     {

@@ -89,6 +89,16 @@ fn catalog() -> Value {
     json!({"events":events})
 }
 
+fn signing_key(encoded: &str) -> Option<Vec<u8>> {
+    if encoded.len() > 88 {
+        return None;
+    }
+    STANDARD
+        .decode(encoded)
+        .ok()
+        .filter(|key| (24..=64).contains(&key.len()))
+}
+
 fn invalid() -> ErrorData {
     ErrorData::invalid_params("Invalid event, filter, or webhook delivery", None)
 }
@@ -232,8 +242,7 @@ impl<'a> Subscription<'a> {
         {
             let active = access
                 .open_outbound("mcp", self.id, &old)
-                .await
-                .ok_or_else(|| unavailable(()))?;
+                .map_err(unavailable)?;
             if active["resource"] != json!(access.resource()) {
                 (rand::random(), None, None)
             } else if active["key"] != STANDARD.encode(key) {
@@ -296,9 +305,7 @@ pub(crate) async fn handle(
     let key = params["delivery"]["secret"]
         .as_str()
         .and_then(|s| s.strip_prefix("whsec_"))
-        .filter(|s| s.len() <= 88)
-        .and_then(|s| STANDARD.decode(s).ok())
-        .filter(|key| (24..=64).contains(&key.len()))
+        .and_then(signing_key)
         .ok_or_else(invalid)?;
     if !projects.contains(&sub.project)
         || !sub

@@ -1391,3 +1391,59 @@ async fn async_expiry_allows_another_workspace_to_persist_a_command() {
         }
     }
 }
+
+#[tokio::test]
+async fn workspace_membership_is_rechecked_between_endpoint_lookup_and_signing() {
+    let f = Fixture::new().await;
+    let db = f.access.pool();
+    let workspace_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO workspaces(id,branch) VALUES(?,'test')")
+        .bind(workspace_id)
+        .execute(db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO local_workspace_links(workspace_id,project_id,issue_id) VALUES(?,?,?)",
+    )
+    .bind(workspace_id)
+    .bind(f.project)
+    .bind(f.issues[0])
+    .execute(db)
+    .await
+    .unwrap();
+    for filter in [None, Some(f.issues[0]), Some(f.issues[1])] {
+        f.subscribe(&f.params("workspace.created", filter)).await;
+    }
+    let event = db::domain_events::workspace_scope(&mut db.acquire().await.unwrap(), workspace_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .event(Detail::WorkspaceCreated { workspace_id });
+    let jobs = f.jobs(event).await;
+    assert_eq!(jobs.len(), 2);
+    for job in &jobs {
+        assert!(f.prepare(job).await.is_some());
+        assert!(mcp::endpoint(db, &f.access, job).await.unwrap().is_some());
+    }
+
+    // Change just the Issue while a worker could be resolving DNS. Even
+    // project-wide subscribers must not receive the stale association.
+    sqlx::query("UPDATE local_workspace_links SET issue_id=? WHERE workspace_id=?")
+        .bind(f.issues[1])
+        .bind(workspace_id)
+        .execute(db)
+        .await
+        .unwrap();
+    for job in &jobs {
+        assert!(f.prepare(job).await.is_none());
+        assert!(mcp::endpoint(db, &f.access, job).await.unwrap().is_none());
+    }
+    sqlx::query("DELETE FROM workspaces WHERE id=?")
+        .bind(workspace_id)
+        .execute(db)
+        .await
+        .unwrap();
+    for job in &jobs {
+        assert!(f.prepare(job).await.is_none());
+    }
+}

@@ -61,6 +61,14 @@ pub(crate) fn ensure_key(path: &Path) -> anyhow::Result<()> {
     file.sync_all()?;
     Ok(())
 }
+/// The local key store can recover without changing a subscription. A corrupt
+/// or mismatched credential cannot be opened by retrying the same ciphertext.
+#[derive(Debug, PartialEq, Eq)]
+pub enum OutboundError {
+    KeyUnavailable,
+    InvalidCredential,
+}
+
 impl Access {
     /// Bind encrypted delivery credentials to their protocol and row. These
     /// envelopes are never interpreted as a browser or OAuth credential.
@@ -89,15 +97,18 @@ impl Access {
         self.encrypt(&("outbound_v1", purpose, id, value)).ok()
     }
 
-    pub async fn open_outbound(
+    pub fn open_outbound(
         &self,
         purpose: &str,
         id: Uuid,
         sealed: &[u8],
-    ) -> Option<serde_json::Value> {
+    ) -> Result<serde_json::Value, OutboundError> {
+        let key = key(&self.0.key_path).map_err(|_| OutboundError::KeyUnavailable)?;
         let (version, channel, owner, value): (String, String, Uuid, serde_json::Value) =
-            self.decrypt(sealed).ok()?;
-        (version == "outbound_v1" && channel == purpose && owner == id).then_some(value)
+            Self::decrypt_with_key(sealed, &key).map_err(|_| OutboundError::InvalidCredential)?;
+        (version == "outbound_v1" && channel == purpose && owner == id)
+            .then_some(value)
+            .ok_or(OutboundError::InvalidCredential)
     }
 
     pub(crate) fn encrypt<T: Serialize>(&self, value: &T) -> Result<Vec<u8>, Error> {
@@ -112,11 +123,17 @@ impl Access {
         Ok(result)
     }
     pub(crate) fn decrypt<T: serde::de::DeserializeOwned>(&self, bytes: &[u8]) -> Result<T, Error> {
+        Self::decrypt_with_key(bytes, &key(&self.0.key_path)?)
+    }
+
+    fn decrypt_with_key<T: serde::de::DeserializeOwned>(
+        bytes: &[u8],
+        key: &[u8],
+    ) -> Result<T, Error> {
         if bytes.len() < 28 {
             return Err(Error::unavailable());
         }
-        let cipher =
-            Aes256Gcm::new_from_slice(&key(&self.0.key_path)?).map_err(|_| Error::unavailable())?;
+        let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| Error::unavailable())?;
         let plain = cipher
             .decrypt(bytes[..12].into(), &bytes[12..])
             .map_err(|_| Error::unavailable())?;

@@ -86,7 +86,7 @@ impl ExecutorApprovalService for ProcessHostApprovals {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::time::Duration;
 
     use super::*;
@@ -282,7 +282,10 @@ mod tests {
             .unwrap();
         let response: Value = serde_json::from_str(&line).unwrap();
         assert_eq!(response["id"], native_id);
-        if matches!(case.as_str(), "cancel" | "end" | "timeout") {
+        if matches!(
+            case.as_str(),
+            "cancel" | "end" | "timeout" | "accepted-cancel"
+        ) {
             assert_eq!(response["result"]["answers"], json!({}));
         } else {
             assert_eq!(
@@ -312,6 +315,20 @@ mod tests {
 
     #[tokio::test]
     async fn host_question_controls_round_trip_to_original_native_request() {
+        for case in [
+            "ui",
+            "mcp",
+            "nonblocking",
+            "duplicate",
+            "cancel",
+            "end",
+            "timeout",
+        ] {
+            native_round_trip(case).await;
+        }
+    }
+
+    pub(crate) async fn native_round_trip(case: &str) -> [serde_json::Value; 2] {
         use executors::{
             executors::{
                 ExecutorExitResult,
@@ -325,16 +342,7 @@ mod tests {
         };
         use serde_json::{Value, json};
         use tokio::io::{AsyncBufReadExt, BufReader};
-        for case in [
-            "ui",
-            "mcp",
-            "nonblocking",
-            "duplicate",
-            "cancel",
-            "end",
-            "timeout",
-        ] {
-            tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(Duration::from_secs(10), async {
                 let service = ProcessHostApprovals::new(Uuid::new_v4());
                 let cancel = CancellationToken::new();
                 let (writer, reader) = tokio::io::duplex(65536);
@@ -347,7 +355,15 @@ mod tests {
                     .env("LVK_376_CASE", case).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
                     .kill_on_drop(true).spawn().unwrap();
                 let (exit, exit_rx) = tokio::sync::oneshot::channel();
-                let peer = JsonRpcPeer::spawn(child.stdin.take().unwrap(), child.stdout.take().unwrap(), client.clone(), ExitSignalSender::new(exit), cancel.clone());
+                let stdin = if case == "write-error" {
+                    // A closed pipe with the reader still alive on a separate transport.
+                    let mut closed = tokio::process::Command::new(std::env::current_exe().unwrap())
+                        .arg("--list").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
+                    let stdin = closed.stdin.take().unwrap();
+                    assert!(closed.wait().await.unwrap().success());
+                    stdin
+                } else { child.stdin.take().unwrap() };
+                let peer = JsonRpcPeer::spawn(stdin, child.stdout.take().unwrap(), client.clone(), ExitSignalSender::new(exit), cancel.clone());
                 client.connect(peer.clone());
                 let mut lines = BufReader::new(reader).lines();
                 let event: Value = loop {
@@ -367,32 +383,32 @@ mod tests {
                     }
                 }
                 if case == "cancel" { cancel.cancel(); }
-                else if case == "end" {
-                    let notification = serde_json::from_value(json!({"method":"turn/completed","params":{"threadId":"root","turn":{"id":"turn","status":"completed"}}})).unwrap();
-                    client.on_notification(&peer, "{}", notification).await.unwrap();
-                } else if case != "timeout" {
+                else if !matches!(case,"end"|"timeout") {
                     let text = if case == "ui" { json!({"answers":[{"question":"Which color?","answer":["Blue"]},{"question":"Constraints?","answer":["None"]}]}).to_string() } else { "Blue".into() };
                     assert!(client.send_direct_control(DirectControl::Input { request_id:"foreign".into(), text:text.clone() }).await.is_err());
                     if case == "ui" { assert!(client.send_direct_control(DirectControl::Input { request_id:id.clone(),text:"incomplete".into() }).await.is_err()); }
                     client.send_direct_control(DirectControl::Input { request_id:id.clone(),text:text.clone() }).await.unwrap();
                     assert!(client.send_direct_control(DirectControl::Input { request_id:id.clone(),text }).await.is_err());
                 }
-                if case != "cancel" {
-                    loop {
-                        let line = lines.next_line().await.unwrap().unwrap();
-                        if let Ok(value) = serde_json::from_str::<Value>(&line) {
-                            assert_ne!(value["type"], "input_requested", "duplicate native request opened another waiter");
-                            if value["type"] == "input_resolved" { break; }
-                        }
-                    }
+                // On the current-thread runtime, finish the turn after acceptance
+                // but before the awakened waiter gets to run.
+                if matches!(case, "end" | "accepted-cancel") {
+                    let notification = serde_json::from_value(json!({"method":"turn/completed","params":{"threadId":"root","turn":{"id":"turn","status":"completed"}}})).unwrap();
+                    client.on_notification(&peer, "{}", notification).await.unwrap();
                 }
-                // Parent cancellation closes the JSON-RPC transport, so it is
-                // independently covered by the host waiter cancellation test.
-                if case == "cancel" {
-                    loop {
-                        let line = lines.next_line().await.unwrap().unwrap();
-                        if serde_json::from_str::<Value>(&line).is_ok_and(|v| v["type"] == "input_resolved") { break; }
+                let mut audited = false;
+                let resolved = loop {
+                    let line = lines.next_line().await.unwrap().unwrap();
+                    if let Ok(value) = serde_json::from_str::<Value>(&line) {
+                        assert_ne!(value["type"], "input_requested", "duplicate native request opened another waiter");
+                        if value.get("QuestionResponse").is_some() { audited = true; }
+                        if value["type"] == "input_resolved" { break value; }
                     }
+                };
+                assert!(audited);
+                assert_eq!(resolved["input_id"], id);
+                assert_eq!(resolved["answered"], matches!(case, "ui"|"mcp"|"nonblocking"|"duplicate"));
+                if matches!(case,"cancel"|"write-error") {
                     child.kill().await.unwrap();
                 }
                 if plans {
@@ -400,11 +416,11 @@ mod tests {
                     assert_eq!(client.execution_mode(), ExecutionMode::Plan);
                 }
                 let status = child.wait().await.unwrap();
-                if case != "cancel" { assert!(status.success(), "{case}: {status}"); }
+                if !matches!(case,"cancel"|"write-error") { assert!(status.success(), "{case}: {status}"); }
                 assert!(service.resolve_question_answer(&id, vec![]).await.is_err());
                 cancel.cancel();
-            }).await.unwrap();
-        }
+                [event, resolved]
+            }).await.unwrap()
     }
 
     #[test]

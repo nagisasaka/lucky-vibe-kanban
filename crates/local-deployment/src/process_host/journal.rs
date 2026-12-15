@@ -156,10 +156,17 @@ impl HostJournal {
             self.failure = Some("invalid host journal append identity/sequence".into());
             return self.healthy();
         }
-        let flush_now = matches!(
-            event.payload,
-            HostEventPayload::Started { .. } | HostEventPayload::Terminal { .. }
-        );
+        // The control reply only acknowledges waiter acceptance. Make the
+        // actual native delivery result replayable without waiting for a timer.
+        let flush_now = match &event.payload {
+            HostEventPayload::Started { .. } | HostEventPayload::Terminal { .. } => true,
+            HostEventPayload::Projected { durable_events, .. } => durable_events.iter().any(|e| {
+                matches!(
+                    e.payload,
+                    executors::runtime::AgentEventPayload::InputResolved { .. }
+                )
+            }),
+        };
         let mut durable = event.clone();
         if let HostEventPayload::Projected { live_events, .. } = &mut durable.payload {
             // Usage is a persisted latest-value plane, unlike transient text.

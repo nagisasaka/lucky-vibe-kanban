@@ -100,9 +100,7 @@ impl Workspace {
         .bind(run_id.to_string())
         .execute(&mut *tx)
         .await?;
-        let events = crate::domain_events::status_change(&mut tx, before).await;
-        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
-        crate::domain_events::publish(pool, events);
+        crate::domain_events::commit_workspace_update(tx, pool, before).await?;
         if changed.rows_affected() != 1 {
             return Err(sqlx::Error::Protocol(
                 "Execution workspace owner does not match".into(),
@@ -121,9 +119,7 @@ impl Workspace {
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let before = crate::domain_events::linked_issue(pool, &mut tx, workspace_id).await;
         Self::save_execution_result_on(&mut tx, workspace_id, kind, run_id, result).await?;
-        let events = crate::domain_events::status_change(&mut tx, before).await;
-        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
-        crate::domain_events::publish(pool, events);
+        crate::domain_events::commit_workspace_update(tx, pool, before).await?;
         Ok(())
     }
 

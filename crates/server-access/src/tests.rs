@@ -1882,22 +1882,26 @@ async fn local_outbound_credentials_are_bound_to_purpose_and_destination() {
     let data = serde_json::json!({"header":"fixture-secret"});
     let sealed = access.seal_outbound("webhook", id, &data).await.unwrap();
     assert_eq!(
-        access.open_outbound("webhook", id, &sealed).await,
-        Some(data.clone())
+        access.open_outbound("webhook", id, &sealed),
+        Ok(data.clone())
     );
-    assert!(access.open_outbound("mcp", id, &sealed).await.is_none());
-    assert!(
-        access
-            .open_outbound("webhook", Uuid::new_v4(), &sealed)
-            .await
-            .is_none()
-    );
+    for result in [
+        access.open_outbound("mcp", id, &sealed),
+        access.open_outbound("webhook", Uuid::new_v4(), &sealed),
+        access.open_outbound("webhook", id, &sealed[..16]),
+    ] {
+        assert_eq!(result, Err(OutboundError::InvalidCredential));
+    }
     sqlx::query("INSERT INTO webhook_destinations VALUES (?)")
         .bind(id)
         .execute(access.pool())
         .await
         .unwrap();
     std::fs::remove_file(&access.0.key_path).unwrap();
+    assert_eq!(
+        access.open_outbound("webhook", id, &sealed),
+        Err(OutboundError::KeyUnavailable)
+    );
     assert!(access.seal_outbound("webhook", id, &data).await.is_none());
     assert!(!access.0.key_path.exists());
 }

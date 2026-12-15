@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{SqliteConnection, SqlitePool, sqlite::SqliteConnectOptions};
 use uuid::Uuid;
 
+use crate::models::workspace::Workspace;
+
 /// One non-blocking handoff per committed batch. SQLite and network work
 /// belongs to the bounded notification workers, never to the writer.
 pub type DomainEventPublisher = Arc<dyn Fn(Vec<Event>) + Send + Sync>;
@@ -74,22 +76,32 @@ pub struct Issue {
     pub title: String,
 }
 
+impl Issue {
+    pub fn status_change_from(self, previous_status_id: Uuid) -> Option<Event> {
+        (self.status_id != previous_status_id)
+            .then(|| Event::for_issue(self, Detail::IssueStatusChanged { previous_status_id }))
+    }
+}
+
 pub async fn issue(conn: &mut SqliteConnection, issue_id: Uuid) -> sqlx::Result<Option<Issue>> {
-    sqlx::query_as("SELECT i.project_id,i.id AS issue_id,i.simple_id,i.status_id,
-        COALESCE(s.kind,'custom') AS status,i.archived,i.title FROM local_issues i
-        JOIN local_project_statuses s ON s.id=i.status_id AND s.project_id=i.project_id WHERE i.id=?")
-        .bind(issue_id).fetch_optional(conn).await
+    sqlx::query_as(concat!(include_str!("issue_snapshot.sql"), " WHERE i.id=?"))
+        .bind(issue_id)
+        .fetch_optional(conn)
+        .await
 }
 
 pub async fn workspace_issue(
     conn: &mut SqliteConnection,
     workspace_id: Uuid,
 ) -> sqlx::Result<Option<Issue>> {
-    sqlx::query_as("SELECT i.project_id,i.id AS issue_id,i.simple_id,i.status_id,
-        COALESCE(s.kind,'custom') AS status,i.archived,i.title FROM local_workspace_links l
-        JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id
-        JOIN local_project_statuses s ON s.id=i.status_id AND s.project_id=i.project_id WHERE l.workspace_id=?")
-        .bind(workspace_id).fetch_optional(conn).await
+    sqlx::query_as(concat!(
+        include_str!("issue_snapshot.sql"),
+        " JOIN local_workspace_links l ON i.id=l.issue_id AND i.project_id=l.project_id
+         WHERE l.workspace_id=?"
+    ))
+    .bind(workspace_id)
+    .fetch_optional(conn)
+    .await
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -254,20 +266,23 @@ impl Scope {
     }
 }
 
-// Mirror visible_workspaces.sql. A repository association alone never
-// establishes ownership. A historical integration may have no Issue link.
+// Snapshot only unambiguous Project ownership. A historical integration
+// can own a Workspace without a link, but a broken link is not optional.
 pub async fn workspace_scope(conn: &mut SqliteConnection, id: Uuid) -> sqlx::Result<Option<Scope>> {
-    let issue = workspace_issue(conn, id).await?;
-    let owner: Option<Uuid> =
-        sqlx::query_scalar("SELECT project_id FROM integration_runs WHERE workspace_id=?")
-            .bind(id)
-            .fetch_optional(conn)
-            .await?;
-    let project_id = match (issue.as_ref(), owner) {
-        (Some(i), Some(p)) if i.project_id != p => return Ok(None),
-        (Some(i), _) => i.project_id,
-        (None, Some(p)) => p,
-        _ => return Ok(None),
+    let Some((Some(project_id), linked)) = Workspace::membership(conn, id).await? else {
+        return Ok(None);
+    };
+    let issue = match linked {
+        Some(id) => {
+            let Some(item) = issue(conn, id)
+                .await?
+                .filter(|i| i.project_id == project_id)
+            else {
+                return Ok(None);
+            };
+            Some(item)
+        }
+        None => None,
     };
     Ok(Some(Scope { project_id, issue }))
 }
@@ -308,10 +323,20 @@ pub async fn for_issue(
     let Some(snapshot) = capture(issue(conn, id).await) else {
         return vec![];
     };
-    details
-        .into_iter()
-        .map(|detail| Event::for_issue(snapshot.clone(), detail))
-        .collect()
+    let mut events = vec![];
+    for detail in details {
+        let event = Event::for_issue(snapshot.clone(), detail);
+        // Issue archive and generated Issue creation can also emit Workspace
+        // facts. The Issue alone does not prove the Workspace still belongs.
+        if let Some(workspace) = event.workspace_id()
+            && capture(Workspace::membership(conn, workspace).await)
+                != Some((Some(snapshot.project_id), Some(id)))
+        {
+            continue;
+        }
+        events.push(event);
+    }
+    events
 }
 
 /// Generated Issues can be transitioned by SQLite triggers. Compare at the
@@ -319,14 +344,9 @@ pub async fn for_issue(
 pub async fn status_change(conn: &mut SqliteConnection, before: Option<Issue>) -> Vec<Event> {
     if let Some(old) = before
         && let Some(current) = capture(issue(conn, old.issue_id).await)
-        && current.status_id != old.status_id
+        && let Some(change) = current.status_change_from(old.status_id)
     {
-        return vec![Event::for_issue(
-            current,
-            Detail::IssueStatusChanged {
-                previous_status_id: old.status_id,
-            },
-        )];
+        return vec![change];
     }
     vec![]
 }
@@ -334,10 +354,24 @@ pub async fn status_change(conn: &mut SqliteConnection, before: Option<Issue>) -
 pub async fn linked_issue(
     pool: &SqlitePool,
     conn: &mut SqliteConnection,
-    id: Uuid,
+    id: impl Into<Option<Uuid>>,
 ) -> Option<Issue> {
+    let id = id.into()?;
     if !enabled(pool) {
         return None;
     }
     capture(workspace_issue(conn, id).await)
+}
+
+/// Workspace-only UI invalidation. Compare the original Issue even when the
+/// write changed its link, then publish only after commit and UI notification.
+pub async fn commit_workspace_update(
+    mut tx: sqlx::Transaction<'static, sqlx::Sqlite>,
+    pool: &SqlitePool,
+    before: Option<Issue>,
+) -> sqlx::Result<()> {
+    let events = status_change(&mut tx, before).await;
+    crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
+    publish(pool, events);
+    Ok(())
 }
