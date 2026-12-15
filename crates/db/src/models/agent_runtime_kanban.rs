@@ -291,7 +291,7 @@ pub async fn unlink_workspace_from_issue(
     unlink_workspace_from_issue_in(&mut tx, workspace_id).await?;
     let notices = crate::domain_events::status_change(&mut tx, before).await;
     tx.commit().await?;
-    crate::domain_events::publish(pool, notices).await;
+    crate::domain_events::publish(pool, notices);
     Ok(())
 }
 

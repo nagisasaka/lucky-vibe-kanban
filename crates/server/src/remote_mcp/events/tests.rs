@@ -135,7 +135,18 @@ impl Fixture {
             "http://{}/mock-work?credential=callback-private",
             listener.local_addr().unwrap()
         );
+        let plain = tx.clone();
         let mock = Router::new()
+            .route(
+                "/webhook",
+                post(
+                    move |headers: HeaderMap, Json(value): Json<Value>| async move {
+                        assert!(!headers.contains_key("webhook-signature"));
+                        plain.send((headers, value)).unwrap();
+                        StatusCode::NO_CONTENT
+                    },
+                ),
+            )
             .route(
                 "/mock-work",
                 post(move |headers: HeaderMap, body: Bytes| {
@@ -181,14 +192,14 @@ impl Fixture {
     }
 
     async fn start(&self) -> WebPushRuntime {
-        let (runtime, publisher) = WebPushRuntime::start(
+        let runtime = WebPushRuntime::start(
             self.access.pool().clone(),
             self.access.clone(),
             self.directory.path().to_owned(),
             tokio_util::sync::CancellationToken::new(),
         )
         .await;
-        assert!(publisher.is_some());
+        assert!(db::domain_events::enabled(self.access.pool()));
         runtime
     }
 
@@ -525,7 +536,7 @@ async fn ttl_refresh_rotation_and_natural_token_expiry() {
     assert!(f.prepare(job).await.is_none(), "expired job revived");
     let fresh = f.jobs(event).await.pop().unwrap();
     assert!(f.prepare(&fresh).await.is_some());
-    mcp::gone(f.access.pool(), &fresh.target).await.unwrap();
+    f.remove(&f.params("issue.created", None), &f.reader).await;
     assert!(f.prepare(&fresh).await.is_none());
 }
 
@@ -1061,4 +1072,174 @@ async fn mock_work_reads_auto_merge_status_after_own_outcome_without_restarting(
         4
     );
     runtime.join().await;
+}
+
+#[tokio::test]
+async fn disconnected_answer_caller_cannot_strand_a_claim_or_change_either_notification() {
+    use db::models::{agent_runtime::AgentRunCommandRecord as Command, session::Session};
+    use executors::runtime::{
+        AGENT_RUN_COMMAND_SCHEMA_VERSION, AgentEventPayload as Payload,
+        AgentRunPortCommandEnvelope, AgentRunStatus,
+    };
+    use services::services::queued_message::QueuedMessageService;
+
+    use crate::routes::sessions::questions::{AnswerAgentQuestion, answer_with_dispatch};
+
+    for delivered in [true, false] {
+        let mut f = Fixture::new().await;
+        let db = f.access.pool().clone();
+        let actor = f.actor().await;
+        let (_, _, _, target, issue) = server_access::ACTOR
+            .scope(
+                actor.clone(),
+                runtime_write_tests::fixture_with_pool(db.clone()),
+            )
+            .await;
+        let mut attempt = runtime_write_tests::plan_attempt(&db, &target).await;
+        let names = ["question.answered", "question.expired"];
+        let destination = Uuid::new_v4();
+        let sealed = f
+            .access
+            .seal_outbound(
+                "webhook",
+                destination,
+                &json!({
+                    "url":f.callback.replace("/mock-work","/webhook"),"header":null
+                }),
+            )
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO webhook_destinations(id,revision,generation,name,enabled,events,origin,has_auth,sealed)
+            VALUES(?,?,1,'test',1,?,'http://localhost',0,?)")
+            .bind(destination).bind(Uuid::new_v4()).bind(json!(names).to_string()).bind(sealed).execute(&db).await.unwrap();
+        for name in names {
+            let mut params = f.params(name, Some(issue));
+            params["arguments"]["project_id"] = json!(target.project_id);
+            f.subscribe(&params).await;
+        }
+        assert_eq!(f.messages.try_recv().unwrap().1["type"], "verification");
+        let runtime = f.start().await;
+        attempt.append(Payload::ProviderExtension {
+            provider_namespace:"codex".into(), provider_event:"async_questions".into(),
+            payload: json!({"schema_version":1,"message_id":"msg","questions":[{"title":"Private?"}]}),
+        }).await;
+        let id = Uuid::new_v4();
+        let question_id = format!("{}:msg:0", attempt.id);
+        let session = Session::find_by_id(&db, target.session_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let queue = QueuedMessageService::new();
+        let (claimed, ready) = tokio::sync::oneshot::channel();
+        let (release, wait) = tokio::sync::oneshot::channel();
+        let pool = db.clone();
+        let user = actor.user_id;
+        let mut caller = Box::pin(server_access::ACTOR.scope(
+            actor,
+            answer_with_dispatch(
+                &db,
+                &queue,
+                session,
+                AnswerAgentQuestion {
+                    request_id: id,
+                    question_id: question_id.clone(),
+                    answer: "Private!".into(),
+                    retry_unconfirmed: false,
+                },
+                "fixture",
+                move |run, key, command| async move {
+                    assert_eq!(server_access::ACTOR.with(|p| p.user_id), user);
+                    Command::enqueue(
+                        &pool,
+                        &AgentRunPortCommandEnvelope {
+                            schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
+                            command_id: id,
+                            agent_run_id: run,
+                            idempotency_key: key.idempotency_key,
+                            correlation_id: id,
+                            created_at: key.created_at,
+                            command,
+                        },
+                    )
+                    .await
+                    .unwrap();
+                    Command::claim(&pool, id).await.unwrap().unwrap();
+                    claimed.send(()).unwrap();
+                    wait.await.unwrap();
+                    if delivered {
+                        assert!(Command::mark_delivered(&pool, id).await.unwrap());
+                        Ok(json!({"accepted":true}))
+                    } else {
+                        assert!(Command::mark_failed(&pool, id, "rejected").await.unwrap());
+                        Err(crate::error::ApiError::BadGateway("rejected".into()))
+                    }
+                },
+            ),
+        ));
+        tokio::select! {
+            result=&mut caller=>panic!("caller ended before claim: {result:?}"),
+            result=ready=>result.unwrap(),
+        }
+        drop(caller);
+        attempt
+            .append(Payload::LifecycleChanged {
+                status: AgentRunStatus::Succeeded,
+            })
+            .await;
+        release.send(()).unwrap();
+        let _guard = tokio::time::timeout(
+            Duration::from_secs(5),
+            queue.lock_session(target.session_id),
+        )
+        .await
+        .unwrap();
+        let (status,saved):(String,bool)=sqlx::query_as("SELECT c.delivery_status,a.result IS NOT NULL FROM agent_run_commands c JOIN agent_question_answers a ON a.request_id=c.command_id WHERE c.command_id=?").bind(id).fetch_one(&db).await.unwrap();
+        assert_eq!(status, if delivered { "delivered" } else { "failed" });
+        assert_eq!(saved, delivered);
+        let mut pair = Vec::new();
+        let mut signed = 0;
+        for _ in 0..2 {
+            let (headers, value) = tokio::time::timeout(Duration::from_secs(15), f.messages.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            let data = if headers.contains_key("webhook-signature") {
+                signed += 1;
+                assert!(value["data"]["issue"].get("title").is_none());
+                value["data"].clone()
+            } else {
+                let mut plain = value;
+                assert_eq!(
+                    plain["issue"].as_object_mut().unwrap().remove("title"),
+                    Some(json!("agreed"))
+                );
+                plain
+            };
+            assert_eq!(data["question_ids"], json!([question_id]));
+            assert_eq!(
+                data["event_type"],
+                if delivered { names[0] } else { names[1] }
+            );
+            assert!(!data.to_string().contains("Private"));
+            pair.push(data);
+        }
+        assert_eq!(signed, 1);
+        assert_eq!(pair[0], pair[1]);
+        runtime.join().await;
+        assert!(f.messages.try_recv().is_err());
+        let jobs = sqlx::SqlitePool::connect(&format!(
+            "sqlite:{}",
+            f.directory
+                .path()
+                .join(crate::outbound::worker::JOBS_FILE)
+                .display()
+        ))
+        .await
+        .unwrap();
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM Jobs")
+            .fetch_one(&jobs)
+            .await
+            .unwrap();
+        assert_eq!(count, 2);
+    }
 }

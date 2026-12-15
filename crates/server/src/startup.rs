@@ -144,19 +144,15 @@ pub async fn deployment_with_web_push(
     shutdown: CancellationToken,
     address: std::net::SocketAddr,
 ) -> Result<(DeploymentImpl, server_access::Access, WebPushRuntime), DeploymentError> {
-    let (deployment, (access, push)) = DeploymentImpl::new_with_domain_events(
-        shutdown.clone(),
-        Some(address),
-        |pool| async move {
+    let (deployment, (access, push)) =
+        DeploymentImpl::new_with_startup(shutdown.clone(), Some(address), |pool| async move {
             let data_dir = asset_dir();
             let access = server_access::Access::from_env(pool.clone(), data_dir.clone())
                 .map_err(DeploymentError::Other)?;
-            let (push, publisher) =
-                WebPushRuntime::start(pool, access.clone(), data_dir, shutdown).await;
-            Ok((publisher, (access, push)))
-        },
-    )
-    .await?;
+            let push = WebPushRuntime::start(pool, access.clone(), data_dir, shutdown).await;
+            Ok((access, push))
+        })
+        .await?;
     Ok((deployment, access, push))
 }
 

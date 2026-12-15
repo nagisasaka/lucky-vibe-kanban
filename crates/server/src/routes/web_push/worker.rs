@@ -12,8 +12,8 @@ use apalis_core::backend::Vacuum;
 use apalis_sqlite::{Config, SqliteStorage};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
+use db::domain_events::{self, DomainEventPublisher};
 use executors::runtime::AgentRunStatus;
-use local_deployment::domain_events::{DomainEvent, DomainEventKind, DomainEventPublisher};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -21,13 +21,18 @@ use sqlx::{
     SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
-use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
+use tokio::{sync::Semaphore, task::JoinHandle};
+use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tower::retry::backoff::{ExponentialBackoffMaker, MakeBackoff};
 use uuid::Uuid;
 use web_push::{ContentEncoding, SubscriptionInfo, Urgency, WebPushMessage, WebPushMessageBuilder};
 
-use super::{PushService, payload, valid_subscription};
+use super::{
+    PushService,
+    events::{DomainEvent, DomainEventKind},
+    payload, valid_subscription,
+};
+use crate::outbound::worker as outbound;
 
 const MAX_ATTEMPTS: usize = 3;
 const EXPIRY: chrono::TimeDelta = chrono::TimeDelta::hours(1);
@@ -39,8 +44,9 @@ const SUBSCRIPTION_MAX_AGE: i64 = 90 * 24 * 60 * 60;
 
 pub struct WebPushRuntime {
     pub(super) service: Arc<PushService>,
-    monitor: Option<JoinHandle<()>>,
-    _outbound: Option<Arc<db::domain_events::Registration>>,
+    monitor: JoinHandle<()>,
+    registration: Option<Arc<domain_events::Registration>>,
+    admissions: TaskTracker,
     stop: CancellationToken,
 }
 
@@ -50,7 +56,7 @@ impl WebPushRuntime {
         access: server_access::Access,
         data_dir: PathBuf,
         shutdown: CancellationToken,
-    ) -> (Self, Option<DomainEventPublisher>) {
+    ) -> Self {
         let stop = shutdown.child_token();
         let service = Arc::new(PushService {
             pool,
@@ -64,78 +70,79 @@ impl WebPushRuntime {
             .redirect(reqwest::redirect::Policy::none())
             .timeout(HTTP_TIMEOUT)
             .build();
-        let (Ok(storage), Ok(client)) = (
+        // SQLite serializes all writers in one file. Use the same Apalis setup
+        // with independent files so an outbound lock cannot delay a Push.
+        let push = match (
             open_storage(&service.data_dir.join("jobs.sqlite")).await,
             client,
-        ) else {
-            tracing::warn!("Web Push queue unavailable during startup");
-            return (
-                Self {
-                    service,
-                    monitor: None,
-                    _outbound: None,
-                    stop,
-                },
-                None,
-            );
+        ) {
+            (Ok(storage), Ok(client)) => {
+                service.available.store(true, Ordering::Relaxed);
+                Some((storage, client))
+            }
+            _ => {
+                tracing::warn!("Web Push queue unavailable during startup");
+                None
+            }
         };
-        service.available.store(true, Ordering::Relaxed);
-        let publish_service = service.clone();
-        let publisher_storage = storage.clone();
-        let publisher: DomainEventPublisher = Arc::new(move |events| {
-            let service = publish_service.clone();
-            let storage = publisher_storage.clone();
-            Box::pin(async move {
-                let enqueue = async {
-                    for event in events {
-                        if publish(event, &service, storage.clone()).await.is_err() {
-                            tracing::warn!("Web Push event could not be enqueued");
-                        }
-                    }
-                };
-                if tokio::time::timeout(Duration::from_secs(1), enqueue)
-                    .await
-                    .is_err()
-                {
-                    tracing::warn!("Web Push event admission timed out");
-                }
-            })
+        let jobs = open_jobs(&service.data_dir.join(outbound::JOBS_FILE))
+            .await
+            .map_err(|_| tracing::warn!("Webhook and MCP Events queues unavailable during startup"))
+            .ok();
+        let admissions = TaskTracker::new();
+        let registration = (push.is_some() || jobs.is_some()).then(|| {
+            domain_events::register(
+                &service.pool,
+                publisher(
+                    service.clone(),
+                    push.as_ref().map(|(storage, _)| storage.clone()),
+                    jobs.clone(),
+                    admissions.clone(),
+                ),
+            )
         });
-        let jobs = storage.pool().clone();
-        let outbound = crate::outbound::worker::register(&service.pool, &jobs);
         let worker = service.clone();
         let shutdown = stop.clone();
-        let monitor = Some(tokio::spawn(async move {
+        let monitor = tokio::spawn(async move {
             tokio::join!(
-                crate::outbound::worker::run(
-                    worker.pool.clone(),
-                    jobs,
-                    worker.access.clone(),
-                    shutdown.clone()
-                ),
-                run(worker, storage, client, shutdown)
+                async {
+                    if let Some(jobs) = jobs {
+                        outbound::run(
+                            worker.pool.clone(),
+                            jobs,
+                            worker.access.clone(),
+                            shutdown.clone(),
+                        )
+                        .await;
+                    }
+                },
+                async {
+                    if let Some((storage, client)) = push {
+                        run(worker.clone(), storage, client, shutdown.clone()).await;
+                    }
+                }
             );
-        }));
-        (
-            Self {
-                service,
-                monitor,
-                _outbound: Some(outbound),
-                stop,
-            },
-            Some(publisher),
-        )
+        });
+        Self {
+            service,
+            monitor,
+            registration,
+            admissions,
+            stop,
+        }
     }
 
     pub async fn join(mut self) {
+        self.registration.take();
+        self.admissions.close();
+        self.admissions.wait().await;
         self.stop.cancel();
-        if let Some(mut monitor) = self.monitor.take()
-            && tokio::time::timeout(SHUTDOWN_TIMEOUT, &mut monitor)
-                .await
-                .is_err()
+        if tokio::time::timeout(SHUTDOWN_TIMEOUT, &mut self.monitor)
+            .await
+            .is_err()
         {
-            monitor.abort();
-            let _ = monitor.await;
+            self.monitor.abort();
+            let _ = (&mut self.monitor).await;
         }
     }
 }
@@ -144,6 +151,68 @@ impl Drop for WebPushRuntime {
     fn drop(&mut self) {
         self.stop.cancel();
     }
+}
+
+// Bound outstanding producer tasks independently of HTTP worker limits.
+// Saturation is an admission failure, never backpressure on a committed write.
+const ADMISSION_BATCHES: usize = 8;
+
+fn admit(
+    tasks: &TaskTracker,
+    slots: &Arc<Semaphore>,
+    queue: &'static str,
+    enqueue: impl Future<Output = ()> + Send + 'static,
+) {
+    let Ok(slot) = slots.clone().try_acquire_owned() else {
+        tracing::warn!(queue, "Event admission saturated");
+        return;
+    };
+    tasks.spawn(async move {
+        let _slot = slot;
+        if tokio::time::timeout(Duration::from_secs(1), enqueue)
+            .await
+            .is_err()
+        {
+            tracing::warn!(queue, "Event admission timed out");
+        }
+    });
+}
+
+fn publisher(
+    service: Arc<PushService>,
+    push: Option<SqliteStorage<Job>>,
+    jobs: Option<SqlitePool>,
+    admissions: TaskTracker,
+) -> DomainEventPublisher {
+    let push_slots = Arc::new(Semaphore::new(ADMISSION_BATCHES));
+    let outbound_slots = Arc::new(Semaphore::new(ADMISSION_BATCHES));
+    Arc::new(move |events| {
+        if let Some(storage) = &push {
+            let selected: Vec<_> = events
+                .iter()
+                .filter_map(DomainEvent::from_committed)
+                .collect();
+            if !selected.is_empty() {
+                let service = service.clone();
+                let storage = storage.clone();
+                admit(&admissions, &push_slots, "web_push", async move {
+                    for event in selected {
+                        if publish(event, &service, storage.clone()).await.is_err() {
+                            tracing::warn!("Web Push event could not be enqueued");
+                        }
+                    }
+                });
+            }
+        }
+        if let Some(jobs) = &jobs {
+            admit(
+                &admissions,
+                &outbound_slots,
+                "webhook/mcp_events",
+                outbound::enqueue(service.pool.clone(), jobs.clone(), events),
+            );
+        }
+    })
 }
 
 fn private_queue_file(path: &Path) -> io::Result<()> {
@@ -170,7 +239,8 @@ fn private_queue_file(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-async fn queue_storage(path: &Path) -> anyhow::Result<SqliteStorage<Job>> {
+async fn open_jobs(path: &Path) -> anyhow::Result<SqlitePool> {
+    private_queue_file(path)?;
     let pool = SqlitePoolOptions::new()
         .max_connections(4)
         .connect_with(
@@ -181,14 +251,13 @@ async fn queue_storage(path: &Path) -> anyhow::Result<SqliteStorage<Job>> {
                 .busy_timeout(Duration::from_secs(2)),
         )
         .await?;
-    Ok(SqliteStorage::new(&pool).with_config(Config::default().queue("web_push_v1").batch_size(8)))
+    SqliteStorage::migrations().run(&pool).await?;
+    Ok(pool)
 }
 
 async fn open_storage(path: &Path) -> anyhow::Result<SqliteStorage<Job>> {
-    private_queue_file(path)?;
-    let storage = queue_storage(path).await?;
-    SqliteStorage::migrations().run(storage.pool()).await?;
-    Ok(storage)
+    let pool = open_jobs(path).await?;
+    Ok(SqliteStorage::new(&pool).with_config(Config::default().queue("web_push_v1").batch_size(8)))
 }
 
 async fn run(
@@ -335,24 +404,6 @@ async fn publish(
             .is_none()
     {
         return Ok(());
-    }
-    if matches!(event.kind, DomainEventKind::Started) {
-        // Started is once per Run, even if a later retry has a new process.
-        let first: bool = sqlx::query_scalar(
-            "SELECT NOT EXISTS(
-                SELECT 1 FROM agent_run_attempts current
-                JOIN agent_run_attempts earlier ON earlier.agent_run_id=current.agent_run_id
-                    AND earlier.attempt_number<current.attempt_number
-                JOIN agent_process_registry p ON p.run_attempt_id=earlier.id
-                WHERE current.id=? AND p.process_started_at IS NOT NULL
-            )",
-        )
-        .bind(event.attempt_id)
-        .fetch_one(&service.pool)
-        .await?;
-        if !first {
-            return Ok(());
-        }
     }
     let (_, bit) = event_kind(&event.kind);
     let subscriptions: Vec<(Uuid, Uuid, Vec<u8>, Uuid, Uuid)> = sqlx::query_as(

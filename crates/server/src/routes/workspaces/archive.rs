@@ -426,7 +426,7 @@ where
                 ArchiveFailure::unknown(ApiError::from(error), physical_effects_possible, false)
             }
         })?;
-    db::domain_events::publish(pool, events).await;
+    db::domain_events::publish(pool, events);
     Ok(ArchiveResult {
         workspace: Workspace::find_by_id(pool, id)
             .await

@@ -9,7 +9,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 pub(crate) use callback::Verifier;
 use chrono::{DateTime, Utc};
 use db::domain_events::EVENT_NAMES;
-pub(crate) use delivery::{endpoint, gone, prepare, targets};
+pub(crate) use delivery::{endpoint, prepare, targets};
 use rmcp::model::{ErrorCode, ErrorData};
 use serde_json::{Value, json};
 use server_access::{Access, Principal};

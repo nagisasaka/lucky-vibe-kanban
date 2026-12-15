@@ -227,7 +227,8 @@ async fn reservation_first_terminal_host_batch_preserves_evidence_and_replays() 
             1,
         )
         .await
-        .unwrap();
+        .unwrap()
+        .value;
         assert_eq!(inserted.len(), 1);
         let row: (String, i64, Option<i64>) = sqlx::query_as(
             "SELECT registry_status,last_host_event_sequence,pid FROM agent_process_registry",
@@ -247,6 +248,7 @@ async fn reservation_first_terminal_host_batch_preserves_evidence_and_replays() 
             )
             .await
             .unwrap()
+            .value
             .is_empty()
         );
         let row_after: (String, i64, Option<i64>) = sqlx::query_as(

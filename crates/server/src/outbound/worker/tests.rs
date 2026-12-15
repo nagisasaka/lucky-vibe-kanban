@@ -2,13 +2,12 @@
 //! are fixtures. Domain tests separately exercise the authoritative writers.
 use std::collections::{BTreeMap, BTreeSet};
 
-use apalis_core::backend::Vacuum;
 use axum::{
     Json, Router,
     http::{HeaderMap, StatusCode},
     routing::post,
 };
-use db::domain_events::{Detail, EVENT_NAMES, Issue, Run};
+use db::domain_events::{self, Detail, EVENT_NAMES, Issue, Run};
 use serde_json::{Value, json};
 use tokio::{
     sync::mpsc,
@@ -27,6 +26,7 @@ struct Fixture {
     url: String,
     messages: mpsc::UnboundedReceiver<(HeaderMap, Value)>,
     listener: tokio::task::JoinHandle<()>,
+    response: tokio::sync::watch::Sender<StatusCode>,
 }
 
 impl Drop for Fixture {
@@ -85,13 +85,14 @@ impl Fixture {
             "http://{}/mock-work?secret=endpoint-token",
             socket.local_addr().unwrap()
         );
+        let (response, status) = tokio::sync::watch::channel(status);
         let app = Router::new().route(
             "/mock-work",
             post(
                 move |headers: HeaderMap, Json(value): Json<Value>| async move {
                     tx.send((headers, value)).unwrap();
                     sleep(delay).await;
-                    status
+                    *status.borrow()
                 },
             ),
         );
@@ -105,6 +106,7 @@ impl Fixture {
             url,
             messages,
             listener,
+            response,
         }
     }
 
@@ -135,17 +137,17 @@ impl Fixture {
     }
 
     async fn start(&self) -> (WebPushRuntime, SqlitePool) {
-        let (runtime, publisher) = WebPushRuntime::start(
+        let runtime = WebPushRuntime::start(
             self.pool.clone(),
             self.access.clone(),
             self.dir.path().into(),
             CancellationToken::new(),
         )
         .await;
-        assert!(publisher.is_some());
+        assert!(domain_events::enabled(&self.pool));
         let jobs = SqlitePool::connect(&format!(
             "sqlite:{}",
-            self.dir.path().join("jobs.sqlite").display()
+            self.dir.path().join(JOBS_FILE).display()
         ))
         .await
         .unwrap();
@@ -209,6 +211,7 @@ impl Fixture {
                 },
             },
             QuestionRequested {
+                source: domain_events::QuestionSource::Batch("private-batch".into()),
                 run: run.clone(),
                 kind: "async_specification".into(),
                 question_ids: vec!["q1".into(), "q2".into()],
@@ -291,21 +294,16 @@ async fn all_19_independent_subscriptions_share_one_fact_and_redact_titles() {
     }
     assert_eq!(expected.len(), 19);
     let (runtime, jobs) = f.start().await;
-    domain_events::publish(&f.pool, events.clone()).await;
-    let admitted: Vec<(String, i64)> =
-        sqlx::query_as("SELECT job_type,count(*) FROM Jobs GROUP BY job_type ORDER BY job_type")
-            .fetch_all(&jobs)
-            .await
-            .unwrap();
-    assert_eq!(
-        admitted,
-        [("mcp_events_v1".into(), 19), ("webhook_v1".into(), 19)]
-    );
+    domain_events::publish(&f.pool, events.clone());
     let mut checked = BTreeSet::new();
     for _ in 0..38 {
         let (headers, body) = f.next().await;
         let text = body.to_string();
-        assert!(!text.contains("private-body") && !text.contains("endpoint-token"));
+        assert!(
+            !text.contains("private-body")
+                && !text.contains("endpoint-token")
+                && !text.contains("private-batch")
+        );
         let signed = headers.contains_key("webhook-id");
         let data = if signed { &body["data"] } else { &body };
         let name = data["event_type"].as_str().unwrap();
@@ -340,6 +338,15 @@ async fn all_19_independent_subscriptions_share_one_fact_and_redact_titles() {
         }
     }
     wait_status(&jobs, "Done", 38).await;
+    let admitted: Vec<(String, i64)> =
+        sqlx::query_as("SELECT job_type,count(*) FROM Jobs GROUP BY job_type ORDER BY job_type")
+            .fetch_all(&jobs)
+            .await
+            .unwrap();
+    assert_eq!(
+        admitted,
+        [("mcp_events_v1".into(), 19), ("webhook_v1".into(), 19)]
+    );
     let rows: Vec<Vec<u8>> = sqlx::query_scalar("SELECT job FROM Jobs")
         .fetch_all(&jobs)
         .await
@@ -392,7 +399,7 @@ async fn persisted_http_failures_survive_restart_and_stop_at_six() {
     for attempt in 1..=6 {
         let (runtime, jobs) = f.start().await;
         if attempt == 1 {
-            domain_events::publish(&f.pool, vec![event.clone()]).await;
+            domain_events::publish(&f.pool, vec![event.clone()]);
         }
         for _ in 0..2 {
             let (headers, body) = f.next().await;
@@ -462,14 +469,20 @@ async fn timeout_and_deadline_do_not_block_commit_or_start_an_overdue_request() 
     domain_events::publish(
         &f.pool,
         vec![Event::for_issue(f.issue.clone(), Detail::IssueCreated)],
-    )
-    .await;
+    );
     assert!(start.elapsed() < Duration::from_secs(2));
     f.next().await;
     f.next().await;
     // Use the existing Push queue and worker. The no-longer-subscribed
     // notification must finish while the outbound HTTP calls are still stuck.
-    let mut push = SqliteStorage::new(&jobs).with_config(Config::default().queue("web_push_v1"));
+    let push_jobs = SqlitePool::connect(&format!(
+        "sqlite:{}",
+        f.dir.path().join("jobs.sqlite").display()
+    ))
+    .await
+    .unwrap();
+    let mut push =
+        SqliteStorage::new(&push_jobs).with_config(Config::default().queue("web_push_v1"));
     push.push(
         json!({"subscription_id":Uuid::new_v4(),"owner":Uuid::new_v4(),
             "project_id":f.issue.project_id,"issue_id":f.issue.issue_id,"run_id":Uuid::new_v4(),
@@ -479,11 +492,7 @@ async fn timeout_and_deadline_do_not_block_commit_or_start_an_overdue_request() 
     )
     .await
     .unwrap();
-    timeout(Duration::from_secs(5), wait_status(&jobs, "Done", 1))
-        .await
-        .unwrap();
-    sqlx::query("DELETE FROM Jobs WHERE job_type='web_push_v1' AND status='Done'")
-        .execute(&jobs)
+    timeout(Duration::from_secs(5), wait_status(&push_jobs, "Done", 1))
         .await
         .unwrap();
     wait_status(&jobs, "Failed", 2).await;
@@ -498,30 +507,62 @@ async fn timeout_and_deadline_do_not_block_commit_or_start_an_overdue_request() 
 }
 
 #[tokio::test]
-async fn permanent_mcp_errors_do_not_retry_and_only_410_retires_the_subscription() {
+async fn permanent_mcp_errors_stop_only_the_rejected_delivery() {
     for status in [
         StatusCode::GONE,
         StatusCode::PAYLOAD_TOO_LARGE,
         StatusCode::UNAUTHORIZED,
     ] {
         let mut f = Fixture::new(status, Duration::ZERO).await;
-        f.subscribe("issue.created").await;
+        let subscription = f.subscribe("issue.comment_added").await;
         let (runtime, jobs) = f.start().await;
-        domain_events::publish(
-            &f.pool,
-            vec![Event::for_issue(f.issue.clone(), Detail::IssueCreated)],
-        )
-        .await;
-        f.next().await;
-        wait_status(&jobs, "Done", 1).await;
-        let remains: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM mcp_event_subscriptions)")
-                .fetch_one(&f.pool)
-                .await
-                .unwrap();
-        assert_eq!(remains, status != StatusCode::GONE);
+        for n in 1..=2 {
+            let comment_id = Uuid::new_v4();
+            let event = Event::for_issue(f.issue.clone(), Detail::IssueCommentAdded { comment_id });
+            let event_id = event.event_id;
+            domain_events::publish(&f.pool, vec![event]);
+            let (headers, body) = f.next().await;
+            assert_eq!(headers["x-mcp-subscription-id"], subscription.to_string());
+            assert!(headers.contains_key("webhook-signature"));
+            assert_eq!(body["data"]["event_id"], json!(event_id));
+            assert_eq!(body["data"]["comment_id"], json!(comment_id));
+            wait_status(&jobs, "Done", n).await;
+            f.response.send(StatusCode::NO_CONTENT).unwrap();
+        }
+        let attempts: Vec<i64> = sqlx::query_scalar("SELECT attempts FROM Jobs")
+            .fetch_all(&jobs)
+            .await
+            .unwrap();
+        assert_eq!(attempts, [1, 1]);
+        assert!(f.messages.try_recv().is_err());
         runtime.join().await;
     }
+}
+
+#[tokio::test]
+async fn generic_webhook_still_schedules_retry_for_gone() {
+    let mut f = Fixture::new(StatusCode::GONE, Duration::ZERO).await;
+    f.webhook("issue.created", false).await;
+    let (runtime, jobs) = f.start().await;
+    domain_events::publish(
+        &f.pool,
+        vec![Event::for_issue(f.issue.clone(), Detail::IssueCreated)],
+    );
+    let (_, first) = f.next().await;
+    wait_status(&jobs, "Failed", 1).await;
+    let retry: bool = sqlx::query_scalar(
+        "SELECT attempts=1 AND run_at>done_at AND json_extract(metadata,'$.terminal') IS NULL FROM Jobs"
+    ).fetch_one(&jobs).await.unwrap();
+    assert!(retry);
+    f.response.send(StatusCode::NO_CONTENT).unwrap();
+    sqlx::query("UPDATE Jobs SET run_at=0")
+        .execute(&jobs)
+        .await
+        .unwrap();
+    let (_, second) = f.next().await;
+    assert_eq!(first, second);
+    wait_status(&jobs, "Done", 1).await;
+    runtime.join().await;
 }
 
 #[tokio::test]
@@ -635,7 +676,7 @@ async fn killed_in_flight_attempt_consumes_a_slot_and_apalis_recovers_the_job() 
         .args(["--exact", "outbound::worker::tests::crash_probe"])
         .env(
             "LVK_OUTBOUND_TEST_QUEUE",
-            format!("sqlite:{}", f.dir.path().join("jobs.sqlite").display()),
+            format!("sqlite:{}", f.dir.path().join(JOBS_FILE).display()),
         )
         .env("LVK_OUTBOUND_TEST_ID", id.to_string())
         .env("LVK_OUTBOUND_TEST_URL", &f.url)
@@ -710,10 +751,11 @@ async fn session_commit_reaches_both_channels_and_survives_a_broken_queue() {
         .await
         .unwrap();
     assert!(Session::find_by_id(&f.pool, other).await.unwrap().is_some());
+    // Join drains outstanding producer tasks, including failed admissions.
+    runtime.join().await;
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM Jobs")
         .fetch_one(&jobs)
         .await
         .unwrap();
     assert_eq!(count, 2);
-    runtime.join().await;
 }

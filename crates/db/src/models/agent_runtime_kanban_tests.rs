@@ -1327,13 +1327,15 @@ async fn kanban_manual_edit_compares_host_evidence_at_full_precision_after_reope
             assert_eq!(
                 AgentEventRecord::append_and_project(&pool, &started)
                     .await
-                    .unwrap(),
+                    .unwrap()
+                    .value,
                 ReducerApply::Applied
             );
             assert_eq!(
                 AgentEventRecord::append_and_project(&pool, &started)
                     .await
-                    .unwrap(),
+                    .unwrap()
+                    .value,
                 ReducerApply::Duplicate
             );
             assert_eq!(board_status(&pool, issue).await, column);
@@ -1488,7 +1490,8 @@ async fn kanban_degraded_terminal_can_settle_an_existing_owner() {
         assert_eq!(
             AgentEventRecord::append_and_project(&pool, &terminal)
                 .await
-                .unwrap(),
+                .unwrap()
+                .value,
             ReducerApply::AppliedDegraded
         );
         assert_eq!(board_status(&pool, issue).await, destination);
@@ -2124,13 +2127,15 @@ async fn todo_review_unlink_restores_after_the_last_linked_review() {
             assert_eq!(
                 AgentEventRecord::append_and_project(&pool, &terminal)
                     .await
-                    .unwrap(),
+                    .unwrap()
+                    .value,
                 ReducerApply::Applied
             );
             assert_eq!(
                 AgentEventRecord::append_and_project(&pool, &terminal)
                     .await
-                    .unwrap(),
+                    .unwrap()
+                    .value,
                 ReducerApply::Duplicate
             );
         }

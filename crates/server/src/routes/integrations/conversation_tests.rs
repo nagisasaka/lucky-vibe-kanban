@@ -817,7 +817,8 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                     payload: AgentEventPayload::LifecycleChanged { status },
                 },
             )
-            .await?;
+            .await?
+            .publish(pool);
         }
         if mode == "wiki-unsettled" {
             sqlx::query("UPDATE agent_process_registry SET registry_status='running',pid=999999997,process_started_at=datetime('now','subsec') WHERE run_attempt_id=?").bind(attempt.run_attempt_id).execute(pool).await?;

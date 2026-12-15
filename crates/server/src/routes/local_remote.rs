@@ -1985,7 +1985,7 @@ pub(crate) async fn delete_local_issue_outcome(
         .await
         .map_err(issue_commit_failure)?;
     if deleted {
-        issue_events::orphaned(pool, children).await;
+        issue_events::orphaned(pool, children);
     }
     let attachment_cleanup_completed = if deleted || project_id.is_none() {
         use db::models::file::AttachmentOwner;

@@ -166,7 +166,8 @@ async fn observation_index_actual_host_batch_cost() {
                     host_baseline as u64 + (round as u64 + 1) * batch_size as u64,
                 )
                 .await
-                .unwrap();
+                .unwrap()
+                .value;
                 let elapsed = now.elapsed().as_secs_f64() * 1000.0;
                 assert_eq!(inserted.len(), batch_size);
                 assert_eq!(changes.try_recv().unwrap(), template.agent_run_id);

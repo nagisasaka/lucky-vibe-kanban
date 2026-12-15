@@ -235,7 +235,7 @@ pub(super) async fn call(
                 owned.operations().succeed_in(&mut tx,operation,&result).await?;
                 let events=db::domain_events::status_change(&mut tx,before).await;
                 db::ui_changes::commit(tx,&owned.pool,db::ui_changes::UiChange::Workspaces).await?;
-                db::domain_events::publish(&owned.pool,events).await;
+                db::domain_events::publish(&owned.pool,events);
                 return Ok(result);
             }
             let prepare=ws.archived && (ws.is_direct_folder() || !db::models::workspace_repo::WorkspaceRepo::find_by_workspace_id(&owned.pool,id).await?.is_empty());

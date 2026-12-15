@@ -74,7 +74,7 @@ pub(crate) async fn link_new_workspace_to_issue(
     )
     .await;
     tx.commit().await?;
-    db::domain_events::publish(pool, events).await;
+    db::domain_events::publish(pool, events);
     Ok(())
 }
 

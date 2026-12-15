@@ -912,7 +912,7 @@ async fn settle_sync(
     store.save_state_on(&mut tx, state).await?;
     let events = db::domain_events::status_change(&mut tx, before).await;
     db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
-    db::domain_events::publish(pool, events).await;
+    db::domain_events::publish(pool, events);
     cleanup_artifacts(store, workspace_id);
     release_maintenance(deployment, workspace_id);
     Ok(())

@@ -394,7 +394,7 @@ impl IntegrationRun {
             crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await;
         crate::issue_search::notify(pool);
         result?;
-        events::publish(pool, created).await;
+        events::publish(pool, created);
         Ok(())
     }
 
@@ -428,7 +428,7 @@ impl IntegrationRun {
             .await?;
         let changes = events::status_change(&mut tx, before).await;
         tx.commit().await?;
-        events::publish(pool, changes).await;
+        events::publish(pool, changes);
         Ok(run)
     }
 
@@ -504,7 +504,7 @@ impl IntegrationRun {
             changes.push(outcome);
         }
         tx.commit().await?;
-        events::publish(pool, changes).await;
+        events::publish(pool, changes);
         Ok(())
     }
 
@@ -637,7 +637,7 @@ impl IntegrationRun {
             changes.extend(events::status_change(&mut tx, old).await);
         }
         tx.commit().await?;
-        events::publish(pool, changes).await;
+        events::publish(pool, changes);
         Ok(run)
     }
 }
@@ -1802,7 +1802,6 @@ async fn auto_merge_transitions_distinguish_receipts_and_recovery() {
             for event in batch {
                 send.send(event).unwrap();
             }
-            Box::pin(async {})
         }),
     );
     let original = run.payload.sources[0].clone();

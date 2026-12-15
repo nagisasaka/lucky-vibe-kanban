@@ -48,7 +48,7 @@ Web Push は認証済みの利用者が Project とブラウザーごとに登�
 | 非同期質問 | Run を止めずに答えられる質問・質問バッチ | 12 時間・high |
 | 実行承認 | 実行の承認待ち | 12 時間・high |
 
-Run・質問・承認の対象 event は正本 commit 後に Apalis へ渡す。キューは主 DB と分かれた `data/jobs.sqlite` に保存する。旧配送行と投影は移行時に廃棄し、購読、同意、管理鍵の識別子を保持する。再起動は保存済みのジョブを引き継ぎ、登録に失敗した過去の event を主 DB から走査し直さない。キューの準備や登録が失敗しても Run と質問の正本は継続する。[キュー](../../crates/server/src/routes/web_push/worker.rs)・[移行 SQL](../../crates/db/migrations/20261204000001_web_push_apalis.sql)
+Run・質問・承認の対象 event は正本 commit 後に[外向け通知](outbound-events.md#配送と障害時の扱い)と共通の入口で受け取り、独立した登録枠で Apalis へ渡す。キューは主 DB と外向け通知のファイルから分かれた `data/jobs.sqlite` に保存する。旧配送行と投影は移行時に廃棄し、購読、同意、管理鍵の識別子を保持する。再起動は保存済みのジョブを引き継ぎ、登録に失敗した過去の event を主 DB から走査し直さない。キューの準備や登録が失敗しても Run と質問の正本は継続する。[キュー](../../crates/server/src/routes/web_push/worker.rs)・[移行 SQL](../../crates/db/migrations/20261204000001_web_push_apalis.sql)
 
 配送直前に購読と権限、Attempt、質問や承認の有効性を再確認する。回答済みまたは Run 終端で失効した非同期質問の未送信通知は抑止される。一時障害は初回を含め最大3回、発生から1時間の範囲で試行し、期限切れ endpoint は削除する。TTL はサービスへの保持要求で、配送保証や回答期限とは独立する。送信と受信の間で応答が失われる場合に備え、Service Worker も配送タグで重複を抑える。[送信判定](../../crates/server/src/routes/web_push.rs)・[Service Worker](../../packages/public/lvk-push-sw.js)
 

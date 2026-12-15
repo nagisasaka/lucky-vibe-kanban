@@ -26,15 +26,6 @@ pub(crate) async fn targets(pool: &SqlitePool, event: &Event) -> anyhow::Result<
         .collect())
 }
 
-pub(crate) async fn gone(pool: &SqlitePool, target: &Target) -> anyhow::Result<()> {
-    sqlx::query("DELETE FROM mcp_event_subscriptions WHERE id=? AND generation=?")
-        .bind(target.id)
-        .bind(target.generation)
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
 // Live read scope follows the same project and workspace membership rules as
 // /mcp. Check the association independently of the event-time snapshot.
 async fn visible(

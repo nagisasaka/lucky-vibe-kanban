@@ -96,7 +96,7 @@ impl Edit {
         } else {
             tx.commit().await?;
         }
-        publish(pool, events).await;
+        publish(pool, events);
         Ok(())
     }
 }
@@ -113,7 +113,7 @@ pub(crate) async fn added(
     };
     let events = db::domain_events::for_issue(pool, &mut tx, id, [detail]).await;
     db::issue_search::commit(tx, pool).await?;
-    publish(pool, events).await;
+    publish(pool, events);
     Ok(())
 }
 
@@ -138,7 +138,7 @@ pub(crate) async fn children(
     )
 }
 
-pub(crate) async fn orphaned(pool: &SqlitePool, children: Vec<Issue>) {
+pub(crate) fn orphaned(pool: &SqlitePool, children: Vec<Issue>) {
     publish(
         pool,
         children
@@ -153,5 +153,4 @@ pub(crate) async fn orphaned(pool: &SqlitePool, children: Vec<Issue>) {
             })
             .collect(),
     )
-    .await
 }

@@ -79,7 +79,7 @@ async fn pending_snapshot(
 pub(crate) async fn unanswered_at_exit(pool: &SqlitePool, run: Uuid) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(concat!(
         include_str!("../../../../db/src/models/question_commands.sql"),
-        ", question_attempts AS (SELECT * FROM agent_run_attempts WHERE agent_run_id=?) ",
+        ", question_attempts AS (SELECT * FROM agent_run_attempts WHERE agent_run_id=? ORDER BY attempt_number DESC LIMIT 1) ",
         include_str!("../../../../db/src/models/pending_async_questions.sql"),
         "SELECT EXISTS(SELECT 1 FROM pending_async_questions WHERE title IS NOT NULL)"
     ))
@@ -154,6 +154,7 @@ pub(crate) async fn answer(
     request: AnswerAgentQuestion,
     actor: &str,
 ) -> Result<Value, ApiError> {
+    let owner = deployment.clone();
     answer_with_dispatch(
         &deployment.db().pool,
         deployment.queued_message_service(),
@@ -161,7 +162,7 @@ pub(crate) async fn answer(
         request,
         actor,
         |run, identity, command| async move {
-            let response = agent_runs::dispatch_control(deployment, run, identity, command).await?;
+            let response = agent_runs::dispatch_control(&owner, run, identity, command).await?;
             Ok(json!({"accepted":true,"agent_run_id":run,"state":response.0.into_data()}))
         },
     )
@@ -181,7 +182,7 @@ pub(crate) async fn answer_with_dispatch<F, Fut>(
 ) -> Result<Value, ApiError>
 where
     F: FnOnce(Uuid, agent_runs::AgentRunControlIdentity, AgentRunPortCommand) -> Fut,
-    Fut: std::future::Future<Output = Result<Value, ApiError>>,
+    Fut: std::future::Future<Output = Result<Value, ApiError>> + Send + 'static,
 {
     if request.answer.trim().is_empty() || request.answer.len() > 32_000 {
         return Err(ApiError::BadRequest(
@@ -189,7 +190,7 @@ where
         ));
     }
     let session_id = session.id;
-    let _lock = queue.lock_session(session_id).await;
+    let lock = queue.lock_session(session_id).await;
     // Reconcile under the same lock as delivery. GET/list must never release a
     // reservation while its sender is still between reservation and dispatch.
     reconcile_answers(pool, session_id).await?;
@@ -253,38 +254,48 @@ where
         question.id,
         request.request_id
     );
-    let delivery: Result<Value, ApiError> = async {
-        dispatch(
-            run_id,
-            agent_runs::AgentRunControlIdentity {
-                command_id: request.request_id,
-                idempotency_key: format!("question:{}:{}", request.question_id, request.request_id),
-                correlation_id: request.request_id,
-                created_at: chrono::Utc::now(),
-            },
-            AgentRunPortCommand::Steer { content },
-        )
-        .await
-    }
-    .await;
-    let result = match delivery {
-        Ok(result) => result,
-        Err(error) => {
-            // A validation/database failure before dispatch is safe to retry.
-            // Once a matching command exists, preserve the receipt: an error may
-            // have happened after delivery. Only an explicit retry may duplicate it.
-            if existing.is_none() {
-                release_unstarted_answer(pool, session_id, &request.question_id).await?;
+    let delivery = dispatch(
+        run_id,
+        agent_runs::AgentRunControlIdentity {
+            command_id: request.request_id,
+            idempotency_key: format!("question:{}:{}", request.question_id, request.request_id),
+            correlation_id: request.request_id,
+            created_at: chrono::Utc::now(),
+        },
+        AgentRunPortCommand::Steer { content },
+    );
+    // After admission, retain the Session lock through both command and
+    // receipt persistence even if the HTTP/MCP caller disconnects. At most
+    // one sender can run per Session. Startup reconciles process loss.
+    let pool = pool.clone();
+    let principal = server_access::ACTOR.try_with(Clone::clone).ok();
+    tokio::spawn(async move {
+        let _lock = lock;
+        let outcome = match principal {
+            Some(actor) => server_access::ACTOR.scope(actor, delivery).await,
+            None => delivery.await,
+        };
+        let result = match outcome {
+            Ok(result) => result,
+            Err(error) => {
+                // A validation/database failure before dispatch is safe to retry.
+                // Once a matching command exists, preserve the receipt: an error may
+                // have happened after delivery. Only an explicit retry may duplicate it.
+                if existing.is_none() {
+                    release_unstarted_answer(&pool, session_id, &request.question_id).await?;
+                }
+                return Err(error);
             }
-            return Err(error);
-        }
-    };
-    sqlx::query("UPDATE agent_question_answers SET result=? WHERE question_id=?")
-        .bind(result.to_string())
-        .bind(&request.question_id)
-        .execute(pool)
-        .await?;
-    Ok(result)
+        };
+        sqlx::query("UPDATE agent_question_answers SET result=? WHERE question_id=?")
+            .bind(result.to_string())
+            .bind(&request.question_id)
+            .execute(&pool)
+            .await?;
+        Ok(result)
+    })
+    .await
+    .map_err(|_| ApiError::BadGateway("Question dispatch interrupted".into()))?
 }
 
 /// Caller must hold the session queue lock across this check and dispatch.

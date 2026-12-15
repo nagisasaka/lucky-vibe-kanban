@@ -154,7 +154,7 @@ impl Session {
             crate::ui_changes::UiChange::WorkspaceSessions(workspace_id),
         )
         .await?;
-        crate::domain_events::publish(pool, events).await;
+        crate::domain_events::publish(pool, events);
         Ok(session)
     }
 

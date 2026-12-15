@@ -161,7 +161,7 @@ async fn ensure_link(
         }));
     let events = db::domain_events::for_issue(pool, &mut tx, issue_id, details).await;
     db::issue_search::commit(tx, pool).await?;
-    db::domain_events::publish(pool, events).await;
+    db::domain_events::publish(pool, events);
     Ok(())
 }
 

@@ -1,3 +1,5 @@
+-- Callers select eligible attempts first. A closing Attempt may still receive
+-- a delivery result after replacement. Interactive readers select only the latest.
 -- Session, Push and Board all use this snapshot. Board also keeps non-answerable
 -- references for speech, without returning titles, options or answer content.
 , questions AS (
@@ -18,11 +20,11 @@
                 THEN json_extract(q.value,'$.options') ELSE '[]' END END AS options
     FROM agent_runs r
     JOIN question_attempts a ON a.agent_run_id=r.id
-    JOIN agent_events e ON e.agent_run_id=r.id AND e.run_attempt_id=a.id
+    -- The composite attempt FK already pins the Run. Seek the partial
+    -- provider metadata index by attempt instead of scanning all Run events.
+    JOIN agent_events e ON e.run_attempt_id=a.id
     JOIN json_each(e.event_envelope,'$.payload.data.payload.questions') q
-    WHERE NOT EXISTS(SELECT 1 FROM agent_run_attempts newer
-                     WHERE newer.agent_run_id=r.id AND newer.attempt_number>a.attempt_number)
-      AND json_extract(e.event_envelope,'$.payload.type')='provider_extension'
+    WHERE json_extract(e.event_envelope,'$.payload.type')='provider_extension'
       AND json_extract(e.event_envelope,'$.payload.data.provider_namespace')='codex'
       AND json_extract(e.event_envelope,'$.payload.data.provider_event')='async_questions'
 ), pending_async_questions AS (

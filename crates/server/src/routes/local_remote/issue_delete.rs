@@ -595,7 +595,7 @@ where
             json!({"outcome":"uncertain","issue_deleted":null,"attachment_cleanup_completed":null,"message":error.to_string(),"workspaces":[]}),
         );
     }
-    super::issue_events::orphaned(pool, children).await;
+    super::issue_events::orphaned(pool, children);
     let files = FileService::new(pool.clone());
     let attachment_cleanup_completed = files
         .cleanup_originals(Some(AttachmentOwner::Issue(issue)))

@@ -41,7 +41,6 @@ pub(crate) fn observe(
             for event in batch {
                 send.send(event).unwrap();
             }
-            Box::pin(async {})
         }),
     );
     (guard, recv)

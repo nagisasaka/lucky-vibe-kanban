@@ -23,11 +23,12 @@ use crate::{
     routes::{agent_runs, sessions::questions as service},
 };
 
+#[derive(Clone)]
 pub(super) struct FixtureRuntime {
     pool: SqlitePool,
     queue: QueuedMessageService,
-    pub(super) calls: tokio::sync::Mutex<Vec<Value>>,
-    pub(super) fail_after_delivery: std::sync::atomic::AtomicBool,
+    pub(super) calls: Arc<tokio::sync::Mutex<Vec<Value>>>,
+    pub(super) fail_after_delivery: Arc<std::sync::atomic::AtomicBool>,
 }
 impl FixtureRuntime {
     async fn record(&self, run: Uuid, command: Uuid, payload: Value) -> Result<(), ApiError> {
@@ -58,6 +59,7 @@ impl FixtureRuntime {
                 let session = Session::find_by_id(&self.pool, target.session_id)
                     .await?
                     .unwrap();
+                let owner = self.clone();
                 service::answer_with_dispatch(
                     &self.pool,
                     &self.queue,
@@ -74,12 +76,13 @@ impl FixtureRuntime {
                         let AgentRunPortCommand::Steer { content } = command else {
                             panic!("wrong dispatch")
                         };
-                        self.record(
-                            run,
-                            identity.command_id,
-                            json!({"type":"steer","data":{"content":content}}),
-                        )
-                        .await?;
+                        owner
+                            .record(
+                                run,
+                                identity.command_id,
+                                json!({"type":"steer","data":{"content":content}}),
+                            )
+                            .await?;
                         Ok(json!({"accepted":true,"agent_run_id":run}))
                     },
                 )
@@ -427,7 +430,8 @@ impl PlanAttempt {
         };
         AgentEventRecord::append_and_project(&self.pool, &event)
             .await
-            .unwrap();
+            .unwrap()
+            .publish(&self.pool);
     }
 }
 
@@ -444,7 +448,6 @@ async fn public_notifications_reference_the_existing_get_question_answer_units()
         pool,
         Arc::new(move |batch| {
             output.lock().unwrap().extend(batch);
-            Box::pin(async {})
         }),
     );
     let requests = [
@@ -516,11 +519,13 @@ async fn public_notifications_reference_the_existing_get_question_answer_units()
     }
 }
 
+#[derive(Clone)]
 struct QuestionDeliveryPort {
-    calls: std::sync::atomic::AtomicUsize,
-    runs: tokio::sync::Mutex<Vec<Uuid>>,
+    calls: Arc<std::sync::atomic::AtomicUsize>,
+    runs: Arc<tokio::sync::Mutex<Vec<Uuid>>>,
 }
 
+#[derive(Clone)]
 struct CodexFixturePort {
     client: Arc<executors::executors::codex::client::AppServerClient>,
     run: Uuid,
@@ -662,7 +667,8 @@ async fn blocked_goal_question_crosses_server_delivery_boundary() {
         };
         let operation = Uuid::new_v4();
         let pool = &remote.pool;
-        let port_ref = &port;
+        let port_ref = port.clone();
+        let dispatch_pool = pool.clone();
         service::answer_with_dispatch(
             &remote.pool,
             &fixture.queue,
@@ -675,7 +681,7 @@ async fn blocked_goal_question_crosses_server_delivery_boundary() {
             },
             "fixture",
             |run, identity, command| async move {
-                AgentRunCommandService::new(pool, port_ref)
+                AgentRunCommandService::new(&dispatch_pool, &port_ref)
                     .dispatch(executors::runtime::AgentRunPortCommandEnvelope {
                         schema_version: executors::runtime::AGENT_RUN_COMMAND_SCHEMA_VERSION,
                         command_id: identity.command_id,
@@ -782,21 +788,24 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
         runs: Default::default(),
     };
     let pool = &remote.pool;
-    let delivery_port = &port;
-    let deliver = |run, identity: agent_runs::AgentRunControlIdentity, command| async move {
-        AgentRunCommandService::new(pool, delivery_port)
-            .dispatch(AgentRunPortCommandEnvelope {
-                schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
-                command_id: identity.command_id,
-                idempotency_key: identity.idempotency_key,
-                agent_run_id: run,
-                correlation_id: identity.correlation_id,
-                created_at: identity.created_at,
-                command,
-            })
-            .await
-            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
-        Ok(json!({"accepted":true,"agent_run_id":run}))
+    let deliver = |run, identity: agent_runs::AgentRunControlIdentity, command| {
+        let pool = pool.clone();
+        let port = port.clone();
+        async move {
+            AgentRunCommandService::new(&pool, &port)
+                .dispatch(AgentRunPortCommandEnvelope {
+                    schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
+                    command_id: identity.command_id,
+                    idempotency_key: identity.idempotency_key,
+                    agent_run_id: run,
+                    correlation_id: identity.correlation_id,
+                    created_at: identity.created_at,
+                    command,
+                })
+                .await
+                .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+            Ok(json!({"accepted":true,"agent_run_id":run}))
+        }
     };
     let request = |answer: &str, retry| service::AnswerAgentQuestion {
         request_id: Uuid::new_v4(),
@@ -974,21 +983,24 @@ async fn stranded_delivering_question_can_only_be_retried_explicitly() {
         runs: Default::default(),
     };
     let pool = &remote.pool;
-    let port_ref = &port;
-    let deliver = |run, identity: agent_runs::AgentRunControlIdentity, command| async move {
-        AgentRunCommandService::new(pool, port_ref)
-            .dispatch(AgentRunPortCommandEnvelope {
-                schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
-                command_id: identity.command_id,
-                idempotency_key: identity.idempotency_key,
-                agent_run_id: run,
-                correlation_id: identity.correlation_id,
-                created_at: identity.created_at,
-                command,
-            })
-            .await
-            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
-        Ok(json!({"accepted":true}))
+    let deliver = |run, identity: agent_runs::AgentRunControlIdentity, command| {
+        let pool = pool.clone();
+        let port = port.clone();
+        async move {
+            AgentRunCommandService::new(&pool, &port)
+                .dispatch(AgentRunPortCommandEnvelope {
+                    schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
+                    command_id: identity.command_id,
+                    idempotency_key: identity.idempotency_key,
+                    agent_run_id: run,
+                    correlation_id: identity.correlation_id,
+                    created_at: identity.created_at,
+                    command,
+                })
+                .await
+                .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+            Ok(json!({"accepted":true}))
+        }
     };
     let initial = service::AnswerAgentQuestion {
         request_id: Uuid::new_v4(),

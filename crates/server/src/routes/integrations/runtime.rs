@@ -463,7 +463,7 @@ pub(super) async fn publish(
     IntegrationRun::record_publication_intent(&mut tx, &run).await?;
     let changes = db::domain_events::status_change(&mut tx, before).await;
     tx.commit().await?;
-    db::domain_events::publish(pool, changes).await;
+    db::domain_events::publish(pool, changes);
     publish_candidate(deployment, &repo, &mut run, &targets).await?;
     drop(admission_guard);
     finish(deployment, run).await

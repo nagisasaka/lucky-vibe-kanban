@@ -1,5 +1,7 @@
 //! Public Run facts are collected inside the writer's snapshot and released
 //! only after its commit. Capture is best effort and never changes projection.
+use std::collections::BTreeSet;
+
 use chrono::{DateTime, Utc};
 use executors::runtime::{
     AgentEventEnvelope, AgentEventPayload as Payload, AgentRunStatus as Status,
@@ -8,20 +10,29 @@ use executors::runtime::{
 use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
-use crate::domain_events::{self, Detail, Event, Run, Scope, capture};
+use crate::domain_events::{self, Detail, Event, QuestionSource, Run, Scope, capture};
 
 const BLOCKING: &str = "blocking_specification";
 const ASYNC: &str = "async_specification";
 
-async fn context(db: &mut SqliteConnection, attempt: Uuid) -> sqlx::Result<Option<(Run, Scope)>> {
-    let (run_id, session_id, workspace_id, execution_mode, run_status): (
+struct Context {
+    run: Run,
+    scope: Scope,
+    replaced: bool,
+}
+
+async fn context(db: &mut SqliteConnection, attempt: Uuid) -> sqlx::Result<Option<Context>> {
+    let (run_id, session_id, workspace_id, execution_mode, run_status, replaced): (
         Uuid,
         Uuid,
         Uuid,
         String,
         String,
+        bool,
     ) = sqlx::query_as(
-        "SELECT r.id, r.session_id, r.workspace_id, COALESCE(r.execution_mode,'unknown'), a.status
+        "SELECT r.id, r.session_id, r.workspace_id, COALESCE(r.execution_mode,'unknown'), a.status,
+                EXISTS(SELECT 1 FROM agent_run_attempts newer
+                        WHERE newer.agent_run_id=r.id AND newer.attempt_number>a.attempt_number)
           FROM agent_runs r JOIN agent_run_attempts a ON a.agent_run_id = r.id WHERE a.id = ?",
     )
     .bind(attempt)
@@ -37,7 +48,11 @@ async fn context(db: &mut SqliteConnection, attempt: Uuid) -> sqlx::Result<Optio
     };
     Ok(domain_events::workspace_scope(db, workspace_id)
         .await?
-        .map(|scope| (run, scope)))
+        .map(|scope| Context {
+            run,
+            scope,
+            replaced,
+        }))
 }
 
 // A provider's repeated Running transitions are not process starts. This check
@@ -52,7 +67,7 @@ pub(super) async fn first_start(
     if !domain_events::enabled(pool) {
         return None;
     }
-    let (mut run, scope) = capture(context(db, attempt).await)?;
+    let Context { mut run, scope, .. } = capture(context(db, attempt).await)?;
     let started: bool = capture(sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM agent_run_attempts a JOIN agent_process_registry p ON p.run_attempt_id=a.id
           WHERE a.agent_run_id=? AND p.process_started_at IS NOT NULL)"
@@ -67,7 +82,8 @@ pub(super) async fn first_start(
 }
 
 pub(super) struct Projection {
-    context: Option<(Run, Scope)>,
+    native: NativeRequests,
+    context: Option<Context>,
     facts: Vec<(Uuid, DateTime<Utc>, Detail)>,
 }
 
@@ -99,8 +115,25 @@ impl Projection {
         } else {
             None
         };
+        let native = if let Some(ctx) = &context
+            && !ctx.replaced
+            && events.iter().any(|event| match &event.payload {
+                Payload::InputRequested { .. }
+                | Payload::InputResolved { .. }
+                | Payload::ApprovalRequested { .. }
+                | Payload::ApprovalResolved { .. } => true,
+                Payload::LifecycleChanged { status } => {
+                    status.is_terminal() || *status == Status::Cancelling
+                }
+                _ => false,
+            }) {
+            NativeRequests::load(db, ctx.run.run_attempt_id).await
+        } else {
+            NativeRequests::default()
+        };
         Self {
             context,
+            native,
             facts: Vec::new(),
         }
     }
@@ -121,15 +154,16 @@ impl Projection {
         ) {
             return;
         }
-        let Some((base, _)) = &self.context else {
+        let Some(ctx) = &self.context else {
             return;
         };
         let run = Run {
             run_status: super::enum_string("run_status", status).expect("unit variant"),
-            ..base.clone()
+            ..ctx.run.clone()
         };
-        let already_closed = previous.1 == Some(event.run_attempt_id)
-            && (previous.0.is_terminal() || previous.0 == Status::Cancelling);
+        let already_closed = ctx.replaced
+            || (previous.1 == Some(event.run_attempt_id)
+                && (previous.0.is_terminal() || previous.0 == Status::Cancelling));
         let detail = match &event.payload {
             // Recoverable provider observations are progress/errors. Only an
             // applied canonical terminal closes this attempt. A subsequent
@@ -138,7 +172,7 @@ impl Projection {
                 if status.is_terminal() || *status == Status::Cancelling =>
             {
                 if !already_closed {
-                    for detail in expired(db, &run).await {
+                    for detail in self.native.expired(db, &run).await {
                         self.facts.push((Uuid::new_v4(), event.timestamp, detail));
                     }
                 }
@@ -154,9 +188,12 @@ impl Projection {
             Payload::ApprovalResolved {
                 approval_id,
                 approved,
-                explicit: Some(true),
+                explicit,
                 ..
-            } if pending_native(db, &run, true).await.contains(approval_id) => {
+            } => {
+                if !self.native.approvals.remove(approval_id) || *explicit != Some(true) {
+                    return;
+                }
                 Detail::ApprovalResolved {
                     kind: "approval".into(),
                     run,
@@ -164,18 +201,53 @@ impl Projection {
                     approved: *approved,
                 }
             }
-            _ if already_closed => return,
-            Payload::InputRequested { input_id, .. }
-                if !pending_native(db, &run, false).await.contains(input_id) =>
+            // The command claimed its answer while the attempt was open.
+            // Its successful Steer can commit after another observer closed it.
+            Payload::Message { message, .. }
+                if message.role == AgentRuntimeMessageRole::User
+                    && message
+                        .content
+                        .ends_with(&format!("\nLVK question answer: {}", message.message_id)) =>
             {
-                Detail::QuestionRequested {
+                let Some((attempt, id)) = pending_delivery(db, message.message_id, true).await
+                else {
+                    return;
+                };
+                if attempt != run.run_attempt_id
+                    || !message.content.ends_with(&format!(
+                        "\nLVK question: {id}\nLVK question answer: {}",
+                        message.message_id
+                    ))
+                {
+                    return;
+                }
+                Detail::QuestionAnswered {
                     run,
-                    kind: BLOCKING.into(),
-                    question_ids: vec![input_id.clone()],
+                    kind: ASYNC.into(),
+                    question_ids: vec![id],
                 }
             }
+            _ if already_closed => return,
+            Payload::InputRequested {
+                input_id,
+                provider_metadata,
+                ..
+            } if self.native.questions.insert(input_id.clone()) => Detail::QuestionRequested {
+                run,
+                kind: BLOCKING.into(),
+                source: if provider_metadata
+                    .as_ref()
+                    .and_then(|v| v.pointer("/params/isBlocking"))
+                    == Some(&serde_json::Value::Bool(false))
+                {
+                    QuestionSource::NonBlocking
+                } else {
+                    QuestionSource::Blocking
+                },
+                question_ids: vec![input_id.clone()],
+            },
             Payload::InputResolved { input_id, answered }
-                if pending_native(db, &run, false).await.contains(input_id) =>
+                if self.native.questions.remove(input_id) =>
             {
                 let question_ids = vec![input_id.clone()];
                 let kind = BLOCKING.into();
@@ -194,7 +266,7 @@ impl Projection {
                 }
             }
             Payload::ApprovalRequested { approval_id, .. }
-                if !pending_native(db, &run, true).await.contains(approval_id) =>
+                if self.native.approvals.insert(approval_id.clone()) =>
             {
                 Detail::ApprovalRequested {
                     kind: "approval".into(),
@@ -232,28 +304,8 @@ impl Projection {
                 Detail::QuestionRequested {
                     run,
                     kind: ASYNC.into(),
+                    source: QuestionSource::Batch(message.into()),
                     question_ids,
-                }
-            }
-            Payload::Message { message, .. }
-                if message.role == AgentRuntimeMessageRole::User
-                    && message
-                        .content
-                        .ends_with(&format!("\nLVK question answer: {}", message.message_id)) =>
-            {
-                let Some(id) = delivered_question(db, message.message_id, Some(&run)).await else {
-                    return;
-                };
-                if !message.content.ends_with(&format!(
-                    "\nLVK question: {id}\nLVK question answer: {}",
-                    message.message_id
-                )) {
-                    return;
-                }
-                Detail::QuestionAnswered {
-                    run,
-                    kind: ASYNC.into(),
-                    question_ids: vec![id],
                 }
             }
             _ => return,
@@ -269,7 +321,7 @@ impl Projection {
     }
 
     pub(super) async fn finish(self, db: &mut SqliteConnection) -> Vec<Event> {
-        let Some((_, mut scope)) = self.context else {
+        let Some(Context { mut scope, .. }) = self.context else {
             return Vec::new();
         };
         let mut events = domain_events::status_change(db, scope.issue.clone()).await;
@@ -288,66 +340,76 @@ impl Projection {
 
 // A submitted command can hide a question in the UI while dispatch is
 // uncertain. Only the waiter's actual resolution settles it for publication.
-async fn pending_native(db: &mut SqliteConnection, run: &Run, approval: bool) -> Vec<String> {
-    let (requested, resolved, key) = if approval {
-        (
-            "approval_requested",
-            "approval_resolved",
-            "$.payload.data.approval_id",
-        )
-    } else {
-        (
-            "input_requested",
-            "input_resolved",
-            "$.payload.data.input_id",
-        )
-    };
-    capture(
-        sqlx::query_scalar(
-            "SELECT json_extract(event_envelope, ?1) AS request_id FROM agent_events
-             WHERE run_attempt_id=?2 AND json_extract(event_envelope,'$.payload.type') IN (?3,?4)
-             GROUP BY request_id
-             HAVING MAX(sequence) FILTER (WHERE json_extract(event_envelope,'$.payload.type')=?3)
-                  > COALESCE(MAX(sequence) FILTER (WHERE json_extract(event_envelope,'$.payload.type')=?4),0)",
-        )
-        .bind(key)
-        .bind(run.run_attempt_id)
-        .bind(requested)
-        .bind(resolved)
-        .fetch_all(db)
-        .await,
-    )
+#[derive(Default)]
+struct NativeRequests {
+    questions: BTreeSet<String>,
+    approvals: BTreeSet<String>,
 }
 
-async fn pending_async(db: &mut SqliteConnection, attempt: Uuid) -> Vec<String> {
-    capture(
-        sqlx::query_scalar(concat!(
-            include_str!("question_commands.sql"),
-            ", question_attempts AS (SELECT * FROM agent_run_attempts WHERE id=?) ",
-            include_str!("pending_async_questions.sql"),
-            "SELECT DISTINCT id FROM pending_async_questions WHERE length(trim(title))>0"
-        ))
-        .bind(attempt)
-        .fetch_all(db)
-        .await,
-    )
-}
-
-async fn expired(db: &mut SqliteConnection, run: &Run) -> Vec<Detail> {
-    let mut details = Vec::new();
-    for (kind, ids) in [
-        (BLOCKING, pending_native(db, run, false).await),
-        (ASYNC, pending_async(db, run.run_attempt_id).await),
-    ] {
-        for id in ids {
-            details.push(Detail::QuestionExpired {
-                run: run.clone(),
-                kind: kind.into(),
-                question_ids: vec![id],
-            });
+impl NativeRequests {
+    async fn load(db: &mut SqliteConnection, attempt: Uuid) -> Self {
+        let rows: Vec<(String, String)> = capture(
+            sqlx::query_as(
+                "SELECT json_extract(event_envelope,'$.payload.type'),
+                    coalesce(json_extract(event_envelope,'$.payload.data.input_id'),
+                             json_extract(event_envelope,'$.payload.data.approval_id'))
+               FROM agent_events WHERE run_attempt_id=?
+                AND json_extract(event_envelope,'$.payload.type') IN
+                    ('input_requested','input_resolved','approval_requested','approval_resolved')
+               ORDER BY sequence",
+            )
+            .bind(attempt)
+            .fetch_all(db)
+            .await,
+        );
+        let mut open = Self::default();
+        for (kind, id) in rows {
+            match kind.as_str() {
+                "input_requested" => open.questions.insert(id),
+                "input_resolved" => open.questions.remove(&id),
+                "approval_requested" => open.approvals.insert(id),
+                "approval_resolved" => open.approvals.remove(&id),
+                _ => unreachable!(),
+            };
         }
+        open
     }
-    details
+
+    async fn expired(&mut self, db: &mut SqliteConnection, run: &Run) -> Vec<Detail> {
+        // A reservation is not a claim. Only an actual in-flight answer defers
+        // expiration. The last such command to finish owns its resolution.
+        let unanswered: Vec<String> = capture(
+            sqlx::query_scalar(concat!(
+                include_str!("question_commands.sql"),
+                ", question_attempts AS (SELECT * FROM agent_run_attempts WHERE id=?) ",
+                include_str!("pending_async_questions.sql"),
+                "SELECT DISTINCT q.id FROM pending_async_questions q
+                  WHERE length(trim(q.title))>0 AND NOT EXISTS(
+                    SELECT 1 FROM question_commands c WHERE c.question_id=q.id
+                     AND c.run_attempt_id=q.run_attempt_id AND c.delivery_status='delivering')"
+            ))
+            .bind(run.run_attempt_id)
+            .fetch_all(db)
+            .await,
+        );
+        let mut details = Vec::new();
+        for (kind, ids) in [
+            (
+                BLOCKING,
+                std::mem::take(&mut self.questions).into_iter().collect(),
+            ),
+            (ASYNC, unanswered),
+        ] {
+            for id in ids {
+                details.push(Detail::QuestionExpired {
+                    run: run.clone(),
+                    kind: kind.into(),
+                    question_ids: vec![id],
+                });
+            }
+        }
+        details
+    }
 }
 
 pub(super) async fn replaced(
@@ -364,10 +426,12 @@ pub(super) async fn replaced(
         ).bind(run_id).fetch_optional(&mut *db).await
     );
     if let Some(attempt) = attempt
-        && let Some((run, scope)) = capture(context(db, attempt).await)
+        && let Some(Context { run, scope, .. }) = capture(context(db, attempt).await)
         && active(&run)
     {
-        return expired(db, &run)
+        return NativeRequests::load(db, attempt)
+            .await
+            .expired(db, &run)
             .await
             .into_iter()
             .map(|detail| scope.event(detail))
@@ -383,46 +447,67 @@ fn active(run: &Run) -> bool {
     )
 }
 
-async fn delivered_question(
-    db: &mut SqliteConnection,
-    command: Uuid,
-    expected: Option<&Run>,
-) -> Option<String> {
-    let (id, run_id): (String, Uuid) = capture(
-        sqlx::query_as(concat!(
-            include_str!("question_commands.sql"),
-            "SELECT question_id, agent_run_id FROM question_commands
-             WHERE command_id=? AND delivery_status='delivering'"
-        ))
-        .bind(command)
-        .fetch_optional(&mut *db)
-        .await,
-    )?;
-    let attempt: Uuid = id.split(':').next()?.parse().ok()?;
-    if expected.is_some_and(|run| run.run_attempt_id != attempt || run.run_id != run_id)
-        || !pending_async(db, attempt).await.contains(&id)
-    {
-        return None;
-    }
-    Some(id)
+pub(super) async fn claim_allowed(db: &mut SqliteConnection, command: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar(concat!(
+        include_str!("question_commands.sql"),
+        "SELECT NOT EXISTS(
+            SELECT 1 FROM question_commands c JOIN agent_run_attempts a ON a.id=c.run_attempt_id
+            WHERE c.command_id=? AND (
+                a.status NOT IN ('pending','starting','running','awaiting_input','awaiting_approval')
+                OR EXISTS(SELECT 1 FROM agent_run_attempts newer
+                           WHERE newer.agent_run_id=a.agent_run_id AND newer.attempt_number>a.attempt_number)))"
+    )).bind(command).fetch_one(db).await
 }
 
-pub(super) async fn command_ack(
+// Read the same evidence for a canonical Steer, its ACK and interrupted
+// delivery. This is always called *before* changing the command or history.
+// Already delivered answers cannot settle again, even via an explicit retry.
+async fn pending_delivery(
+    db: &mut SqliteConnection,
+    command: Uuid,
+    success: bool,
+) -> Option<(Uuid, String)> {
+    capture(sqlx::query_as(concat!(
+        include_str!("question_commands.sql"),
+        ", delivery AS (SELECT * FROM question_commands WHERE command_id=? AND delivery_status='delivering'),
+         question_attempts AS (SELECT a.* FROM agent_run_attempts a JOIN delivery d ON d.run_attempt_id=a.id) ",
+        include_str!("pending_async_questions.sql"),
+        "SELECT q.run_attempt_id,q.id FROM pending_async_questions q
+          JOIN delivery d ON d.question_id=q.id AND d.run_attempt_id=q.run_attempt_id
+          WHERE length(trim(q.title))>0 AND (? OR NOT EXISTS(
+            SELECT 1 FROM question_commands other WHERE other.question_id=q.id
+             AND other.command_id!=d.command_id AND other.delivery_status='delivering'))"
+    )).bind(command).bind(success).fetch_optional(db).await)
+}
+
+pub(super) async fn command_result(
     pool: &SqlitePool,
     db: &mut SqliteConnection,
     command: Uuid,
+    success: bool,
 ) -> Option<Event> {
     if !domain_events::enabled(pool) {
         return None;
     }
-    let id = delivered_question(db, command, None).await?;
-    let attempt: Uuid = id.split(':').next()?.parse().ok()?;
-    let (run, scope) = capture(context(db, attempt).await)?;
-    active(&run).then(|| {
-        scope.event(Detail::QuestionAnswered {
+    let (attempt, id) = pending_delivery(db, command, success).await?;
+    let Context {
+        run,
+        scope,
+        replaced,
+    } = capture(context(db, attempt).await)?;
+    if success {
+        Some(scope.event(Detail::QuestionAnswered {
             run,
             kind: ASYNC.into(),
             question_ids: vec![id],
-        })
-    })
+        }))
+    } else if !active(&run) || replaced {
+        Some(scope.event(Detail::QuestionExpired {
+            run,
+            kind: ASYNC.into(),
+            question_ids: vec![id],
+        }))
+    } else {
+        None
+    }
 }

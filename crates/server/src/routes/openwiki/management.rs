@@ -440,7 +440,7 @@ pub(super) async fn finish_file_operation(
         db::ui_changes::UiChange::Workspaces,
     )
     .await?;
-    db::domain_events::publish(&deployment.db().pool, events).await;
+    db::domain_events::publish(&deployment.db().pool, events);
     release_maintenance(deployment, operation.workspace_id);
     if publish {
         result?;

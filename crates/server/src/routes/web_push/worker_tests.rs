@@ -371,27 +371,34 @@ async fn production_worker_retries_at_15_and_30_seconds_and_prunes_terminal_jobs
 
 #[tokio::test]
 async fn a_queue_setup_failure_leaves_the_primary_pool_usable() {
-    let (data, service, _) = fixture().await;
-    std::fs::create_dir(data.path().join("jobs.sqlite")).unwrap();
-    let shutdown = CancellationToken::new();
-    let (runtime, publish) = WebPushRuntime::start(
-        service.pool.clone(),
-        service.access.clone(),
-        data.path().into(),
-        shutdown.clone(),
-    )
-    .await;
-    assert!(!runtime.service.ready());
-    assert!(publish.is_none());
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_runs")
-            .fetch_one(&service.pool)
-            .await
-            .unwrap(),
-        1
-    );
-    shutdown.cancel();
-    runtime.join().await;
+    for (blocked, ready) in [
+        (vec!["jobs.sqlite"], false),
+        (vec![outbound::JOBS_FILE], true),
+        (vec!["jobs.sqlite", outbound::JOBS_FILE], false),
+    ] {
+        let (data, service, _) = fixture().await;
+        for name in &blocked {
+            std::fs::create_dir(data.path().join(name)).unwrap();
+        }
+        let runtime = WebPushRuntime::start(
+            service.pool.clone(),
+            service.access.clone(),
+            data.path().into(),
+            CancellationToken::new(),
+        )
+        .await;
+        assert_eq!(runtime.service.ready(), ready);
+        assert_eq!(domain_events::enabled(&service.pool), blocked.len() < 2);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_runs")
+                .fetch_one(&service.pool)
+                .await
+                .unwrap(),
+            1
+        );
+        runtime.join().await;
+        assert!(!domain_events::enabled(&service.pool));
+    }
 }
 
 #[cfg(unix)]
@@ -766,5 +773,140 @@ async fn malformed_payload_is_terminal_without_using_transport() {
             .await
             .unwrap(),
         0
+    );
+}
+
+#[tokio::test]
+async fn outbound_write_contention_and_valid_push() {
+    use db::domain_events::{self, Detail, Event, Run};
+    for busy in [false, true] {
+        let (data, service, job) = fixture().await;
+        sqlx::raw_sql(
+            r#"CREATE TABLE webhook_destinations(id BLOB, generation INTEGER, enabled INTEGER, events TEXT, project_ids TEXT);
+               INSERT INTO webhook_destinations VALUES(randomblob(16),1,1,'["run.succeeded"]',NULL);
+               CREATE TABLE mcp_event_subscriptions(id BLOB,generation INTEGER,issue_id BLOB,project_id BLOB,event_name TEXT,expires_ns INTEGER);"#,
+        ).execute(&service.pool).await.unwrap();
+        let push = open_storage(&data.path().join("jobs.sqlite"))
+            .await
+            .unwrap();
+        let jobs = open_jobs(&data.path().join(outbound::JOBS_FILE))
+            .await
+            .unwrap();
+        // Start the runtime's actual producer, without any network workers.
+        let tasks = TaskTracker::new();
+        let _guard = domain_events::register(
+            &service.pool,
+            publisher(
+                service.clone(),
+                Some(push.clone()),
+                Some(jobs.clone()),
+                tasks.clone(),
+            ),
+        );
+        let event = event(DomainEventKind::Finished(AgentRunStatus::Succeeded));
+        let fact = Event::new(
+            job.project_id,
+            Detail::RunSucceeded {
+                run: Run {
+                    workspace_id: event.workspace_id,
+                    session_id: event.session_id,
+                    run_id: event.run_id,
+                    run_attempt_id: event.attempt_id,
+                    execution_mode: "plan".into(),
+                    run_status: "succeeded".into(),
+                },
+            },
+        );
+        let blocker = if busy {
+            Some(jobs.begin_with("BEGIN IMMEDIATE").await.unwrap())
+        } else {
+            None
+        };
+        let t = Instant::now();
+        domain_events::publish(&service.pool, vec![fact]);
+        let returned = t.elapsed();
+        // The current-thread executor has not polled the producers yet.
+        assert_eq!(tasks.len(), 2);
+        tasks.close();
+        let enqueue_push = async {
+            loop {
+                if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM Jobs WHERE job_type='web_push_v1' AND status='Pending')")
+                    .fetch_one(push.pool()).await.unwrap() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_millis(900), enqueue_push)
+            .await
+            .unwrap();
+        let persisted = t.elapsed();
+        if busy {
+            assert!(
+                !tasks.is_empty(),
+                "outbound producer should still be waiting on SQLite"
+            );
+        }
+        tokio::time::timeout(Duration::from_secs(2), tasks.wait())
+            .await
+            .unwrap();
+        let settled = t.elapsed();
+        drop(blocker);
+        // Acquire the writer after cancellation to include SQLx rollback.
+        let mut tx = jobs.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM Jobs WHERE job_type='webhook_v1'")
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        eprintln!(
+            "busy={busy} publish_return_us={} push_visible_us={} all_settled_us={} webhook_jobs={count}",
+            returned.as_micros(),
+            persisted.as_micros(),
+            settled.as_micros()
+        );
+        assert_eq!(count, if busy { 0 } else { 1 });
+    }
+}
+
+#[tokio::test]
+async fn saturated_outbound_batches_do_not_consume_push_slots() {
+    use db::domain_events::{Detail, Event, Run};
+    let (data, service, job) = fixture().await;
+    let push = open_storage(&data.path().join("jobs.sqlite"))
+        .await
+        .unwrap();
+    let jobs = open_jobs(&data.path().join(outbound::JOBS_FILE))
+        .await
+        .unwrap();
+    let tasks = TaskTracker::new();
+    let send = publisher(service, Some(push.clone()), Some(jobs), tasks.clone());
+    // No await: all producer slots are occupied before the next submission.
+    for _ in 0..=ADMISSION_BATCHES {
+        send(vec![Event::new(job.project_id, Detail::IssueCreated)]);
+    }
+    assert_eq!(tasks.len(), ADMISSION_BATCHES);
+    send(vec![Event::new(
+        job.project_id,
+        Detail::RunStarted {
+            run: Run {
+                workspace_id: job.workspace_id,
+                session_id: job.session_id,
+                run_id: job.run_id,
+                run_attempt_id: job.attempt_id,
+                execution_mode: "plan".into(),
+                run_status: "running".into(),
+            },
+        },
+    )]);
+    assert_eq!(tasks.len(), ADMISSION_BATCHES + 1);
+    tasks.close();
+    tasks.wait().await;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM Jobs WHERE job_type='web_push_v1'")
+            .fetch_one(push.pool())
+            .await
+            .unwrap(),
+        1
     );
 }

@@ -1,11 +1,12 @@
-//! Apalis queues share jobs.sqlite with Web Push. Each has its own workers and
+//! Both outbound Apalis queues share a file separate from Web Push. Each has its own workers and
 //! concurrency budget. Network requests never run on the committing task.
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use apalis::prelude::*;
+use apalis_core::backend::Vacuum;
 use apalis_sqlite::{Config, SqliteStorage};
 use chrono::Utc;
-use db::domain_events::{self, Event, Registration};
+use db::domain_events::Event;
 use rand::Rng;
 use server_access::Access;
 use sqlx::SqlitePool;
@@ -14,6 +15,7 @@ use uuid::Uuid;
 
 use super::{Job, admin, http_client, mcp};
 
+pub(crate) const JOBS_FILE: &str = "outbound-jobs.sqlite";
 const LIMIT: i64 = 6;
 const WINDOW: i64 = 3600;
 
@@ -36,69 +38,50 @@ impl Channel {
 
     async fn enqueue(self, db: &SqlitePool, jobs: &SqlitePool, events: &[Event]) {
         let mut storage = self.storage(jobs);
-        let work = async {
-            // Flush one writer batch per channel. A flush per event makes
-            // later events wait for earlier SQLite commits and worker claims.
-            let mut tasks = Vec::new();
-            for event in events {
-                let targets = match self {
-                    Self::Webhook => admin::targets(db, event).await,
-                    Self::Mcp => mcp::targets(db, event).await,
-                };
-                let Ok(targets) = targets else {
-                    tracing::warn!(queue = self.queue(), event_id = %event.event_id, "Delivery target lookup failed");
-                    continue;
-                };
-                for target in targets {
-                    // Apalis counts orphaned claims as attempts. Keep its finite
-                    // infrastructure ceiling separate from the six HTTP slots.
-                    tasks.push(
-                        TaskBuilder::new(Job {
-                            event: event.clone(),
-                            target,
-                            delivery_id: Uuid::new_v4(),
-                        })
-                        .max_attempts(25)
-                        .build(),
-                    );
-                }
+        // Flush one writer batch per channel. A flush per event makes
+        // later events wait for earlier SQLite commits and worker claims.
+        let mut tasks = Vec::new();
+        for event in events {
+            let targets = match self {
+                Self::Webhook => admin::targets(db, event).await,
+                Self::Mcp => mcp::targets(db, event).await,
+            };
+            let Ok(targets) = targets else {
+                tracing::warn!(queue = self.queue(), event_id = %event.event_id, "Delivery target lookup failed");
+                continue;
+            };
+            for target in targets {
+                // Apalis counts orphaned claims as attempts. Keep its finite
+                // infrastructure ceiling separate from the six HTTP slots.
+                tasks.push(
+                    TaskBuilder::new(Job {
+                        event: event.clone(),
+                        target,
+                        delivery_id: Uuid::new_v4(),
+                    })
+                    .max_attempts(25)
+                    .build(),
+                );
             }
-            if tasks.is_empty() {
-                return;
-            }
-            if storage
-                .push_all(futures_util::stream::iter(tasks))
-                .await
-                .is_err()
-            {
-                tracing::warn!(queue = self.queue(), "Delivery enqueue failed");
-            }
-        };
-        if tokio::time::timeout(Duration::from_secs(1), work)
+        }
+        if tasks.is_empty() {
+            return;
+        }
+        if storage
+            .push_all(futures_util::stream::iter(tasks))
             .await
             .is_err()
         {
-            tracing::warn!(queue = self.queue(), "Delivery admission timed out");
+            tracing::warn!(queue = self.queue(), "Delivery enqueue failed");
         }
     }
 }
 
-pub(crate) fn register(db: &SqlitePool, jobs: &SqlitePool) -> Arc<Registration> {
-    let pool = db.clone();
-    let jobs = jobs.clone();
-    domain_events::register(
-        db,
-        Arc::new(move |events| {
-            let pool = pool.clone();
-            let jobs = jobs.clone();
-            Box::pin(async move {
-                tokio::join!(
-                    Channel::Webhook.enqueue(&pool, &jobs, &events),
-                    Channel::Mcp.enqueue(&pool, &jobs, &events)
-                );
-            })
-        }),
-    )
+pub(crate) async fn enqueue(db: SqlitePool, jobs: SqlitePool, events: Vec<Event>) {
+    tokio::join!(
+        Channel::Webhook.enqueue(&db, &jobs, &events),
+        Channel::Mcp.enqueue(&db, &jobs, &events)
+    );
 }
 
 #[derive(Clone)]
@@ -135,8 +118,21 @@ pub(crate) async fn run(db: SqlitePool, jobs: SqlitePool, access: Access, stop: 
     let maintenance = async {
         let mut tick = tokio::time::interval(Duration::from_secs(300));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        // Apalis vacuums terminal jobs across both queues in this file.
+        let mut storage = Channel::Webhook.storage(&jobs);
+        let mut vacuum = tokio::time::interval(Duration::from_secs(3600));
+        vacuum.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        vacuum.tick().await;
         loop {
-            tick.tick().await;
+            tokio::select! {
+                _ = tick.tick() => {},
+                _ = vacuum.tick() => {
+                    if storage.vacuum().await.is_err() {
+                        tracing::warn!("Outbound terminal job cleanup failed");
+                    }
+                    continue;
+                }
+            }
             if mcp::cleanup(&db).await.is_err() {
                 tracing::warn!("Expired MCP subscription cleanup failed");
             }
@@ -200,12 +196,6 @@ impl Service {
         Ok(match (self.channel, status) {
             (_, 200..=299) => Outcome::Done,
             (Channel::Webhook, _) | (_, 408 | 429 | 500..=599) => Outcome::Retry,
-            (Channel::Mcp, 410) => {
-                if mcp::gone(&self.db, &job.target).await.is_err() {
-                    tracing::warn!("Could not retire gone callback");
-                }
-                Outcome::Permanent
-            }
             _ => Outcome::Permanent,
         })
     }

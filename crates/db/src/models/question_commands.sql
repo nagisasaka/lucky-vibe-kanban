@@ -1,7 +1,9 @@
 -- The first request stays on the receipt. A retry has a new command UUID
 -- and an exact question-scoped key. Never infer delivery from a key alone.
-WITH question_commands AS (
-    SELECT a.session_id, a.question_id, c.agent_run_id, c.command_id,
+-- Keep command and question filters available to indexed lookups when
+-- more than one delivery status is consulted in the same snapshot.
+WITH question_commands AS NOT MATERIALIZED (
+    SELECT a.session_id, a.question_id, c.agent_run_id, t.id AS run_attempt_id, c.command_id,
            c.delivery_status, c.created_at, c.rowid AS command_row
     FROM agent_question_answers a
     JOIN agent_runs r ON r.session_id = a.session_id

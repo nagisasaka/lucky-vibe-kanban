@@ -3,14 +3,17 @@
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use chrono::{DateTime, Utc};
-use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use sqlx::{SqliteConnection, SqlitePool, sqlite::SqliteConnectOptions};
 use uuid::Uuid;
 
-pub type DomainEventPublisher<T = Event> =
-    Arc<dyn Fn(Vec<T>) -> BoxFuture<'static, ()> + Send + Sync>;
+/// One non-blocking handoff per committed batch. SQLite and network work
+/// belongs to the bounded notification workers, never to the writer.
+pub type DomainEventPublisher = Arc<dyn Fn(Vec<Event>) + Send + Sync>;
 
+// Like ui_changes, keep publication scoped to the originating SQLx pool.
+/// The notification runtime owns this registration through shutdown.
+#[must_use]
 pub struct Registration {
     options: Weak<SqliteConnectOptions>,
     publish: DomainEventPublisher,
@@ -26,6 +29,14 @@ pub fn register(pool: &SqlitePool, publish: DomainEventPublisher) -> Arc<Registr
     });
     let mut publishers = PUBLISHERS.lock().unwrap();
     publishers.retain(|p| p.strong_count() > 0);
+    if publishers
+        .iter()
+        .filter_map(Weak::upgrade)
+        .any(|p| p.options.ptr_eq(&registration.options))
+    {
+        drop(publishers);
+        panic!("notification runtime already registered for this pool");
+    }
     publishers.push(Arc::downgrade(&registration));
     registration
 }
@@ -36,7 +47,6 @@ fn publisher(pool: &SqlitePool) -> Option<Arc<Registration>> {
         .lock()
         .unwrap()
         .iter()
-        .rev()
         .filter_map(Weak::upgrade)
         .find(|p| p.options.ptr_eq(&key))
 }
@@ -45,11 +55,11 @@ pub fn enabled(pool: &SqlitePool) -> bool {
     publisher(pool).is_some()
 }
 
-pub async fn publish(pool: &SqlitePool, events: Vec<Event>) {
+pub fn publish(pool: &SqlitePool, events: Vec<Event>) {
     if !events.is_empty()
         && let Some(p) = publisher(pool)
     {
-        (p.publish)(events).await;
+        (p.publish)(events);
     }
 }
 
@@ -92,6 +102,16 @@ pub struct Run {
     pub run_status: String,
 }
 
+/// Live delivery context for Push only. Never serialized into either public
+/// payload or restored from a job. Native questions retain a single input ID.
+#[derive(Debug, Default, Clone)]
+pub enum QuestionSource {
+    #[default]
+    Blocking,
+    NonBlocking,
+    Batch(String),
+}
+
 // The same literals drive wire serialization, discovery, validation and settings.
 macro_rules! details {
     ($($name:literal => $variant:ident $( { $($fields:tt)* } )?),+ $(,)?) => {
@@ -122,7 +142,7 @@ details! {
     "run.succeeded" => RunSucceeded { #[serde(flatten)] run: Run },
     "run.failed" => RunFailed { #[serde(flatten)] run: Run },
     "run.cancelled" => RunCancelled { #[serde(flatten)] run: Run },
-    "question.requested" => QuestionRequested { #[serde(flatten)] run: Run, kind:String, question_ids:Vec<String> },
+    "question.requested" => QuestionRequested { #[serde(flatten)] run: Run, kind:String, question_ids:Vec<String>, #[serde(skip)] source: QuestionSource },
     "question.answered" => QuestionAnswered { #[serde(flatten)] run: Run, kind:String, question_ids:Vec<String> },
     "question.expired" => QuestionExpired { #[serde(flatten)] run: Run, kind:String, question_ids:Vec<String> },
     "approval.requested" => ApprovalRequested { #[serde(flatten)] run:Run, kind:String, approval_id:String },

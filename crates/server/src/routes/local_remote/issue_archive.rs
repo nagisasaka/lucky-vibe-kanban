@@ -375,7 +375,7 @@ where
         }
         return Ok(uncertain(error, outcomes));
     }
-    db::domain_events::publish(pool, events).await;
+    db::domain_events::publish(pool, events);
     Ok(value)
 }
 
@@ -647,7 +647,7 @@ where
             .chain(issue_archived.then_some(Detail::IssueArchived));
         let events=db::domain_events::for_issue(pool,&mut tx,issue,details).await;
         db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
-        db::domain_events::publish(pool,events).await;
+        db::domain_events::publish(pool,events);
         Ok::<_, ApiError>(json!({"workspace_id":ws.id,"archived":true,"worktree_deleted":ws.can_delete_container_path() && deletion_error.is_none(),"issue_id":issue,"issue_archived":issue_archived,"deletion_error":deletion_error}))
     }.await;
     let detail = match &result {
