@@ -6,6 +6,7 @@ import { initReactI18next } from 'react-i18next';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DragDropContext } from '@hello-pangea/dnd';
 import WYSIWYGEditor from '../../packages/web-core/src/shared/components/WYSIWYGEditor';
+import { MarkdownReferenceContext } from '../../packages/web-core/src/shared/providers/MarkdownReferenceContext';
 import { MarkdownPreview } from '../../packages/web-core/src/shared/components/MarkdownPreview';
 import { ChatThinkingMessage } from '../../packages/ui/src/components/ChatThinkingMessage';
 import { ChatCollapsedThinking } from '../../packages/ui/src/components/ChatCollapsedThinking';
@@ -179,30 +180,34 @@ function Fixture() {
             id="lexical"
             style={{ width: '50%', minWidth: 0, overflow: 'auto' }}
           >
-            <WYSIWYGEditor
-              value={value}
-              onChange={(v) => {
-                api.changes.push(v);
-                setValue(v);
-              }}
-              disabled={!editing || locked}
-              inputLocked={editing && locked}
-              onCmdEnter={() => { api.submittedMarkdown = value; }}
-              resolveLocalLink={(url) => url.startsWith('src/') &&
-                decodeURIComponent(url) === 'src/example path.ts#L2'
-                ? () => { api.localLink = decodeURIComponent(url); }
-                : undefined}
-              readingStyle="document"
-              outline
-              contentKey={key}
-              localAttachments={attachments}
-              findMatchingDiffPath={(text) =>
-                text === 'src/example.ts' ? text : null
-              }
-              onCodeClick={(path) => {
-                api.fileOpened = path;
-              }}
-            />
+            <MarkdownReferenceContext.Provider value={(href) =>
+              href === '/projects/p/issues/i' ? () => { api.reference = href; } : undefined
+            }>
+              <WYSIWYGEditor
+                value={value}
+                onChange={(v) => {
+                  api.changes.push(v);
+                  setValue(v);
+                }}
+                disabled={!editing || locked}
+                inputLocked={editing && locked}
+                onCmdEnter={() => { api.submittedMarkdown = value; }}
+                resolveLocalLink={(url) => url.startsWith('src/') &&
+                  decodeURIComponent(url) === 'src/example path.ts#L2'
+                  ? () => { api.localLink = decodeURIComponent(url); }
+                  : undefined}
+                readingStyle="document"
+                outline
+                contentKey={key}
+                localAttachments={attachments}
+                findMatchingDiffPath={(text) =>
+                  text === 'src/example.ts' ? text : null
+                }
+                onCodeClick={(path) => {
+                  api.fileOpened = path;
+                }}
+              />
+            </MarkdownReferenceContext.Provider>
           </section>
           <section
             id="preview"

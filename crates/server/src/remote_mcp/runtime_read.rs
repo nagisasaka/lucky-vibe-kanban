@@ -166,7 +166,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<WorkspaceArgs>(
             "get_workspace",
-            "Read Workspace identity, session/run counts, cumulative token_usage (reported scope, not cost) and review link. The default response includes workspace_root, the canonical absolute common directory of an available managed interactive worktree Workspace, or null. Use it with query_filesystem and change_filesystem where authorized. Use list_runs for current execution IDs.",
+            "Read Workspace identity, working branch, each repository’s target_branch, session/run counts, cumulative token_usage (reported scope, not cost) and review link. The default response includes workspace_root, the canonical absolute common directory of an available managed interactive worktree Workspace, or null. Use it with query_filesystem and change_filesystem where authorized. Use list_runs for current execution IDs.",
         ),
         definition::<RunListArgs>(
             "list_runs",

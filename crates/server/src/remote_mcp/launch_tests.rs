@@ -1134,6 +1134,10 @@ async fn wiki_admission_is_scoped_durable_and_never_replayed_after_failure() {
     );
     dispatch.release.notify_one();
     let settled = settled_operation(&remote, &principal, target.project_id, request).await;
+    assert_eq!(
+        settled["result"]["next_action"],
+        "Read get_wiki_status and inspect its maintenance execution before any new request; reuse this request_id for receipt recovery"
+    );
     assert_eq!(settled["status"], "uncertain");
     let replay = call(&remote, &principal, "sync_wiki", input.clone())
         .await

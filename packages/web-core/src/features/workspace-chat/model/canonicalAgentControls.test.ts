@@ -22,7 +22,9 @@ describe('canonical AgentRun controls', () => {
     await controls.cancel('run-1', 'user request');
     await controls.submitInput('run-1', 'input-1', 'continue');
     await controls.approve('run-1', 'approval-1');
-    await controls.deny('run-1', 'approval-2', 'needs changes');
+    await controls.deny('run-1', 'approval-2', '  needs changes  ');
+    await controls.deny('run-1', 'approval-3');
+    await controls.deny('run-1', 'approval-4', '  \n  ');
     await controls.steer('run-1', 'Prefer the existing service layer.');
     await controls.updateGoal('run-1', {
       status: AgentGoalStatus.paused,
@@ -49,6 +51,14 @@ describe('canonical AgentRun controls', () => {
       false,
       'needs changes'
     );
+    for (const id of ['approval-3', 'approval-4']) {
+      expect(client.resolveApproval).toHaveBeenCalledWith(
+        'run-1',
+        id,
+        false,
+        undefined
+      );
+    }
     expect(client.steer).toHaveBeenCalledWith(
       'run-1',
       'Prefer the existing service layer.'

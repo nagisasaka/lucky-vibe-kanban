@@ -46,7 +46,7 @@ impl Diagnostic {
         let (recovery, message) = if outcome == Outcome::Unknown {
             (
                 "inspect_receipt_and_state",
-                "The operation may have taken effect. Inspect the original receipt and target state before any new request. Reuse the original request ID and identical input only where the tool promises durable deduplication.",
+                "The operation may have taken effect. Inspect the original receipt and target state before any new request.",
             )
         } else {
             match category {

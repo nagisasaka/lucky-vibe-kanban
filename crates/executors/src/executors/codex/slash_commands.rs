@@ -28,13 +28,8 @@ use crate::{
     stdout_dup::spawn_local_output_process,
 };
 
-const CODEX_INIT_PROMPT: &str =
-    include_str!("../../../../../assets/instructions/workspace/codex-init.md");
-const DEFAULT_PROJECT_DOC_FILENAME: &str = "AGENTS.md";
-
 #[derive(Debug, Clone)]
 pub enum CodexSlashCommand {
-    Init,
     Compact { instructions: Option<String> },
     Review { instructions: Option<String> },
     Status,
@@ -77,7 +72,10 @@ impl CodexSlashCommand {
     }
 
     fn parse_for_run(prompt: &str, env: &ExecutionEnv) -> Option<Self> {
-        if env.contains_key("LVK_HELP") || env.contains_key("LVK_LITERAL_GOAL") {
+        if env.contains_key("LVK_HELP")
+            || env.contains_key("LVK_LITERAL_GOAL")
+            || env.contains_key("LVK_GRAPH_CONSULTATION")
+        {
             return None;
         }
         Self::parse(prompt)
@@ -86,7 +84,6 @@ impl CodexSlashCommand {
     pub fn parse(prompt: &str) -> Option<Self> {
         let cmd: SlashCommandCall<'_> = parse_slash_command(prompt)?;
         match cmd.name.as_str() {
-            "init" => Some(Self::Init),
             "compact" => Some(Self::Compact {
                 instructions: if cmd.arguments.is_empty() {
                     None
@@ -170,11 +167,6 @@ const CODEX_SLASH_COMMAND_CATALOG: &[CodexSlashCommandCatalogEntry] = &[
     CodexSlashCommandCatalogEntry {
         name: "review",
         description: "review my current changes and find issues",
-        supported: true,
-    },
-    CodexSlashCommandCatalogEntry {
-        name: "init",
-        description: "create an AGENTS.md file with instructions for Codex",
         supported: true,
     },
     CodexSlashCommandCatalogEntry {
@@ -481,10 +473,7 @@ impl Codex {
     ) -> Result<SpawnedChild, ExecutorError> {
         if let Some(command) = CodexSlashCommand::parse_for_run(prompt, env) {
             if self.execution_mode == crate::profile::ExecutionMode::Review
-                && matches!(
-                    command,
-                    CodexSlashCommand::Init | CodexSlashCommand::Goal(_)
-                )
+                && matches!(command, CodexSlashCommand::Goal(_))
             {
                 return Err(ExecutorError::InvalidInput(
                     "This command requires a Run outside REVIEW mode".into(),
@@ -499,25 +488,6 @@ impl Codex {
             }
             command.validate_goal_objective()?;
             return match command {
-                CodexSlashCommand::Init => {
-                    let init_target = current_dir.join(DEFAULT_PROJECT_DOC_FILENAME);
-                    if init_target.exists() {
-                        let message = format!(
-                            "`{DEFAULT_PROJECT_DOC_FILENAME}` already exists. Skipping `/init` to avoid overwriting it."
-                        );
-                        self.return_static_reply(current_dir, Ok(message)).await
-                    } else {
-                        self.spawn_agent_with_prompt(
-                            current_dir,
-                            CODEX_INIT_PROMPT,
-                            session_id,
-                            vec![],
-                            env,
-                            false,
-                        )
-                        .await
-                    }
-                }
                 CodexSlashCommand::Compact { .. } => match session_id {
                     Some(_) => {
                         self.handle_app_server_slash_command(current_dir, command, session_id, env)
@@ -664,11 +634,6 @@ impl Codex {
                     client.set_skill_extra_roots(extra_roots).await?;
                 }
                 match command {
-                    CodexSlashCommand::Init => {
-                        return Err(ExecutorError::Io(std::io::Error::other(
-                            "Unsupported Codex slash command",
-                        )));
-                    }
                     CodexSlashCommand::Compact { .. } => {
                         let old_thread_id = session_id.ok_or_else(|| {
                             ExecutorError::Io(std::io::Error::other("No active session to compact"))
@@ -1491,7 +1456,7 @@ mod tests {
         ] {
             let env = super::ExecutionEnv::new(crate::env::RepoContext::default());
             assert!(CodexSlashCommand::parse_for_run(prompt, &env).is_some());
-            for marker in ["LVK_HELP", "LVK_LITERAL_GOAL"] {
+            for marker in ["LVK_HELP", "LVK_LITERAL_GOAL", "LVK_GRAPH_CONSULTATION"] {
                 let mut env = env.clone();
                 env.insert(marker, "1");
                 assert!(CodexSlashCommand::parse_for_run(prompt, &env).is_none());
@@ -1707,7 +1672,7 @@ for line in sys.stdin:
             ("/compact", "thread/compact/start"),
             ("/fast on", "config/batchWrite"),
             ("/review", "review/start"),
-            ("/init", "turn/start"),
+            ("/review check errors", "review/start"),
         ] {
             let requests = run(input).await;
             assert!(requests.iter().any(|r| r["method"] == operation), "{input}");
@@ -1882,7 +1847,6 @@ for line in sys.stdin:
             vec![
                 "compact",
                 "review",
-                "init",
                 "status",
                 "mcp",
                 "skills",
@@ -1892,6 +1856,7 @@ for line in sys.stdin:
             ]
         );
 
+        assert!(CodexSlashCommand::parse("/init").is_none());
         assert!(commands.iter().any(|cmd| cmd.name == "skills"));
         assert!(commands.iter().any(|cmd| cmd.name == "review"));
         assert!(!commands.iter().any(|cmd| cmd.name == "model"));

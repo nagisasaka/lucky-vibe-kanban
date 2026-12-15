@@ -374,6 +374,7 @@ pub(crate) async fn create_and_start_workspace_checked(
     };
 
     let launch = sessions::CreateFollowUpAttempt {
+        graph_snapshot_id: None,
         prompt: workspace_prompt,
         selected_skills,
         executor_config,

@@ -960,6 +960,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             deployment.queued_message_service().queue_message(
                 session.id,
                 db::models::scratch::DraftFollowUpData {
+                    graph_snapshot_id: None,
                     message: "new instruction".into(),
                     executor_config: ExecutorConfig::new(BaseCodingAgent::Codex),
                     selected_skills: None,

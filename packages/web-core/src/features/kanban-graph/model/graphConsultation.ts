@@ -71,11 +71,14 @@ export function prepareGraphConsultation(
   capture: GraphConsultationCapture,
   workspaceId?: string
 ) {
-  return request<{ workspace_id: string; context: string }>(projectId, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ capture, workspace_id: workspaceId }),
-  });
+  return request<{ workspace_id: string; graph_snapshot_id: string }>(
+    projectId,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ capture, workspace_id: workspaceId }),
+    }
+  );
 }
 
 export function localIssueReference(

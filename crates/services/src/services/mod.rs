@@ -10,6 +10,7 @@ pub mod file_ranker;
 pub mod file_search;
 pub mod filesystem;
 pub mod filesystem_watcher;
+pub mod graph_consultation;
 pub mod integration_admission;
 pub mod kanban_code_history;
 pub mod openwiki;

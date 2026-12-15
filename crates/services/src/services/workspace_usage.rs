@@ -355,6 +355,7 @@ mod tests {
         AgentRunRequestEnvelope {
             schema_version: 1,
             literal_goal: false,
+            graph_snapshot_id: None,
             payload_version: 1,
             request_id: Uuid::new_v4(),
             idempotency_key: Uuid::new_v4().to_string(),

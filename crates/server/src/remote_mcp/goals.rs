@@ -236,6 +236,7 @@ pub(super) async fn dispatch(
             deployment.clone(),
             session,
             sessions::CreateFollowUpAttempt {
+                graph_snapshot_id: None,
                 // Must remain the exact slash command; appending an operation marker
                 // would change its parser semantics.
                 prompt: "/goal resume".into(),

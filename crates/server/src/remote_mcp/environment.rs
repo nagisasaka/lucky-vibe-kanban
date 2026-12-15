@@ -132,7 +132,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         tool(
             "query_filesystem",
-            "LVKサーバー上のファイルシステムを参照する。ディレクトリ一覧、ファイル内容の取得、globによるファイル探索、grepによる内容検索に対応する。\n\nWorkspace内のファイルも参照できる。バイナリファイル、大きなファイルの分割読み取り、末尾の取得にも対応する。\n\nRepositoryのソースコード探索、コミットの参照、Git履歴や差分の取得には `query_repository` を利用できる。",
+            "Read the LVK server filesystem. List directories, read files, find paths with glob and search contents with grep.\n\nSupports Workspace files, binary data, reading large files in chunks and reading from the end of a file.\n\nUse `query_repository` to explore repository source code, inspect commits or read Git history and diffs.",
             json!({
                 "project_id":uuid,
                 "action":{"enum":["list","read","glob","grep"],"description":"list returns immediate directory entries in name order. read opens a regular file. glob finds files under a directory, and grep searches their contents. Recursive search from ordinary directory roots skips procfs and sysfs. Explicit virtual filesystem directories support list and glob. Glob can cross mounts of the same filesystem type and skips other filesystem types. Individual regular virtual files support read. Traversal accepts regular files and directories and does not follow symlinks."},
@@ -161,7 +161,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         tool(
             "change_filesystem",
-            "LVKサーバー上の指定したファイルに直接書き込む、またはファイル・ディレクトリを削除する。ディレクトリの再帰的な削除にも対応する。\n\nWorkspace内のGit worktreeは直接変更できない。変更にはWorkspaceエージェントを利用する。WorkspaceルートのAGENTS.mdや `.lvk/local/` 内の作業用ファイルは直接変更できる。",
+            "Write directly to a specified file on the LVK server or delete files and directories, including directories recursively.\n\nDirect changes to Git worktrees inside Workspaces are prohibited. Use a Workspace agent for those changes. You can edit AGENTS.md at the Workspace root and working files under `.lvk/local/` directly.",
             json!({
                 "project_id":uuid,
                 "request_id":{"type":"string","format":"uuid","description":"Reuse the same request ID and input after a lost response. Consult get_operation for the durable receipt before deciding how to proceed."},
@@ -195,7 +195,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         tool(
             "run_process",
-            "LVKサーバー上で指定したコマンドを実行する。同期実行と非同期実行に対応し、同期実行では最大30秒間、終了と実行結果を待つ。プロセスの最大生存時間も指定できる。\n\nWorkspace内を作業ディレクトリとした起動はできない。実行するプロセスはサンドボックス化されていない。\n\n起動後のプロセスの観測・出力取得には `observe_process`、停止には `stop_process`、LVK自身の再起動には `self_restart` を利用する。",
+            "Run a command on the LVK server synchronously or asynchronously. Synchronous calls wait up to 30 seconds for completion and results. You can also set a maximum process lifetime.\n\nThe working directory cannot be inside a Workspace. Processes are not sandboxed.\n\nUse `observe_process` to check a process or read its output, `stop_process` to stop it and `self_restart` to restart LVK itself.",
             json!({
                 "project_id":uuid,"request_id":uuid,"purpose":text,
                 "executable":{"type":"string","description":"Absolute executable path or bare command name resolved using the inherited server PATH and standard OS lookup."},
@@ -852,9 +852,9 @@ mod error_contract_tests {
             .find(|tool| tool.name == "run_process")
             .unwrap();
         let description = process.description.as_deref().unwrap();
-        assert!(description.contains("実行するプロセスはサンドボックス化されていない。"));
-        assert!(description.contains("最大30秒間"));
-        assert!(description.contains("`observe_process`、停止には `stop_process`"));
+        assert!(description.contains("Processes are not sandboxed."));
+        assert!(description.contains("up to 30 seconds"));
+        assert!(description.contains("`stop_process` to stop it"));
         let schema = serde_json::to_value(&process.input_schema).unwrap();
         assert_eq!(
             schema["required"],

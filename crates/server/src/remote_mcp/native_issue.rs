@@ -17,7 +17,7 @@ pub(super) const PATH: &str = "/api/mcp/native";
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct GetIssue {
-    /// UUID or complete stored key for an explicitly requested Issue. Omit for the linked Issue.
+    /// UUID or complete stored key for an explicitly requested Issue.
     issue_id: Option<Uuid>,
     /// Optional Project UUID or key to disambiguate or assert membership.
     project_id: Option<Uuid>,

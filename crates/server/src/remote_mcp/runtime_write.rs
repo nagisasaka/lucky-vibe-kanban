@@ -357,6 +357,7 @@ impl RuntimeActions for ExistingRuntime {
                     self.0.clone(),
                     session,
                     sessions::CreateFollowUpAttempt {
+                        graph_snapshot_id: None,
                         prompt,
                         selected_skills: None,
                         executor_config,

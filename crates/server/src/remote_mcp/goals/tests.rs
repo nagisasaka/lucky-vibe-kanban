@@ -609,6 +609,7 @@ async fn goal_real_dispatch_releases_lock_and_rejects_missing_provider_binding()
     deployment.queued_message_service().queue_message(
         target.session_id,
         DraftFollowUpData {
+            graph_snapshot_id: None,
             message: "Keep the original queued follow-up".into(),
             executor_config: executor_config.clone(),
             selected_skills: None,

@@ -128,6 +128,8 @@ get_run_result:
 
     If problems are repeatedly discovered in the same design, consider revisiting the design itself rather than continuing with localized fixes.
 
+    Before requesting fixes or accepting the work, ask yourself: If every finding were resolved, would the user still need this mechanism to achieve their goal?
+
     If the review evidence is sufficient and no additional review is deemed necessary, perform acceptance evaluation.
 
     #### Completion of a PLAN Run

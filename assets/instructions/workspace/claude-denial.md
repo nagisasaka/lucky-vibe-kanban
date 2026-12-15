@@ -1,1 +1,2 @@
-The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said: {reason}
+The user denied this tool use.
+The user denied this tool use. Reason: {reason}

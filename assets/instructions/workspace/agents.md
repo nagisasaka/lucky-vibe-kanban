@@ -2,7 +2,7 @@
 
 This directory is the non-Git common root of the Workspace. Each child repository is a separate Git worktree. Run Git commands inside the relevant repository.
 
-Before working in a repository, read its AGENTS.md, if present, and any applicable lower-level AGENTS.md files. Repository-specific instructions apply only to that repository and its descendants.
+{tools}Before working in a repository, read its AGENTS.md, if present, and any applicable lower-level AGENTS.md files. Repository-specific instructions apply only to that repository and its descendants.
 
 {local_storage}
 

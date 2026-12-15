@@ -214,7 +214,7 @@ test("real approval UI and backend wait, accept, deny, cancel, and preserve full
             ? "accept"
             : action === "full-access"
               ? "acceptForSession"
-              : "cancel",
+              : "decline",
         );
       }
       const finalState = await state();

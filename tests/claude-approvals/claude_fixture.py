@@ -70,11 +70,15 @@ for line in sys.stdin:
         if subtype == 'interrupt':
             finish()
             break
-        assert subtype in ('initialize', 'set_permission_mode'), subtype
+        assert subtype in ('initialize', 'set_permission_mode', 'mcp_status'), subtype
+        result = {}
+        if subtype == 'mcp_status':
+            # This approval-only fixture does not run MCP tools.
+            result = {'mcpServers': [{'name': 'lvk', 'status': 'disabled'}]}
         if subtype == 'set_permission_mode':
             assert value['request']['mode'] == 'default'
         emit({'type': 'control_response', 'response': {
-            'subtype': 'success', 'request_id': value['request_id'], 'response': {}}})
+            'subtype': 'success', 'request_id': value['request_id'], 'response': result}})
     elif value.get('type') == 'user':
         emit({'type': 'system', 'subtype': 'init', 'session_id': session})
         prompt = json.dumps(value)

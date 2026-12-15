@@ -3730,6 +3730,7 @@ assert r['id'] == 42 and r['error']['code'] == -32601 and 'result' not in r, r
             for action in [
                 "accept",
                 "reject",
+                "blank",
                 "feedback",
                 "cancel",
                 "missing",
@@ -3805,8 +3806,11 @@ assert r['id'] == 42 and r['error']['code'] == -32601 and 'result' not in r, r
                                 .send_direct_control(DirectControl::Approve {
                                     request_id: "human-approval-id".into(),
                                     approved: action == "accept",
-                                    reason: (action == "feedback")
-                                        .then(|| "Do not run this".into()),
+                                    reason: match action {
+                                        "feedback" => Some("Do not run this".into()),
+                                        "blank" => Some("   \t".into()),
+                                        _ => None,
+                                    },
                                 })
                                 .await
                                 .unwrap();
@@ -3847,13 +3851,21 @@ assert r['id'] == 42 and r['error']['code'] == -32601 and 'result' not in r, r
                         responses[0]["value"]["result"]["decision"],
                         match action {
                             "accept" | "legacy-noop" => "accept",
-                            "reject" => "decline",
+                            "reject" | "blank" => "decline",
                             "feedback" => "cancel",
                             "full-access" => "acceptForSession",
                             _ => unreachable!(),
                         }
                     );
                 }
+                assert_eq!(
+                    records
+                        .iter()
+                        .filter(|r| r["value"]["method"] == "turn/start")
+                        .count(),
+                    usize::from(action == "feedback"),
+                    "{kind}/{action}: only explicit feedback starts a user turn"
+                );
                 eprintln!(
                     "protocol {kind}/{action}: {} native response(s), original ID preserved",
                     responses.len()

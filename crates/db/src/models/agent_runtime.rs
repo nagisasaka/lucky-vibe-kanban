@@ -731,8 +731,6 @@ pub enum AgentRuntimePersistenceError {
     TodoRequiresReview,
     #[error("Unsupported execution_mode for this engine. Claude Code supports CODE and REVIEW.")]
     UnsupportedExecutionMode,
-    #[error("{0}")]
-    InvalidReviewMode(&'static str),
     #[error(
         "The historical Run has no recorded effective execution mode. Start a new Run with an explicit mode."
     )]
@@ -1119,14 +1117,9 @@ impl AgentRunRecord {
             return Ok(existing.into());
         }
 
-        let execution_mode = if request.intent == executors::runtime::AgentRunIntent::Review {
-            executors::profile::ExecutionMode::for_review_request(
-                attempt.executor_config.execution_mode,
-            )
-            .map_err(AgentRuntimePersistenceError::InvalidReviewMode)?
-        } else {
-            executors::executors::provider_adapter::resolve_execution_mode(&attempt.executor_config)
-        };
+        let execution_mode = executors::executors::provider_adapter::resolve_execution_mode(
+            &attempt.executor_config,
+        );
         if !execution_mode.supported_by(attempt.executor_config.executor) {
             return Err(AgentRuntimePersistenceError::UnsupportedExecutionMode);
         }
@@ -2465,6 +2458,7 @@ mod tests {
         let request = AgentRunRequestEnvelope {
             schema_version: AGENT_REQUEST_SCHEMA_VERSION,
             literal_goal: false,
+            graph_snapshot_id: None,
             payload_version: AGENT_REQUEST_PAYLOAD_VERSION,
             request_id: Uuid::new_v4(),
             idempotency_key: idempotency_key.to_string(),

@@ -24,6 +24,7 @@ pub const RUN_STATE_REDUCER_VERSION: u16 = 1;
 pub enum AgentRunIntent {
     Initial,
     FollowUp,
+    // Retained for historical requests. New reviews use ordinary chat in REVIEW mode.
     Review,
 }
 
@@ -220,6 +221,9 @@ pub struct AgentGoalState {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct AgentRunRequestEnvelope {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub graph_snapshot_id: Option<String>,
     /// An explicit goal_objective is data, including on retry. Old prompts
     /// and ordinary chat still use the provider's command parser.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -333,9 +337,6 @@ impl RunAttemptRequest {
         {
             return Err(RunAttemptRequestError::EmptySelectedSkills);
         }
-        if self.selected_skills.is_some() && request.intent == AgentRunIntent::Review {
-            return Err(RunAttemptRequestError::SelectedSkillsOutsideCodingRun);
-        }
         if self.reset_to_message_id.is_some() && request.intent != AgentRunIntent::FollowUp {
             return Err(RunAttemptRequestError::ResetOutsideFollowUp);
         }
@@ -379,8 +380,6 @@ pub enum RunAttemptRequestError {
     ExecutionContextMismatch,
     #[error("run attempt selected skills must be absent instead of empty")]
     EmptySelectedSkills,
-    #[error("run attempt selected skills are only valid for initial and follow-up coding runs")]
-    SelectedSkillsOutsideCodingRun,
     #[error("run attempt reset target is only valid for a follow-up")]
     ResetOutsideFollowUp,
 }
@@ -746,6 +745,7 @@ mod tests {
         let request = AgentRunRequestEnvelope {
             schema_version: AGENT_REQUEST_SCHEMA_VERSION,
             literal_goal: false,
+            graph_snapshot_id: None,
             payload_version: AGENT_REQUEST_PAYLOAD_VERSION,
             request_id: Uuid::new_v4(),
             idempotency_key: "contract-test".to_string(),
@@ -864,12 +864,6 @@ mod tests {
         assert!(matches!(
             reset.validate_for_run(&request),
             Err(RunAttemptRequestError::ResetOutsideFollowUp)
-        ));
-
-        let (request, attempt) = run_attempt_requests(AgentRunIntent::Review);
-        assert!(matches!(
-            attempt.validate_for_run(&request),
-            Err(RunAttemptRequestError::SelectedSkillsOutsideCodingRun)
         ));
     }
 

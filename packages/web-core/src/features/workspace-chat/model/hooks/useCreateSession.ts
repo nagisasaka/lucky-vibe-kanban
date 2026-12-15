@@ -12,6 +12,7 @@ interface CreateSessionParams {
   hostId: string | null;
   workspaceId: string;
   prompt: string;
+  graphSnapshotId?: string;
   selectedSkills?: SelectedSkill[];
   executorConfig: ExecutorConfig;
   resumeSessionId?: string | null;
@@ -30,6 +31,7 @@ export function useCreateSession() {
       hostId,
       workspaceId,
       prompt,
+      graphSnapshotId,
       selectedSkills = [],
       executorConfig,
       resumeSessionId,
@@ -44,6 +46,7 @@ export function useCreateSession() {
 
       const body: CreateFollowUpAttempt = {
         prompt,
+        graph_snapshot_id: graphSnapshotId,
         selected_skills: selectedSkills,
         executor_config: executorConfig,
         resume_session_id: resumeSessionId || undefined,

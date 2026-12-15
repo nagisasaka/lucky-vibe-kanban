@@ -69,7 +69,6 @@ pub struct IntegrationValidationSuggestion {
     // Relative to the repository root, not the multi-repository container.
     pub cwd: String,
     pub evidence: String,
-    pub environment_requirements: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -887,6 +886,45 @@ pub(crate) mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn old_advisory_data_can_be_read_without_rewriting_the_record() {
+        let (pool, run, _) = fixture().await;
+        let mut payload = serde_json::json!(run.payload);
+        payload["validation_suggestions"] = serde_json::json!([{
+            "command":"cargo test","cwd":".","evidence":"saved","environment_requirements":"legacy"
+        }]);
+        payload["reference_materials"] = serde_json::json!({
+            "provenance":"legacy","public_manifests":["CM"],"prior_integrations":{}
+        });
+        let stored = payload.to_string();
+        sqlx::query("UPDATE integration_runs SET payload=? WHERE id=?")
+            .bind(&stored)
+            .bind(run.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let loaded = IntegrationRun::find_active(&pool, run.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            loaded.payload.reference_materials.as_ref().unwrap(),
+            &payload["reference_materials"]
+        );
+        assert_eq!(
+            serde_json::json!(loaded.payload.validation_suggestions),
+            serde_json::json!([{
+                "command":"cargo test","cwd":".","evidence":"saved"
+            }])
+        );
+        let after: String = sqlx::query_scalar("SELECT payload FROM integration_runs WHERE id=?")
+            .bind(run.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(after, stored);
     }
 
     #[tokio::test]

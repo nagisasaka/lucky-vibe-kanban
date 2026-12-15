@@ -1,4 +1,4 @@
-//! Thin help adapter over the ordinary Workspace, Session and Review run lifecycle.
+//! Thin help adapter over the ordinary Workspace and Session lifecycle.
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
@@ -69,7 +69,6 @@ pub(crate) async fn ask(deployment: &DeploymentImpl, payload: AskHelp) -> Result
     let profile = deployment.config().read().await.executor_profile.clone();
     let mut config = ExecutorConfig::new(profile.executor);
     config.variant = profile.variant;
-    config.execution_mode = Some(executors::profile::ExecutionMode::Review);
     let (session, workspace) = if let Some(id) = payload.session_id {
         target(deployment, id).await?
     } else {
@@ -122,24 +121,24 @@ pub(crate) async fn ask(deployment: &DeploymentImpl, payload: AskHelp) -> Result
         config.variant = None;
     }
     config.execution_mode = Some(executors::profile::ExecutionMode::Review);
-    let result = super::sessions::review::launch_review(
-        deployment.clone(),
+    if super::sessions::has_active_agent_run_for_workspace(&deployment.db().pool, workspace.id)
+        .await?
+    {
+        return Err(ApiError::Conflict(
+            "A Help conversation is already running".into(),
+        ));
+    }
+    let run = super::sessions::start_coding_agent_execution_for_session(
+        deployment,
         session.clone(),
-        super::sessions::review::StartReviewRequest {
-            executor_config: config,
-            additional_prompt: None,
-            use_all_workspace_commits: false,
-        },
-        Some(help_prompt(&source, &payload.prompt)),
+        help_prompt(&source, &payload.prompt),
+        None,
+        config,
+        None,
+        None,
     )
     .await?;
-    let result = serde_json::to_value(result.0).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    if result["success"] != true {
-        return Err(ApiError::Conflict(format!("Help launch failed: {result}")));
-    }
-    Ok(
-        json!({"workspace_id":workspace.id,"session_id":session.id,"run":result["data"],"source":source}),
-    )
+    Ok(json!({"workspace_id":workspace.id,"session_id":session.id,"run":run,"source":source}))
 }
 pub(crate) async fn conversation(deployment: &DeploymentImpl, id: Uuid) -> Result<Value, ApiError> {
     let (session, workspace) = target(deployment, id).await?;

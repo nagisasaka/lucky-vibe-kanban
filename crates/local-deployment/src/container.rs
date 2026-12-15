@@ -1001,6 +1001,7 @@ impl LocalContainerService {
         workspace_dir: &Path,
         repos: &[Repo],
         project: Option<Uuid>,
+        regular_workspace: bool,
     ) -> Result<(), ContainerError> {
         const MARKER: &str = "<!-- LVK WORKSPACE INSTRUCTIONS v2 -->";
         let mut imports = Vec::new();
@@ -1009,7 +1010,16 @@ impl LocalContainerService {
         } else {
             String::new()
         };
+        let tools = if regular_workspace {
+            concat!(
+                include_str!("../../../assets/instructions/workspace/tools.md"),
+                "\n"
+            )
+        } else {
+            ""
+        };
         let template = include_str!("../../../assets/instructions/workspace/agents.md")
+            .replace("{tools}", tools)
             .replace(
                 "{local_storage}",
                 utils::path::WORKSPACE_LOCAL_GUIDANCE.trim_end(),
@@ -1273,6 +1283,7 @@ fn build_queued_agent_run_requests(
     let request = AgentRunRequestEnvelope {
         schema_version: AGENT_REQUEST_SCHEMA_VERSION,
         literal_goal: false,
+        graph_snapshot_id: queued_data.graph_snapshot_id.clone(),
         payload_version: AGENT_REQUEST_PAYLOAD_VERSION,
         request_id,
         idempotency_key: idempotency_key.clone(),
@@ -1459,6 +1470,7 @@ impl ContainerService for LocalContainerService {
                 &created_workspace.workspace_dir,
                 &repositories,
                 project,
+                workspace.execution_owner.is_none(),
             )
             .await?;
         }
@@ -1555,7 +1567,13 @@ impl ContainerService for LocalContainerService {
             .prepare_shared_resources(&workspace_dir, &repositories, workspace)
             .await?;
         if workspace.is_managed_container() {
-            Self::create_workspace_config_files(&workspace_dir, &repositories, project).await?;
+            Self::create_workspace_config_files(
+                &workspace_dir,
+                &repositories,
+                project,
+                workspace.execution_owner.is_none(),
+            )
+            .await?;
         }
 
         Ok(workspace_dir.to_string_lossy().to_string())
@@ -2127,7 +2145,7 @@ mod tests {
         WorkspaceManager::create_workspace(&root, &inputs, "placement-test")
             .await
             .unwrap();
-        LocalContainerService::create_workspace_config_files(&root, &repos, None)
+        LocalContainerService::create_workspace_config_files(&root, &repos, None, true)
             .await
             .unwrap();
         let parent = std::fs::read_to_string(root.join("AGENTS.md")).unwrap();
@@ -2347,6 +2365,7 @@ mod tests {
                 &root,
                 std::slice::from_ref(&placed),
                 None,
+                true,
             )
             .await
             .unwrap();
@@ -2437,7 +2456,7 @@ mod tests {
         std::fs::write(&backup, "previous backup").unwrap();
         for _ in 0..2 {
             std::fs::write(tmp.path().join("CLAUDE.md"), "@a/CLAUDE.md\n").unwrap();
-            LocalContainerService::create_workspace_config_files(tmp.path(), &repos, None)
+            LocalContainerService::create_workspace_config_files(tmp.path(), &repos, None, true)
                 .await
                 .unwrap();
             assert!(!tmp.path().join("CLAUDE.md").exists());
@@ -2455,7 +2474,7 @@ mod tests {
         std::fs::remove_file(child.join("AGENTS.md")).unwrap();
         std::fs::remove_dir(&child).unwrap();
         std::fs::write(tmp.path().join("CLAUDE.md"), "@a/CLAUDE.md\n").unwrap();
-        LocalContainerService::create_workspace_config_files(tmp.path(), &repos, None)
+        LocalContainerService::create_workspace_config_files(tmp.path(), &repos, None, true)
             .await
             .unwrap();
         assert!(!tmp.path().join("CLAUDE.md").exists());
@@ -2465,7 +2484,7 @@ mod tests {
             "@a/CLAUDE.md\n@a/CLAUDE.md\n",
         ] {
             std::fs::write(tmp.path().join("CLAUDE.md"), custom).unwrap();
-            LocalContainerService::create_workspace_config_files(tmp.path(), &repos, None)
+            LocalContainerService::create_workspace_config_files(tmp.path(), &repos, None, true)
                 .await
                 .unwrap();
             assert_eq!(
@@ -2479,7 +2498,7 @@ mod tests {
             let target = tmp.path().join("user-instructions");
             std::fs::write(&target, "@a/CLAUDE.md\n").unwrap();
             std::os::unix::fs::symlink(&target, tmp.path().join("CLAUDE.md")).unwrap();
-            LocalContainerService::create_workspace_config_files(tmp.path(), &repos, None)
+            LocalContainerService::create_workspace_config_files(tmp.path(), &repos, None, true)
                 .await
                 .unwrap();
             assert!(
@@ -2500,7 +2519,7 @@ mod tests {
             let missing = fresh.path().join("missing-backup-target");
             std::os::unix::fs::symlink(&missing, &backup).unwrap();
             std::fs::write(fresh.path().join("CLAUDE.md"), "@a/CLAUDE.md\n").unwrap();
-            LocalContainerService::create_workspace_config_files(fresh.path(), &repos, None)
+            LocalContainerService::create_workspace_config_files(fresh.path(), &repos, None, true)
                 .await
                 .unwrap();
             assert!(backup.symlink_metadata().unwrap().file_type().is_symlink());
@@ -2529,6 +2548,7 @@ mod tests {
             root.path(),
             &[],
             Some(Uuid::new_v4()),
+            true,
         )
         .await
         .unwrap();
@@ -2537,17 +2557,22 @@ mod tests {
         assert!(text.contains(utils::path::SHARED_RESOURCE_GUIDANCE));
         assert!(text.contains(utils::path::WORKSPACE_LOCAL_GUIDANCE));
         assert!(text.contains("within the permissions granted"));
-        LocalContainerService::create_workspace_config_files(root.path(), &[], None)
+        assert_eq!(text.matches("lvk-orchestration").count(), 1);
+        assert_eq!(text.matches("get_workspace({})").count(), 1);
+        LocalContainerService::create_workspace_config_files(root.path(), &[], None, false)
             .await
             .unwrap();
         let text = std::fs::read_to_string(&agents).unwrap();
         assert!(!text.contains(utils::path::SHARED_RESOURCE_GUIDANCE));
+        assert!(!text.contains("lvk-orchestration"));
+        assert!(!text.contains("get_workspace"));
         assert!(text.contains(utils::path::WORKSPACE_LOCAL_GUIDANCE));
         std::fs::write(&agents, "User-owned instructions").unwrap();
         LocalContainerService::create_workspace_config_files(
             root.path(),
             &[],
             Some(Uuid::new_v4()),
+            true,
         )
         .await
         .unwrap();
@@ -2599,7 +2624,7 @@ mod tests {
         );
         // Exact previous LVK-generated parent is backed up, never child files.
         std::fs::write(tmp.path().join("CLAUDE.md"), "@a/CLAUDE.md\n@b/CLAUDE.md\n").unwrap();
-        LocalContainerService::create_workspace_config_files(tmp.path(), &repos, None)
+        LocalContainerService::create_workspace_config_files(tmp.path(), &repos, None, true)
             .await
             .unwrap();
         let generated = std::fs::read_to_string(tmp.path().join("AGENTS.md")).unwrap();
@@ -2619,7 +2644,7 @@ mod tests {
         );
         std::fs::write(tmp.path().join("AGENTS.md"), "Custom parent").unwrap();
         std::fs::write(tmp.path().join("CLAUDE.md"), "Custom Claude parent").unwrap();
-        LocalContainerService::create_workspace_config_files(tmp.path(), &repos[..1], None)
+        LocalContainerService::create_workspace_config_files(tmp.path(), &repos[..1], None, true)
             .await
             .unwrap();
         assert_eq!(
@@ -2694,6 +2719,7 @@ mod tests {
         executor_config.agent_id = Some("default".to_string());
         executor_config.reasoning_id = Some("high".to_string());
         DraftFollowUpData {
+            graph_snapshot_id: None,
             message: "Continue the canonical task".to_string(),
             executor_config,
             selected_skills: None,
@@ -2704,7 +2730,11 @@ mod tests {
     fn queued_request_without_provider_session_is_canonical_initial() {
         let session_id = Uuid::new_v4();
         let workspace = runtime_workspace(WorkspaceKind::Worktree);
-        let queued_data = queued_follow_up_data();
+        let mut queued_data = queued_follow_up_data();
+        queued_data.graph_snapshot_id = Some("a".repeat(64));
+        queued_data.message = "  質問\n ".into();
+        queued_data.executor_config.execution_mode =
+            Some(executors::profile::ExecutionMode::Review);
 
         let (request, attempt) = build_queued_agent_run_requests(
             session_id,
@@ -2721,6 +2751,12 @@ mod tests {
             .expect("valid attempt envelope");
         assert_eq!(request.intent, AgentRunIntent::Initial);
         assert_eq!(request.input.content, queued_data.message);
+        assert_eq!(request.graph_snapshot_id, queued_data.graph_snapshot_id);
+        let saved = serde_json::to_value(&request).unwrap();
+        assert_eq!(
+            serde_json::from_value::<AgentRunRequestEnvelope>(saved).unwrap(),
+            request
+        );
         assert_eq!(attempt.executor_config, queued_data.executor_config);
         assert_eq!(attempt.selected_skills, None);
         assert_eq!(attempt.provider_session, None);

@@ -180,6 +180,10 @@ test("Claude uses the common approval UI and returns decisions to the original r
           expect(response.response.behavior).toBe(
             action === "accept" ? "allow" : "deny",
           );
+          if (action === "deny")
+            expect(response.response.message).toBe(
+              "The user denied this tool use.",
+            );
           expect(response.response.updatedPermissions).toBeUndefined();
         }
       }

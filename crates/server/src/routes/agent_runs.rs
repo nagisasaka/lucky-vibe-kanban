@@ -334,6 +334,13 @@ pub(crate) async fn dispatch_control_for_input(
     let run = db::models::agent_runtime::AgentRunRecord::find(&deployment.db().pool, agent_run_id)
         .await?
         .ok_or_else(|| ApiError::BadRequest("AgentRun not found".into()))?;
+    if matches!(&command, AgentRunPortCommand::Retry { .. })
+        && run.request_envelope.intent == executors::runtime::AgentRunIntent::Review
+    {
+        return Err(ApiError::BadRequest(
+            "Dedicated review runs are read-only. Start a new chat in REVIEW mode.".into(),
+        ));
+    }
     // UI and remote answers share the Session admission lock. Recheck the
     // canonical input immediately before reserving its durable command.
     let _approval_guard = if let AgentRunPortCommand::ResolveApproval { approval_id, .. } = &command

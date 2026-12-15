@@ -573,20 +573,6 @@ impl StandardCodingAgentExecutor for Codex {
             futures::stream::once(async move { initial_patch }).chain(discovery_stream),
         ))
     }
-
-    async fn spawn_review(
-        &self,
-        current_dir: &Path,
-        prompt: &str,
-        session_id: Option<&str>,
-        env: &ExecutionEnv,
-    ) -> Result<SpawnedChild, ExecutorError> {
-        let review_target = ReviewTarget::Custom {
-            instructions: prompt.to_string(),
-        };
-        self.spawn_review_target(current_dir, review_target, session_id, env)
-            .await
-    }
 }
 
 impl Codex {
@@ -661,45 +647,6 @@ impl Codex {
 
     pub(crate) fn use_direct_approvals(&mut self, approvals: Arc<dyn ExecutorApprovalService>) {
         self.approvals = Some(approvals);
-    }
-
-    pub(crate) async fn launch_direct(
-        &self,
-        intent: super::provider_adapter::DirectIntent,
-        current_dir: &Path,
-        prompt: &str,
-        session_id: Option<&str>,
-        selected_skills: &[SelectedSkill],
-        env: &ExecutionEnv,
-    ) -> Result<SpawnedChild, ExecutorError> {
-        match intent {
-            super::provider_adapter::DirectIntent::Initial => {
-                self.spawn_slash_command(current_dir, prompt, None, selected_skills.to_vec(), env)
-                    .await
-            }
-            super::provider_adapter::DirectIntent::FollowUp
-            | super::provider_adapter::DirectIntent::Resume => {
-                self.spawn_slash_command(
-                    current_dir,
-                    prompt,
-                    session_id,
-                    selected_skills.to_vec(),
-                    env,
-                )
-                .await
-            }
-            super::provider_adapter::DirectIntent::Review => {
-                self.spawn_review_target(
-                    current_dir,
-                    ReviewTarget::Custom {
-                        instructions: prompt.to_string(),
-                    },
-                    session_id,
-                    env,
-                )
-                .await
-            }
-        }
     }
 
     async fn spawn_review_target(

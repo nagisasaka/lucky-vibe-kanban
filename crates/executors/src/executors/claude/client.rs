@@ -19,7 +19,7 @@ const EXIT_PLAN_MODE_NAME: &str = "ExitPlanMode";
 const ENTER_PLAN_MODE_NAME: &str = "EnterPlanMode";
 const ASK_USER_QUESTION_NAME: &str = "AskUserQuestion";
 pub const AUTO_APPROVE_CALLBACK_ID: &str = "AUTO_APPROVE_CALLBACK_ID";
-// Prefix for denial messages from the user, mirrors claude code CLI behavior
+// One line per variant: denial alone, then denial with an explicit reason.
 const TOOL_DENIAL: &str =
     include_str!("../../../../../assets/instructions/workspace/claude-denial.md");
 
@@ -162,12 +162,18 @@ impl ClaudeAgentClient {
                 updated_input: tool_input,
                 updated_permissions: None,
             }),
-            ApprovalStatus::Denied { reason } => Ok(PermissionResult::Deny {
-                message: TOOL_DENIAL
-                    .trim_end()
-                    .replace("{reason}", reason.as_deref().unwrap_or_default()),
-                interrupt: Some(false),
-            }),
+            ApprovalStatus::Denied { reason } => {
+                let reason = reason.as_deref().unwrap_or_default().trim();
+                let (plain, with_reason) = TOOL_DENIAL.split_once('\n').expect("denial variants");
+                Ok(PermissionResult::Deny {
+                    message: if reason.is_empty() {
+                        plain.trim_end().to_owned()
+                    } else {
+                        with_reason.trim_end().replace("{reason}", reason)
+                    },
+                    interrupt: Some(false),
+                })
+            }
             ApprovalStatus::TimedOut => Ok(PermissionResult::Deny {
                 message: "Approval request timed out".to_string(),
                 interrupt: Some(true),
@@ -341,6 +347,39 @@ mod tests {
             _: CancellationToken,
         ) -> Result<QuestionStatus, ExecutorApprovalError> {
             Err(ExecutorApprovalError::ServiceUnavailable)
+        }
+    }
+
+    #[tokio::test]
+    async fn tool_denial_includes_only_an_explicit_reason() {
+        for (reason, expected) in [
+            (None, "The user denied this tool use."),
+            (Some(" \t "), "The user denied this tool use."),
+            (
+                Some("  Risky  "),
+                "The user denied this tool use. Reason: Risky",
+            ),
+        ] {
+            let status = ApprovalStatus::Denied {
+                reason: reason.map(str::to_owned),
+            };
+            let client = ClaudeAgentClient::new(
+                LogWriter::new(tokio::io::sink()),
+                Some(Arc::new(OutcomeFixture(status))),
+                CancellationToken::new(),
+            );
+            let result = client
+                .on_can_use_tool(
+                    "Bash".into(),
+                    serde_json::json!({}),
+                    None,
+                    Some("tool-id".into()),
+                )
+                .await
+                .unwrap();
+            assert!(
+                matches!(result, PermissionResult::Deny { message, interrupt: Some(false) } if message == expected)
+            );
         }
     }
 

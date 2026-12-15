@@ -37,14 +37,6 @@ pub enum ExecutionMode {
 }
 
 impl ExecutionMode {
-    /// The dedicated review operation has its own intent, independent of presets.
-    pub fn for_review_request(requested: Option<Self>) -> Result<Self, &'static str> {
-        match requested {
-            None | Some(Self::Review) => Ok(Self::Review),
-            Some(_) => Err("The review endpoint requires execution_mode REVIEW."),
-        }
-    }
-
     pub fn supported_by(self, executor: BaseCodingAgent) -> bool {
         match executor {
             BaseCodingAgent::Codex => true,

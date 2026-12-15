@@ -45,7 +45,7 @@ fn bundled_instructions_match_the_general_catalog() {
     let common = standard("get_run", After);
     let evaluation = standard("get_run_result", After);
     assert_eq!(common.len(), 287);
-    assert_eq!(evaluation.len(), 7541);
+    assert_eq!(evaluation.matches("Before requesting fixes or accepting the work, ask yourself: If every finding were resolved, would the user still need this mechanism to achieve their goal?").count(), 1);
     assert!(evaluation.starts_with(common));
     for name in ["get_run", "get_run_result"] {
         assert!(standard(name, Before).is_empty());
@@ -294,6 +294,51 @@ async fn explicit_choices_survive_reopen_and_new_defaults() {
             expected
         );
     }
+}
+
+#[tokio::test]
+async fn issue_post_follows_each_text_and_preserves_other_continuations() -> anyhow::Result<()> {
+    let (_, auth, provider) = remote_mcp::tests::fixture().await;
+    let (remote, _, _, _, issue) = runtime_write_tests::fixture().await;
+    let pool = remote.pool.clone();
+    sqlx::query("UPDATE issue_versions SET description='abc', acceptance_criteria='', acceptance_result='def', acceptance_result_updated_at=datetime('now') WHERE issue_id=?")
+        .bind(issue).execute(&pool).await?;
+    let http = remote_mcp::environment_tests::serve(remote, auth).await;
+    for (section, post) in [
+        ("specification", standard("get_issue", After)),
+        ("acceptance_result", "custom"),
+    ] {
+        if section == "acceptance_result" {
+            sqlx::query("INSERT INTO interaction_settings VALUES(1,1,?)")
+                .bind(json!({"get_issue":{"after":post},"search_issues":{"after":"search"},"query_filesystem":{"after":"file"}}).to_string()).execute(&pool).await?;
+        }
+        let mut args = json!({"issue_id":issue, "section":section, "limit":1});
+        for offset in 0..3 {
+            let result = http.call("valid", "get_issue", args.clone()).await;
+            let page = json_result(&result);
+            assert_eq!(page["offset"], offset);
+            assert_eq!(page["has_more"], offset < 2);
+            assert_eq!(
+                page.get("post_call_instructions"),
+                (offset == 0).then_some(json!(post)).as_ref()
+            );
+            args["offset"] = page["next_offset"].clone();
+            args["expected_revision"] = page["page_revision"].clone();
+            args["expected_acceptance_result_updated_at"] =
+                page["acceptance_result_updated_at"].clone();
+        }
+    }
+    for (tool, post) in [
+        ("search_issues", "search"),
+        ("query_filesystem", "file"),
+        ("get_auto_merge", standard("get_auto_merge", After)),
+    ] {
+        let mut page = json!({"offset":5});
+        add_post(&pool, tool, &mut page).await;
+        assert_eq!(page["post_call_instructions"], post);
+    }
+    provider.abort();
+    Ok(())
 }
 
 #[tokio::test]
