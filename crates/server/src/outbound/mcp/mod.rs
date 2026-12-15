@@ -44,9 +44,11 @@ fn description(name: &str) -> &'static str {
     match name {
         "issue.created" => "An Issue was created.",
         "issue.updated" => {
-            "An Issue's title, priority, due date, parent, current specification or acceptance criteria changed."
+            "An Issue's title, priority, due date, current specification or acceptance criteria changed, or its parent was explicitly set, changed or removed."
         }
-        "issue.status_changed" => "An Issue moved to a different status.",
+        "issue.status_changed" => {
+            "An Issue changed status. Internal status changes on generated management Issues are excluded."
+        }
         "issue.archived" => "An Issue was archived.",
         "issue.comment_added" => "A comment was added to an Issue.",
         "workspace.created" => "A Workspace was created in a Project.",
@@ -58,7 +60,9 @@ fn description(name: &str) -> &'static str {
         "run.cancelled" => "A Run was cancelled.",
         "question.requested" => "A Run requested one or more answers.",
         "question.answered" => "An answer was delivered.",
-        "question.expired" => "An unanswered question can no longer be answered.",
+        "question.expired" => {
+            "The provider explicitly closed one unanswered question. Run completion alone does not expire questions."
+        }
         "approval.requested" => "A Run requested approval.",
         "approval.resolved" => "An explicit approval or rejection was recorded.",
         "auto_merge.succeeded" => {

@@ -136,10 +136,13 @@ impl Workspace {
         conn: &mut sqlx::SqliteConnection,
         id: Uuid,
     ) -> sqlx::Result<Option<WorkspaceMembership>> {
-        sqlx::query_as(include_str!("workspace_membership.sql"))
-            .bind(id)
-            .fetch_optional(conn)
-            .await
+        sqlx::query_as(concat!(
+            include_str!("workspace_membership.sql"),
+            "SELECT project_id,issue_id FROM membership WHERE id=?"
+        ))
+        .bind(id)
+        .fetch_optional(conn)
+        .await
     }
 
     pub fn is_direct_folder(&self) -> bool {

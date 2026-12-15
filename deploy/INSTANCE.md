@@ -197,8 +197,9 @@ independent SQLite files.
 
 - Web Push uses `data/jobs.sqlite`. It attempts eligible jobs for up to one
   hour after the event, using current subscription settings and Run state.
-- Webhooks and MCP Events use `data/outbound-jobs.sqlite`. They allow up to
-  six attempts within an hour of the first failure. See the
+- Webhooks and MCP Events use `data/outbound-jobs.sqlite`. Apalis limits each
+  new job to six attempts with jittered exponential backoff. Recovery follows
+  Apalis defaults. There is no separate elapsed-time limit. See the
   [delivery rules](../openwiki/integrations/outbound-events.md#配送と障害時の扱い).
 
 An unacknowledged attempt can be repeated. For a stopped-instance backup,

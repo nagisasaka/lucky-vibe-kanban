@@ -106,6 +106,10 @@ Linux の所有プロセス回収は、未回収の leader をアンカーとし
 
 Provider の turn 完了、OS exit、Host Terminal は同じではない。Host は cleanup 後に出力を drain し、監査を閉じて terminal を記録する。exit 0 だけから provider の成功を作らず、後着の成功で取消、監査失敗や非ゼロ終了を上書きしない。通信失敗だけで死亡と決めたり、代替 provider を勝手に起動したりしない。[終端処理](../../crates/local-deployment/src/process_host.rs)
 
+通常の制御は受付時の Attempt を Run のロック取得後に照合する。途中で交代していれば新 Attempt に送らない。取消受理後に Started が届いても開始事実だけを保持し、状態は `Cancelling` のままにする。停止確認後は監査異常を診断に残して `Cancelled` に確定する。未起動を確認できる予約も取消可能である。
+
+[正本の保存](../../crates/db/src/models/agent_runtime.rs)では、最新 Attempt を確認し、Host の終端に伴う退出・監査の確定、観測 cursor、状態と Board の同期を同じ transaction で行う。監視は Attempt の終端を確認し、保存失敗時は確定した cursor から再開する。Host 停止時は journal と監査を検証する。取得できない退出コードや正確な時刻は推定せず、停止の確認時点と欠損の診断を残す。質問結果と [外向けイベント](../integrations/outbound-events.md) は確定した個別の事実に従う。
+
 ### Codex の子エージェントと親の完了
 
 Codex client は親スレッドと実行中のターンの ID が一致する `turn/completed` で完了結果を受け取る。完了、失敗、中断を対応する結果に反映し、不正な完了フレームや通信終了を成功として扱わない。子の活動や未確定の通知で親の正式な結果を覆すガードは撤去された。[親ターンの判定](../../crates/executors/src/executors/codex/client.rs)

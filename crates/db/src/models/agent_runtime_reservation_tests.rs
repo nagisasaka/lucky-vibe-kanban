@@ -225,6 +225,7 @@ async fn reservation_first_terminal_host_batch_preserves_evidence_and_replays() 
             &[],
             attempt.run_attempt_id,
             1,
+            None,
         )
         .await
         .unwrap()
@@ -244,7 +245,8 @@ async fn reservation_first_terminal_host_batch_preserves_evidence_and_replays() 
                 &[],
                 &[],
                 attempt.run_attempt_id,
-                1
+                1,
+                None,
             )
             .await
             .unwrap()
@@ -283,7 +285,8 @@ async fn reservation_host_cursor_rejects_foreign_identity_and_rolls_back_failure
                 &[],
                 &[],
                 attempt.run_attempt_id,
-                1
+                1,
+                None,
             )
             .await,
             Err(AgentRuntimePersistenceError::IdentityConflict { .. })
@@ -298,7 +301,8 @@ async fn reservation_host_cursor_rejects_foreign_identity_and_rolls_back_failure
             &[],
             &[],
             attempt.run_attempt_id,
-            1
+            1,
+            None,
         )
         .await
         .is_err()
@@ -318,6 +322,7 @@ async fn reservation_host_cursor_rejects_foreign_identity_and_rolls_back_failure
         &[],
         attempt.run_attempt_id,
         1,
+        None,
     )
     .await
     .unwrap();
@@ -331,7 +336,8 @@ async fn reservation_host_cursor_rejects_foreign_identity_and_rolls_back_failure
             &[],
             &[],
             attempt.run_attempt_id,
-            2
+            2,
+            None,
         )
         .await,
         Err(AgentRuntimePersistenceError::IdempotencyConflict { .. })

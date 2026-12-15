@@ -1,10 +1,7 @@
 use db::domain_events::Event;
 
 use super::*;
-use crate::{
-    middleware::model_loaders::workspace_membership,
-    outbound::{Job, Post, Target, worker::Outcome},
-};
+use crate::outbound::{Job, Post, Target, worker::Outcome};
 
 pub(crate) async fn targets(pool: &SqlitePool, event: &Event) -> anyhow::Result<Vec<Target>> {
     let rows: Vec<(Uuid, i64, Option<Uuid>)> = sqlx::query_as(
@@ -26,49 +23,25 @@ pub(crate) async fn targets(pool: &SqlitePool, event: &Event) -> anyhow::Result<
         .collect())
 }
 
-// Live read scope follows the same project and workspace membership rules as
-// /mcp. Check the association independently of the event-time snapshot.
-async fn visible(
-    conn: &mut SqliteConnection,
-    event: &mut Event,
-    issue: Option<Uuid>,
-) -> sqlx::Result<bool> {
-    let project = event.project_id;
-    if let Some(workspace) = event.workspace_id() {
-        let current = workspace_membership(conn, workspace, &BTreeSet::from([project])).await?;
-        if current != Some((Some(project), event.issue.as_ref().map(|i| i.issue_id))) {
-            return Ok(false);
-        }
-    }
-    if let Some(item) = &event.issue {
-        let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM local_issues WHERE id=? AND project_id=?)",
-        )
-        .bind(item.issue_id)
-        .bind(project)
-        .fetch_one(&mut *conn)
-        .await?;
-        if !exists || item.project_id != project {
-            return Ok(false);
-        }
-    }
-    if let Some(sources) = event.sources_mut() {
-        let ids = sources
-            .iter()
-            .map(|i| i.issue_id.simple().to_string())
-            .collect::<Vec<_>>();
-        let current: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM local_issues WHERE project_id=?
-             AND id IN (SELECT unhex(value) FROM json_each(?))",
-        )
-        .bind(project)
-        .bind(json!(ids).to_string())
-        .fetch_all(conn)
-        .await?;
-        let current = BTreeSet::from_iter(current);
-        sources.retain(|item| item.project_id == project && current.contains(&item.issue_id));
-    }
-    Ok(issue.is_none_or(|id| event.matches_issue(id)))
+// Resolve only the callback at this stage. A slow DNS lookup must not
+// extend a grant or let a worker sign with an outdated key.
+pub(crate) async fn endpoint(
+    pool: &SqlitePool,
+    access: &Access,
+    job: &Job,
+) -> Result<String, Outcome> {
+    let encrypted: Vec<u8> =
+        sqlx::query_scalar("SELECT encrypted FROM mcp_event_subscriptions WHERE id=?")
+            .bind(job.target.id)
+            .fetch_optional(pool)
+            .await?
+            .ok_or(Outcome::Discard)?;
+    access
+        .open_outbound("mcp", job.target.id, &encrypted)
+        .map_err(|_| Outcome::Retry)?["url"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or(Outcome::Retry)
 }
 
 #[derive(sqlx::FromRow)]
@@ -80,20 +53,16 @@ struct Active {
     issue_id: Option<Uuid>,
 }
 
-struct Authorized {
-    active: Active,
-    event: Event,
-    url: String,
-    key: Vec<u8>,
-}
-
-// Recheck both before DNS and immediately before constructing the signed
-// request. Expiry or revocation during a slow lookup cancels this delivery.
-async fn authorized(
+// External MCP currently grants active members access to all projects.
+// Authorize once after DNS against the original project and subscription.
+// A later move or deletion cannot change a committed event's contents.
+pub(crate) async fn prepare(
     pool: &SqlitePool,
     access: &Access,
     job: &Job,
-) -> Result<Option<Authorized>, Outcome> {
+    checked_url: String,
+) -> Result<Post, Outcome> {
+    let event = &job.event;
     let (config, revision) = access.configuration().await.map_err(|_| Outcome::Retry)?;
     let Some(server_access::Config::Auth0 {
         issuer,
@@ -101,91 +70,55 @@ async fn authorized(
         ..
     }) = config
     else {
-        return Ok(None);
+        return Err(Outcome::Discard);
     };
-    let mut event = job.event.clone();
-    let mut tx = pool.begin().await?;
-    let Some(active): Option<Active> = sqlx::query_as(
+    let active: Active = sqlx::query_as(
         "SELECT s.encrypted,s.previous_key,s.rotate_until_ns,s.expires_ns,s.issue_id
          FROM mcp_event_subscriptions s JOIN access_members m ON m.id=s.member_id
          JOIN projects p ON p.id=s.project_id JOIN access_settings a ON a.id=1
-         WHERE s.id=? AND s.generation=? AND s.expires_ns>? AND s.project_id=? AND s.event_name=?
+         WHERE s.id=? AND s.generation=? AND s.project_id=? AND s.event_name=?
          AND s.auth_revision=? AND a.revision=s.auth_revision AND m.issuer=? AND m.state='active'",
     )
     .bind(job.target.id)
     .bind(job.target.generation)
-    .bind(now_ns())
     .bind(event.project_id)
     .bind(event.name())
     .bind(revision)
     .bind(issuer)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(pool)
     .await?
-    else {
-        return Ok(None);
-    };
-    if !visible(&mut tx, &mut event, active.issue_id).await? {
-        return Ok(None);
+    .ok_or(Outcome::Discard)?;
+    if active.issue_id.is_some_and(|id| !event.matches_issue(id))
+        || event
+            .issue
+            .as_ref()
+            .is_some_and(|i| i.project_id != event.project_id)
+    {
+        return Err(Outcome::Discard);
     }
-    tx.commit().await?;
-    let secret = access
-        .open_outbound("mcp", job.target.id, &active.encrypted)
-        .map_err(|error| match error {
-            server_access::OutboundError::KeyUnavailable => Outcome::Retry,
-            server_access::OutboundError::InvalidCredential => {
-                Outcome::Permanent("invalid_credential")
-            }
-        })?;
-    let resource = secret["resource"]
-        .as_str()
-        .ok_or(Outcome::Permanent("invalid_credential"))?;
-    if Some(resource) != access.resource().as_deref() {
-        return Ok(None);
-    }
-    let url = secret["url"]
-        .as_str()
-        .ok_or(Outcome::Permanent("invalid_credential"))?;
-    let key = secret["key"]
-        .as_str()
-        .and_then(signing_key)
-        .ok_or(Outcome::Permanent("invalid_signing_key"))?;
-    Ok(Some(Authorized {
-        active,
-        event,
-        url: url.to_owned(),
-        key,
-    }))
-}
-
-pub(crate) async fn endpoint(
-    pool: &SqlitePool,
-    access: &Access,
-    job: &Job,
-) -> Result<Option<String>, Outcome> {
-    Ok(authorized(pool, access, job).await?.map(|a| a.url))
-}
-
-pub(crate) async fn prepare(
-    pool: &SqlitePool,
-    access: &Access,
-    job: &Job,
-) -> Result<Option<Post>, Outcome> {
-    let Some(Authorized {
-        active,
-        event,
-        url,
-        key,
-    }) = authorized(pool, access, job).await?
-    else {
-        return Ok(None);
+    let open = |bytes: &[u8]| {
+        access
+            .open_outbound("mcp", job.target.id, bytes)
+            .map_err(|_| Outcome::Retry)
     };
+    let signing = |secret: &Value| {
+        secret["key"]
+            .as_str()
+            .and_then(signing_key)
+            .ok_or(Outcome::Retry)
+    };
+    let secret = open(&active.encrypted)?;
+    let resource = secret["resource"].as_str().ok_or(Outcome::Retry)?;
+    if Some(resource) != access.resource().as_deref()
+        || secret["url"].as_str().ok_or(Outcome::Retry)? != checked_url
+    {
+        return Err(Outcome::Discard);
+    }
+    let key = signing(&secret)?;
     let previous = if let Some(bytes) = active.previous_key
         && active.rotate_until_ns.is_some_and(|until| until > now_ns())
     {
-        access
-            .open_outbound("mcp", job.target.id, &bytes)
-            .ok()
-            .and_then(|old| old["key"].as_str().and_then(signing_key))
+        Some(signing(&open(&bytes)?)?)
     } else {
         None
     };
@@ -193,9 +126,9 @@ pub(crate) async fn prepare(
         "eventId":job.delivery_id,"name":event.name(),"timestamp":event.occurred_at,
         "cursor":null,"data":event.mcp_payload()
     }))
-    .map_err(|_| Outcome::Permanent("invalid_payload"))?;
+    .map_err(|_| Outcome::Retry)?;
     if active.expires_ns <= now_ns() {
-        return Ok(None);
+        return Err(Outcome::Discard);
     }
     if body.len() > 256 * 1024 {
         return Err(Outcome::Permanent("payload_too_large"));
@@ -207,5 +140,9 @@ pub(crate) async fn prepare(
         &key,
         previous.as_deref(),
     );
-    Ok(Some(Post { url, headers, body }))
+    Ok(Post {
+        url: checked_url,
+        headers,
+        body,
+    })
 }

@@ -2,22 +2,25 @@
 //! concurrency budget. Network requests never run on the committing task.
 use std::time::Duration;
 
-use apalis::prelude::*;
+use apalis::{layers::retry::HasherRng, prelude::*};
 use apalis_core::backend::Vacuum;
 use apalis_sqlite::{Config, SqliteStorage};
-use chrono::Utc;
 use db::domain_events::Event;
-use rand::Rng;
 use server_access::Access;
 use sqlx::SqlitePool;
 use tokio_util::sync::CancellationToken;
+use tower::retry::backoff::{ExponentialBackoffMaker, MakeBackoff};
 use uuid::Uuid;
 
 use super::{Job, admin, http_client, mcp};
 
 pub(crate) const JOBS_FILE: &str = "outbound-jobs.sqlite";
-const LIMIT: i64 = 6;
-const WINDOW: i64 = 3600;
+const MAX_ATTEMPTS: usize = 6;
+#[cfg(not(test))]
+const BACKOFF_SECONDS: (u64, u64) = (10, 180);
+// Keep the real retry layer in integration tests, with shorter waits.
+#[cfg(test)]
+const BACKOFF_SECONDS: (u64, u64) = (1, 2);
 
 #[derive(Clone, Copy)]
 enum Channel {
@@ -51,15 +54,13 @@ impl Channel {
                 continue;
             };
             for target in targets {
-                // Apalis counts orphaned claims as attempts. Keep its finite
-                // infrastructure ceiling separate from the six HTTP slots.
                 tasks.push(
                     TaskBuilder::new(Job {
                         event: event.clone(),
                         target,
                         delivery_id: Uuid::new_v4(),
                     })
-                    .max_attempts(25)
+                    .max_attempts(MAX_ATTEMPTS)
                     .build(),
                 );
             }
@@ -87,7 +88,6 @@ pub(crate) async fn enqueue(db: SqlitePool, jobs: SqlitePool, events: Vec<Event>
 #[derive(Clone)]
 struct Service {
     db: SqlitePool,
-    jobs: SqlitePool,
     access: Access,
     channel: Channel,
     stop: CancellationToken,
@@ -98,20 +98,28 @@ pub(crate) async fn run(db: SqlitePool, jobs: SqlitePool, access: Access, stop: 
     for channel in [Channel::Webhook, Channel::Mcp] {
         let service = Service {
             db: db.clone(),
-            jobs: jobs.clone(),
             access: access.clone(),
             channel,
             stop: stop.clone(),
         };
+        let storage = channel.storage(&jobs);
         monitor = monitor.register(move |_| {
             WorkerBuilder::new(format!("lvk-{}-{}", channel.queue(), Uuid::new_v4()))
-                .backend(
-                    channel
-                        .storage(&service.jobs)
-                        .poll_with_interval(Duration::from_secs(1)),
-                )
+                .backend(storage.clone().poll_with_interval(Duration::from_secs(1)))
                 .data(service.clone())
                 .concurrency(4)
+                .retry(
+                    RetryPolicy::retries(MAX_ATTEMPTS - 1).with_backoff(
+                        ExponentialBackoffMaker::new(
+                            Duration::from_secs(BACKOFF_SECONDS.0),
+                            Duration::from_secs(BACKOFF_SECONDS.1),
+                            0.2,
+                            HasherRng::default(),
+                        )
+                        .expect("fixed outbound backoff")
+                        .make_backoff(),
+                    ),
+                )
                 .build(deliver)
         });
     }
@@ -162,7 +170,7 @@ impl From<sqlx::Error> for Outcome {
 }
 
 impl Service {
-    async fn send(&self, job: &Job, deadline: i64) -> Result<(), Outcome> {
+    async fn send(&self, job: &Job) -> Result<(), Outcome> {
         let (client, mut post) = match self.channel {
             Channel::Webhook => {
                 let post = admin::prepare(&self.db, &self.access, job)
@@ -175,9 +183,7 @@ impl Service {
                 (client, post)
             }
             Channel::Mcp => {
-                let url = mcp::endpoint(&self.db, &self.access, job)
-                    .await?
-                    .ok_or(Outcome::Discard)?;
+                let url = mcp::endpoint(&self.db, &self.access, job).await?;
                 let client = http_client::client(&url, true).await.map_err(|error| {
                     if error.is::<http_client::Prohibited>() {
                         Outcome::Permanent("prohibited_endpoint")
@@ -185,20 +191,10 @@ impl Service {
                         Outcome::Retry
                     }
                 })?;
-                // DNS can outlive a short grant. Recheck consent and visibility
-                // after resolution, then sign exactly the bytes about to be sent.
-                let post = mcp::prepare(&self.db, &self.access, job)
-                    .await?
-                    .ok_or(Outcome::Discard)?;
-                if post.url != url {
-                    return Err(Outcome::Discard);
-                }
+                let post = mcp::prepare(&self.db, &self.access, job, url).await?;
                 (client, post)
             }
         };
-        if Utc::now().timestamp() >= deadline {
-            return Err(Outcome::Permanent("deadline"));
-        }
         post.headers.insert(
             http::header::CONTENT_TYPE,
             http::HeaderValue::from_static("application/json"),
@@ -220,98 +216,23 @@ impl Service {
     }
 }
 
-fn backoff(attempt: i64) -> i64 {
-    let base = 10 * 4_i64.pow((attempt - 1) as u32);
-    rand::thread_rng().gen_range(base * 4 / 5..=base * 6 / 5)
-}
-
-// Only touch metadata and scheduling on the task currently claimed by this
-// worker. apalis-sqlite 1.2's ACK writes status and attempts, preserving both.
-// Before I/O reserve the attempt and a conservative recovery schedule. A crash
-// while awaiting HTTP counts as a failure at the start of that attempt.
-async fn deliver(
-    job: Job,
-    id: TaskId,
-    worker: WorkerContext,
-    metadata: MetadataStore,
-    service: Data<Service>,
-) -> Result<(), BoxDynError> {
+async fn deliver(job: Job, attempt: Attempt, service: Data<Service>) -> Result<(), BoxDynError> {
     if service.stop.is_cancelled() {
         return Err("stopping".into());
     }
-    let now = Utc::now().timestamp();
-    let prior = metadata.get("sends").unwrap_or("0").parse::<i64>()?;
-    let first = metadata
-        .get("first")
-        .map(str::parse::<i64>)
-        .transpose()?
-        .unwrap_or(now);
-    if metadata.contains_key("terminal") {
-        return Ok(());
-    }
-    if !(0..LIMIT).contains(&prior) || now >= first + WINDOW {
-        tracing::warn!(delivery_id=%job.delivery_id,queue=service.channel.queue(), reason="retry_limit", "Delivery stopped at limit or deadline");
-        return Ok(());
-    }
-    let id = id.to_string();
-    let attempt = prior + 1;
-    let delay = backoff(attempt);
-    let reserved = sqlx::query(
-        "UPDATE Jobs SET metadata=json_set(metadata,'$.sends',?,'$.first',?),run_at=?
-         WHERE id=? AND job_type=? AND lock_by=? AND status IN ('Queued','Running')
-           AND COALESCE(json_extract(metadata,'$.sends'),'0')=?
-           AND json_extract(metadata,'$.terminal') IS NULL",
-    )
-    .bind(attempt.to_string())
-    .bind(first.to_string())
-    .bind(now + delay)
-    .bind(&id)
-    .bind(service.channel.queue())
-    .bind(worker.name())
-    .bind(prior.to_string())
-    .execute(&service.jobs)
-    .await
-    .map_err(|_| "delivery state unavailable")?;
-    if reserved.rows_affected() != 1 {
-        return Err("delivery claim changed".into());
-    }
-    let outcome = tokio::time::timeout(http_client::TIMEOUT, service.send(&job, first + WINDOW))
+    match tokio::time::timeout(http_client::TIMEOUT, service.send(&job))
         .await
-        .unwrap_or(Err(Outcome::Retry));
-    let now = Utc::now().timestamp();
-    let first = if attempt == 1 { now } else { first };
-    let next = now + delay;
-    let retry = match outcome {
-        Ok(()) | Err(Outcome::Discard) => false,
-        Err(Outcome::Retry) if attempt < LIMIT && next < first + WINDOW => true,
-        Err(failure) => {
-            let reason = match failure {
-                Outcome::Permanent(reason) => reason,
-                _ => "retry_limit",
-            };
-            tracing::warn!(delivery_id=%job.delivery_id,attempt,queue=service.channel.queue(),reason,"Outbound delivery permanently failed");
-            false
+        .unwrap_or(Err(Outcome::Retry))
+    {
+        Ok(()) | Err(Outcome::Discard) => Ok(()),
+        Err(Outcome::Permanent(reason)) => {
+            tracing::warn!(delivery_id=%job.delivery_id,queue=service.channel.queue(),reason,"Outbound delivery permanently failed");
+            Err(Box::new(AbortError::new(reason)))
         }
-    };
-    let recorded = sqlx::query(
-        "UPDATE Jobs SET run_at=?,metadata=json_patch(metadata,json_object('first',?,'terminal',?))
-         WHERE id=? AND job_type=? AND lock_by=? AND status IN ('Queued','Running')",
-    )
-    .bind(next)
-    .bind(first.to_string())
-    .bind((!retry).then_some("1"))
-    .bind(id)
-    .bind(service.channel.queue())
-    .bind(worker.name())
-    .execute(&service.jobs)
-    .await;
-    if !matches!(recorded, Ok(ref r) if r.rows_affected() == 1) {
-        tracing::warn!(delivery_id=%job.delivery_id, "Delivery schedule update failed");
-    }
-    if retry {
-        Err("temporary delivery failure".into())
-    } else {
-        Ok(())
+        Err(Outcome::Retry) => {
+            tracing::warn!(delivery_id=%job.delivery_id,queue=service.channel.queue(),attempt=attempt.current(),"Outbound delivery failed");
+            Err("temporary delivery failure".into())
+        }
     }
 }
 

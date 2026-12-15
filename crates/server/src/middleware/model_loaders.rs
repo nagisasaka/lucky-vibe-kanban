@@ -15,7 +15,10 @@ use uuid::Uuid;
 
 use crate::DeploymentImpl;
 
-pub(crate) const VISIBLE_WORKSPACES: &str = include_str!("sql/visible_workspaces.sql");
+pub(crate) const VISIBLE_WORKSPACES: &str = concat!(
+    include_str!("../../../db/src/models/workspace_membership.sql"),
+    include_str!("sql/visible_workspaces.sql")
+);
 pub(crate) use db::models::workspace::WorkspaceMembership;
 
 pub(crate) fn visible_projects(project_ids: &BTreeSet<Uuid>) -> String {

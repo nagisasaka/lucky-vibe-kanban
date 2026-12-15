@@ -27,7 +27,7 @@ use axum::{
 pub use handlers::router;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
-pub use store::{OutboundError, issue_key};
+pub use store::issue_key;
 use tokio::sync::Mutex;
 use url::Url;
 use uuid::Uuid;

@@ -94,11 +94,13 @@ where
         &self,
         command: AgentRunPortCommandEnvelope,
     ) -> Result<(), AgentRunCommandError> {
-        let (record, _) = AgentRunCommandRecord::enqueue(self.pool, &command).await?;
+        let (record, admitted_attempt) =
+            AgentRunCommandRecord::enqueue(self.pool, &command).await?;
         if record.delivery_status == "delivered" {
             return Ok(());
         }
-        self.deliver(record.command_id).await
+        self.deliver(record.command_id, Some(admitted_attempt))
+            .await
     }
 
     pub async fn reconcile_startup(
@@ -109,7 +111,7 @@ where
             ..AgentRunCommandReconciliationReport::default()
         };
         for command in AgentRunCommandRecord::pending(self.pool).await? {
-            match self.deliver(command.command_id).await {
+            match self.deliver(command.command_id, None).await {
                 Ok(()) => report.delivered += 1,
                 Err(error) => {
                     report.failed += 1;
@@ -125,11 +127,19 @@ where
         Ok(report)
     }
 
-    async fn deliver(&self, command_id: Uuid) -> Result<(), AgentRunCommandError> {
+    async fn deliver(
+        &self,
+        command_id: Uuid,
+        admitted_attempt: Option<Uuid>,
+    ) -> Result<(), AgentRunCommandError> {
         let Some(command) = AgentRunCommandRecord::claim(self.pool, command_id).await? else {
             return Err(AgentRunCommandError::DeliveryInProgress(command_id));
         };
-        match self.port.control(command.command_envelope.0).await {
+        match self
+            .port
+            .control(command.command_envelope.0, admitted_attempt)
+            .await
+        {
             Ok(()) => {
                 AgentRunCommandRecord::mark_delivered(self.pool, command_id).await?;
                 Ok(())

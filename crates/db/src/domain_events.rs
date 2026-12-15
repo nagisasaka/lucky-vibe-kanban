@@ -81,6 +81,26 @@ impl Issue {
         (self.status_id != previous_status_id)
             .then(|| Event::for_issue(self, Detail::IssueStatusChanged { previous_status_id }))
     }
+
+    /// A generated card can also be selected as a source in a later merge.
+    /// Use its provenance for automatic moves only, never for explicit edits.
+    pub(crate) async fn internal_status_change_from(
+        self,
+        conn: &mut SqliteConnection,
+        previous_status_id: Uuid,
+    ) -> Option<Event> {
+        let id = self.issue_id;
+        let change = self.status_change_from(previous_status_id)?;
+        let ordinary: bool = capture(
+            sqlx::query_scalar(
+                "SELECT NOT EXISTS(SELECT 1 FROM generated_issue_workspaces WHERE issue_id=?)",
+            )
+            .bind(id)
+            .fetch_one(conn)
+            .await,
+        );
+        ordinary.then_some(change)
+    }
 }
 
 pub async fn issue(conn: &mut SqliteConnection, issue_id: Uuid) -> sqlx::Result<Option<Issue>> {
@@ -221,18 +241,10 @@ impl Event {
     pub fn matches_issue(&self, id: Uuid) -> bool {
         match &self.detail {
             Detail::AutoMergeSucceeded { source_issues, .. }
-            | Detail::AutoMergeFailed { source_issues, .. } => {
-                source_issues.iter().any(|i| i.issue_id == id)
-            }
+            | Detail::AutoMergeFailed { source_issues, .. } => source_issues
+                .iter()
+                .any(|i| i.project_id == self.project_id && i.issue_id == id),
             _ => self.issue.as_ref().is_some_and(|i| i.issue_id == id),
-        }
-    }
-
-    pub fn sources_mut(&mut self) -> Option<&mut Vec<Issue>> {
-        match &mut self.detail {
-            Detail::AutoMergeSucceeded { source_issues, .. }
-            | Detail::AutoMergeFailed { source_issues, .. } => Some(source_issues),
-            _ => None,
         }
     }
 
@@ -243,6 +255,8 @@ impl Event {
             issue.remove("title");
         }
         if let Some(sources) = data.get_mut("source_issues").and_then(|i| i.as_array_mut()) {
+            let project = serde_json::json!(self.project_id);
+            sources.retain(|i| i["project_id"] == project);
             for issue in sources.iter_mut().filter_map(|i| i.as_object_mut()) {
                 issue.remove("title");
             }
@@ -339,12 +353,14 @@ pub async fn for_issue(
     events
 }
 
-/// Generated Issues can be transitioned by SQLite triggers. Compare at the
-/// boundaries of the owning write, including all effects of those triggers.
+/// Compare the column of a source Issue moved to Done or a linked Issue
+/// released by unlinking. Management card projections are internal.
 pub async fn status_change(conn: &mut SqliteConnection, before: Option<Issue>) -> Vec<Event> {
     if let Some(old) = before
         && let Some(current) = capture(issue(conn, old.issue_id).await)
-        && let Some(change) = current.status_change_from(old.status_id)
+        && let Some(change) = current
+            .internal_status_change_from(conn, old.status_id)
+            .await
     {
         return vec![change];
     }
@@ -354,9 +370,8 @@ pub async fn status_change(conn: &mut SqliteConnection, before: Option<Issue>) -
 pub async fn linked_issue(
     pool: &SqlitePool,
     conn: &mut SqliteConnection,
-    id: impl Into<Option<Uuid>>,
+    id: Uuid,
 ) -> Option<Issue> {
-    let id = id.into()?;
     if !enabled(pool) {
         return None;
     }

@@ -397,17 +397,24 @@ pub(super) mod tests {
                     client.on_notification(&peer, "{}", notification).await.unwrap();
                 }
                 let mut audited = false;
-                let resolved = loop {
+                let outcome = loop {
                     let line = lines.next_line().await.unwrap().unwrap();
                     if let Ok(value) = serde_json::from_str::<Value>(&line) {
                         assert_ne!(value["type"], "input_requested", "duplicate native request opened another waiter");
                         if value.get("QuestionResponse").is_some() { audited = true; }
-                        if value["type"] == "input_resolved" { break value; }
+                        if value["type"] == "input_resolved" {
+                            assert_ne!(case, "write-error", "write failure is not a provider resolution");
+                            assert_eq!(value["input_id"], id);
+                            assert_eq!(value["answered"], matches!(case, "ui"|"mcp"|"nonblocking"|"duplicate"));
+                            break value;
+                        }
+                        if case == "write-error" && value["method"] == "lucky-vibe/question/status" {
+                            assert_eq!(value["params"]["pending"], 0);
+                            break value;
+                        }
                     }
                 };
                 assert!(audited);
-                assert_eq!(resolved["input_id"], id);
-                assert_eq!(resolved["answered"], matches!(case, "ui"|"mcp"|"nonblocking"|"duplicate"));
                 if matches!(case,"cancel"|"write-error") {
                     child.kill().await.unwrap();
                 }
@@ -419,7 +426,7 @@ pub(super) mod tests {
                 if !matches!(case,"cancel"|"write-error") { assert!(status.success(), "{case}: {status}"); }
                 assert!(service.resolve_question_answer(&id, vec![]).await.is_err());
                 cancel.cancel();
-                [event, resolved]
+                [event, outcome]
             }).await.unwrap()
     }
 

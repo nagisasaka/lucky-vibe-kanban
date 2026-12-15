@@ -1042,6 +1042,25 @@ async fn public_events_describe_only_committed_current_issue_changes() {
     assert!(
         matches!(recv.try_recv().unwrap().detail,Detail::IssueStatusChanged{previous_status_id} if previous_status_id==f.issue.status_id)
     );
+    for parent_issue_id in [None, Some(parent.id)] {
+        super::update_local_issue(
+            &f.pool,
+            id,
+            UpdateIssueRequest {
+                parent_issue_id: Some(parent_issue_id),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(recv.try_recv().unwrap().detail,
+            Detail::IssueUpdated{changed_fields} if changed_fields==["parent_issue_id"]));
+    }
+    super::delete_local_issue_outcome(&f.pool, parent.id, Some(f.issue.project_id))
+        .await
+        .unwrap();
+    assert!(f.read().await.parent_issue_id.is_none());
+    assert!(recv.try_recv().is_err());
     let current = versions::list(&f.pool, id)
         .await
         .unwrap()

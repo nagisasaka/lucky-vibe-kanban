@@ -1,6 +1,6 @@
 //! Compare the current public specification inside one writer transaction.
 //! Past versions, acceptance results, sorting and metadata are not part of it.
-use db::domain_events::{Detail, Event, Issue, capture, enabled, issue, publish};
+use db::domain_events::{Detail, Event, capture, enabled, issue, publish};
 use sqlx::{Sqlite, SqliteConnection, SqlitePool, Transaction};
 use uuid::Uuid;
 
@@ -108,41 +108,4 @@ pub(crate) async fn added(
     db::issue_search::commit(tx, pool).await?;
     publish(pool, events);
     Ok(())
-}
-
-// Deleting an Issue clears the parent field of any surviving children by FK.
-pub(crate) async fn children(
-    pool: &SqlitePool,
-    conn: &mut SqliteConnection,
-    id: Uuid,
-) -> Vec<Issue> {
-    if !enabled(pool) {
-        return vec![];
-    }
-    capture(
-        sqlx::query_as(concat!(
-            include_str!("../../../../db/src/issue_snapshot.sql"),
-            " WHERE i.parent_issue_id=?"
-        ))
-        .bind(id)
-        .fetch_all(conn)
-        .await,
-    )
-}
-
-pub(crate) fn orphaned(pool: &SqlitePool, children: Vec<Issue>) {
-    publish(
-        pool,
-        children
-            .into_iter()
-            .map(|i| {
-                Event::for_issue(
-                    i,
-                    Detail::IssueUpdated {
-                        changed_fields: vec!["parent_issue_id".into()],
-                    },
-                )
-            })
-            .collect(),
-    )
 }

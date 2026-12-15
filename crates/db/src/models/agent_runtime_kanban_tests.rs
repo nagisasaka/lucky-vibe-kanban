@@ -79,6 +79,7 @@ async fn lifecycle(
             &[],
             attempt.run_attempt_id,
             seq,
+            None,
         )
         .await
         .unwrap();
@@ -371,7 +372,8 @@ async fn kanban_host_batch_and_board_effects_roll_back_together() {
             &[],
             &[],
             attempt.run_attempt_id,
-            2
+            2,
+            None,
         )
         .await
         .is_err()
@@ -388,6 +390,7 @@ async fn kanban_host_batch_and_board_effects_roll_back_together() {
         &[],
         attempt.run_attempt_id,
         2,
+        None,
     )
     .await
     .unwrap();
@@ -400,6 +403,7 @@ async fn kanban_host_batch_and_board_effects_roll_back_together() {
         &[],
         attempt.run_attempt_id,
         2,
+        None,
     )
     .await
     .unwrap();
@@ -821,6 +825,7 @@ async fn kanban_activity_terminal_promotes_once_on_both_paths() {
                     &[],
                     attempt.run_attempt_id,
                     2,
+                    None,
                 )
                 .await
                 .unwrap();
@@ -1442,7 +1447,7 @@ async fn kanban_terminal_before_running_can_use_durable_start_evidence() {
 }
 
 #[tokio::test]
-async fn kanban_host_started_delivered_during_cancellation_acquires_owner() {
+async fn kanban_late_start_keeps_cancellation_until_terminal_sync() {
     use executors::profile::ExecutionMode::Code;
 
     let pool = setup_pool().await;
@@ -1463,12 +1468,20 @@ async fn kanban_host_started_delivered_during_cancellation_acquires_owner() {
         &[],
         attempt.run_attempt_id,
         3,
+        None,
     )
     .await
     .unwrap();
-    assert_eq!(board_status(&pool, issue).await, "In Progress");
-    lifecycle(&pool, &run, &attempt, 4, AgentRunStatus::Cancelled, true).await;
+    assert_eq!(board_status(&pool, issue).await, "Ready");
+    lifecycle(&pool, &run, &attempt, 4, AgentRunStatus::Succeeded, true).await;
     assert_eq!(board_status(&pool, issue).await, "In Review");
+    let status: AgentRunStatus =
+        sqlx::query_scalar("SELECT status FROM agent_run_attempts WHERE id=?")
+            .bind(attempt.run_attempt_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(status, AgentRunStatus::Cancelled);
 }
 
 #[tokio::test]
@@ -1707,6 +1720,7 @@ async fn kanban_degraded_resume_can_apply_start_evidence_received_during_wait() 
             &[],
             attempt.run_attempt_id,
             3,
+            None,
         )
         .await
         .unwrap();

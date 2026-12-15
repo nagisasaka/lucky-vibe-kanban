@@ -156,14 +156,14 @@ impl Fixture {
 }
 
 #[tokio::test]
-async fn generated_issue_changes_publish_once_after_successful_commit() {
+async fn generated_columns_are_internal_but_auto_merge_outcomes_are_public() {
     use db::models::{
         integration::IntegrationRun,
         workspace::Workspace,
         workspace_usage::{WorkspaceExecutionResult, WorkspaceExecutionTerminalStatus},
     };
 
-    for (kind, expected) in [("openwiki_sync", "done"), ("integration", "in_progress")] {
+    for kind in ["openwiki_sync", "integration"] {
         let f = Fixture::new(kind).await;
         let (send, events) = std::sync::mpsc::channel();
         let _guard = db::domain_events::register(
@@ -171,6 +171,10 @@ async fn generated_issue_changes_publish_once_after_successful_commit() {
             std::sync::Arc::new(move |batch| send.send(batch).unwrap()),
         );
         if kind == "openwiki_sync" {
+            let before = db::domain_events::issue(&mut f.pool.acquire().await.unwrap(), f.issue)
+                .await
+                .unwrap()
+                .unwrap();
             f.agent_status(f.run, "succeeded").await;
             let result = WorkspaceExecutionResult {
                 status: WorkspaceExecutionTerminalStatus::Succeeded,
@@ -179,40 +183,30 @@ async fn generated_issue_changes_publish_once_after_successful_commit() {
                 wiki_commit: Some("published".into()),
                 no_op: false,
             };
-            let save = || {
-                Workspace::save_execution_result(&f.pool, f.workspace, kind, Some(f.run), &result)
-            };
-            // Force a commit-time rejection after the trigger and event snapshot.
-            sqlx::raw_sql("CREATE TABLE invalid(id BLOB REFERENCES workspaces(id) DEFERRABLE INITIALLY DEFERRED);
-                CREATE TRIGGER reject AFTER UPDATE OF execution_owner ON workspaces BEGIN
-                    INSERT INTO invalid VALUES(randomblob(16)); END;")
-                .execute(&f.pool).await.unwrap();
-            let ui = db::ui_changes::subscribe(&f.pool, db::ui_changes::UiChange::Workspaces);
-            assert!(db::commit_definitely_rejected(&save().await.unwrap_err()));
-            assert!(ui.has_changed().unwrap());
-            f.assert_status("In Progress").await;
-            assert!(events.try_recv().is_err());
-            sqlx::query("DROP TRIGGER reject")
-                .execute(&f.pool)
+            Workspace::save_execution_result(&f.pool, f.workspace, kind, Some(f.run), &result)
                 .await
                 .unwrap();
-            save().await.unwrap();
-            save().await.unwrap();
-        } else {
-            f.product_status("blocked").await;
-            f.assert_status("In Review").await;
-            for _ in 0..2 {
-                IntegrationRun::request_cancel(&f.pool, f.run)
+            f.assert_status("Done").await;
+            // The same generated Issue can also be a linked or adopted source.
+            let mut conn = f.pool.acquire().await.unwrap();
+            assert!(
+                db::domain_events::status_change(&mut conn, Some(before))
                     .await
-                    .unwrap();
-            }
+                    .is_empty()
+            );
+        } else {
+            let mut run = IntegrationRun::find(&f.pool, f.run).await.unwrap();
+            run.status = "blocked".into();
+            run.save(&f.pool).await.unwrap();
+            f.assert_status("In Review").await;
+            let batch = events.try_recv().unwrap();
+            assert_eq!(batch.len(), 1);
+            assert_eq!(batch[0].name(), "auto_merge.failed");
+            IntegrationRun::request_cancel(&f.pool, f.run)
+                .await
+                .unwrap();
+            f.assert_status("In Progress").await;
         }
-        let batch = events.try_recv().unwrap();
-        assert_eq!(batch.len(), 1);
-        assert_eq!(batch[0].name(), "issue.status_changed");
-        let current = batch[0].issue.as_ref().unwrap();
-        assert_eq!(current.issue_id, f.issue);
-        assert_eq!(current.status, expected);
         assert!(events.try_recv().is_err());
     }
 }

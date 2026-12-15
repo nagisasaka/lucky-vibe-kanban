@@ -7,6 +7,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::post,
 };
+use chrono::Utc;
 use db::domain_events::{self, Detail, EVENT_NAMES, Issue, Run};
 use serde_json::{Value, json};
 use tokio::{
@@ -90,9 +91,10 @@ impl Fixture {
             "/mock-work",
             post(
                 move |headers: HeaderMap, Json(value): Json<Value>| async move {
+                    let response = *status.borrow();
                     tx.send((headers, value)).unwrap();
                     sleep(delay).await;
-                    *status.borrow()
+                    response
                 },
             ),
         );
@@ -264,22 +266,27 @@ impl Fixture {
     }
 }
 
-async fn wait_status(db: &SqlitePool, status: &str, n: i64) {
+async fn wait_status(db: &SqlitePool, status: Status, n: usize) -> Vec<apalis_sqlite::SqliteTask> {
+    let filter = Filter {
+        status: Some(status.clone()),
+        page: 1,
+        page_size: Some(100),
+    };
+    let storage = SqliteStorage::<Job>::new(db);
     timeout(Duration::from_secs(20), async {
         loop {
-            let count: i64 = sqlx::query_scalar("SELECT count(*) FROM Jobs WHERE status=?")
-                .bind(status)
-                .fetch_one(db)
-                .await
-                .unwrap();
-            if n == count {
-                return;
+            let rows = storage.list_all_tasks(&filter).await.unwrap();
+            if n == rows.len()
+                && (status != Status::Failed
+                    || rows.iter().all(|task| task.attempt() == MAX_ATTEMPTS))
+            {
+                return rows;
             }
             sleep(Duration::from_millis(50)).await;
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("expected {n} jobs in {status}"));
+    .unwrap_or_else(|_| panic!("expected {n} jobs in {status}"))
 }
 
 #[tokio::test]
@@ -337,30 +344,15 @@ async fn all_19_independent_subscriptions_share_one_fact_and_redact_titles() {
             assert!(text.contains("private-title"));
         }
     }
-    wait_status(&jobs, "Done", 38).await;
-    let admitted: Vec<(String, i64)> =
-        sqlx::query_as("SELECT job_type,count(*) FROM Jobs GROUP BY job_type ORDER BY job_type")
-            .fetch_all(&jobs)
-            .await
-            .unwrap();
-    assert_eq!(
-        admitted,
-        [("mcp_events_v1".into(), 19), ("webhook_v1".into(), 19)]
-    );
-    let rows: Vec<Vec<u8>> = sqlx::query_scalar("SELECT job FROM Jobs")
-        .fetch_all(&jobs)
-        .await
-        .unwrap();
-    assert_eq!(rows.len(), 38);
-    assert!(
-        rows.iter()
-            .all(|job| !String::from_utf8_lossy(job).contains("endpoint-token"))
-    );
+    for job in wait_status(&jobs, Status::Done, 38).await {
+        assert_eq!(job.max_attempts(), Some(6));
+        assert!(!String::from_utf8_lossy(&job.args).contains("endpoint-token"));
+    }
     runtime.join().await;
 }
 
 // Isolate log assertions from other tests changing tracing callsite interest
-// while workers restart. Only the child installs a global subscriber.
+// in parallel. Only the child installs a global subscriber.
 async fn log_probe(name: &str) -> bool {
     const PROBE: &str = "LVK_OUTBOUND_LOG_TEST";
     if std::env::var_os(PROBE).is_some() {
@@ -395,8 +387,8 @@ fn warning_log(f: &Fixture) -> std::path::PathBuf {
 }
 
 #[tokio::test]
-async fn persisted_http_failures_survive_restart_and_stop_at_six() {
-    if !log_probe("persisted_http_failures_survive_restart_and_stop_at_six").await {
+async fn apalis_limits_transient_failures_and_vacuums_both_queues() {
+    if !log_probe("apalis_limits_transient_failures_and_vacuums_both_queues").await {
         return;
     }
     let mut f = Fixture::new(StatusCode::SERVICE_UNAVAILABLE, Duration::ZERO).await;
@@ -404,85 +396,61 @@ async fn persisted_http_failures_survive_restart_and_stop_at_six() {
     let event = Event::for_issue(f.issue.clone(), Detail::IssueCreated);
     f.webhook(event.name(), false).await;
     f.subscribe(event.name()).await;
-    let mut previous: Option<(http::HeaderValue, http::HeaderValue, http::HeaderValue)> = None;
-    let mut first = None;
-    for attempt in 1..=6 {
-        let (runtime, jobs) = f.start().await;
-        if attempt == 1 {
-            domain_events::publish(&f.pool, vec![event.clone()]);
-        }
-        for _ in 0..2 {
-            let (headers, body) = f.next().await;
-            if let Some(id) = headers.get("webhook-id") {
-                let stamp = headers["webhook-timestamp"].to_owned();
-                let signature = headers["webhook-signature"].to_owned();
-                if let Some((old_id, old_stamp, old_signature)) = previous {
-                    assert_eq!(id, &old_id);
-                    assert_ne!(stamp, old_stamp);
-                    assert_ne!(signature, old_signature);
-                }
-                previous = Some((id.to_owned(), stamp, signature));
-                assert_eq!(body["data"]["event_id"], json!(event.event_id));
-            } else {
-                assert!(!headers.contains_key("x-fixture"));
-                assert_eq!(body["event_id"], json!(event.event_id));
-            }
-        }
-        wait_status(&jobs, if attempt == 6 { "Done" } else { "Failed" }, 2).await;
-        runtime.join().await;
-        let warnings = std::fs::read_to_string(&log).unwrap();
-        assert_eq!(
-            warnings
-                .matches("Outbound delivery permanently failed")
-                .count(),
-            if attempt == 6 { 2 } else { 0 }
-        );
-        assert!(!warnings.contains("endpoint-token") && !warnings.contains("private-title"));
-        let rows: Vec<(i64, i64, i64)> = sqlx::query_as(
-            "SELECT CAST(json_extract(metadata,'$.sends') AS INTEGER),
-                    CAST(json_extract(metadata,'$.first') AS INTEGER), run_at-done_at
-             FROM Jobs ORDER BY id",
-        )
-        .fetch_all(&jobs)
-        .await
-        .unwrap();
-        assert_eq!(rows.len(), 2);
-        let base = 10 * 4_i64.pow(attempt - 1);
-        for (count, _, delay) in &rows {
-            assert_eq!(*count, attempt as i64);
-            assert!((base * 4 / 5 - 5..=base * 6 / 5).contains(delay));
-        }
-        let starts = [rows[0].1, rows[1].1];
-        assert_eq!(*first.get_or_insert(starts), starts);
-        if attempt < 6 {
-            // Advance only scheduled time, preserving both persisted budgets.
-            sqlx::query("UPDATE Jobs SET run_at=unixepoch()-1")
-                .execute(&jobs)
-                .await
-                .unwrap();
-            sleep(Duration::from_millis(1010)).await;
-        } else {
-            Channel::Mcp.storage(&jobs).vacuum().await.unwrap();
-            wait_status(&jobs, "Done", 0).await;
-        }
-        jobs.close().await;
+    let (runtime, jobs) = f.start().await;
+    domain_events::publish(&f.pool, vec![event.clone()]);
+    let failed = wait_status(&jobs, Status::Failed, 2).await;
+    for task in failed {
+        assert_eq!(task.max_attempts(), Some(6));
+        assert_eq!(task.attempt(), 6);
     }
+    runtime.join().await;
+    let mut previous = None;
+    let mut counts = [0; 2];
+    while let Ok((headers, body)) = f.messages.try_recv() {
+        if let Some(id) = headers.get("webhook-id") {
+            let stamp = &headers["webhook-timestamp"];
+            let signature = &headers["webhook-signature"];
+            if let Some((old_id, old_stamp, old_signature)) = previous {
+                assert_eq!(id, &old_id);
+                assert_ne!(stamp, &old_stamp);
+                assert_ne!(signature, &old_signature);
+            }
+            previous = Some((id.clone(), stamp.clone(), signature.clone()));
+            assert_eq!(body["data"]["event_id"], json!(event.event_id));
+            counts[0] += 1;
+        } else {
+            assert!(!headers.contains_key("x-fixture"));
+            assert_eq!(body["event_id"], json!(event.event_id));
+            counts[1] += 1;
+        }
+    }
+    // In this uninterrupted fixture each attempt reaches the HTTP receiver.
+    assert_eq!(counts, [6, 6]);
+    let warnings = std::fs::read_to_string(log).unwrap();
+    assert!(warnings.contains("Outbound delivery failed"));
+    assert!(!warnings.contains("endpoint-token") && !warnings.contains("private-title"));
+    Channel::Mcp.storage(&jobs).vacuum().await.unwrap();
+    wait_status(&jobs, Status::Failed, 0).await;
 }
 
 #[tokio::test]
-async fn timeout_and_deadline_do_not_block_commit_or_start_an_overdue_request() {
+async fn outbound_timeout_does_not_block_commit_or_push() {
     let mut f = Fixture::new(StatusCode::OK, Duration::from_secs(60)).await;
     f.webhook("issue.created", false).await;
     f.subscribe("issue.created").await;
-    let (runtime, jobs) = f.start().await;
+    let (runtime, _) = f.start().await;
     let start = Instant::now();
     domain_events::publish(
         &f.pool,
         vec![Event::for_issue(f.issue.clone(), Detail::IssueCreated)],
     );
     assert!(start.elapsed() < Duration::from_secs(2));
-    f.next().await;
-    f.next().await;
+    let (first, _) = f.next().await;
+    let (second, _) = f.next().await;
+    assert_ne!(
+        first.contains_key("webhook-id"),
+        second.contains_key("webhook-id")
+    );
     // Use the existing Push queue and worker. The no-longer-subscribed
     // notification must finish while the outbound HTTP calls are still stuck.
     let push_jobs = SqlitePool::connect(&format!(
@@ -502,17 +470,17 @@ async fn timeout_and_deadline_do_not_block_commit_or_start_an_overdue_request() 
     )
     .await
     .unwrap();
-    timeout(Duration::from_secs(5), wait_status(&push_jobs, "Done", 1))
-        .await
-        .unwrap();
-    wait_status(&jobs, "Failed", 2).await;
-    let elapsed = start.elapsed();
-    assert!(elapsed >= Duration::from_secs(10) && elapsed < Duration::from_secs(18));
-    runtime.join().await;
-    sqlx::query("UPDATE Jobs SET run_at=0,metadata=json_set(metadata,'$.first',CAST(unixepoch()-3600 AS TEXT))").execute(&jobs).await.unwrap();
-    let (runtime, _) = f.start().await;
-    wait_status(&jobs, "Done", 2).await;
-    assert!(f.messages.try_recv().is_err());
+    // Compare actual progress instead of imposing an unrelated 5s limit
+    // on Web Push's polling interval and the test runner's scheduling.
+    tokio::select! {
+        _ = wait_status(&push_jobs, Status::Done, 1) => {}
+        _ = f.next() => panic!("outbound retried before Web Push made progress"),
+    }
+    // The fixture would hold each request for 60s. A retry follows
+    // the configured timeout and the retry layer's test backoff.
+    f.next().await;
+    assert_eq!(http_client::TIMEOUT, Duration::from_secs(10));
+    assert!(start.elapsed() >= http_client::TIMEOUT);
     runtime.join().await;
 }
 
@@ -533,7 +501,16 @@ async fn mcp_preflight_failures_are_distinct_from_stale_grants() {
     for event in &events {
         f.subscribe(event.name()).await;
     }
-    f.subscribe("session.created").await;
+    // Prohibited despite being loopback. Only the fixture path is allowed.
+    mcp::subscribe_fixture(
+        &f.access,
+        "session.created",
+        f.issue.project_id,
+        Some(f.issue.issue_id),
+        "http://127.0.0.1/blocked",
+        &[8; 32],
+    )
+    .await;
     events.push(Event::for_issue(
         f.issue.clone(),
         Detail::SessionCreated {
@@ -544,7 +521,7 @@ async fn mcp_preflight_failures_are_distinct_from_stale_grants() {
 
     // Measure the complete signed JSON envelope and pad a public ID with ASCII
     // to hit exactly 256 KiB and one byte over it. Keep timestamp width fixed.
-    let subscription = f.subscribe("question.answered").await;
+    f.subscribe("question.answered").await;
     let question = f
         .events()
         .into_iter()
@@ -557,13 +534,12 @@ async fn mcp_preflight_failures_are_distinct_from_stale_grants() {
             .pop()
             .unwrap(),
         delivery_id: Uuid::new_v4(),
-        event: question.clone(),
+        event: question,
     };
-    let post = mcp::prepare(&f.pool, &f.access, &job)
+    let post = mcp::prepare(&f.pool, &f.access, &job, f.url.clone())
         .await
-        .unwrap()
         .unwrap();
-    let mut padded = question.clone();
+    let mut padded = job.event;
     let Detail::QuestionAnswered { question_ids, .. } = &mut padded.detail else {
         unreachable!()
     };
@@ -599,50 +575,22 @@ async fn mcp_preflight_failures_are_distinct_from_stale_grants() {
          UPDATE mcp_event_subscriptions SET generation=~generation WHERE event_name='issue.comment_added';"
     ).execute(&f.pool).await.unwrap();
     let (runtime, _) = f.start().await;
-    wait_status(&jobs, "Done", 8).await;
+    // Three stale grants complete without sending. The two forbidden requests
+    // abort, and both other preparation errors exhaust the normal retry policy.
+    wait_status(&jobs, Status::Done, 4).await;
+    for job in wait_status(&jobs, Status::Killed, 2).await {
+        assert_eq!(job.attempt(), 1);
+    }
+    for job in wait_status(&jobs, Status::Failed, 2).await {
+        assert_eq!(job.attempt(), 6);
+    }
     let (_, body) = f.next().await;
     assert_eq!(body["data"]["event_id"], json!(accepted));
     assert_eq!(serde_json::to_vec(&body).unwrap().len(), 256 * 1024);
     assert!(f.messages.try_recv().is_err());
-    let attempts: Vec<i64> = sqlx::query_scalar("SELECT attempts FROM Jobs")
-        .fetch_all(&jobs)
-        .await
-        .unwrap();
-    assert_eq!(attempts, [1; 8]);
-
-    // Key store outage is retryable. Restore the same key before advancing
-    // only the schedule of this job. No replacement subscription is needed.
-    let key = f.dir.path().join("access.key");
-    let saved = f.dir.path().join("offline.key");
-    std::fs::rename(&key, &saved).unwrap();
-    let mut next = question;
-    next.event_id = Uuid::new_v4();
-    let next_id = next.event_id;
-    Channel::Mcp.enqueue(&f.pool, &jobs, &[next]).await;
-    wait_status(&jobs, "Failed", 1).await;
-    assert!(f.messages.try_recv().is_err());
-    std::fs::rename(saved, key).unwrap();
-    sqlx::query("UPDATE Jobs SET run_at=0 WHERE status='Failed'")
-        .execute(&jobs)
-        .await
-        .unwrap();
-    let (headers, body) = f.next().await;
-    assert_eq!(headers["x-mcp-subscription-id"], subscription.to_string());
-    assert_eq!(body["data"]["event_id"], json!(next_id));
-    wait_status(&jobs, "Done", 9).await;
     runtime.join().await;
     let warnings = std::fs::read_to_string(log).unwrap();
-    assert_eq!(
-        warnings
-            .matches("Outbound delivery permanently failed")
-            .count(),
-        3
-    );
-    for reason in [
-        "invalid_credential",
-        "invalid_signing_key",
-        "payload_too_large",
-    ] {
+    for reason in ["prohibited_endpoint", "payload_too_large"] {
         let line = warnings.lines().find(|line| line.contains(reason)).unwrap();
         assert!(line.contains("delivery_id=") && line.contains("mcp_events_v1"));
     }
@@ -655,7 +603,9 @@ async fn mcp_preflight_failures_are_distinct_from_stale_grants() {
         assert!(!warnings.contains(private));
     }
     Channel::Mcp.storage(&jobs).vacuum().await.unwrap();
-    wait_status(&jobs, "Done", 0).await;
+    for status in [Status::Done, Status::Failed, Status::Killed] {
+        wait_status(&jobs, status, 0).await;
+    }
 }
 
 #[tokio::test]
@@ -668,7 +618,7 @@ async fn permanent_mcp_errors_stop_only_the_rejected_delivery() {
         let mut f = Fixture::new(status, Duration::ZERO).await;
         let subscription = f.subscribe("issue.comment_added").await;
         let (runtime, jobs) = f.start().await;
-        for n in 1..=2 {
+        for expected in [Status::Killed, Status::Done] {
             let comment_id = Uuid::new_v4();
             let event = Event::for_issue(f.issue.clone(), Detail::IssueCommentAdded { comment_id });
             let event_id = event.event_id;
@@ -678,14 +628,9 @@ async fn permanent_mcp_errors_stop_only_the_rejected_delivery() {
             assert!(headers.contains_key("webhook-signature"));
             assert_eq!(body["data"]["event_id"], json!(event_id));
             assert_eq!(body["data"]["comment_id"], json!(comment_id));
-            wait_status(&jobs, "Done", n).await;
+            assert_eq!(wait_status(&jobs, expected, 1).await[0].attempt(), 1);
             f.response.send(StatusCode::NO_CONTENT).unwrap();
         }
-        let attempts: Vec<i64> = sqlx::query_scalar("SELECT attempts FROM Jobs")
-            .fetch_all(&jobs)
-            .await
-            .unwrap();
-        assert_eq!(attempts, [1, 1]);
         assert!(f.messages.try_recv().is_err());
         runtime.join().await;
     }
@@ -701,19 +646,10 @@ async fn generic_webhook_still_schedules_retry_for_gone() {
         vec![Event::for_issue(f.issue.clone(), Detail::IssueCreated)],
     );
     let (_, first) = f.next().await;
-    wait_status(&jobs, "Failed", 1).await;
-    let retry: bool = sqlx::query_scalar(
-        "SELECT attempts=1 AND run_at>done_at AND json_extract(metadata,'$.terminal') IS NULL FROM Jobs"
-    ).fetch_one(&jobs).await.unwrap();
-    assert!(retry);
     f.response.send(StatusCode::NO_CONTENT).unwrap();
-    sqlx::query("UPDATE Jobs SET run_at=0")
-        .execute(&jobs)
-        .await
-        .unwrap();
     let (_, second) = f.next().await;
     assert_eq!(first, second);
-    wait_status(&jobs, "Done", 1).await;
+    wait_status(&jobs, Status::Done, 1).await;
     runtime.join().await;
 }
 
@@ -732,7 +668,7 @@ async fn obsolete_jobs_never_revive_after_material_edits_or_expiry() {
             .enqueue(&f.pool, &jobs, std::slice::from_ref(&event))
             .await;
     }
-    wait_status(&jobs, "Pending", 4).await;
+    wait_status(&jobs, Status::Pending, 4).await;
     sqlx::query("UPDATE webhook_destinations SET generation=generation+1 WHERE id=?")
         .bind(first)
         .execute(&f.pool)
@@ -755,7 +691,7 @@ async fn obsolete_jobs_never_revive_after_material_edits_or_expiry() {
         .unwrap();
     assert_eq!(subscription, f.subscribe("issue.created").await);
     let (runtime, _) = f.start().await;
-    wait_status(&jobs, "Done", 4).await;
+    wait_status(&jobs, Status::Done, 4).await;
     let (headers, body) = f.next().await;
     assert_eq!(headers["x-fixture"], "issue.created");
     assert_eq!(body, json!(event));
@@ -764,8 +700,8 @@ async fn obsolete_jobs_never_revive_after_material_edits_or_expiry() {
 }
 
 #[cfg(unix)]
-fn recovery_worker(service: Service) -> tokio::task::JoinHandle<()> {
-    let storage = Channel::Webhook.storage(&service.jobs).with_config(
+fn recovery_worker(jobs: &SqlitePool, service: Service) -> tokio::task::JoinHandle<()> {
+    let storage = Channel::Webhook.storage(jobs).with_config(
         Config::default()
             .queue(Channel::Webhook.queue())
             .batch_size(1)
@@ -802,20 +738,22 @@ async fn crash_probe() {
     sqlx::query("INSERT INTO webhook_destinations(id,revision,generation,name,enabled,events,origin,has_auth,sealed)
         VALUES(?,?,1,'test',1,'[\"issue.created\"]','http://localhost',0,?)")
         .bind(id).bind(Uuid::new_v4()).bind(sealed).execute(&f.pool).await.unwrap();
-    recovery_worker(Service {
-        db: f.pool.clone(),
-        jobs,
-        access: f.access.clone(),
-        channel: Channel::Webhook,
-        stop: CancellationToken::new(),
-    })
+    recovery_worker(
+        &jobs,
+        Service {
+            db: f.pool.clone(),
+            access: f.access.clone(),
+            channel: Channel::Webhook,
+            stop: CancellationToken::new(),
+        },
+    )
     .await
     .unwrap();
 }
 
 #[cfg(unix)]
 #[tokio::test]
-async fn killed_in_flight_attempt_consumes_a_slot_and_apalis_recovers_the_job() {
+async fn apalis_recovers_an_interrupted_post_without_rebuilding_the_event() {
     let mut f = Fixture::new(StatusCode::OK, Duration::from_secs(60)).await;
     let id = f.webhook("issue.created", false).await;
     let (runtime, jobs) = f.start().await;
@@ -838,28 +776,16 @@ async fn killed_in_flight_attempt_consumes_a_slot_and_apalis_recovers_the_job() 
     let (_, body) = f.next().await;
     assert_eq!(body, json!(event));
     child.kill().await.unwrap();
-    let before: (String, String) = sqlx::query_as(
-        "SELECT json_extract(metadata,'$.sends'),json_extract(metadata,'$.first') FROM Jobs",
-    )
-    .fetch_one(&jobs)
-    .await
-    .unwrap();
-    assert_eq!(before.0, "1");
-    let worker = recovery_worker(Service {
-        db: f.pool.clone(),
-        jobs: jobs.clone(),
-        access: f.access.clone(),
-        channel: Channel::Webhook,
-        stop: CancellationToken::new(),
-    });
+    let worker = recovery_worker(
+        &jobs,
+        Service {
+            db: f.pool.clone(),
+            access: f.access.clone(),
+            channel: Channel::Webhook,
+            stop: CancellationToken::new(),
+        },
+    );
     assert_eq!(f.next().await.1, body);
-    let after: (String, String) = sqlx::query_as(
-        "SELECT json_extract(metadata,'$.sends'),json_extract(metadata,'$.first') FROM Jobs",
-    )
-    .fetch_one(&jobs)
-    .await
-    .unwrap();
-    assert_eq!(after, ("2".into(), before.1));
     worker.abort();
 }
 
@@ -896,8 +822,9 @@ async fn session_commit_reaches_both_channels_and_survives_a_broken_queue() {
     );
     assert_eq!(plain, signed["data"]);
     assert!(!plain.to_string().contains("not-public"));
-    wait_status(&jobs, "Done", 2).await;
-    sqlx::query("CREATE TRIGGER reject_job BEFORE INSERT ON Jobs BEGIN SELECT RAISE(ABORT,'fixture failure'); END;").execute(&jobs).await.unwrap();
+    wait_status(&jobs, Status::Done, 2).await;
+    // Hold the isolated queue writer beyond the enqueue timeout.
+    let lock = jobs.begin_with("BEGIN IMMEDIATE").await.unwrap();
     let other = Uuid::new_v4();
     Session::create(&f.pool, &input, other, f.workspace)
         .await
@@ -905,9 +832,7 @@ async fn session_commit_reaches_both_channels_and_survives_a_broken_queue() {
     assert!(Session::find_by_id(&f.pool, other).await.unwrap().is_some());
     // Join drains outstanding producer tasks, including failed admissions.
     runtime.join().await;
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM Jobs")
-        .fetch_one(&jobs)
-        .await
-        .unwrap();
-    assert_eq!(count, 2);
+    lock.rollback().await.unwrap();
+    assert!(f.messages.try_recv().is_err());
+    wait_status(&jobs, Status::Pending, 0).await;
 }

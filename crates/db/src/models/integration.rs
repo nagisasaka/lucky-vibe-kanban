@@ -410,29 +410,14 @@ impl IntegrationRun {
 
     /// Retain source reservations until the running agent has confirmed its stop.
     pub async fn request_cancel(pool: &SqlitePool, id: Uuid) -> Result<Self, sqlx::Error> {
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-        let before = if events::enabled(pool) {
-            events::capture(
-                sqlx::query_as(concat!(
-                    include_str!("../issue_snapshot.sql"),
-                    " JOIN local_workspace_links l ON i.id=l.issue_id AND i.project_id=l.project_id
-                     JOIN integration_runs r ON l.workspace_id=r.workspace_id AND l.project_id=r.project_id
-                     WHERE r.id=?"
-                ))
-                .bind(id).fetch_optional(&mut *tx).await,
-            )
-        } else {
-            None
-        };
+        let mut tx = pool.begin().await?;
         sqlx::query("UPDATE integration_runs SET cancel_requested=1,status=CASE WHEN status='blocked' THEN 'cancelling' ELSE status END,updated_at=datetime('now','subsec') WHERE id=? AND json_extract(payload,'$.publication_intent')=0 AND status IN ('queued','integrating','validating','cancelling','blocked')")
             .bind(id).execute(&mut *tx).await?;
         let run = sqlx::query_as("SELECT * FROM integration_runs WHERE id=?")
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
-        let changes = events::status_change(&mut tx, before).await;
         tx.commit().await?;
-        events::publish(pool, changes);
         Ok(run)
     }
 
@@ -495,16 +480,15 @@ impl IntegrationRun {
         } else {
             None
         };
-        let before = events::linked_issue(pool, &mut tx, self.workspace_id).await;
         self.save_on(&mut tx).await?;
-        let mut changes = events::status_change(&mut tx, before).await;
-        if let Some(previous) = previous
-            && let Some(outcome) = events::capture(self.outcome(&mut tx, &previous).await)
-        {
-            changes.push(outcome);
-        }
+        let outcome = match previous {
+            Some(previous) => events::capture(self.outcome(&mut tx, &previous).await),
+            None => None,
+        };
         tx.commit().await?;
-        events::publish(pool, changes);
+        if let Some(event) = outcome {
+            events::publish(pool, vec![event]);
+        }
         Ok(())
     }
 
@@ -538,19 +522,7 @@ impl IntegrationRun {
         .bind(run.project_id)
         .fetch_optional(&mut *tx)
         .await?;
-        let mut before = Vec::new();
-        if events::enabled(pool) {
-            let ids = run
-                .payload
-                .sources
-                .iter()
-                .map(|s| s.selection.card_id)
-                .chain(run.payload.card_id)
-                .collect::<std::collections::BTreeSet<_>>();
-            for id in ids {
-                before.push(events::capture(events::issue(&mut tx, id).await));
-            }
-        }
+        let mut changes = Vec::new();
         for source in &mut run.payload.sources {
             if source.done_result.is_some() {
                 continue;
@@ -583,8 +555,17 @@ impl IntegrationRun {
                 continue;
             }
             let count = if let Some(done) = done {
-                sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=? AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind IN ('ready','in_progress','in_review','done'))")
-                    .bind(done).bind(source.selection.card_id).bind(run.project_id).execute(&mut *tx).await?.rows_affected()
+                let before = if events::enabled(pool) {
+                    events::capture(events::issue(&mut tx, source.selection.card_id).await)
+                } else {
+                    None
+                };
+                let count = sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=? AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind IN ('ready','in_progress','in_review','done'))")
+                    .bind(done).bind(source.selection.card_id).bind(run.project_id).execute(&mut *tx).await?.rows_affected();
+                if count == 1 {
+                    changes.extend(events::status_change(&mut tx, before).await);
+                }
+                count
             } else {
                 0
             };
@@ -632,10 +613,6 @@ impl IntegrationRun {
         .bind(id)
         .execute(&mut *tx)
         .await?;
-        let mut changes = Vec::new();
-        for old in before {
-            changes.extend(events::status_change(&mut tx, old).await);
-        }
         tx.commit().await?;
         events::publish(pool, changes);
         Ok(run)
@@ -1212,7 +1189,16 @@ pub(crate) mod tests {
         // Historical dedicated cards use the direct completion path.
         run.payload.card_id = Some(dedicated_id);
         run.save(&pool).await.unwrap();
+        let (send, events) = std::sync::mpsc::channel();
+        let _guard = events::register(
+            &pool,
+            std::sync::Arc::new(move |batch| send.send(batch).unwrap()),
+        );
         let completed = complete_cards(&pool, run.id).await.unwrap();
+        let batch = events.try_recv().unwrap();
+        assert_eq!(batch.len(), 1);
+        assert_eq!(batch[0].name(), "issue.status_changed");
+        assert!(batch[0].matches_issue(source_id));
         let source = &completed.payload.sources[0];
         assert_eq!(source.done_result.as_deref(), Some("done"));
         assert_eq!(completed.payload.card_done_result.as_deref(), Some("done"));
@@ -1231,6 +1217,7 @@ pub(crate) mod tests {
             .await
             .unwrap();
         complete_cards(&pool, run.id).await.unwrap();
+        assert!(events.try_recv().is_err());
         let status: Uuid = sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
             .bind(source.selection.card_id)
             .fetch_one(&pool)

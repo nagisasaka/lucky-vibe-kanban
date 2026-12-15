@@ -1970,8 +1970,7 @@ pub(crate) async fn delete_local_issue_outcome(
     issue_id: Uuid,
     project_id: Option<Uuid>,
 ) -> Result<IssueDeletion, IssueMutationError> {
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let children = issue_events::children(pool, &mut tx, issue_id).await;
+    let mut tx = pool.begin().await?;
     let deleted =
         sqlx::query("DELETE FROM local_issues WHERE id = ? AND (? IS NULL OR project_id = ?)")
             .bind(issue_id)
@@ -1984,9 +1983,6 @@ pub(crate) async fn delete_local_issue_outcome(
     db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::All)
         .await
         .map_err(issue_commit_failure)?;
-    if deleted {
-        issue_events::orphaned(pool, children);
-    }
     let attachment_cleanup_completed = if deleted || project_id.is_none() {
         use db::models::file::AttachmentOwner;
         use services::services::file::FileService;

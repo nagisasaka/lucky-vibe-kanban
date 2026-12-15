@@ -249,9 +249,19 @@ async fn single_workspace_membership_agrees_with_listing_and_event_scope() {
 
     let list = format!("{VISIBLE_WORKSPACES} SELECT project_id,issue_id FROM visible WHERE id=?2");
     let projects = BTreeSet::from([project, other]);
-    // The link to 'other' disagrees with the actual Issue project, even if
-    // all the integration records point to that same 'other' Project.
-    for link in [None, Some(project), Some(other)] {
+    let linked = Some((Some(project), Some(issue)));
+    let history_only = Some((Some(project), None));
+    // 'other' cannot own this Issue, even when its integration history agrees.
+    for (link, history, expected) in [
+        (None, vec![], Some((None, None))),
+        (None, vec![project, project], history_only),
+        (None, vec![project, other], None),
+        (None, vec![other, project], None),
+        (Some(project), vec![], linked),
+        (Some(project), vec![project], linked),
+        (Some(project), vec![other], None),
+        (Some(other), vec![other], None),
+    ] {
         if let Some(owner) = link {
             sqlx::query(
                 "INSERT INTO local_workspace_links(workspace_id,project_id,issue_id) VALUES(?,?,?)",
@@ -263,76 +273,53 @@ async fn single_workspace_membership_agrees_with_listing_and_event_scope() {
             .await
             .unwrap();
         }
-        for history in [
-            vec![],
-            vec![project],
-            vec![project, project],
-            vec![other],
-            vec![project, other],
-            vec![other, project],
-        ] {
-            for owner in history {
-                sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,workspace_id,payload)
-                     VALUES(?,?,?,?, 'fixture','refs/heads/main','succeeded',?,'{}')")
-                    .bind(Uuid::new_v4()).bind(Uuid::new_v4().to_string()).bind(owner).bind(repo).bind(workspace).execute(&mut *db).await.unwrap();
-            }
-            for allowed in [
-                BTreeSet::new(),
-                BTreeSet::from([project]),
-                BTreeSet::from([other]),
-                projects.clone(),
-            ] {
-                let listed: Option<WorkspaceMembership> =
-                    sqlx::query_as(sqlx::AssertSqlSafe(list.as_str()))
-                        .bind(visible_projects(&allowed))
-                        .bind(workspace)
-                        .fetch_optional(&mut *db)
-                        .await
-                        .unwrap();
-                assert_eq!(
-                    workspace_membership(&mut db, workspace, &allowed)
-                        .await
-                        .unwrap(),
-                    listed
-                );
-            }
-            let expected = workspace_membership(&mut db, workspace, &projects)
-                .await
-                .unwrap()
-                .and_then(|(p, i)| p.map(|p| (p, i)));
-            let scope = domain_events::workspace_scope(&mut db, workspace)
-                .await
-                .unwrap();
-            assert_eq!(
-                scope.map(|s| (s.project_id, s.issue.map(|i| i.issue_id))),
-                expected
-            );
-
-            // Joint archive must still publish the Issue even if the linked
-            // Workspace has conflicting ownership.
-            let events = domain_events::for_issue(
-                &pool,
-                &mut db,
-                issue,
-                [
-                    Detail::IssueArchived,
-                    Detail::WorkspaceArchived {
-                        workspace_id: workspace,
-                    },
-                ],
-            )
-            .await;
-            assert_eq!(events[0].name(), "issue.archived");
-            assert_eq!(
-                events.len(),
-                1 + usize::from(expected == Some((project, Some(issue))))
-            );
-            sqlx::query("DELETE FROM integration_runs")
-                .execute(&mut *db)
-                .await
-                .unwrap();
+        for owner in history {
+            sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,workspace_id,payload)
+                VALUES(?,?,?,?, 'fixture','refs/heads/main','succeeded',?,'{}')")
+                .bind(Uuid::new_v4()).bind(Uuid::new_v4().to_string()).bind(owner).bind(repo).bind(workspace).execute(&mut *db).await.unwrap();
         }
-        sqlx::query("DELETE FROM local_workspace_links")
+        for allowed in [BTreeSet::from([other]), projects.clone()] {
+            let listed: Option<WorkspaceMembership> =
+                sqlx::query_as(sqlx::AssertSqlSafe(list.as_str()))
+                    .bind(visible_projects(&allowed))
+                    .bind(workspace)
+                    .fetch_optional(&mut *db)
+                    .await
+                    .unwrap();
+            assert_eq!(
+                listed,
+                expected.filter(|(p, _)| p.is_none_or(|id| allowed.contains(&id)))
+            );
+            assert_eq!(
+                workspace_membership(&mut db, workspace, &allowed)
+                    .await
+                    .unwrap(),
+                listed
+            );
+        }
+        let scope = domain_events::workspace_scope(&mut db, workspace)
+            .await
+            .unwrap();
+        assert_eq!(
+            scope.map(|s| (Some(s.project_id), s.issue.map(|i| i.issue_id))),
+            expected.filter(|(p, _)| p.is_some())
+        );
+        // A conflicting Workspace in a joint archive cannot suppress the Issue itself.
+        let events = domain_events::for_issue(
+            &pool,
+            &mut db,
+            issue,
+            [
+                Detail::IssueArchived,
+                Detail::WorkspaceArchived {
+                    workspace_id: workspace,
+                },
+            ],
+        )
+        .await;
+        assert_eq!(events[0].name(), "issue.archived");
+        assert_eq!(events.len(), 1 + usize::from(expected == linked));
+        sqlx::raw_sql("DELETE FROM integration_runs; DELETE FROM local_workspace_links")
             .execute(&mut *db)
             .await
             .unwrap();

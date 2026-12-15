@@ -556,6 +556,7 @@ impl executors::runtime::AgentRunPort for CodexFixturePort {
     async fn control(
         &self,
         command: executors::runtime::AgentRunPortCommandEnvelope,
+        _: Option<Uuid>,
     ) -> Result<(), executors::runtime::AgentRunPortError> {
         assert_eq!(command.agent_run_id, self.run);
         let AgentRunPortCommand::Steer { content } = command.command else {
@@ -761,6 +762,7 @@ impl executors::runtime::AgentRunPort for QuestionDeliveryPort {
     async fn control(
         &self,
         command: executors::runtime::AgentRunPortCommandEnvelope,
+        _: Option<Uuid>,
     ) -> Result<(), executors::runtime::AgentRunPortError> {
         self.runs.lock().await.push(command.agent_run_id);
         if self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {

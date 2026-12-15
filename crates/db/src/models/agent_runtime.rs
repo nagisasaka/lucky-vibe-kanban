@@ -807,13 +807,18 @@ impl AgentRunCommandRecord {
     pub async fn enqueue(
         pool: &SqlitePool,
         command: &AgentRunPortCommandEnvelope,
-    ) -> Result<(Self, bool), AgentRuntimePersistenceError> {
+    ) -> Result<(Self, Uuid), AgentRuntimePersistenceError> {
         command.validate_current()?;
         if matches!(command.command, AgentRunPortCommand::Create { .. }) {
             return Err(AgentRuntimePersistenceError::InvalidDirectCommand);
         }
         let command_json = serde_json::to_string(command)?;
-        let inserted = sqlx::query(
+        // Bind this invocation to the attempt at admission, including the interval
+        // before claim. A later explicit invocation gets its own snapshot.
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let attempt = sqlx::query_scalar("SELECT id FROM agent_run_attempts WHERE agent_run_id=? ORDER BY attempt_number DESC LIMIT 1")
+            .bind(command.agent_run_id).fetch_one(&mut *tx).await?;
+        sqlx::query(
             r#"
             INSERT INTO agent_run_commands (
                 command_id, agent_run_id, idempotency_key,
@@ -827,12 +832,12 @@ impl AgentRunCommandRecord {
         .bind(&command.idempotency_key)
         .bind(i64::from(command.schema_version))
         .bind(command_json)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
         let record =
             sqlx::query_as::<_, Self>("SELECT * FROM agent_run_commands WHERE idempotency_key = ?")
                 .bind(&command.idempotency_key)
-                .fetch_one(pool)
+                .fetch_one(&mut *tx)
                 .await?;
         if record.command_envelope.0 != *command {
             return Err(AgentRuntimePersistenceError::IdempotencyConflict {
@@ -840,7 +845,8 @@ impl AgentRunCommandRecord {
                 key: command.idempotency_key.clone(),
             });
         }
-        Ok((record, inserted.rows_affected() == 1))
+        tx.commit().await?;
+        Ok((record, attempt))
     }
 
     pub async fn claim(
@@ -862,9 +868,7 @@ impl AgentRunCommandRecord {
         .bind(command_id)
         .fetch_optional(&mut *transaction)
         .await?;
-        // The same SQLite writer serializes claim with closing or replacing
-        // the attempt. A reservation made before close cannot defer expiry
-        // retroactively, even if the dispatcher was paused before its claim.
+        // A question reservation cannot be delivered to a closed or replaced attempt.
         if let Some(command) = &record
             && command.idempotency_key.starts_with("question:")
             && !events::claim_allowed(&mut transaction, command_id).await?
@@ -934,7 +938,11 @@ impl AgentRunCommandRecord {
         error: Option<&str>,
     ) -> Result<bool, AgentRuntimePersistenceError> {
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-        let event = events::command_result(pool, &mut tx, command_id, error.is_none()).await;
+        let event = if error.is_none() {
+            events::command_result(pool, &mut tx, command_id).await
+        } else {
+            None
+        };
         let now = Utc::now();
         let result = sqlx::query(
             "UPDATE agent_run_commands SET delivery_status=?, delivered_at=?, last_error=?, updated_at=?
@@ -1176,13 +1184,6 @@ impl AgentRunRecord {
         let state = RunState::pending(request);
         let state_json = serde_json::to_string(&state)?;
         let process_registry_id = Uuid::new_v4();
-        let before = crate::domain_events::linked_issue(
-            pool,
-            &mut transaction,
-            request.workspace.workspace_id,
-        )
-        .await;
-
         sqlx::query(
             r#"
             INSERT INTO agent_runs (
@@ -1284,7 +1285,6 @@ impl AgentRunRecord {
         .await?;
 
         use crate::ui_changes::{UiChange, commit_many};
-        let notices = crate::domain_events::status_change(&mut transaction, before).await;
         commit_many(
             transaction,
             pool,
@@ -1294,7 +1294,6 @@ impl AgentRunRecord {
             ],
         )
         .await?;
-        publish(pool, notices);
         Ok(PersistedAgentRunIdentity {
             agent_run_id: request.agent_run_id,
             turn_id: request.turn_id,
@@ -1384,7 +1383,6 @@ impl AgentRunRecord {
         let attempt_json = serde_json::to_string(attempt)?;
         let capabilities_json = serde_json::to_string(&attempt.capability_snapshot)?;
         let process_registry_id = Uuid::new_v4();
-        let expired = events::replaced(pool, &mut transaction, request.agent_run_id).await;
 
         sqlx::query(
             r#"
@@ -1422,7 +1420,6 @@ impl AgentRunRecord {
         .await?;
 
         transaction.commit().await?;
-        publish(pool, expired);
         Ok(PersistedAgentRunIdentity {
             agent_run_id: request.agent_run_id,
             turn_id: request.turn_id,
@@ -1448,6 +1445,9 @@ impl AgentRunRecord {
                 process_started_at = ?, executable = ?, updated_at = ?
             WHERE run_attempt_id = ?
               AND registry_status IN ('reserved', 'spawned', 'running', 'unreachable')
+              AND NOT EXISTS(SELECT 1 FROM agent_run_attempts a JOIN agent_run_attempts newer
+                ON newer.agent_run_id=a.agent_run_id AND newer.attempt_number>a.attempt_number
+                WHERE a.id=agent_process_registry.run_attempt_id)
             "#,
         )
         .bind(i64::from(pid))
@@ -1468,8 +1468,8 @@ impl AgentRunRecord {
         })
     }
 
-    pub async fn mark_process_exited(
-        pool: &SqlitePool,
+    pub async fn mark_process_exited<'e>(
+        pool: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
         run_attempt_id: Uuid,
         exit_code: Option<i64>,
         exited_at: DateTime<Utc>,
@@ -1479,7 +1479,7 @@ impl AgentRunRecord {
             UPDATE agent_process_registry
             SET registry_status = 'exited', exit_code = ?, observed_exited_at = ?, updated_at = ?
             WHERE run_attempt_id = ?
-              AND registry_status IN ('spawned', 'running', 'unreachable')
+              AND pid IS NOT NULL AND registry_status IN ('spawned', 'running', 'unreachable')
             "#,
         )
         .bind(exit_code)
@@ -1528,8 +1528,10 @@ impl AgentRunRecord {
 }
 
 impl NativeAuditStreamRecord {
-    pub async fn insert_open(
-        pool: &SqlitePool,
+    // Launch can fail before Started. Accept a final manifest as the first
+    // record, and never let a replay of the open stream undo a close.
+    pub async fn save<'e>(
+        pool: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
         manifest: &executors::runtime::NativeAuditManifest,
     ) -> Result<(), sqlx::Error> {
         let index = manifest.index();
@@ -1541,7 +1543,11 @@ impl NativeAuditStreamRecord {
                 manifest_relative_path, frames_relative_path, first_sequence, last_sequence,
                 final_checksum, integrity_status, created_at, closed_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(run_attempt_id) DO NOTHING
+            ON CONFLICT(run_attempt_id) DO UPDATE SET
+                first_sequence = excluded.first_sequence, last_sequence = excluded.last_sequence,
+                final_checksum = excluded.final_checksum, integrity_status = excluded.integrity_status,
+                closed_at = excluded.closed_at
+            WHERE excluded.integrity_status <> 'open'
             "#,
         )
         .bind(index.id.unwrap_or(manifest.run_attempt_id))
@@ -1561,30 +1567,6 @@ impl NativeAuditStreamRecord {
         .bind(index.integrity_status)
         .bind(index.created_at)
         .bind(index.closed_at)
-        .execute(pool)
-        .await?;
-        Ok(())
-    }
-
-    pub async fn finalize(
-        pool: &SqlitePool,
-        manifest: &executors::runtime::NativeAuditManifest,
-    ) -> Result<(), sqlx::Error> {
-        let index = manifest.index();
-        sqlx::query(
-            r#"
-            UPDATE native_audit_streams
-            SET first_sequence = ?, last_sequence = ?, final_checksum = ?,
-                integrity_status = ?, closed_at = ?
-            WHERE run_attempt_id = ?
-            "#,
-        )
-        .bind(index.first_sequence.map(|value| value as i64))
-        .bind(index.last_sequence.map(|value| value as i64))
-        .bind(index.final_checksum)
-        .bind(index.integrity_status)
-        .bind(index.closed_at)
-        .bind(index.run_attempt_id)
         .execute(pool)
         .await?;
         Ok(())
@@ -1748,6 +1730,13 @@ mod kanban;
 use kanban::sync_kanban_lifecycle;
 pub use kanban::{unlink_workspace_from_issue, unlink_workspace_from_issue_in};
 
+/// Evidence received from a terminal Host frame or verified process absence.
+pub struct ProcessExit {
+    pub code: Option<i64>,
+    pub observed_at: DateTime<Utc>,
+    pub manifest: Option<executors::runtime::NativeAuditManifest>,
+}
+
 impl AgentEventRecord {
     /// Atomically append all durable semantics from one process-host response,
     /// project the resulting state once, and advance the host cursor. Incoming
@@ -1760,6 +1749,7 @@ impl AgentEventRecord {
         provider_sessions: &[ProviderSessionReference],
         run_attempt_id: Uuid,
         through_host_sequence: u64,
+        exit: Option<&ProcessExit>,
     ) -> Result<Committed<Vec<AgentEventEnvelope>>, AgentRuntimePersistenceError> {
         for event in events {
             event.validate_for_projection()?;
@@ -1791,9 +1781,11 @@ impl AgentEventRecord {
         // Serialize the snapshot with command claim and settlement. A deferred
         // read upgraded after another writer commits can fail with BUSY_SNAPSHOT.
         let mut transaction = pool.begin_with("BEGIN IMMEDIATE").await?;
-        let persisted_identity: Option<(Uuid, Uuid)> = sqlx::query_as(
+        let persisted_identity: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
             r#"
-            SELECT attempts.agent_run_id, runs.session_id
+            SELECT attempts.agent_run_id, runs.session_id,
+                EXISTS(SELECT 1 FROM agent_run_attempts newer
+                  WHERE newer.agent_run_id=runs.id AND newer.attempt_number>attempts.attempt_number)
             FROM agent_run_attempts attempts
             JOIN agent_runs runs ON runs.id = attempts.agent_run_id
             WHERE attempts.id = ?
@@ -1802,7 +1794,7 @@ impl AgentEventRecord {
         .bind(run_attempt_id)
         .fetch_optional(&mut *transaction)
         .await?;
-        let Some((persisted_run_id, persisted_session_id)) = persisted_identity else {
+        let Some((persisted_run_id, persisted_session_id, replaced)) = persisted_identity else {
             return Err(AgentRuntimePersistenceError::IdentityConflict {
                 entity: "host batch run attempt",
                 key: run_attempt_id.to_string(),
@@ -1817,6 +1809,36 @@ impl AgentEventRecord {
                 entity: "host batch persisted identity",
                 key: run_attempt_id.to_string(),
             });
+        }
+        // A retry reservation supersedes the old attempt even before Starting.
+        if replaced {
+            return Ok(Committed {
+                value: vec![],
+                events: vec![],
+            });
+        }
+        if let Some(exit) = exit {
+            if let Some(manifest) = &exit.manifest {
+                if (
+                    manifest.run_attempt_id,
+                    manifest.agent_run_id,
+                    manifest.session_id,
+                ) != (run_attempt_id, persisted_run_id, persisted_session_id)
+                {
+                    return Err(AgentRuntimePersistenceError::IdentityConflict {
+                        entity: "terminal audit",
+                        key: run_attempt_id.to_string(),
+                    });
+                }
+                NativeAuditStreamRecord::save(&mut *transaction, manifest).await?;
+            }
+            AgentRunRecord::mark_process_exited(
+                &mut *transaction,
+                run_attempt_id,
+                exit.code,
+                exit.observed_at,
+            )
+            .await?;
         }
         // Persist host receipt evidence before terminal projection can release
         // a provably unstarted reservation. Keep this in the same
@@ -1896,13 +1918,34 @@ impl AgentEventRecord {
                 });
             }
             let mut event = incoming.clone();
-            event.sequence = state.last_event_sequence.saturating_add(1);
+            // Only the committed admission and this attempt's stop evidence
+            // decide the outcome. Normalize before history, Board and notices.
+            if state.last_run_attempt_id == Some(run_attempt_id)
+                && let executors::runtime::AgentEventPayload::LifecycleChanged { status } =
+                    &mut event.payload
+            {
+                if state.status.is_terminal() {
+                    continue;
+                }
+                if state.status == AgentRunStatus::Cancelling {
+                    if !status.is_terminal() {
+                        continue;
+                    }
+                    *status = AgentRunStatus::Cancelled;
+                }
+            }
+            event.sequence = if state.last_run_attempt_id == Some(run_attempt_id) {
+                state.last_event_sequence.saturating_add(1)
+            } else {
+                1
+            };
             let previous = (state.status, state.last_run_attempt_id);
             let applied = reduce_agent_event(state, &event)?;
             notices
                 .observe(&mut transaction, &event, state.status, previous, applied)
                 .await;
-            sync_kanban_lifecycle(&mut transaction, &event, &previous, applied).await?;
+            notices.board_moved |=
+                sync_kanban_lifecycle(&mut transaction, &event, &previous, applied).await?;
             let event_json = serde_json::to_string(&event)?;
             sqlx::query(
                 r#"
@@ -2258,6 +2301,10 @@ impl AgentEventRecord {
                     event.agent_run_id,
                 ))?;
         let mut state = state_json.0;
+        if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM agent_run_attempts WHERE agent_run_id=? AND attempt_number>?)")
+            .bind(event.agent_run_id).bind(i64::from(event.run_attempt_number)).fetch_one(&mut *transaction).await? {
+            return Ok(Committed {value: ReducerApply::IgnoredTerminalRegression, events: vec![]});
+        }
         if matches!(
             event.payload,
             executors::runtime::AgentEventPayload::LifecycleChanged {
@@ -2297,7 +2344,8 @@ impl AgentEventRecord {
         notices
             .observe(&mut transaction, event, state.status, previous, applied)
             .await;
-        sync_kanban_lifecycle(&mut transaction, event, &previous, applied).await?;
+        notices.board_moved |=
+            sync_kanban_lifecycle(&mut transaction, event, &previous, applied).await?;
         sqlx::query(
             r#"
             INSERT INTO agent_events (
@@ -2968,6 +3016,7 @@ mod tests {
             std::slice::from_ref(&provider_session),
             attempt.run_attempt_id,
             1_002,
+            None,
         )
         .await
         .unwrap()
@@ -3004,6 +3053,7 @@ mod tests {
             std::slice::from_ref(&provider_session),
             attempt.run_attempt_id,
             1_002,
+            None,
         )
         .await
         .unwrap()
@@ -3027,6 +3077,7 @@ mod tests {
             &[rolled_back_session],
             attempt.run_attempt_id,
             1_002,
+            None,
         )
         .await;
         assert!(matches!(
@@ -3156,6 +3207,7 @@ mod tests {
             &[],
             attempt.run_attempt_id,
             1,
+            None,
         )
         .await;
         assert!(matches!(
@@ -3181,6 +3233,7 @@ mod tests {
             &[],
             attempt.run_attempt_id,
             1,
+            None,
         )
         .await
         .unwrap()
@@ -3238,6 +3291,7 @@ mod tests {
             &[],
             attempt.run_attempt_id,
             1_001,
+            None,
         )
         .await
         .unwrap()
@@ -3285,6 +3339,7 @@ mod tests {
             &[],
             attempt.run_attempt_id,
             1,
+            None,
         )
         .await
         .unwrap();
@@ -3295,6 +3350,7 @@ mod tests {
             &[],
             attempt.run_attempt_id,
             2,
+            None,
         )
         .await
         .unwrap();
@@ -3390,6 +3446,7 @@ mod tests {
                     &[],
                     attempt.run_attempt_id,
                     1,
+                    None,
                 )
                 .await
                 .unwrap();
@@ -3403,6 +3460,7 @@ mod tests {
                 &[],
                 attempt.run_attempt_id,
                 2,
+                None,
             )
             .await
             .unwrap();
@@ -3475,6 +3533,7 @@ mod tests {
                 &[],
                 attempt.run_attempt_id,
                 sequence,
+                None,
             )
             .await
             .unwrap();
@@ -3536,6 +3595,7 @@ mod tests {
             &[],
             attempt.run_attempt_id,
             1,
+            None,
         )
         .await
         .unwrap();
@@ -3561,6 +3621,7 @@ mod tests {
             &[],
             attempt.run_attempt_id,
             2,
+            None,
         )
         .await
         .unwrap();
@@ -3610,6 +3671,7 @@ mod tests {
                 &[],
                 attempt.run_attempt_id,
                 sequence,
+                None,
             )
             .await
             .unwrap();
@@ -4555,7 +4617,7 @@ mod tests {
             ),
             raw_content_trusted: true,
         };
-        NativeAuditStreamRecord::insert_open(&pool, &manifest)
+        NativeAuditStreamRecord::save(&pool, &manifest)
             .await
             .expect("insert open audit stream");
 
@@ -4565,7 +4627,7 @@ mod tests {
         manifest.final_checksum = Some("final-checksum".to_string());
         manifest.integrity_status = NativeAuditIntegrityStatus::Complete;
         manifest.closed_at = Some(Utc::now());
-        NativeAuditStreamRecord::finalize(&pool, &manifest)
+        NativeAuditStreamRecord::save(&pool, &manifest)
             .await
             .expect("finalize audit stream");
 

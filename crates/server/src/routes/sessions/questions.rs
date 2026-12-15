@@ -57,7 +57,7 @@ async fn pending_snapshot(
         include_str!("active_question_attempts.sql"),
         include_str!("../../../../db/src/models/pending_async_questions.sql"),
         "SELECT id, agent_run_id, workspace_id, title, options,
-                CASE WHEN sending IS NOT NULL THEN 'unconfirmed' END AS delivery_status
+                CASE WHEN has_command THEN 'unconfirmed' END AS delivery_status
          FROM pending_async_questions
          WHERE title IS NOT NULL
            AND (? IS NULL OR (agent_run_id=? AND run_attempt_id=? AND message_id=?))

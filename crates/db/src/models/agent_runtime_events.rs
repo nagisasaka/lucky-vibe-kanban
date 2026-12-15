@@ -18,21 +18,17 @@ const ASYNC: &str = "async_specification";
 struct Context {
     run: Run,
     scope: Scope,
-    replaced: bool,
 }
 
 async fn context(db: &mut SqliteConnection, attempt: Uuid) -> sqlx::Result<Option<Context>> {
-    let (run_id, session_id, workspace_id, execution_mode, run_status, replaced): (
+    let (run_id, session_id, workspace_id, execution_mode, run_status): (
         Uuid,
         Uuid,
         Uuid,
         String,
         String,
-        bool,
     ) = sqlx::query_as(
-        "SELECT r.id, r.session_id, r.workspace_id, COALESCE(r.execution_mode,'unknown'), a.status,
-                EXISTS(SELECT 1 FROM agent_run_attempts newer
-                        WHERE newer.agent_run_id=r.id AND newer.attempt_number>a.attempt_number)
+        "SELECT r.id, r.session_id, r.workspace_id, COALESCE(r.execution_mode,'unknown'), a.status
           FROM agent_runs r JOIN agent_run_attempts a ON a.agent_run_id = r.id WHERE a.id = ?",
     )
     .bind(attempt)
@@ -48,11 +44,7 @@ async fn context(db: &mut SqliteConnection, attempt: Uuid) -> sqlx::Result<Optio
     };
     Ok(domain_events::workspace_scope(db, workspace_id)
         .await?
-        .map(|scope| Context {
-            run,
-            scope,
-            replaced,
-        }))
+        .map(|scope| Context { run, scope }))
 }
 
 // A provider's repeated Running transitions are not process starts. This check
@@ -67,7 +59,7 @@ pub(super) async fn first_start(
     if !domain_events::enabled(pool) {
         return None;
     }
-    let Context { mut run, scope, .. } = capture(context(db, attempt).await)?;
+    let Context { mut run, scope } = capture(context(db, attempt).await)?;
     let started: bool = capture(sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM agent_run_attempts a JOIN agent_process_registry p ON p.run_attempt_id=a.id
           WHERE a.agent_run_id=? AND p.process_started_at IS NOT NULL)"
@@ -75,13 +67,17 @@ pub(super) async fn first_start(
     if started {
         return None;
     }
-    run.run_status = "running".into();
+    // Started is an observation, even when the cancellation was committed first.
+    if run.run_status != "cancelling" {
+        run.run_status = "running".into();
+    }
     let mut event = scope.event(Detail::RunStarted { run });
     event.occurred_at = at;
     Some(event)
 }
 
 pub(super) struct Projection {
+    pub(super) board_moved: bool,
     native: NativeRequests,
     context: Option<Context>,
     facts: Vec<(Uuid, DateTime<Utc>, Detail)>,
@@ -93,6 +89,15 @@ impl Projection {
         db: &mut SqliteConnection,
         events: &[AgentEventEnvelope],
     ) -> Self {
+        let native_request = |event: &AgentEventEnvelope| {
+            matches!(
+                event.payload,
+                Payload::InputRequested { .. }
+                    | Payload::InputResolved { .. }
+                    | Payload::ApprovalRequested { .. }
+                    | Payload::ApprovalResolved { .. }
+            )
+        };
         let candidate = events.iter().find(|event| match &event.payload {
             Payload::Message { message, .. } => {
                 message.role == AgentRuntimeMessageRole::User
@@ -101,12 +106,8 @@ impl Projection {
             Payload::ProviderExtension { provider_event, .. } => {
                 provider_event == "async_questions"
             }
-            Payload::InputRequested { .. }
-            | Payload::InputResolved { .. }
-            | Payload::ApprovalRequested { .. }
-            | Payload::ApprovalResolved { .. }
-            | Payload::LifecycleChanged { .. } => true,
-            _ => false,
+            Payload::LifecycleChanged { .. } => true,
+            _ => native_request(event),
         });
         let context = if let Some(event) = candidate
             && domain_events::enabled(pool)
@@ -116,20 +117,14 @@ impl Projection {
             None
         };
         let native = if let Some(ctx) = &context
-            && !ctx.replaced
-            && events.iter().any(|event| match &event.payload {
-                Payload::InputRequested { .. }
-                | Payload::InputResolved { .. }
-                | Payload::ApprovalRequested { .. }
-                | Payload::ApprovalResolved { .. } => true,
-                Payload::LifecycleChanged { status } => status.is_terminal(),
-                _ => false,
-            }) {
+            && events.iter().any(native_request)
+        {
             NativeRequests::load(db, ctx.run.run_attempt_id).await
         } else {
             NativeRequests::default()
         };
         Self {
+            board_moved: false,
             context,
             native,
             facts: Vec::new(),
@@ -159,53 +154,7 @@ impl Projection {
             run_status: super::enum_string("run_status", status).expect("unit variant"),
             ..ctx.run.clone()
         };
-        let same_attempt = previous.1 == Some(event.run_attempt_id);
-        let finished = ctx.replaced || (same_attempt && previous.0.is_terminal());
-        let cancelling = same_attempt && previous.0 == Status::Cancelling;
         let detail = match &event.payload {
-            // Recoverable provider observations are progress/errors. Only an
-            // applied canonical terminal closes this attempt. A subsequent
-            // explicit Retry has its own identity and canonical event UUID.
-            Payload::LifecycleChanged { status }
-                if status.is_terminal() || *status == Status::Cancelling =>
-            {
-                // Cancelling can overtake the host's already written answer.
-                // The host drains its output before recording the terminal.
-                if !finished && status.is_terminal() {
-                    for detail in self.native.expire_native(&run) {
-                        self.facts.push((Uuid::new_v4(), event.timestamp, detail));
-                    }
-                }
-                if !finished && !cancelling {
-                    for detail in NativeRequests::expired_async(db, &run).await {
-                        self.facts.push((Uuid::new_v4(), event.timestamp, detail));
-                    }
-                }
-                match status {
-                    Status::Succeeded => Detail::RunSucceeded { run },
-                    Status::Cancelled => Detail::RunCancelled { run },
-                    Status::Failed | Status::Crashed | Status::AuditFailed => {
-                        Detail::RunFailed { run }
-                    }
-                    _ => return,
-                }
-            }
-            Payload::ApprovalResolved {
-                approval_id,
-                approved,
-                explicit,
-                ..
-            } => {
-                if !self.native.approvals.remove(approval_id) || *explicit != Some(true) {
-                    return;
-                }
-                Detail::ApprovalResolved {
-                    kind: "approval".into(),
-                    run,
-                    approval_id: approval_id.clone(),
-                    approved: *approved,
-                }
-            }
             // The command claimed its answer while the attempt was open.
             // Its successful Steer can commit after another observer closed it.
             Payload::Message { message, .. }
@@ -214,8 +163,7 @@ impl Projection {
                         .content
                         .ends_with(&format!("\nLVK question answer: {}", message.message_id)) =>
             {
-                let Some((attempt, id)) = pending_delivery(db, message.message_id, true).await
-                else {
+                let Some((attempt, id)) = pending_delivery(db, message.message_id).await else {
                     return;
                 };
                 if attempt != run.run_attempt_id
@@ -232,9 +180,15 @@ impl Projection {
                     question_ids: vec![id],
                 }
             }
-            // Both halves of a native exchange can arrive during cancellation.
-            // Match the history restored by NativeRequests until the attempt ends.
-            _ if finished => return,
+            // Match the history restored between pages. A cancellation request
+            // does not close native inputs or approvals.
+            _ if previous.1 == Some(event.run_attempt_id) && previous.0.is_terminal() => return,
+            Payload::LifecycleChanged { .. } => match status {
+                Status::Succeeded => Detail::RunSucceeded { run },
+                Status::Cancelled => Detail::RunCancelled { run },
+                Status::Failed | Status::Crashed | Status::AuditFailed => Detail::RunFailed { run },
+                _ => return,
+            },
             Payload::InputRequested {
                 input_id,
                 provider_metadata,
@@ -272,7 +226,6 @@ impl Projection {
                     }
                 }
             }
-            _ if cancelling => return,
             Payload::ApprovalRequested { approval_id, .. }
                 if self.native.approvals.insert(approval_id.clone()) =>
             {
@@ -280,6 +233,19 @@ impl Projection {
                     kind: "approval".into(),
                     run,
                     approval_id: approval_id.clone(),
+                }
+            }
+            Payload::ApprovalResolved {
+                approval_id,
+                approved,
+                explicit,
+                ..
+            } if self.native.approvals.remove(approval_id) && *explicit == Some(true) => {
+                Detail::ApprovalResolved {
+                    kind: "approval".into(),
+                    run,
+                    approval_id: approval_id.clone(),
+                    approved: *approved,
                 }
             }
             Payload::ProviderExtension {
@@ -332,9 +298,25 @@ impl Projection {
         let Some(Context { mut scope, .. }) = self.context else {
             return Vec::new();
         };
-        let mut events = domain_events::status_change(db, scope.issue.clone()).await;
-        if let Some(event) = events.first() {
-            scope.issue.clone_from(&event.issue);
+        let mut events = Vec::new();
+        if !self.board_moved && self.facts.is_empty() {
+            return events;
+        }
+        if let Some(old) = scope.issue.take() {
+            // Triggers may move a generated card. Only a Board transition
+            // produces a status notification, but all facts use the saved status.
+            let Some(current) = capture(domain_events::issue(db, old.issue_id).await) else {
+                return events;
+            };
+            if self.board_moved {
+                events.extend(
+                    current
+                        .clone()
+                        .internal_status_change_from(db, old.status_id)
+                        .await,
+                );
+            }
+            scope.issue = Some(current);
         }
         events.extend(self.facts.into_iter().map(|(id, at, detail)| {
             let mut event = scope.event(detail);
@@ -346,8 +328,8 @@ impl Projection {
     }
 }
 
-// A submitted command can hide a question in the UI while dispatch is
-// uncertain. Only the host's send result or the end of the attempt settles it.
+// A submitted command can hide a question in the UI before delivery.
+// Match individual requests with their recorded outcomes across journal pages.
 #[derive(Default)]
 struct NativeRequests {
     questions: BTreeSet<String>,
@@ -382,74 +364,6 @@ impl NativeRequests {
         }
         open
     }
-
-    fn expire_native(&mut self, run: &Run) -> Vec<Detail> {
-        expired_questions(run, BLOCKING, std::mem::take(&mut self.questions))
-    }
-
-    async fn expired_async(db: &mut SqliteConnection, run: &Run) -> Vec<Detail> {
-        // A reservation is not a claim. Only an actual in-flight answer defers
-        // expiration. The last such command to finish owns its resolution.
-        let unanswered: Vec<String> = capture(
-            sqlx::query_scalar(concat!(
-                include_str!("question_commands.sql"),
-                ", question_attempts AS (SELECT * FROM agent_run_attempts WHERE id=?) ",
-                include_str!("pending_async_questions.sql"),
-                "SELECT DISTINCT q.id FROM pending_async_questions q
-                  WHERE length(trim(q.title))>0 AND coalesce(q.sending,0)=0"
-            ))
-            .bind(run.run_attempt_id)
-            .fetch_all(db)
-            .await,
-        );
-        expired_questions(run, ASYNC, unanswered)
-    }
-}
-
-fn expired_questions(run: &Run, kind: &str, ids: impl IntoIterator<Item = String>) -> Vec<Detail> {
-    ids.into_iter()
-        .map(|id| Detail::QuestionExpired {
-            run: run.clone(),
-            kind: kind.into(),
-            question_ids: vec![id],
-        })
-        .collect()
-}
-
-pub(super) async fn replaced(
-    pool: &SqlitePool,
-    db: &mut SqliteConnection,
-    run_id: Uuid,
-) -> Vec<Event> {
-    if !domain_events::enabled(pool) {
-        return Vec::new();
-    }
-    let attempt = capture(
-        sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM agent_run_attempts WHERE agent_run_id=? ORDER BY attempt_number DESC LIMIT 1"
-        ).bind(run_id).fetch_optional(&mut *db).await
-    );
-    if let Some(attempt) = attempt
-        && let Some(Context { run, scope, .. }) = capture(context(db, attempt).await)
-        && (active(&run) || run.run_status == "cancelling")
-    {
-        let mut details = NativeRequests::load(db, attempt).await.expire_native(&run);
-        if active(&run) {
-            details.extend(NativeRequests::expired_async(db, &run).await);
-        }
-        return details
-            .into_iter()
-            .map(|detail| scope.event(detail))
-            .collect();
-    }
-    Vec::new()
-}
-
-fn active(run: &Run) -> bool {
-    matches!(
-        run.run_status.as_str(),
-        "pending" | "starting" | "running" | "awaiting_input" | "awaiting_approval"
-    )
 }
 
 pub(super) async fn claim_allowed(db: &mut SqliteConnection, command: Uuid) -> sqlx::Result<bool> {
@@ -464,16 +378,9 @@ pub(super) async fn claim_allowed(db: &mut SqliteConnection, command: Uuid) -> s
     )).bind(command).fetch_one(db).await
 }
 
-// Read the same evidence for a canonical Steer, its ACK and interrupted
-// delivery. This is always called *before* changing the command or history.
-// Already delivered answers cannot settle again, even via an explicit retry.
-// The current claim is still counted in sending. Only the last failure can
-// expire a question, while any one successful delivery can answer it.
-async fn pending_delivery(
-    db: &mut SqliteConnection,
-    command: Uuid,
-    success: bool,
-) -> Option<(Uuid, String)> {
+// The first durable success can be the canonical Steer or its delivery ACK.
+// Inspect the same snapshot before either write to avoid a second notification.
+async fn pending_delivery(db: &mut SqliteConnection, command: Uuid) -> Option<(Uuid, String)> {
     capture(sqlx::query_as(concat!(
         include_str!("question_commands.sql"),
         ", delivery AS (SELECT * FROM question_commands WHERE command_id=? AND delivery_status='delivering'),
@@ -481,38 +388,23 @@ async fn pending_delivery(
         include_str!("pending_async_questions.sql"),
         "SELECT q.run_attempt_id,q.id FROM pending_async_questions q
           JOIN delivery d ON d.question_id=q.id AND d.run_attempt_id=q.run_attempt_id
-          WHERE length(trim(q.title))>0 AND (? OR q.sending=1)"
-    )).bind(command).bind(success).fetch_optional(db).await)
+          WHERE length(trim(q.title))>0"
+    )).bind(command).fetch_optional(db).await)
 }
 
 pub(super) async fn command_result(
     pool: &SqlitePool,
     db: &mut SqliteConnection,
     command: Uuid,
-    success: bool,
 ) -> Option<Event> {
     if !domain_events::enabled(pool) {
         return None;
     }
-    let (attempt, id) = pending_delivery(db, command, success).await?;
-    let Context {
+    let (attempt, id) = pending_delivery(db, command).await?;
+    let Context { run, scope } = capture(context(db, attempt).await)?;
+    Some(scope.event(Detail::QuestionAnswered {
         run,
-        scope,
-        replaced,
-    } = capture(context(db, attempt).await)?;
-    if success {
-        Some(scope.event(Detail::QuestionAnswered {
-            run,
-            kind: ASYNC.into(),
-            question_ids: vec![id],
-        }))
-    } else if !active(&run) || replaced {
-        Some(scope.event(Detail::QuestionExpired {
-            run,
-            kind: ASYNC.into(),
-            question_ids: vec![id],
-        }))
-    } else {
-        None
-    }
+        kind: ASYNC.into(),
+        question_ids: vec![id],
+    }))
 }

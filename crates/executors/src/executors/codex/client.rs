@@ -1330,19 +1330,21 @@ impl AppServerClient {
         }
         .await;
         self.pending_questions.lock().await.remove(&id);
-        if result.is_err() {
-            // Also release the waiter on audit failure before wait began.
+        if let Ok(answered) = &result {
+            self.log_writer
+                .log_raw(
+                    &serde_json::json!({
+                        "type":"input_resolved", "input_id":id, "answered":answered,
+                    })
+                    .to_string(),
+                )
+                .await?;
+        } else {
+            // Release the waiter even on early audit failure. A failed write
+            // or flush cannot prove that the provider closed without an answer.
             cancel.cancel();
             let _ = service.wait_question_answer(&id, cancel).await;
         }
-        self.log_writer
-            .log_raw(
-                &serde_json::json!({
-                    "type":"input_resolved", "input_id":id, "answered":matches!(result, Ok(true)),
-                })
-                .to_string(),
-            )
-            .await?;
         self.log_question_count().await?;
         result.map(|_| ())
     }

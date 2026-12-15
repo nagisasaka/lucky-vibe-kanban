@@ -821,6 +821,18 @@ async fn malformed_payload_is_terminal_without_using_transport() {
     );
 }
 
+async fn pending_count<T: 'static>(storage: &SqliteStorage<T>) -> usize {
+    storage
+        .list_tasks(&Filter {
+            status: Some(Status::Pending),
+            page: 1,
+            page_size: None,
+        })
+        .await
+        .unwrap()
+        .len()
+}
+
 #[tokio::test]
 async fn outbound_write_contention_and_valid_push() {
     use db::domain_events::{self, Detail, Event, Run};
@@ -875,8 +887,7 @@ async fn outbound_write_contention_and_valid_push() {
         tasks.close();
         let enqueue_push = async {
             loop {
-                if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM Jobs WHERE job_type='web_push_v1' AND status='Pending')")
-                    .fetch_one(push.pool()).await.unwrap() {
+                if pending_count(&push).await == 1 {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(1)).await;
@@ -898,12 +909,15 @@ async fn outbound_write_contention_and_valid_push() {
         let settled = t.elapsed();
         drop(blocker);
         // Acquire the writer after cancellation to include SQLx rollback.
-        let mut tx = jobs.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        let count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM Jobs WHERE job_type='webhook_v1'")
-                .fetch_one(&mut *tx)
-                .await
-                .unwrap();
+        jobs.begin_with("BEGIN IMMEDIATE")
+            .await
+            .unwrap()
+            .rollback()
+            .await
+            .unwrap();
+        let storage = SqliteStorage::<crate::outbound::Job>::new(&jobs)
+            .with_config(Config::default().queue("webhook_v1"));
+        let count = pending_count(&storage).await;
         eprintln!(
             "busy={busy} publish_return_us={} push_visible_us={} all_settled_us={} webhook_jobs={count}",
             returned.as_micros(),
@@ -947,11 +961,5 @@ async fn saturated_outbound_batches_do_not_consume_push_slots() {
     assert_eq!(tasks.len(), ADMISSION_BATCHES + 1);
     tasks.close();
     tasks.wait().await;
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM Jobs WHERE job_type='web_push_v1'")
-            .fetch_one(push.pool())
-            .await
-            .unwrap(),
-        1
-    );
+    assert_eq!(pending_count(&push).await, 1);
 }

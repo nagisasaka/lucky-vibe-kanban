@@ -27,7 +27,10 @@ use tokio::sync::mpsc;
 use tower::ServiceExt;
 
 use super::*;
-use crate::{outbound::Job, routes::web_push::WebPushRuntime};
+use crate::{
+    outbound::{Job, worker::Outcome},
+    routes::web_push::WebPushRuntime,
+};
 
 const KEY: [u8; 32] = [71; 32];
 
@@ -91,10 +94,6 @@ impl Fixture {
             .connect("sqlite::memory:")
             .await
             .unwrap();
-        Self::with_pool(pool).await
-    }
-
-    async fn with_pool(pool: sqlx::SqlitePool) -> Self {
         let directory = tempfile::tempdir().unwrap();
         db::run_migrations(&pool).await.unwrap();
         let key = rsa();
@@ -320,9 +319,11 @@ impl Fixture {
             .collect()
     }
     async fn prepare(&self, job: &Job) -> Option<crate::outbound::Post> {
-        mcp::prepare(self.access.pool(), &self.access, job)
-            .await
-            .unwrap()
+        match mcp::prepare(self.access.pool(), &self.access, job, self.callback.clone()).await {
+            Ok(post) => Some(post),
+            Err(Outcome::Discard) => None,
+            Err(other) => panic!("unexpected preparation error: {other:?}"),
+        }
     }
 }
 
@@ -597,6 +598,7 @@ async fn independent_filters_ownership_and_access_revalidation() {
     }
     let mut hidden = f.issue(0).await;
     hidden.issue_id = Uuid::new_v4();
+    hidden.project_id = Uuid::new_v4();
     hidden.simple_id = "OTHER-13".to_string();
     let auto_id = Uuid::new_v4();
     let event = Event::new(
@@ -641,14 +643,18 @@ async fn independent_filters_ownership_and_access_revalidation() {
         .execute(db)
         .await
         .unwrap();
+    // Deleting the Issue revokes that Issue's subscription. The original
+    // source list still belongs to the other two live subscriptions.
     let remaining = f.jobs(event.clone()).await;
     assert_eq!(remaining.len(), 2);
+    let deleted = jobs.iter().find(|j| json!(j.target.id) == b["id"]).unwrap();
+    assert!(f.prepare(deleted).await.is_none());
     for job in &remaining {
         let post = f.prepare(job).await.unwrap();
-        assert!(
-            !String::from_utf8(post.body)
-                .unwrap()
-                .contains(&f.issues[1].to_string())
+        let envelope: Value = serde_json::from_slice(&post.body).unwrap();
+        assert_eq!(
+            envelope["data"]["source_issues"][1]["issue_id"],
+            json!(f.issues[1])
         );
     }
     sqlx::query("UPDATE access_members SET state='disabled' WHERE subject='member'")
@@ -1100,7 +1106,7 @@ async fn disconnected_answer_caller_cannot_strand_a_claim_or_change_either_notif
             )
             .await;
         let mut attempt = runtime_write_tests::plan_attempt(&db, &target).await;
-        let names = ["question.answered", "question.expired"];
+        let names = ["question.answered", "question.expired", "run.succeeded"];
         let destination = Uuid::new_v4();
         let sealed = f
             .access
@@ -1200,200 +1206,44 @@ async fn disconnected_answer_caller_cannot_strand_a_claim_or_change_either_notif
         let (status,saved):(String,bool)=sqlx::query_as("SELECT c.delivery_status,a.result IS NOT NULL FROM agent_run_commands c JOIN agent_question_answers a ON a.request_id=c.command_id WHERE c.command_id=?").bind(id).fetch_one(&db).await.unwrap();
         assert_eq!(status, if delivered { "delivered" } else { "failed" });
         assert_eq!(saved, delivered);
-        let mut pair = Vec::new();
-        let mut signed = 0;
-        for _ in 0..2 {
+        let mut signed = std::collections::BTreeMap::new();
+        let mut plain = std::collections::BTreeMap::new();
+        for _ in 0..if delivered { 4 } else { 2 } {
             let (headers, value) = tokio::time::timeout(Duration::from_secs(15), f.messages.recv())
                 .await
                 .unwrap()
                 .unwrap();
-            let data = if headers.contains_key("webhook-signature") {
-                signed += 1;
+            let (channel, data) = if headers.contains_key("webhook-signature") {
                 assert!(value["data"]["issue"].get("title").is_none());
-                value["data"].clone()
+                (&mut signed, value["data"].clone())
             } else {
-                let mut plain = value;
+                let mut webhook = value;
                 assert_eq!(
-                    plain["issue"].as_object_mut().unwrap().remove("title"),
+                    webhook["issue"].as_object_mut().unwrap().remove("title"),
                     Some(json!("agreed"))
                 );
-                plain
+                (&mut plain, webhook)
             };
-            assert_eq!(data["question_ids"], json!([question_id]));
-            assert_eq!(
-                data["event_type"],
-                if delivered { names[0] } else { names[1] }
-            );
             assert!(!data.to_string().contains("Private"));
-            pair.push(data);
+            let name = data["event_type"].as_str().unwrap().to_owned();
+            assert!(channel.insert(name, data).is_none());
         }
-        assert_eq!(signed, 1);
-        assert_eq!(pair[0], pair[1]);
+        assert_eq!(signed, plain);
+        assert!(signed.contains_key("run.succeeded"));
+        assert!(!signed.contains_key("question.expired"));
+        if delivered {
+            assert_eq!(
+                signed["question.answered"]["question_ids"],
+                json!([question_id])
+            );
+        }
         runtime.join().await;
         assert!(f.messages.try_recv().is_err());
-        let jobs = sqlx::SqlitePool::connect(&format!(
-            "sqlite:{}",
-            f.directory
-                .path()
-                .join(crate::outbound::worker::JOBS_FILE)
-                .display()
-        ))
-        .await
-        .unwrap();
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM Jobs")
-            .fetch_one(&jobs)
-            .await
-            .unwrap();
-        assert_eq!(count, 2);
-    }
-}
-
-// Keep the production five-second busy timeout. The old per-question history
-// scan held the WAL writer longer than that even with no subscriptions.
-#[tokio::test]
-async fn async_expiry_allows_another_workspace_to_persist_a_command() {
-    use db::models::agent_runtime::AgentRunCommandRecord;
-    use executors::runtime::{
-        AGENT_RUN_COMMAND_SCHEMA_VERSION, AgentEventPayload as Payload, AgentRunPortCommand,
-        AgentRunPortCommandEnvelope, AgentRunStatus, AgentRuntimeMessageRole, CanonicalMessage,
-    };
-    use sqlx::sqlite::{
-        SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous,
-    };
-
-    for subscribed in [false, true] {
-        let dir = tempfile::tempdir().unwrap();
-        let options = SqliteConnectOptions::new()
-            .filename(dir.path().join("history.sqlite"))
-            .create_if_missing(true)
-            .journal_mode(SqliteJournalMode::Wal)
-            .synchronous(SqliteSynchronous::Full)
-            .busy_timeout(Duration::from_secs(5));
-        let db = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(options.clone())
-            .await
-            .unwrap();
-        let other = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(options)
-            .await
-            .unwrap();
-        let f = Fixture::with_pool(db.clone()).await;
-        let (_, _, _, target, issue) = server_access::ACTOR
-            .scope(
-                f.actor().await,
-                runtime_write_tests::fixture_with_pool(db.clone()),
-            )
-            .await;
-        let mut attempt = runtime_write_tests::plan_attempt(&db, &target).await;
-        if subscribed {
-            let mut params = f.params("question.expired", Some(issue));
-            params["arguments"]["project_id"] = json!(target.project_id);
-            f.subscribe(&params).await;
-        }
-
-        let message = Uuid::new_v4();
-        let questions = vec![json!({"title":"Choose"}); 360];
-        attempt
-            .append(Payload::ProviderExtension {
-                provider_namespace: "codex".into(),
-                provider_event: "async_questions".into(),
-                payload: json!({"schema_version":1,"message_id":message,"questions":questions}),
-            })
-            .await;
-        for _ in 0..360 {
-            attempt
-                .append(Payload::Message {
-                    message: CanonicalMessage {
-                        role: AgentRuntimeMessageRole::User,
-                        message_id: Uuid::new_v4(),
-                        content: "u".repeat(30_000),
-                    },
-                    final_output: false,
-                })
-                .await;
-        }
-
-        let (workspace, session, run) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
-        sqlx::query("INSERT INTO workspaces(id,branch) VALUES(?,'other')")
-            .bind(workspace)
-            .execute(&other)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO sessions(id,workspace_id) VALUES(?,?)")
-            .bind(session)
-            .bind(workspace)
-            .execute(&other)
-            .await
-            .unwrap();
-        runtime_write_tests::insert_run(&other, session, workspace, run).await;
-        let command = AgentRunPortCommandEnvelope {
-            schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
-            command_id: Uuid::new_v4(),
-            agent_run_id: run,
-            correlation_id: Uuid::new_v4(),
-            idempotency_key: "other-command".into(),
-            created_at: chrono::Utc::now(),
-            command: AgentRunPortCommand::Steer {
-                content: "continue".into(),
-            },
-        };
-        // Capture committed facts without involving queue or HTTP workers.
-        let (_guard, mut facts) = crate::outbound::observe(&db);
-        let start = std::time::Instant::now();
-        let (terminal, (offset, elapsed, result)) = tokio::join!(
-            async {
-                attempt
-                    .append(Payload::LifecycleChanged {
-                        status: AgentRunStatus::Succeeded,
-                    })
-                    .await;
-                start.elapsed()
-            },
-            async {
-                tokio::time::sleep(Duration::from_millis(12)).await;
-                let write = std::time::Instant::now();
-                let result = AgentRunCommandRecord::enqueue(&other, &command).await;
-                (write.duration_since(start), write.elapsed(), result)
-            }
-        );
-        eprintln!(
-            "subscribed={subscribed} terminal={terminal:?} command_start={offset:?} enqueue={elapsed:?}"
-        );
-        assert!(result.unwrap().1);
-        let saved: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM agent_run_commands WHERE command_id=? AND agent_run_id=?",
-        )
-        .bind(command.command_id)
-        .bind(run)
-        .fetch_one(&db)
-        .await
-        .unwrap();
-        assert_eq!(saved, 1);
-
-        let mut ids = (0..360)
-            .map(|i| format!("{}:{message}:{i}", attempt.id))
-            .collect::<std::collections::HashSet<_>>();
-        let mut sample = None;
-        while let Ok(event) = facts.try_recv() {
-            if let Detail::QuestionExpired { question_ids, .. } = &event.detail {
-                assert_eq!(question_ids.len(), 1);
-                assert!(ids.remove(&question_ids[0]));
-                sample = Some(event);
-            }
-        }
-        assert!(ids.is_empty());
-        let jobs = f.jobs(sample.unwrap()).await;
-        assert_eq!(jobs.len(), usize::from(subscribed));
-        if subscribed {
-            assert!(f.prepare(&jobs[0]).await.is_some());
-        }
     }
 }
 
 #[tokio::test]
-async fn workspace_membership_is_rechecked_between_endpoint_lookup_and_signing() {
+async fn workspace_scope_survives_relink_and_delete_but_grants_are_checked_after_dns() {
     let f = Fixture::new().await;
     let db = f.access.pool();
     let workspace_id = Uuid::new_v4();
@@ -1419,31 +1269,55 @@ async fn workspace_membership_is_rechecked_between_endpoint_lookup_and_signing()
         .unwrap()
         .unwrap()
         .event(Detail::WorkspaceCreated { workspace_id });
+    let expected = event.mcp_payload();
     let jobs = f.jobs(event).await;
     assert_eq!(jobs.len(), 2);
     for job in &jobs {
-        assert!(f.prepare(job).await.is_some());
-        assert!(mcp::endpoint(db, &f.access, job).await.unwrap().is_some());
+        assert_eq!(mcp::endpoint(db, &f.access, job).await.unwrap(), f.callback);
+        assert!(matches!(
+            mcp::prepare(db, &f.access, job, "https://changed.example".into()).await,
+            Err(Outcome::Discard)
+        ));
+    }
+    for change in [
+        sqlx::query("UPDATE local_workspace_links SET issue_id=? WHERE workspace_id=?")
+            .bind(f.issues[1])
+            .bind(workspace_id),
+        sqlx::query("DELETE FROM workspaces WHERE id=?").bind(workspace_id),
+    ] {
+        change.execute(db).await.unwrap();
+        for job in &jobs {
+            let post = f.prepare(job).await.unwrap();
+            let envelope: Value = serde_json::from_slice(&post.body).unwrap();
+            assert_eq!(envelope["data"], expected);
+        }
     }
 
-    // Change just the Issue while a worker could be resolving DNS. Even
-    // project-wide subscribers must not receive the stale association.
-    sqlx::query("UPDATE local_workspace_links SET issue_id=? WHERE workspace_id=?")
-        .bind(f.issues[1])
-        .bind(workspace_id)
+    // Pause after endpoint lookup (the DNS boundary) and change both grants.
+    let [expired, revoked] = jobs.as_slice() else {
+        unreachable!()
+    };
+    let url = mcp::endpoint(db, &f.access, revoked).await.unwrap();
+    let expiry_url = mcp::endpoint(db, &f.access, expired).await.unwrap();
+    sqlx::query("DELETE FROM mcp_event_subscriptions WHERE id=?")
+        .bind(revoked.target.id)
         .execute(db)
         .await
         .unwrap();
-    for job in &jobs {
-        assert!(f.prepare(job).await.is_none());
-        assert!(mcp::endpoint(db, &f.access, job).await.unwrap().is_none());
-    }
-    sqlx::query("DELETE FROM workspaces WHERE id=?")
-        .bind(workspace_id)
+    sqlx::query("UPDATE mcp_event_subscriptions SET expires_ns=0 WHERE id=?")
+        .bind(expired.target.id)
         .execute(db)
         .await
         .unwrap();
-    for job in &jobs {
-        assert!(f.prepare(job).await.is_none());
+    // No early authorization in endpoint lookup.
+    assert_eq!(
+        mcp::endpoint(db, &f.access, expired).await.unwrap(),
+        expiry_url
+    );
+    for (job, checked) in [(revoked, url), (expired, expiry_url)] {
+        assert!(matches!(
+            mcp::prepare(db, &f.access, job, checked).await,
+            Err(Outcome::Discard)
+        ));
     }
 }

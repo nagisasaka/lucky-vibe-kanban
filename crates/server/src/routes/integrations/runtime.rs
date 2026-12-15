@@ -455,11 +455,8 @@ pub(super) async fn publish(
             .bind(ws).bind(ws).fetch_one(&mut *tx).await?;
         ensure!(!busy, "Target writer started before publication");
     }
-    let before = db::domain_events::linked_issue(pool, &mut tx, run.workspace_id).await;
     IntegrationRun::record_publication_intent(&mut tx, &run).await?;
-    let changes = db::domain_events::status_change(&mut tx, before).await;
     tx.commit().await?;
-    db::domain_events::publish(pool, changes);
     publish_candidate(deployment, &repo, &mut run, &targets).await?;
     drop(admission_guard);
     finish(deployment, run).await

@@ -164,6 +164,7 @@ async fn observation_index_actual_host_batch_cost() {
                     &[],
                     template.run_attempt_id,
                     host_baseline as u64 + (round as u64 + 1) * batch_size as u64,
+                    None,
                 )
                 .await
                 .unwrap()

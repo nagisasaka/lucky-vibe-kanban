@@ -35,13 +35,12 @@
 ), deliveries AS (
     -- Only Attempts with an outstanding receipt need command evidence.
     -- Group once so an unacknowledged retry cannot cause a per-ID Run scan.
-    SELECT c.question_id, max(c.delivery_status='delivered') AS delivered,
-           sum(c.delivery_status='delivering') AS sending
+    SELECT c.question_id, max(c.delivery_status='delivered') AS delivered
     FROM (SELECT DISTINCT agent_run_id,run_attempt_id FROM unresolved WHERE request_id IS NOT NULL) t
     CROSS JOIN question_commands c ON c.agent_run_id=t.agent_run_id AND c.run_attempt_id=t.run_attempt_id
     GROUP BY c.question_id
 ), unconfirmed AS MATERIALIZED (
-    SELECT q.*, d.sending
+    SELECT q.*, d.question_id IS NOT NULL AS has_command
     FROM unresolved q LEFT JOIN deliveries d ON d.question_id=q.id
     WHERE NOT coalesce(d.delivered,0)
 ), replies AS (
