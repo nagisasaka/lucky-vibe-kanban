@@ -220,7 +220,7 @@ Notes are internal LVK knowledge. LVK does not provide a capability for publishi
 
 ### Semantic Structure of Development Records
 
-LVK retains not only the results of implementation but also the intent that led to implementation and the rationale for accepting its results.
+An Issue is a unit through which future intelligence can understand the decisions of past intelligence.
 
 | Meaning | Primary record |
 | --- | --- |

@@ -45,7 +45,7 @@ fn bundled_instructions_match_the_general_catalog() {
     let common = standard("get_run", After);
     let evaluation = standard("get_run_result", After);
     assert_eq!(common.len(), 287);
-    assert_eq!(evaluation.len(), 7541);
+    assert_eq!(evaluation.len(), 6235);
     assert!(evaluation.starts_with(common));
     for name in ["get_run", "get_run_result"] {
         assert!(standard(name, Before).is_empty());

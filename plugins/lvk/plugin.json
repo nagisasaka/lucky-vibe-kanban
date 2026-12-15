@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "lvk",
-  "version": "1.0.50",
+  "version": "1.0.51",
   "description": "Turn agreed work into LVK Issues and existing agent executions, and inspect questions, changes and Auto-merge results.",
   "extensions": {
     "com.openai": {
