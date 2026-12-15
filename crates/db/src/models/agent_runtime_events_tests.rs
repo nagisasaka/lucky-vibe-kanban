@@ -619,6 +619,42 @@ async fn replacement_expires_open_questions_once_and_unowned_runs_have_no_histor
 }
 
 #[tokio::test]
+async fn replacement_closes_only_unresolved_native_requests_observed_while_cancelling() {
+    let mut f = Fixture::new(ExecutionMode::Code).await;
+    f.start().await;
+    f.take();
+    let request = |id: &str| Payload::InputRequested {
+        input_id: id.into(),
+        prompt: "secret".into(),
+        provider_metadata: None,
+    };
+    f.batch(vec![
+        Payload::LifecycleChanged {
+            status: Status::Cancelling,
+        },
+        request("open"),
+        request("answered"),
+    ])
+    .await;
+    assert_eq!(
+        names(&f.take()),
+        ["question.requested", "question.requested"]
+    );
+    f.batch(vec![Payload::InputResolved {
+        input_id: "answered".into(),
+        answered: true,
+    }])
+    .await;
+    let events = f.take();
+    assert_eq!(names(&events), ["question.answered"]);
+    assert_eq!(events[0]["question_ids"], json!(["answered"]));
+    f.retry().await;
+    let events = f.take();
+    assert_eq!(names(&events), ["question.expired"]);
+    assert_eq!(events[0]["question_ids"], json!(["open"]));
+}
+
+#[tokio::test]
 #[ignore = "isolated measurement of host batch writes and terminal question lookup"]
 async fn terminal_question_lookup_cost() {
     for (size, indexed) in [(0usize, true), (1000, true), (5000, true), (5000, false)] {

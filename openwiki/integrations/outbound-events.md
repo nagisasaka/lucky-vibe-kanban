@@ -48,7 +48,11 @@ Workspace に関する事実は、[対象1件の所属](../../crates/db/src/mode
 
 [Run と質問の判定](../../crates/db/src/models/agent_runtime_events.rs) は正本に適用された遷移に従う。自動再試行中のエラー報告は終端に含めない。確定後の明示再試行は同じ Run でも新しい Attempt と結果の `event_id` を持つ。started の再発行はない。質問の `kind` は blocking_specification または async_specification。PLAN は実行モードで区別する。ネイティブ一括は isBlocking が false でも既存の get_question に合わせて blocking_specification に分類する。async_specification は個別に回答を送れる質問を指す。単独とネイティブ一括回答では要求 ID が1つ。個別回答可能な非同期質問は1要求分の全 ID をまとめる。近接した別要求とは結合しない。各 ID は `get_question` の `question_id` に渡せる。
 
-Codex のネイティブ質問では、入力の監査記録と `SubmitInput` の受付だけでは回答済みにならない。[ホスト](../../crates/executors/src/executors/codex/client.rs) が元の要求に対して回答を含む JSON-RPC 応答の書き込みとフラッシュに成功したときに `question.answered` が成立する。空の応答、期限切れ、送信失敗は `question.expired` になる。キャンセル開始と回答が競合した場合も、ホストの結果を取り込んでから、終端までに未解決のものを失効させる。切断後はホストのジャーナルから再開する。送信成功から結果の永続化までにホスト自体が異常終了した場合は到達を判定できず、受付から成功を推定しない。Codex 内での回答の利用までは保証しない。
+Codex のネイティブ質問では、入力の監査記録と `SubmitInput` の受付だけでは回答済みにならない。[ホスト](../../crates/executors/src/executors/codex/client.rs) が元の要求に対して回答を含む JSON-RPC 応答の書き込みとフラッシュに成功したときに `question.answered` が成立する。空の応答、期限切れ、送信失敗は `question.expired` になる。
+
+キャンセル開始後でも、終端または Attempt 交代までに正本に適用したネイティブ質問は要求ごとに `question.requested` を発行する。回答結果も同じ範囲で取り込み、未解決のまま残った質問だけを終端または交代時に失効させる。[Web Push](../../crates/server/src/routes/web_push/worker.rs) は送信直前にも回答可能かを確認し、キャンセル中の質問は送らない。
+
+ホストが停止した場合は[監視と取消のどちらが先でも](../../crates/local-deployment/src/agent_run_port.rs)、ホストと子プロセスの停止を確認し、Attempt とホストの識別情報、ジャーナルと Native Audit を検証してから保存済みのカーソルに続く記録を再生する。正式な終端がなくても検証できた回答結果は有効で、Run 自体は未終端なら Crashed になる。送信成功から結果の永続化までにホスト自体が異常終了した場合は到達を判定できず、受付から成功を推定しない。Codex 内での回答の利用までは保証しない。
 
 非同期回答は予約だけでは確定しない。同じホスト応答に送信成功と Run 終端が含まれる場合は、先に回答メッセージを記録する。別経路から先に終端や Attempt の交代を記録した場合は、元の Attempt で送信中の回答だけ失効判定を保留する。成功メッセージまたは配送成功の記録があれば `question.answered`、閉じた質問に成功の記録がなく配送が失敗・中断で終われば `question.expired` を一度確定する。Run 終端自体は待たせない。回答元の切断後も開始済みの処理を続ける。再起動時に成功の記録が残っていない送信は中断として照合するため、実際のプロバイダーへの到達は判定できない。
 

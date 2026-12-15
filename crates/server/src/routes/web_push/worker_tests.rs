@@ -651,6 +651,51 @@ async fn language_change_during_preparation_is_retryable() {
 }
 
 #[tokio::test]
+async fn cancelling_native_questions_are_no_longer_actionable_for_push() {
+    let (_data, service, mut job) = fixture().await;
+    let pool = &service.pool;
+    sqlx::raw_sql(
+        "ALTER TABLE agent_run_attempts ADD COLUMN status TEXT DEFAULT 'awaiting_input';
+         UPDATE agent_runs SET status='awaiting_input';
+         CREATE TABLE agent_run_state(agent_run_id BLOB,last_run_attempt_number INTEGER);
+         INSERT INTO agent_run_state SELECT id,1 FROM agent_runs;
+         CREATE TABLE agent_events(agent_run_id BLOB,run_attempt_id BLOB,run_attempt_number INTEGER,
+            sequence INTEGER,created_at TEXT,event_envelope TEXT);
+         CREATE TABLE agent_run_commands(agent_run_id BLOB,created_at TEXT,command_envelope TEXT);",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let envelope = serde_json::json!({
+        "agent_run_id":job.run_id, "run_attempt_id":job.attempt_id,
+        "payload":{"type":"input_requested","data":{"input_id":"question"}}
+    });
+    sqlx::query("INSERT INTO agent_events VALUES(?,?,1,1,'now',?)")
+        .bind(job.run_id)
+        .bind(job.attempt_id)
+        .bind(envelope.to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+    job.kind = DomainEventKind::BlockingQuestion("question".into());
+    assert!(actionable(pool, &job).await.unwrap());
+    sqlx::raw_sql("UPDATE agent_runs SET status='cancelling'; UPDATE agent_run_attempts SET status='cancelling';")
+        .execute(pool).await.unwrap();
+    for kind in [
+        DomainEventKind::BlockingQuestion("question".into()),
+        DomainEventKind::NonBlockingQuestion("question".into()),
+    ] {
+        job.kind = kind;
+        assert!(!actionable(pool, &job).await.unwrap());
+        send_if_current(&job, &service, async |_| {
+            panic!("unanswerable question reached Push transport")
+        })
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
 async fn send_sets_provider_headers_and_cannot_delete_a_renewed_registration() {
     let (_data, service, job) = fixture().await;
     let topic = URL_SAFE_NO_PAD.encode(&job.logical_id[..24]);

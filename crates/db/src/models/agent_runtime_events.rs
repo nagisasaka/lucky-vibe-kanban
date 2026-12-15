@@ -122,9 +122,7 @@ impl Projection {
                 | Payload::InputResolved { .. }
                 | Payload::ApprovalRequested { .. }
                 | Payload::ApprovalResolved { .. } => true,
-                Payload::LifecycleChanged { status } => {
-                    status.is_terminal() || *status == Status::Cancelling
-                }
+                Payload::LifecycleChanged { status } => status.is_terminal(),
                 _ => false,
             }) {
             NativeRequests::load(db, ctx.run.run_attempt_id).await
@@ -163,7 +161,7 @@ impl Projection {
         };
         let same_attempt = previous.1 == Some(event.run_attempt_id);
         let finished = ctx.replaced || (same_attempt && previous.0.is_terminal());
-        let already_closed = finished || (same_attempt && previous.0 == Status::Cancelling);
+        let cancelling = same_attempt && previous.0 == Status::Cancelling;
         let detail = match &event.payload {
             // Recoverable provider observations are progress/errors. Only an
             // applied canonical terminal closes this attempt. A subsequent
@@ -178,7 +176,7 @@ impl Projection {
                         self.facts.push((Uuid::new_v4(), event.timestamp, detail));
                     }
                 }
-                if !already_closed {
+                if !finished && !cancelling {
                     for detail in NativeRequests::expired_async(db, &run).await {
                         self.facts.push((Uuid::new_v4(), event.timestamp, detail));
                     }
@@ -234,26 +232,9 @@ impl Projection {
                     question_ids: vec![id],
                 }
             }
-            Payload::InputResolved { input_id, answered }
-                if !finished && self.native.questions.remove(input_id) =>
-            {
-                let question_ids = vec![input_id.clone()];
-                let kind = BLOCKING.into();
-                if *answered {
-                    Detail::QuestionAnswered {
-                        run,
-                        kind,
-                        question_ids,
-                    }
-                } else {
-                    Detail::QuestionExpired {
-                        run,
-                        kind,
-                        question_ids,
-                    }
-                }
-            }
-            _ if already_closed => return,
+            // Both halves of a native exchange can arrive during cancellation.
+            // Match the history restored by NativeRequests until the attempt ends.
+            _ if finished => return,
             Payload::InputRequested {
                 input_id,
                 provider_metadata,
@@ -272,6 +253,26 @@ impl Projection {
                 },
                 question_ids: vec![input_id.clone()],
             },
+            Payload::InputResolved { input_id, answered }
+                if self.native.questions.remove(input_id) =>
+            {
+                let question_ids = vec![input_id.clone()];
+                let kind = BLOCKING.into();
+                if *answered {
+                    Detail::QuestionAnswered {
+                        run,
+                        kind,
+                        question_ids,
+                    }
+                } else {
+                    Detail::QuestionExpired {
+                        run,
+                        kind,
+                        question_ids,
+                    }
+                }
+            }
+            _ if cancelling => return,
             Payload::ApprovalRequested { approval_id, .. }
                 if self.native.approvals.insert(approval_id.clone()) =>
             {
@@ -346,7 +347,7 @@ impl Projection {
 }
 
 // A submitted command can hide a question in the UI while dispatch is
-// uncertain. Only the waiter's actual resolution settles it for publication.
+// uncertain. Only the host's send result or the end of the attempt settles it.
 #[derive(Default)]
 struct NativeRequests {
     questions: BTreeSet<String>,
