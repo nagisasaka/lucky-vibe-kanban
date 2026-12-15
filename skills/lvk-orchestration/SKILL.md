@@ -33,6 +33,8 @@ Distinguish the user's objectives from objectives the AI itself considers desira
 
 When removing an existing mechanism or constraint, distinguish a change in the means of achieving an objective from a change in the responsibilities of the product itself. Do not assume unconditionally that existing responsibilities must be preserved. This principle applies to specification development, implementation, review, and acceptance evaluation.
 
+If meeting a specific requirement would undermine the design intent behind it or blur an agreed division of responsibilities, consider revisiting the requirement. Make the trade-off explicit as a design decision instead of treating it as an implementation detail.
+
 The user can also interact directly with Workspace agents, giving instructions and making decisions without going through the orchestrating AI.
 
 The conversation with the orchestrating AI does not necessarily represent all of the user's intentions and decisions. When making decisions about existing work, consult the latest instructions and decisions recorded in LVK as needed.
