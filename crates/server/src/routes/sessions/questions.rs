@@ -53,15 +53,13 @@ async fn pending_snapshot(
     };
     Ok(sqlx::query_as(concat!(
         include_str!("../../../../db/src/models/question_commands.sql"),
+        ", question_runs AS (SELECT id,status FROM agent_runs WHERE session_id=?) ",
         include_str!("active_question_attempts.sql"),
         include_str!("../../../../db/src/models/pending_async_questions.sql"),
         "SELECT id, agent_run_id, workspace_id, title, options,
-                CASE WHEN request_id IS NOT NULL AND EXISTS(
-                   SELECT 1 FROM question_commands c WHERE c.session_id=q.session_id
-                    AND c.agent_run_id=q.agent_run_id AND c.question_id=q.id
-                ) THEN 'unconfirmed' END AS delivery_status
-         FROM pending_async_questions q
-         WHERE session_id=? AND title IS NOT NULL
+                CASE WHEN sending IS NOT NULL THEN 'unconfirmed' END AS delivery_status
+         FROM pending_async_questions
+         WHERE title IS NOT NULL
            AND (? IS NULL OR (agent_run_id=? AND run_attempt_id=? AND message_id=?))
          ORDER BY created_at,ordinal",
     ))

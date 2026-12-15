@@ -86,12 +86,16 @@ fn token(access: &Access, subject: &str, client: &str, scope: &str, expires: i64
 
 impl Fixture {
     async fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")
             .await
             .unwrap();
+        Self::with_pool(pool).await
+    }
+
+    async fn with_pool(pool: sqlx::SqlitePool) -> Self {
+        let directory = tempfile::tempdir().unwrap();
         db::run_migrations(&pool).await.unwrap();
         let key = rsa();
         let jwks = json!({"keys":[{
@@ -1241,5 +1245,149 @@ async fn disconnected_answer_caller_cannot_strand_a_claim_or_change_either_notif
             .await
             .unwrap();
         assert_eq!(count, 2);
+    }
+}
+
+// Keep the production five-second busy timeout. The old per-question history
+// scan held the WAL writer longer than that even with no subscriptions.
+#[tokio::test]
+async fn async_expiry_allows_another_workspace_to_persist_a_command() {
+    use db::models::agent_runtime::AgentRunCommandRecord;
+    use executors::runtime::{
+        AGENT_RUN_COMMAND_SCHEMA_VERSION, AgentEventPayload as Payload, AgentRunPortCommand,
+        AgentRunPortCommandEnvelope, AgentRunStatus, AgentRuntimeMessageRole, CanonicalMessage,
+    };
+    use sqlx::sqlite::{
+        SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous,
+    };
+
+    for subscribed in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let options = SqliteConnectOptions::new()
+            .filename(dir.path().join("history.sqlite"))
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Full)
+            .busy_timeout(Duration::from_secs(5));
+        let db = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options.clone())
+            .await
+            .unwrap();
+        let other = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .unwrap();
+        let f = Fixture::with_pool(db.clone()).await;
+        let (_, _, _, target, issue) = server_access::ACTOR
+            .scope(
+                f.actor().await,
+                runtime_write_tests::fixture_with_pool(db.clone()),
+            )
+            .await;
+        let mut attempt = runtime_write_tests::plan_attempt(&db, &target).await;
+        if subscribed {
+            let mut params = f.params("question.expired", Some(issue));
+            params["arguments"]["project_id"] = json!(target.project_id);
+            f.subscribe(&params).await;
+        }
+
+        let message = Uuid::new_v4();
+        let questions = vec![json!({"title":"Choose"}); 360];
+        attempt
+            .append(Payload::ProviderExtension {
+                provider_namespace: "codex".into(),
+                provider_event: "async_questions".into(),
+                payload: json!({"schema_version":1,"message_id":message,"questions":questions}),
+            })
+            .await;
+        for _ in 0..360 {
+            attempt
+                .append(Payload::Message {
+                    message: CanonicalMessage {
+                        role: AgentRuntimeMessageRole::User,
+                        message_id: Uuid::new_v4(),
+                        content: "u".repeat(30_000),
+                    },
+                    final_output: false,
+                })
+                .await;
+        }
+
+        let (workspace, session, run) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        sqlx::query("INSERT INTO workspaces(id,branch) VALUES(?,'other')")
+            .bind(workspace)
+            .execute(&other)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO sessions(id,workspace_id) VALUES(?,?)")
+            .bind(session)
+            .bind(workspace)
+            .execute(&other)
+            .await
+            .unwrap();
+        runtime_write_tests::insert_run(&other, session, workspace, run).await;
+        let command = AgentRunPortCommandEnvelope {
+            schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
+            command_id: Uuid::new_v4(),
+            agent_run_id: run,
+            correlation_id: Uuid::new_v4(),
+            idempotency_key: "other-command".into(),
+            created_at: chrono::Utc::now(),
+            command: AgentRunPortCommand::Steer {
+                content: "continue".into(),
+            },
+        };
+        // Capture committed facts without involving queue or HTTP workers.
+        let (_guard, mut facts) = crate::outbound::observe(&db);
+        let start = std::time::Instant::now();
+        let (terminal, (offset, elapsed, result)) = tokio::join!(
+            async {
+                attempt
+                    .append(Payload::LifecycleChanged {
+                        status: AgentRunStatus::Succeeded,
+                    })
+                    .await;
+                start.elapsed()
+            },
+            async {
+                tokio::time::sleep(Duration::from_millis(12)).await;
+                let write = std::time::Instant::now();
+                let result = AgentRunCommandRecord::enqueue(&other, &command).await;
+                (write.duration_since(start), write.elapsed(), result)
+            }
+        );
+        eprintln!(
+            "subscribed={subscribed} terminal={terminal:?} command_start={offset:?} enqueue={elapsed:?}"
+        );
+        assert!(result.unwrap().1);
+        let saved: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM agent_run_commands WHERE command_id=? AND agent_run_id=?",
+        )
+        .bind(command.command_id)
+        .bind(run)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(saved, 1);
+
+        let mut ids = (0..360)
+            .map(|i| format!("{}:{message}:{i}", attempt.id))
+            .collect::<std::collections::HashSet<_>>();
+        let mut sample = None;
+        while let Ok(event) = facts.try_recv() {
+            if let Detail::QuestionExpired { question_ids, .. } = &event.detail {
+                assert_eq!(question_ids.len(), 1);
+                assert!(ids.remove(&question_ids[0]));
+                sample = Some(event);
+            }
+        }
+        assert!(ids.is_empty());
+        let jobs = f.jobs(sample.unwrap()).await;
+        assert_eq!(jobs.len(), usize::from(subscribed));
+        if subscribed {
+            assert!(f.prepare(&jobs[0]).await.is_some());
+        }
     }
 }

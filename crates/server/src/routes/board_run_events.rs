@@ -67,6 +67,8 @@ async fn page(pool: &SqlitePool, project: Uuid, after: Option<i64>) -> Result<Pa
         .bind(project).fetch_all(&mut *tx).await?;
     let pending_rows: Vec<(i64, Uuid, String, String, Uuid, bool)> = sqlx::query_as(concat!(
         include_str!("../../../db/src/models/question_commands.sql"),
+        ", question_runs AS (SELECT id,status FROM agent_runs WHERE workspace_id IN
+            (SELECT workspace_id FROM local_workspace_links WHERE project_id=?)) ",
         include_str!("sessions/active_question_attempts.sql"),
         include_str!("../../../db/src/models/pending_async_questions.sql"),
         r#"SELECT e.rowid, e.agent_run_id, i.simple_id,
@@ -90,7 +92,7 @@ async fn page(pool: &SqlitePool, project: Uuid, after: Option<i64>) -> Result<Pa
         WHERE l.project_id=?
         ORDER BY 1
         "#
-    )).bind(project).bind(project).fetch_all(&mut *tx).await?;
+    )).bind(project).bind(project).bind(project).fetch_all(&mut *tx).await?;
     let pending = pending_rows
         .into_iter()
         .map(

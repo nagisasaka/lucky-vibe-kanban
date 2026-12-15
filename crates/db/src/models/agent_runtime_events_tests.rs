@@ -895,3 +895,65 @@ async fn async_answer_is_bound_to_its_attempt_even_after_replacement() {
         assert!(!names(&f.take()).iter().any(|n| n.starts_with("question.")));
     }
 }
+
+#[tokio::test]
+async fn closing_waits_for_the_last_claim_on_an_unconfirmed_question() {
+    for delivered in [false, true] {
+        let f = Fixture::new(ExecutionMode::Plan).await;
+        let (question, first) = f.reserve_answer().await;
+        let id = Uuid::new_v4();
+        let retry = AgentRunPortCommandEnvelope {
+            command_id: id,
+            correlation_id: id,
+            idempotency_key: format!("question:{question}:{id}"),
+            command: AgentRunPortCommand::Steer {
+                content: format!("secret\0青\nLVK question: {question}\nLVK question answer: {id}"),
+            },
+            ..first.clone()
+        };
+        AgentRunCommandRecord::enqueue(&f.pool, &retry)
+            .await
+            .unwrap();
+        for command in [first.command_id, id] {
+            AgentRunCommandRecord::claim(&f.pool, command)
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        f.batch(vec![Payload::LifecycleChanged {
+            status: Status::Succeeded,
+        }])
+        .await;
+        assert!(
+            !names(&f.take())
+                .iter()
+                .any(|name| name.starts_with("question."))
+        );
+        AgentRunCommandRecord::mark_failed(&f.pool, first.command_id, "interrupted")
+            .await
+            .unwrap();
+        assert!(f.take().is_empty());
+        if delivered {
+            AgentRunCommandRecord::mark_delivered(&f.pool, id)
+                .await
+                .unwrap();
+        } else {
+            assert_eq!(
+                AgentRunCommandRecord::reconcile_inflight(&f.pool)
+                    .await
+                    .unwrap(),
+                1
+            );
+        }
+        let events = f.take();
+        assert_eq!(
+            names(&events),
+            [if delivered {
+                "question.answered"
+            } else {
+                "question.expired"
+            }]
+        );
+        assert_eq!(events[0]["question_ids"], json!([question]));
+    }
+}

@@ -218,9 +218,10 @@ async fn observation_indexes_apply_on_fresh_database() {
     let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(concat!(
         "EXPLAIN QUERY PLAN ",
         include_str!("../src/models/question_commands.sql"),
+        ", question_runs AS (SELECT id,status FROM agent_runs WHERE session_id=?) ",
         include_str!("../../server/src/routes/sessions/active_question_attempts.sql"),
         include_str!("../src/models/pending_async_questions.sql"),
-        "SELECT id FROM pending_async_questions WHERE session_id=? AND title IS NOT NULL",
+        "SELECT id FROM pending_async_questions WHERE title IS NOT NULL",
     ))
     .bind(Uuid::nil())
     .fetch_all(&pool)

@@ -384,9 +384,7 @@ impl NativeRequests {
                 ", question_attempts AS (SELECT * FROM agent_run_attempts WHERE id=?) ",
                 include_str!("pending_async_questions.sql"),
                 "SELECT DISTINCT q.id FROM pending_async_questions q
-                  WHERE length(trim(q.title))>0 AND NOT EXISTS(
-                    SELECT 1 FROM question_commands c WHERE c.question_id=q.id
-                     AND c.run_attempt_id=q.run_attempt_id AND c.delivery_status='delivering')"
+                  WHERE length(trim(q.title))>0 AND coalesce(q.sending,0)=0"
             ))
             .bind(run.run_attempt_id)
             .fetch_all(db)
@@ -462,6 +460,8 @@ pub(super) async fn claim_allowed(db: &mut SqliteConnection, command: Uuid) -> s
 // Read the same evidence for a canonical Steer, its ACK and interrupted
 // delivery. This is always called *before* changing the command or history.
 // Already delivered answers cannot settle again, even via an explicit retry.
+// The current claim is still counted in sending. Only the last failure can
+// expire a question, while any one successful delivery can answer it.
 async fn pending_delivery(
     db: &mut SqliteConnection,
     command: Uuid,
@@ -474,9 +474,7 @@ async fn pending_delivery(
         include_str!("pending_async_questions.sql"),
         "SELECT q.run_attempt_id,q.id FROM pending_async_questions q
           JOIN delivery d ON d.question_id=q.id AND d.run_attempt_id=q.run_attempt_id
-          WHERE length(trim(q.title))>0 AND (? OR NOT EXISTS(
-            SELECT 1 FROM question_commands other WHERE other.question_id=q.id
-             AND other.command_id!=d.command_id AND other.delivery_status='delivering'))"
+          WHERE length(trim(q.title))>0 AND (? OR q.sending=1)"
     )).bind(command).bind(success).fetch_optional(db).await)
 }
 
