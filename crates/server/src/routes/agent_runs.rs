@@ -840,7 +840,7 @@ fn read_api_error(error: AgentRuntimeReadError) -> ApiError {
     }
 }
 
-fn command_api_error(error: AgentRunCommandError) -> ApiError {
+pub(super) fn command_api_error(error: AgentRunCommandError) -> ApiError {
     match error {
         AgentRunCommandError::Persistence(
             db::models::agent_runtime::AgentRuntimePersistenceError::Database(error),

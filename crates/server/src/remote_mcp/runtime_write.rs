@@ -686,8 +686,19 @@ pub(super) async fn call(
             let url=owned.workspace_link(args.target.project(),issue,args.target.workspace_id);
             match dispatch.answer(args.target,operation,args.question_id,args.answer,args.kind,format!("mcp:{actor}"),event).await {
                 Ok(mut value)=>{value["url"]=json!(url);("succeeded",value)},
-                Err(ApiError::Conflict(_))=>("failed",json!({"code":"question_conflict","message":"Response rejected. Refresh get_question to check the current request and previous delivery."})),
-                Err(_)=>("uncertain",json!({"code":"answer_delivery_unconfirmed","command_id":operation,"message":"Delivery unconfirmed. Repeating may duplicate delivery. Inspect get_question and the Session first."})),
+                // A provider rejection can also surface as BadRequest. Only
+                // classify validation errors before durable admission.
+                Err(error) => match sqlx::query_scalar::<_,bool>(
+                    "SELECT EXISTS(SELECT 1 FROM agent_run_commands WHERE command_id=? AND delivery_attempts>0)"
+                ).bind(operation).fetch_one(&owned.pool).await {
+                    Ok(true) => ("uncertain",json!({"code":"answer_delivery_unconfirmed","command_id":operation,"message":"Delivery unconfirmed. Repeating may duplicate delivery. Inspect get_question and the Session first."})),
+                    Ok(false) => match error {
+                        ApiError::Conflict(_) => ("failed",json!({"code":"question_conflict","message":"Response rejected. Refresh get_question to check the current request and previous delivery."})),
+                        ApiError::BadRequest(_) => ("failed",json!({"code":"target_validation_failed","message":"Invalid answer. Check the format and include an answer for every question in get_question."})),
+                        other => failure(other),
+                    },
+                    Err(_) => dispatch_failure(),
+                },
             }
         }).await?
     } else {

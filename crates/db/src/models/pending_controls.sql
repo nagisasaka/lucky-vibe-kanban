@@ -23,7 +23,7 @@ WITH requests AS (
 ), history AS (
   SELECT q.event_row, max(c.rowid) AS latest,
          max(c.delivery_status!='failed') AS reserved,
-         max(coalesce(c.failure_kind='unconfirmed', c.delivery_attempts>0)) AS uncertain
+         max(c.delivery_attempts>0 OR c.failure_kind IS 'unconfirmed') AS uncertain
   FROM requests q JOIN agent_run_commands c ON c.agent_run_id=q.agent_run_id
     -- The port rechecks after waiting on the Run lock. Exclude only its own reservation.
     AND c.command_id IS NOT ?

@@ -6,7 +6,8 @@ use db::models::agent_runtime::{
 use executors::{
     profile::ExecutionMode,
     runtime::{
-        AgentEventEnvelope, AgentRunPort, AgentRunPortCommandEnvelope, AgentRunPortError, RunState,
+        AgentEventEnvelope, AgentRunPort, AgentRunPortCommand, AgentRunPortCommandEnvelope,
+        AgentRunPortError, RunState,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -91,7 +92,7 @@ pub struct AgentRunCommandService<'a, P> {
 
 impl<'a, P> AgentRunCommandService<'a, P>
 where
-    P: AgentRunPort,
+    P: AgentRunPort + Clone + 'static,
 {
     pub const fn new(pool: &'a SqlitePool, port: &'a P) -> Self {
         Self { pool, port }
@@ -138,24 +139,53 @@ where
         command: AgentRunPortCommandEnvelope,
         target: CommandTarget,
     ) -> Result<(), AgentRunCommandError> {
+        // A disconnected HTTP caller must not abandon a native response
+        // reservation. The task owns both admission and the final receipt.
+        if matches!(
+            command.command,
+            AgentRunPortCommand::SubmitInput { .. } | AgentRunPortCommand::ResolveApproval { .. }
+        ) {
+            let pool = self.pool.clone();
+            let port = self.port.clone();
+            return tokio::spawn(async move {
+                AgentRunCommandService::new(&pool, &port)
+                    .deliver(command, target)
+                    .await
+            })
+            .await
+            .map_err(|_| AgentRunPortError::Unavailable("Response task interrupted".into()))?;
+        }
+        self.deliver(command, target).await
+    }
+
+    async fn deliver(
+        &self,
+        command: AgentRunPortCommandEnvelope,
+        target: CommandTarget,
+    ) -> Result<(), AgentRunCommandError> {
         let fresh = match AgentRunCommandRecord::admit(self.pool, &command, target).await? {
             CommandAdmission::Existing(record) => return Self::result(*record),
             CommandAdmission::New(fresh) => fresh,
         };
         let command_id = command.command_id;
         let attempt = fresh.attempt;
-        fresh.claim(self.pool).await?;
-        match self.port.control(command, attempt).await {
-            Ok(()) => {
-                AgentRunCommandRecord::mark_delivered(self.pool, command_id).await?;
-                Ok(())
-            }
+        let _owner = fresh.claim(self.pool).await?;
+        let outcome = self.port.control(command, attempt).await;
+        let saved = match &outcome {
+            Ok(()) => AgentRunCommandRecord::mark_delivered(self.pool, command_id).await?,
             Err(error) => {
                 AgentRunCommandRecord::mark_failed(self.pool, command_id, &error.to_string())
-                    .await?;
-                Err(error.into())
+                    .await?
             }
+        };
+        if !saved {
+            return Err(AgentRuntimePersistenceError::IdentityConflict {
+                entity: "command completion",
+                key: command_id.to_string(),
+            }
+            .into());
         }
+        outcome.map_err(Into::into)
     }
 }
 

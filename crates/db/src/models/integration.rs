@@ -407,10 +407,36 @@ impl IntegrationRun {
             .bind(resource_key(workspace)).bind(workspace).bind(session).bind(agent).fetch_one(pool).await
     }
 
+    /// Commit the publication fence and the caller's Cancel in one writer
+    /// transaction. An invalid Attempt or duplicate ID cannot change the owner.
+    pub(super) async fn request_worker_cancel(
+        db: &mut SqliteConnection,
+        id: Uuid,
+        workspace: Uuid,
+        agent: Uuid,
+    ) -> sqlx::Result<bool> {
+        Ok(sqlx::query(
+            "UPDATE integration_runs SET cancel_requested=1,status='cancelling',agent_run_id=?,updated_at=datetime('now','subsec')
+             WHERE id=? AND workspace_id=? AND json_extract(payload,'$.publication_intent')=0
+               AND status IN ('queued','integrating','validating','cancelling','blocked')
+               AND ?=(SELECT r.id FROM agent_runs r WHERE r.session_id=integration_runs.session_id
+                     ORDER BY r.created_at DESC,r.id DESC LIMIT 1)
+               AND EXISTS(SELECT 1 FROM agent_runs WHERE id=? AND workspace_id=? AND correlation_id=?)"
+        ).bind(agent).bind(id).bind(workspace).bind(agent).bind(agent).bind(workspace).bind(id)
+         .execute(db).await?.rows_affected()==1)
+    }
+
     /// Retain source reservations until the running agent has confirmed its stop.
     pub async fn request_cancel(pool: &SqlitePool, id: Uuid) -> Result<Self, sqlx::Error> {
         let mut tx = pool.begin().await?;
-        sqlx::query("UPDATE integration_runs SET cancel_requested=1,status=CASE WHEN status='blocked' THEN 'cancelling' ELSE status END,updated_at=datetime('now','subsec') WHERE id=? AND json_extract(payload,'$.publication_intent')=0 AND status IN ('queued','integrating','validating','cancelling','blocked')")
+        // A prepared worker ID can predate its agent_runs row. Snapshot the
+        // accepted worker at the cancellation fence, before monitoring starts.
+        sqlx::query("UPDATE integration_runs SET cancel_requested=1,
+            agent_run_id=(SELECT id FROM agent_runs WHERE session_id=integration_runs.session_id
+                          ORDER BY created_at DESC,id DESC LIMIT 1),
+            status=CASE WHEN status='blocked' THEN 'cancelling' ELSE status END,updated_at=datetime('now','subsec')
+            WHERE id=? AND json_extract(payload,'$.publication_intent')=0
+            AND status IN ('queued','integrating','validating','cancelling','blocked')")
             .bind(id).execute(&mut *tx).await?;
         let run = sqlx::query_as("SELECT * FROM integration_runs WHERE id=?")
             .bind(id)

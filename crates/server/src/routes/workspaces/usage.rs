@@ -84,12 +84,22 @@ pub async fn describe(
                 view.status.as_str(),
                 "succeeded" | "failed" | "cancelled" | "blocked"
             );
-            view.stop_requested = run.cancel_requested;
-            view.can_stop = !run.cancel_requested
-                && matches!(
-                    view.status.as_str(),
-                    "queued" | "preparing" | "integrating" | "validating"
-                );
+            // A persisted owner intent alone does not prove the worker
+            // accepted cancellation. Permit a fresh Stop after interruption.
+            let retry = run.cancel_requested && sqlx::query_scalar::<_,bool>(
+                "SELECT EXISTS(SELECT 1 FROM agent_runs r WHERE r.id=?
+                 AND r.status IN ('pending','starting','running','awaiting_input','awaiting_approval')
+                 AND coalesce((SELECT c.delivery_status FROM agent_run_commands c WHERE c.agent_run_id=r.id
+                      AND json_extract(c.command_envelope,'$.command.type')='cancel'
+                      ORDER BY c.rowid DESC LIMIT 1),'failed')='failed')"
+            ).bind(run.agent_run_id).fetch_one(pool).await?;
+            view.stop_requested = run.cancel_requested && !retry;
+            view.can_stop = retry
+                || (!run.cancel_requested
+                    && matches!(
+                        view.status.as_str(),
+                        "queued" | "preparing" | "integrating" | "validating"
+                    ));
             view.published = run.payload.published;
             view.error = run.error;
         }
@@ -201,6 +211,16 @@ pub(crate) async fn stop_with_command(
 ) -> Result<(), ApiError> {
     let view = describe(deployment, workspace).await?;
     if view.terminal || view.stop_requested {
+        if supplied.is_some()
+            && view
+                .owner
+                .as_ref()
+                .is_some_and(|owner| owner.kind == INTEGRATION)
+        {
+            return Err(error(
+                "Owner cancellation is already in progress or complete",
+            ));
+        }
         return Ok(());
     }
     if !view.can_stop {
@@ -215,7 +235,7 @@ pub(crate) async fn stop_with_command(
     let id = owner.run_id.ok_or_else(|| error("Owner is unbound"))?;
     match owner.kind.as_str() {
         INTEGRATION => {
-            IntegrationRun::request_cancel(&deployment.db().pool, id).await?;
+            super::super::integrations::request_cancel(deployment, id, supplied).await?;
         }
         OPENWIKI_SYNC => {
             let store = owner_store(deployment, owner)

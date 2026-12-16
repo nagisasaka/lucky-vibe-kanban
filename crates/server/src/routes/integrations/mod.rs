@@ -10,9 +10,15 @@ use axum::{
     extract::{Path, Query, State},
     routing::{get, post},
 };
-use db::models::integration::{IntegrationRun, IntegrationSelection};
+use db::models::{
+    agent_runtime::CommandTarget,
+    integration::{IntegrationRun, IntegrationSelection},
+};
 use deployment::Deployment;
-use executors::profile::ExecutorConfig;
+use executors::{
+    profile::ExecutorConfig,
+    runtime::{AGENT_RUN_COMMAND_SCHEMA_VERSION, AgentRunPortCommand, AgentRunPortCommandEnvelope},
+};
 pub(crate) use runtime::reserve_action;
 pub use runtime::spawn_monitor;
 use serde::Deserialize;
@@ -187,8 +193,64 @@ pub(crate) async fn cancel(
     // Publishing is past the cancellation boundary. Never attach Git undo to a
     // Card reopening or to a late duplicate cancel.
     Ok(Json(ApiResponse::success(for_api(
-        IntegrationRun::request_cancel(&deployment.db().pool, id).await?,
+        request_cancel(&deployment, id, None).await?,
     ))))
+}
+
+/// Only explicit requests create a worker Cancel. The monitor observes the
+/// accepted Attempt and never reconstructs a command from the owner ID.
+pub(crate) async fn request_cancel(
+    deployment: &DeploymentImpl,
+    id: Uuid,
+    supplied: Option<(AgentRunPortCommandEnvelope, CommandTarget)>,
+) -> Result<IntegrationRun, ApiError> {
+    let pool = &deployment.db().pool;
+    let (command, mut target) = if let Some(request) = supplied {
+        request
+    } else {
+        let run = IntegrationRun::find(pool, id).await?;
+        if run.payload.publication_intent
+            || matches!(run.status.as_str(), "cancelled" | "succeeded" | "failed")
+        {
+            return Ok(run);
+        }
+        let worker: Option<(Uuid,Uuid)> = sqlx::query_as(
+            "SELECT r.id,a.id FROM agent_runs r JOIN agent_run_attempts a ON a.agent_run_id=r.id
+             WHERE r.session_id=? AND r.status IN ('pending','starting','running','awaiting_input','awaiting_approval')
+             ORDER BY r.created_at DESC,r.id DESC,a.attempt_number DESC LIMIT 1"
+        ).bind(run.session_id).fetch_optional(pool).await?;
+        let Some((agent, attempt)) = worker else {
+            // No live worker, or LOCAL-767 already owns its stop.
+            return Ok(IntegrationRun::request_cancel(pool, id).await?);
+        };
+        let command_id = Uuid::new_v4();
+        (
+            AgentRunPortCommandEnvelope {
+                schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
+                command_id,
+                idempotency_key: format!("integration:{id}:cancel-worker:{command_id}"),
+                agent_run_id: agent,
+                correlation_id: id,
+                created_at: chrono::Utc::now(),
+                command: AgentRunPortCommand::Cancel {
+                    reason: "Auto-merge cancellation requested".into(),
+                },
+            },
+            CommandTarget {
+                attempt: Some(attempt),
+                ..Default::default()
+            },
+        )
+    };
+    target.integration = Some(id);
+    services::services::agent_runtime::AgentRunCommandService::new(
+        pool,
+        deployment.agent_run_port(),
+    )
+    .dispatch_targeted(command, target)
+    .await
+    .map_err(super::agent_runs::command_api_error)?;
+    Ok(IntegrationRun::find(pool, id).await?)
 }
 
 async fn recover(

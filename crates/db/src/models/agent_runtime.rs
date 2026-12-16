@@ -815,6 +815,7 @@ pub async fn check_issue_run_mode(
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct CommandTarget {
+    pub integration: Option<Uuid>,
     pub attempt: Option<Uuid>,
     pub event: Option<Uuid>,
     pub retry_of: Option<Uuid>,
@@ -827,14 +828,54 @@ pub enum CommandAdmission {
     New(NewCommand),
 }
 
+/// Held from insertion through the result write. Kernel ownership ends even
+/// on process loss. A leftover file alone is never evidence of a live sender.
+pub struct DeliveryOwner {
+    _lock: std::fs::File,
+    _path: tempfile::TempPath,
+}
+
+impl DeliveryOwner {
+    async fn acquire(db: &mut SqliteConnection, id: Uuid) -> sqlx::Result<Option<Self>> {
+        // Both admission and cleanup hold the SQLite writer lock while probing.
+        let file: String =
+            sqlx::query_scalar("SELECT file FROM pragma_database_list WHERE name='main'")
+                .fetch_one(db)
+                .await?;
+        let path = if file.is_empty() {
+            std::env::temp_dir().join(format!("lvk-memory-{id}.lock"))
+        } else {
+            std::path::PathBuf::from(format!("{file}.{id}.lock"))
+        };
+        let lock = std::fs::File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)?;
+        match lock.try_lock() {
+            Ok(()) => Ok(Some(Self {
+                _lock: lock,
+                _path: tempfile::TempPath::try_from_path(path)?,
+            })),
+            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+            Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
+        }
+    }
+}
+
 pub struct NewCommand {
+    owner: DeliveryOwner,
     id: Uuid,
     pub attempt: Uuid,
 }
 
 impl NewCommand {
-    pub async fn claim(self, pool: &SqlitePool) -> Result<(), AgentRuntimePersistenceError> {
-        AgentRunCommandRecord::claim(pool, self.id).await
+    pub async fn claim(
+        self,
+        pool: &SqlitePool,
+    ) -> Result<DeliveryOwner, AgentRuntimePersistenceError> {
+        AgentRunCommandRecord::claim(pool, self.id).await?;
+        Ok(self.owner)
     }
 }
 
@@ -867,10 +908,7 @@ impl AgentRunCommandRecord {
                 || stored.command != command.command
                 || stored.correlation_id != command.correlation_id
                 || stored.schema_version != command.schema_version
-                || target
-                    .attempt
-                    .zip(row.admitted_attempt_id)
-                    .is_some_and(|(a, b)| a != b)
+                || target.attempt.is_some() && target.attempt != row.admitted_attempt_id
                 || row.target_event_id != target.event
                 || row.retry_of != target.retry_of
             {
@@ -939,6 +977,27 @@ impl AgentRunCommandRecord {
                 });
             }
         }
+        if let Some(owner) = target.integration
+            && (!matches!(command.command, AgentRunPortCommand::Cancel { .. })
+                || !super::integration::IntegrationRun::request_worker_cancel(
+                    &mut tx,
+                    owner,
+                    workspace,
+                    command.agent_run_id,
+                )
+                .await?)
+        {
+            return Err(AgentRuntimePersistenceError::IdentityConflict {
+                entity: "integration cancellation",
+                key: owner.to_string(),
+            });
+        }
+        let owner = DeliveryOwner::acquire(&mut tx, command.command_id)
+            .await?
+            .ok_or_else(|| AgentRuntimePersistenceError::IdentityConflict {
+                entity: "command delivery owner",
+                key: command.command_id.to_string(),
+            })?;
         sqlx::query(
             "INSERT INTO agent_run_commands (command_id, agent_run_id, idempotency_key,
                command_schema_version, command_envelope, admitted_attempt_id, target_event_id, retry_of)
@@ -948,6 +1007,7 @@ impl AgentRunCommandRecord {
          .bind(target.event).bind(target.retry_of).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(CommandAdmission::New(NewCommand {
+            owner,
             id: command.command_id,
             attempt,
         }))
@@ -1041,14 +1101,33 @@ impl AgentRunCommandRecord {
 
     /// Run before any producers or Host observers start. Never call the port.
     pub async fn close_interrupted(pool: &SqlitePool) -> sqlx::Result<u64> {
-        Ok(sqlx::query(
-            "UPDATE agent_run_commands SET delivery_status='failed', updated_at=?,
-             failure_kind=CASE delivery_status WHEN 'pending' THEN 'undelivered' ELSE 'unconfirmed' END,
-             last_error=CASE delivery_status WHEN 'pending' THEN 'Interrupted before delivery'
-                        ELSE 'Delivery unconfirmed after interruption; repeating may duplicate it' END
-                        || coalesce(' — ' || last_error,'')
-             WHERE delivery_status IN ('pending','delivering')"
-        ).bind(Utc::now()).execute(pool).await?.rows_affected())
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let ids = sqlx::query_scalar::<_, Uuid>(
+            "SELECT command_id FROM agent_run_commands WHERE delivery_status IN ('pending','delivering')"
+        ).fetch_all(&mut *tx).await?;
+        let mut closed = 0;
+        for id in ids {
+            let Some(_owner) = DeliveryOwner::acquire(&mut tx, id).await? else {
+                continue;
+            };
+            closed += sqlx::query(
+                "UPDATE agent_run_commands SET delivery_status='failed', updated_at=?,
+                 failure_kind=CASE WHEN delivery_status='pending' AND delivery_attempts=0
+                    THEN 'undelivered' ELSE 'unconfirmed' END,
+                 last_error=CASE WHEN delivery_status='pending' AND delivery_attempts=0
+                    THEN 'Interrupted before delivery'
+                    ELSE 'Delivery unconfirmed after interruption; repeating may duplicate it' END
+                    || coalesce(' — ' || last_error,'')
+                 WHERE command_id=? AND delivery_status IN ('pending','delivering')",
+            )
+            .bind(Utc::now())
+            .bind(id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        }
+        tx.commit().await?;
+        Ok(closed)
     }
 
     pub async fn mark_delivered(

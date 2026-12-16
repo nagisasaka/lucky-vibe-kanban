@@ -1474,6 +1474,16 @@ async fn native_question_content_is_checked_before_ui_or_mcp_reservation() {
     let mut args = read;
     args["request_id"] = json!(Uuid::new_v4());
     args["expected_revision"] = detail["revision"].clone();
+    args["answer"] = json!("incomplete");
+    runtime_write::call(&remote, &principal, "answer_question", args.clone())
+        .await
+        .unwrap();
+    let invalid = settle(&remote, &principal, &target, &args).await;
+    assert_eq!(invalid["status"], "failed", "{invalid}");
+    assert_eq!(invalid["error"]["category"], "validation");
+    assert!(invalid["result"].get("command_id").is_none());
+    assert!(dispatch.calls.lock().await.is_empty());
+    args["request_id"] = json!(Uuid::new_v4());
     args["answer"] = json!(
         json!({"answers":[{"question":"q1","answer":["A"]},{"question":"q2","answer":["B"]}]})
             .to_string()
@@ -1773,6 +1783,171 @@ fn control(
 }
 
 #[tokio::test]
+async fn live_commands_survive_other_initialization() -> anyhow::Result<()> {
+    held_response("startup").await
+}
+
+#[tokio::test]
+async fn live_commands_survive_disconnected_callers() -> anyhow::Result<()> {
+    held_response("disconnect").await
+}
+
+#[tokio::test]
+async fn live_commands_require_completion_write() -> anyhow::Result<()> {
+    held_response("lost_write").await
+}
+
+async fn held_response(case: &str) -> anyhow::Result<()> {
+    use db::models::agent_runtime::{AgentRunCommandRecord as Record, CommandAdmission};
+    use services::services::agent_runtime::AgentRunCommandService;
+    let dir = tempfile::tempdir()?;
+    let url = format!("sqlite://{}/test.sqlite?mode=rwc", dir.path().display());
+    let (remote, _, _, target, _) = fixture_with_pool(SqlitePool::connect(&url).await?).await;
+    let pool = &remote.pool;
+    let other = SqlitePool::connect(&url).await?;
+    emit_questions(pool, &target).await;
+    let run = target.agent_run_id;
+    let pending = control(
+        run,
+        AgentRunPortCommand::Steer {
+            content: "live".into(),
+        },
+    );
+    let CommandAdmission::New(fresh) = Record::enqueue(pool, &pending).await? else {
+        panic!()
+    };
+    let port = QuestionDeliveryPort {
+        calls: Default::default(),
+        runs: Default::default(),
+    };
+    // Hold the mock port until the second initializer or caller disconnect.
+    for event in service::pending_blocking(pool, target.workspace_id).await? {
+        let approval = event["payload"]["type"] == "approval_requested";
+        let op = if approval {
+            AgentRunPortCommand::ResolveApproval {
+                approval_id: "approval".into(),
+                approved: true,
+                reason: None,
+            }
+        } else {
+            AgentRunPortCommand::SubmitInput {
+                input_id: "blocking".into(),
+                content: "A".into(),
+            }
+        };
+        let selection = CommandTarget {
+            event: serde_json::from_value(event["event_id"].clone())?,
+            ..Default::default()
+        };
+        let command = control(run, op.clone());
+        let hold = port.runs.lock().await;
+        port.calls.store(1, std::sync::atomic::Ordering::SeqCst);
+        let sender = {
+            let pool = pool.clone();
+            let port = port.clone();
+            let command = command.clone();
+            tokio::spawn(async move {
+                AgentRunCommandService::new(&pool, &port)
+                    .dispatch_targeted(command, selection)
+                    .await
+            })
+        };
+        let wait = |status: &'static str| {
+            let id = command.command_id;
+            tokio::time::timeout(std::time::Duration::from_secs(3), async move {
+                while !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM agent_run_commands WHERE command_id=? AND delivery_status=?)")
+                    .bind(id).bind(status).fetch_one(pool).await.unwrap() {tokio::task::yield_now().await;}
+            })
+        };
+        wait("delivering").await?;
+        match case {
+            "startup" => assert_eq!(Record::close_interrupted(&other).await?, 0),
+            "disconnect" => sender.abort(),
+            _ => assert!(Record::mark_failed(&other, command.command_id, "interrupted").await?),
+        }
+        drop(hold);
+        match case {
+            "startup" => sender.await??,
+            "disconnect" => assert!(sender.await.unwrap_err().is_cancelled()),
+            _ => {
+                assert!(sender.await?.is_err());
+                continue;
+            }
+        }
+        wait("delivered").await?;
+        let service = AgentRunCommandService::new(pool, &port);
+        service
+            .dispatch_targeted(command.clone(), selection)
+            .await?;
+        let retry = CommandTarget {
+            retry_of: Some(command.command_id),
+            ..selection
+        };
+        assert!(
+            service
+                .dispatch_targeted(control(run, op), retry)
+                .await
+                .is_err()
+        );
+    }
+    fresh.claim(pool).await?;
+    assert_eq!(port.runs.lock().await.len(), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn attempted_legacy_pending_warns_before_another_response() -> anyhow::Result<()> {
+    use db::models::agent_runtime::AgentRunCommandRecord;
+    let (remote, _, _, target, _) = fixture().await;
+    emit_questions(&remote.pool, &target).await;
+    for op in [
+        AgentRunPortCommand::SubmitInput {
+            input_id: "blocking".into(),
+            content: "a".into(),
+        },
+        AgentRunPortCommand::ResolveApproval {
+            approval_id: "approval".into(),
+            approved: false,
+            reason: None,
+        },
+    ] {
+        let old = control(target.agent_run_id, op);
+        sqlx::query("INSERT INTO agent_run_commands(command_id,agent_run_id,command_schema_version,command_envelope,idempotency_key,delivery_status,delivery_attempts,last_error)
+              VALUES(?,?,1,?,?,'pending',1,'previous diagnostic')")
+            .bind(old.command_id).bind(target.agent_run_id).bind(sqlx::types::Json(&old))
+            .bind(old.idempotency_key).execute(&remote.pool).await?;
+    }
+    for n in [2, 0] {
+        assert_eq!(
+            AgentRunCommandRecord::close_interrupted(&remote.pool).await?,
+            n
+        );
+    }
+    let events = service::pending_blocking(&remote.pool, target.workspace_id).await?;
+    assert_eq!(events.len(), 2);
+    for event in events {
+        assert_eq!(event["delivery_status"], "unconfirmed");
+        let mut read = input(&target);
+        read.as_object_mut().unwrap().remove("request_id");
+        let approval = event["payload"]["type"] == "approval_requested";
+        read["question_id"] = json!(if approval { "approval" } else { "blocking" });
+        read["kind"] = json!(if approval {
+            "approval"
+        } else {
+            "blocking_specification"
+        });
+        let detail = questions::call(&remote, "get_question", read).await?;
+        assert!(
+            detail["delivery_note"]
+                .as_str()
+                .unwrap()
+                .contains("duplicate")
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn startup_and_duplicate_requests_never_dispatch_any_saved_control() {
     use AgentRunPortCommand::*;
     use db::models::agent_runtime::AgentRunCommandRecord;
@@ -1930,6 +2105,8 @@ async fn native_retries_require_the_observed_failure_and_exact_event() {
             };
             if interrupted {
                 fresh.claim(pool).await.unwrap();
+            } else {
+                drop(fresh);
             }
             let new = || control(run, op.clone());
             assert!(
@@ -2215,6 +2392,126 @@ async fn isolated_http_command_fixture() -> anyhow::Result<()> {
             .bind(steer.command_id)
             .fetch_one(pool)
             .await?;
+    assert_eq!(attempts, 1);
+    // Legacy receipts cannot attest to any explicitly supplied Attempt.
+    let post_cancel = |id: Uuid, attempt: Option<Uuid>, reason: &str| {
+        let body = json!({"command_id":id,"idempotency_key":id.to_string(),"correlation_id":id,
+            "created_at":chrono::Utc::now(),"reason":reason,"run_attempt_id":attempt});
+        app.clone().oneshot(
+            Request::post(format!("/agent-runs/{run}/cancel"))
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+    };
+    let current: Uuid =
+        sqlx::query_scalar("SELECT id FROM agent_run_attempts WHERE attempt_number=2")
+            .fetch_one(pool)
+            .await?;
+    let legacy = control(
+        run,
+        AgentRunPortCommand::Cancel {
+            reason: "stop".into(),
+        },
+    );
+    sqlx::query("INSERT INTO agent_run_commands(command_id,agent_run_id,command_schema_version,command_envelope,idempotency_key,delivery_status,delivery_attempts)
+        VALUES(?,?,1,?,?,'delivered',1)").bind(legacy.command_id).bind(run).bind(sqlx::types::Json(&legacy))
+        .bind(&legacy.idempotency_key).execute(pool).await?;
+    assert_eq!(
+        post_cancel(legacy.command_id, None, "stop").await?.status(),
+        200
+    );
+    for attempt in [current, Uuid::new_v4()] {
+        assert_eq!(
+            post_cancel(legacy.command_id, Some(attempt), "stop")
+                .await?
+                .status(),
+            409
+        );
+    }
+
+    use db::models::{
+        integration::{IntegrationPayload, IntegrationRun},
+        workspace_usage::{INTEGRATION, WorkspaceExecutionOwner},
+    };
+    let owner = request.correlation_id;
+    let repo = Uuid::new_v4();
+    sqlx::query("INSERT INTO repos(id,path,name,display_name) VALUES(?,'/fixture/no-checkout','fixture','Test')").bind(repo).execute(pool).await?;
+    sqlx::query("UPDATE workspaces SET usage='execution_only', execution_owner=? WHERE id=?")
+        .bind(sqlx::types::Json(WorkspaceExecutionOwner::new(
+            INTEGRATION,
+            repo,
+            Some(owner),
+        )))
+        .bind(target.workspace_id)
+        .execute(pool)
+        .await?;
+    sqlx::query("UPDATE agent_runs SET correlation_id=? WHERE id=?")
+        .bind(owner)
+        .bind(run)
+        .execute(pool)
+        .await?;
+    sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,workspace_id,session_id,agent_run_id,payload)
+        VALUES(?,'fixture',?,?,'fixture','main','integrating',?,?,?,?)")
+        .bind(owner).bind(target.project_id).bind(repo).bind(target.workspace_id).bind(target.session_id).bind(run)
+        .bind(sqlx::types::Json(IntegrationPayload::default())).execute(pool).await?;
+    let id = Uuid::new_v4();
+    assert_eq!(
+        post_cancel(id, Some(Uuid::new_v4()), "stop")
+            .await?
+            .status(),
+        409
+    );
+    assert!(!IntegrationRun::find(pool, owner).await?.cancel_requested);
+    // No real Host. An unaccepted interrupted cancellation permits a new explicit command.
+    let fixed = Uuid::from_u128(run.as_u128() ^ 0x269fcd3f937a48a087adbc4ee766ac0e);
+    sqlx::query("INSERT INTO agent_run_commands(command_id,agent_run_id,command_schema_version,command_envelope,idempotency_key,delivery_status,delivery_attempts)
+        VALUES(?,?,1,?,?,'pending',0)").bind(fixed).bind(run)
+        .bind(sqlx::types::Json(executors::runtime::AgentRunPortCommandEnvelope{
+            command_id:fixed,correlation_id:owner,created_at:request.created_at,
+            idempotency_key:format!("integration:{owner}:cancel-worker:{run}"),
+            ..legacy.clone()
+        })).bind(format!("integration:{owner}:cancel-worker:{run}")).execute(pool).await?;
+    IntegrationRun::request_cancel(pool, owner).await?;
+    db::models::agent_runtime::AgentRunCommandRecord::close_interrupted(pool).await?;
+    let _ = post_cancel(id, Some(current), "stop").await?;
+    let changed = post_cancel(id, Some(current), "different").await?.status();
+    let saved: Option<Uuid> =
+        sqlx::query_scalar("SELECT admitted_attempt_id FROM agent_run_commands WHERE command_id=?")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
+    // Simulate acceptance followed by a lost receipt and confirmed process exit.
+    sqlx::query("UPDATE agent_run_commands SET delivery_status='delivering',delivery_attempts=1 WHERE command_id=?")
+        .bind(fixed).execute(pool).await?;
+    db::models::agent_runtime::AgentRunCommandRecord::close_interrupted(pool).await?;
+    sqlx::query("UPDATE agent_run_attempts SET status='cancelled' WHERE id=?")
+        .bind(current)
+        .execute(pool)
+        .await?;
+    sqlx::query("UPDATE agent_runs SET status='cancelled' WHERE id=?")
+        .bind(run)
+        .execute(pool)
+        .await?;
+    crate::routes::integrations::spawn_monitor(d.clone());
+    for _ in 0..100 {
+        let status = IntegrationRun::find(pool, owner).await?.status;
+        if status == "cancelled" || status == "blocked" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let status = IntegrationRun::find(pool, owner).await?.status;
+    assert_eq!(changed, 409);
+    assert_eq!(saved, Some(current));
+    assert_eq!(status, "cancelled");
+    let attempts: i64 = sqlx::query_scalar(
+        "SELECT delivery_attempts FROM agent_run_commands WHERE command_id=?
+         AND delivery_status='failed' AND failure_kind='unconfirmed'",
+    )
+    .bind(fixed)
+    .fetch_one(pool)
+    .await?;
     assert_eq!(attempts, 1);
     shutdown.cancel();
     Ok(())
