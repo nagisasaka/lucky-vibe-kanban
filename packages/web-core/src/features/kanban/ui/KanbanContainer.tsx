@@ -106,6 +106,10 @@ import { useIssueMultiSelect } from '@/shared/hooks/useIssueMultiSelect';
 import { useIssueSelectionStore } from '@/shared/stores/useIssueSelectionStore';
 import { BulkActionBarContainer } from './BulkActionBarContainer';
 
+const ChangeHistory = lazy(
+  () => import('@/features/change-history/ChangeHistory')
+);
+
 const KanbanGraph = lazy(async () => {
   const { KanbanGraph } = await import(
     '@/features/kanban-graph/ui/KanbanGraph'
@@ -216,13 +220,17 @@ export function KanbanContainer({
   );
   const setProjectView = useProjectViewStore((s) => s.setProjectView);
   const graphVisible = routeState.view === 'graph';
-  const projectView = graphVisible
-    ? 'kanban-graph'
-    : routeState.view === 'board' ||
-        routeState.issueId ||
-        storedView === 'kanban-graph'
-      ? 'kanban'
-      : storedView;
+  const projectView =
+    routeState.view === 'change-history'
+      ? 'change-history'
+      : graphVisible
+        ? 'kanban-graph'
+        : routeState.view === 'board' ||
+            routeState.issueId ||
+            storedView === 'kanban-graph' ||
+            storedView === 'change-history'
+          ? 'kanban'
+          : storedView;
   const location = useLocation();
   const parsedGraphQuery = (location.search as Record<string, unknown>).q;
   const graphSearch = useMemo(
@@ -256,6 +264,8 @@ export function KanbanContainer({
       ),
     [graphSearch, parsedGraphQuery]
   );
+  const fromHistory = (location.state as { historyIssue?: string })
+    .historyIssue;
   const graphHistory = location.state as typeof location.state & {
     graphEntry?: string;
     graphEnterFrom?: string;
@@ -1090,6 +1100,7 @@ export function KanbanContainer({
       }
     } else if (
       !awaitingCreatedIssue &&
+      !(inSnapshot && fromHistory === selectedKanbanIssueId) &&
       !filteredIssues.some((issue) => issue.id === selectedKanbanIssueId)
     ) {
       appNavigation.goToProject(projectId);
@@ -1102,6 +1113,7 @@ export function KanbanContainer({
     graphVisible,
     graphPopulation,
     expectedIssueId,
+    fromHistory,
     issuesById,
     filteredIssues,
   ]);
@@ -1263,40 +1275,49 @@ export function KanbanContainer({
             role="group"
             aria-label={t('kanban.projectDisplay')}
           >
-            {(['kanban', 'kanban-graph', 'design-notes'] as const).map(
-              (view) => (
-                <button
-                  type="button"
-                  key={view}
-                  aria-pressed={projectView === view}
-                  onClick={() => {
-                    if (view === projectView) return;
-                    setProjectView(projectId, view);
-                    appNavigation.goToProjectView(
-                      projectId,
-                      view === 'kanban-graph'
+            {(
+              [
+                'kanban',
+                'kanban-graph',
+                'change-history',
+                'design-notes',
+              ] as const
+            ).map((view) => (
+              <button
+                type="button"
+                key={view}
+                aria-pressed={projectView === view}
+                onClick={() => {
+                  if (view === projectView) return;
+                  setProjectView(projectId, view);
+                  appNavigation.goToProjectView(
+                    projectId,
+                    view === 'change-history'
+                      ? 'change-history'
+                      : view === 'kanban-graph'
                         ? 'graph'
                         : view === 'kanban'
                           ? 'board'
                           : undefined,
-                      userId
-                    );
-                  }}
-                  className={cn(
-                    'rounded-sm px-base py-half text-sm focus-visible:ring-1 focus-visible:ring-brand',
-                    projectView === view
-                      ? 'bg-panel text-high'
-                      : 'text-low hover:text-normal'
-                  )}
-                >
-                  {view === 'design-notes'
-                    ? t('designNotes.title')
-                    : view === 'kanban-graph'
-                      ? t('kanbanGraph.title')
-                      : t('kanban.board')}
-                </button>
-              )
-            )}
+                    userId
+                  );
+                }}
+                className={cn(
+                  'rounded-sm px-base py-half text-sm focus-visible:ring-1 focus-visible:ring-brand',
+                  projectView === view
+                    ? 'bg-panel text-high'
+                    : 'text-low hover:text-normal'
+                )}
+              >
+                {view === 'design-notes'
+                  ? t('changeHistory.notes')
+                  : view === 'kanban-graph'
+                    ? t('changeHistory.graph')
+                    : view === 'change-history'
+                      ? t('changeHistory.title')
+                      : t('changeHistory.board')}
+              </button>
+            ))}
           </div>
           {isLocalRemoteApiEnabled() && !routeState.hostId && (
             <IntegrationPanel
@@ -1489,6 +1510,14 @@ export function KanbanContainer({
                     }
                   : undefined
             }
+            onHistory={(ids) =>
+              appNavigation.goToProjectView(
+                projectId,
+                'change-history',
+                userId,
+                { issues: ids.join(',') }
+              )
+            }
             onOpenDetails={onOpenGraphDetails}
             onSelectIssue={(id, options) =>
               appNavigation.selectGraphIssue(projectId, id, options)
@@ -1503,6 +1532,14 @@ export function KanbanContainer({
             consultationConditions={consultationConditions}
             onConsultationContextChange={onConsultationContextChange}
             reference={graphReference}
+          />
+        </Suspense>
+      ) : projectView === 'change-history' ? (
+        <Suspense fallback={<LoadingState />}>
+          <ChangeHistory
+            key={JSON.stringify([projectId, userId])}
+            projectId={projectId}
+            userId={userId}
           />
         </Suspense>
       ) : projectView === 'design-notes' ? (

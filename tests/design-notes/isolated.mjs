@@ -169,7 +169,7 @@ try {
   const errors = [];
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(`${base}/projects/${project}`);
-  await page.getByRole('button',{name:'設計メモ',exact:true}).click();
+  await page.getByRole('button',{name:'ノート',exact:true}).click();
   const panel = page.getByTestId('design-notes');
   await panel.getByRole('button',{name:'新しい設計メモ'}).click();
   await panel.getByLabel('タイトル',{exact:true}).fill('最初の理想');
@@ -263,7 +263,7 @@ try {
   // Two real browser tabs: the second editor cannot overwrite a committed first edit.
   const second = await browser.newPage({viewport:{width:1280,height:900}});
   await second.goto(`${base}/projects/${project}`);
-  await second.getByRole('button',{name:'設計メモ',exact:true}).click();
+  await second.getByRole('button',{name:'ノート',exact:true}).click();
   await second.getByTestId('design-notes').getByRole('button',{name:/最初の理想/}).click();
   await second.getByRole('button',{name:'本文を編集'}).click();
   await second.getByTestId('note-body-editor').locator('textarea').fill('二つ目の画面の未保存本文');
@@ -353,7 +353,7 @@ try {
     // ProjectKanban remounts its layout at the mobile breakpoint. Start at the
     // route's list, as a mobile user does, then verify list -> detail -> list.
     await page.goto(`${base}/projects/${project}`);
-    await page.getByRole('button',{name:'設計メモ',exact:true}).click();
+    await page.getByRole('button',{name:'ノート',exact:true}).click();
     await panel.getByRole('button',{name:/最初の理想/}).click();
     await expect(panel.getByTestId('note-body')).toBeVisible();
     await panel.getByRole('button',{name:'一覧へ',exact:true}).click();
@@ -364,7 +364,7 @@ try {
   }
   await api('/api/config','PUT',{...(await api('/api/info')).data.config,theme:'LIGHT'});
   await page.reload();
-  await page.getByRole('button',{name:'設計メモ',exact:true}).click();
+  await page.getByRole('button',{name:'ノート',exact:true}).click();
   await panel.getByRole('button',{name:/最初の理想/}).click();
   await expect(page.locator('html')).toHaveClass(/light/);
   await expect(panel.getByTestId('note-body')).toContainText('一つ目の画面で保存した本文');
@@ -383,7 +383,7 @@ try {
   assert.equal((await api(`${notePath}/${id}`)).data.note.body,'一つ目の画面で保存した本文');
   await page.screenshot({path:path.join(output,'screenshots/mobile-light.png')});
   await page.reload();
-  await page.getByRole('button',{name:'設計メモ',exact:true}).click();
+  await page.getByRole('button',{name:'ノート',exact:true}).click();
   await page.getByTestId('design-notes').getByRole('button',{name:/最初の理想/}).click();
   await expect(page.getByTestId('note-body')).toContainText('一つ目の画面で保存した本文');
   assert.deepEqual(errors,[]);

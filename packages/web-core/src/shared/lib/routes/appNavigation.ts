@@ -12,7 +12,11 @@ export type AppDestination =
     }
   | { kind: 'workspace-vscode'; workspaceId: string; hostId?: string }
   | { kind: 'export' }
-  | { kind: 'project'; projectId: string; view?: 'board' | 'graph' }
+  | {
+      kind: 'project';
+      projectId: string;
+      view?: 'board' | 'graph' | 'change-history';
+    }
   | {
       kind: 'project-issue';
       projectId: string;
@@ -62,9 +66,11 @@ export interface AppNavigation {
   goToExport(transition?: NavigationTransition): void;
   goToProjectView(
     projectId: string,
-    view?: 'board' | 'graph',
-    viewerId?: string | null
+    view?: 'board' | 'graph' | 'change-history',
+    viewerId?: string | null,
+    target?: { issues: string } | { issue: string }
   ): void;
+  setHistorySearch(projectId: string, search: Record<string, unknown>): void;
   setGraphScope(projectId: string, all: boolean): void;
   clearGraphFocus(projectId: string): void;
   selectGraphIssue(

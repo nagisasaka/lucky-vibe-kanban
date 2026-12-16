@@ -23,10 +23,14 @@ pub enum KeywordError {
     TooShort { position: usize },
 }
 
-/// Encode normalized Unicode code points as adjacent, fixed-width ASCII pairs.
 /// Per-code-point lowercasing keeps a substring independent of its surroundings.
+pub fn normalized_chars(text: &str) -> impl Iterator<Item = char> + '_ {
+    text.nfc().flat_map(char::to_lowercase)
+}
+
+/// Encode normalized Unicode code points as adjacent, fixed-width ASCII pairs.
 fn bigrams(text: &str) -> String {
-    let mut chars = text.nfc().flat_map(char::to_lowercase);
+    let mut chars = normalized_chars(text);
     let Some(mut previous) = chars.next() else {
         return String::new();
     };

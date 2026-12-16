@@ -326,6 +326,7 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
                 "remove_issue_tag",
                 "list_issues",
                 "search_issues",
+                "list_change_manifests",
             ] {
                 assert!(
                     body["result"]["tools"]
@@ -3845,4 +3846,114 @@ async fn isolated_tag_definition_web_remote_and_stdio_roundtrip() -> anyhow::Res
     shutdown.cancel();
     local.await??;
     result?
+}
+
+#[tokio::test]
+async fn change_manifests_remote_read() -> anyhow::Result<()> {
+    let (remote, auth, provider) = fixture().await;
+    let pool = &remote.pool;
+    sqlx::raw_sql(include_str!(
+        "../../../db/migrations/20261116000000_change_manifests.sql"
+    ))
+    .execute(pool)
+    .await?;
+    sqlx::query("CREATE TABLE local_issues(id BLOB PRIMARY KEY,project_id BLOB,simple_id TEXT,archived BOOLEAN)").execute(pool).await?;
+    let project = Uuid::from_u128(1);
+    let issue = Uuid::new_v4();
+    let workspace = Uuid::new_v4();
+    let event = Uuid::new_v4();
+    sqlx::query("INSERT INTO local_issues VALUES(?,?,'P1-7',1)")
+        .bind(issue)
+        .bind(project)
+        .execute(pool)
+        .await?;
+    let repos = [
+        Uuid::from_u128(1),
+        Uuid::from_u128(2),
+        Uuid::from_u128(3),
+        Uuid::from_u128(4),
+    ];
+    let reason = "長い判断".repeat(3000);
+    for (i, repo) in repos.iter().enumerate() {
+        let m = json!({"version":1,"task_id":issue,"event_id":event,"workspace_id":workspace,
+            "repository_id":repo,"base_commit":"f".repeat(40),"source_commit":"a".repeat(40),
+            "created_at":"2026-12-10T01:02:03.000001Z","target_branch":"private-field",
+            "changed_paths":["only_path%.ts"],"goal":"Review","summary":"変更",
+            "decisions":[{"decision":"adopt","rationale":if i==2 {reason.clone()} else {"a".repeat(17000)}}],
+            "rejected_alternatives":[{"alternative":"old","reason":"Café"}]});
+        sqlx::query("INSERT INTO repository_change_manifests VALUES(?,?,?,?)")
+            .bind(repo)
+            .bind(event)
+            .bind(workspace)
+            .bind(m.to_string())
+            .execute(pool)
+            .await?;
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}/mcp", listener.local_addr()?);
+    // Exercise both dispatch modes against the very same rows and read grant.
+    // The separate browser fixture drives the actual stdio executable.
+    let native = transport_at(remote.clone(), "/mcp/stdio")
+        .layer(axum::Extension(native_issue::Native(None)))
+        .layer(axum::middleware::from_fn_with_state(
+            auth.clone(),
+            auth::require,
+        ));
+    let app = router(remote, auth).merge(native);
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let request = |endpoint: &str, args: Value| {
+        let req = reqwest::Client::new()
+            .post(endpoint)
+            .header("host", "lvk.example")
+            .header("accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", "2025-03-26")
+            .bearer_auth("read-only")
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"list_change_manifests","arguments":args}}));
+        async move { req.send().await.unwrap().json::<Value>().await.unwrap()["result"].take() }
+    };
+    let call = |args| request(&url, args);
+    let mut args = json!({"run_ids":[event],"include_details":true,"keywords":["adopt","CAFE\u{301}"],
+        "since":"2026-12-10T01:02:03.000001Z","until":"2026-12-10T01:02:03.000002Z"});
+    for (index, repo) in repos.iter().rev().enumerate() {
+        let result = call(args.clone()).await;
+        let page = json_result(&result);
+        let native = request(&format!("{url}/stdio"), args.clone()).await;
+        assert_eq!(json_result(&native)["items"], page["items"]);
+        assert_eq!(page["project_id"], json!(project));
+        assert_eq!(page["items"].as_array().unwrap().len(), 1);
+        let item = &page["items"][0];
+        assert_eq!(item["repository_id"], json!(repo));
+        assert_eq!(
+            item["decisions"][0]["rationale"].as_str().unwrap().len(),
+            if index == 1 { reason.len() } else { 17000 }
+        );
+        assert!(item.get("task_id").is_none());
+        assert_eq!(page["has_more"], index < 3);
+        args["cursor"] = page["next_cursor"].clone();
+        if index == 0 {
+            let mut changed = args.clone();
+            changed["repository_id"] = json!(repo);
+            assert_eq!(call(changed).await["isError"], true);
+        }
+    }
+    let result=call(json!({"issue_ids":["p1-7"],"workspace_id":workspace,"changed_path":"_path%","commit_sha":"AAA","limit":2})).await;
+    let page = json_result(&result);
+    assert_eq!(page["items"].as_array().unwrap().len(), 2);
+    assert!(page["items"][0].get("decisions").is_none());
+    assert_eq!(page["has_more"], true);
+    for filter in [
+        json!({"keywords":["only_path","ffff","private-field","rejected_alternatives"],"operator":"or"}),
+        json!({"commit_sha":"ff"}),
+        json!({"until":"2026-12-10T01:02:03.000001Z"}),
+        json!({"changed_path":"onlyZpath%"}),
+    ] {
+        let mut args = filter;
+        args["project_id"] = json!("P1");
+        assert_eq!(json_result(&call(args).await)["items"], json!([]));
+    }
+    assert_eq!(call(json!({"project_id":"P106"})).await["isError"], true);
+    server.abort();
+    provider.abort();
+    Ok(())
 }

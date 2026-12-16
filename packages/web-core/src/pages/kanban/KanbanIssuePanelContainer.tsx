@@ -969,6 +969,17 @@ export function KanbanIssuePanelContainer({
             : undefined
         }
         onCopyLink={mode === 'edit' ? handleCopyLink : undefined}
+        onHistory={
+          mode === 'edit' && selectedKanbanIssueId
+            ? () =>
+                appNavigation.goToProjectView(
+                  projectId,
+                  'change-history',
+                  userId,
+                  { issues: selectedKanbanIssueId }
+                )
+            : undefined
+        }
         onMoreActions={mode === 'edit' ? handleMoreActions : undefined}
         renderDescriptionEditor={(props) =>
           mode === 'edit' && selectedKanbanIssueId ? (

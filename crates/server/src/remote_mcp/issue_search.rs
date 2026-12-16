@@ -101,7 +101,7 @@ impl Query {
     }
 }
 
-fn ui_origin(url: &str) -> Option<&str> {
+pub(super) fn ui_origin(url: &str) -> Option<&str> {
     server_access::validate_public_url(url)
         .is_ok()
         .then_some(url)

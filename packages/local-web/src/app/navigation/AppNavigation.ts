@@ -56,14 +56,17 @@ function resolveLocalDestinationFromPath(path: string): AppDestination | null {
     }
 
     case '/_app/projects/$projectId/board':
+    case '/_app/projects/$projectId/change-history':
     case '/_app/projects/$projectId/graph':
     case '/_app/projects/$projectId': {
       const projectId = getPathParam(routeParams, 'projectId');
-      const view = foundRoute.id.endsWith('/graph')
-        ? 'graph'
-        : foundRoute.id.endsWith('/board')
-          ? 'board'
-          : undefined;
+      const view = foundRoute.id.endsWith('/change-history')
+        ? 'change-history'
+        : foundRoute.id.endsWith('/graph')
+          ? 'graph'
+          : foundRoute.id.endsWith('/board')
+            ? 'board'
+            : undefined;
       return projectId ? { kind: 'project', projectId, view } : null;
     }
     case '/_app/projects/$projectId_/issues/$issueId': {
@@ -157,11 +160,13 @@ function destinationToLocalTarget(
     case 'project':
       return {
         to:
-          destination.view === 'graph'
-            ? '/projects/$projectId/graph'
-            : destination.view === 'board'
-              ? '/projects/$projectId/board'
-              : '/projects/$projectId',
+          destination.view === 'change-history'
+            ? '/projects/$projectId/change-history'
+            : destination.view === 'graph'
+              ? '/projects/$projectId/graph'
+              : destination.view === 'board'
+                ? '/projects/$projectId/board'
+                : '/projects/$projectId',
         params: { projectId: destination.projectId },
       } as const;
     case 'project-issue':
@@ -233,6 +238,7 @@ export function createLocalAppNavigation(): AppNavigation {
     graphEnterFrom?: string;
     graphPaneOpen?: boolean;
   };
+  const historyVisits = new Map<string, Record<string, unknown>>();
   const graphVisits = new Map<
     string,
     GraphHistory & { search: Record<string, unknown>; graphEntry: string }
@@ -279,7 +285,16 @@ export function createLocalAppNavigation(): AppNavigation {
     goToWorkspaceVsCode: (workspaceId, transition) =>
       navigateTo({ kind: 'workspace-vscode', workspaceId }, transition),
     goToExport: (transition) => navigateTo({ kind: 'export' }, transition),
-    goToProjectView: (projectId, view, viewerId) => {
+    setHistorySearch: (projectId, search) => {
+      void router.navigate({
+        to: '/projects/$projectId/change-history',
+        params: { projectId },
+        search,
+        replace: true,
+        resetScroll: false,
+      });
+    },
+    goToProjectView: (projectId, view, viewerId, target) => {
       const key = viewerId ? JSON.stringify([viewerId, projectId]) : null;
       const location = router.state.location;
       if (key && projectView(projectId) === 'graph') {
@@ -295,6 +310,37 @@ export function createLocalAppNavigation(): AppNavigation {
           if (graphVisits.size > 30)
             graphVisits.delete(graphVisits.keys().next().value!);
         }
+      }
+      if (key && projectView(projectId) === 'change-history') {
+        historyVisits.delete(key);
+        historyVisits.set(key, location.search);
+        if (historyVisits.size > 30)
+          historyVisits.delete(historyVisits.keys().next().value!);
+      }
+      if (view === 'change-history') {
+        void router.navigate({
+          to: '/projects/$projectId/change-history',
+          params: { projectId },
+          search: target ?? (key ? historyVisits.get(key) : undefined) ?? {},
+        });
+        return;
+      }
+      if (target && 'issues' in target) {
+        void router.navigate({
+          to: '/projects/$projectId/graph',
+          params: { projectId },
+          search: target,
+        });
+        return;
+      }
+      if (target && 'issue' in target) {
+        void router.navigate({
+          to: '/projects/$projectId/board',
+          params: { projectId },
+          search: target,
+          state: (previous) => ({ ...previous, historyIssue: target.issue }),
+        });
+        return;
       }
       const saved = key && view === 'graph' ? graphVisits.get(key) : undefined;
       if (saved) {

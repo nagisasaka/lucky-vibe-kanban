@@ -399,7 +399,7 @@ try {
     request_id: crypto.randomUUID(),
     operation: { action: 'create', title: 'Other design', body: 'Unrelated' },
   });
-  await page.getByRole('button', { name: '設計メモ', exact: true }).click();
+  await page.getByRole('button', { name: 'ノート', exact: true }).click();
   const panel = page.getByTestId('design-notes');
   await expect(panel.locator('aside').getByRole('button', { name: /Needle design/ })).toBeVisible();
   await panel.getByRole('searchbox').fill('  SEARCHABLE  ');

@@ -25,15 +25,23 @@ impl RepositoryMemoryStore {
         let row: Option<(Uuid, String)> = sqlx::query_as(
             "SELECT workspace_id,payload FROM repository_change_manifests WHERE repository_id=? AND id=?",
         ).bind(repository_id).bind(id).fetch_optional(conn).await.map_err(invalid)?;
-        row.map(|(workspace, json)| {
-            let event: ChangeManifest = serde_json::from_str(&json).map_err(invalid)?;
-            Self::validate_event(repository_id, &event, id)?;
-            if workspace != event.workspace_id {
-                return Err(invalid("Manifest Workspace identity mismatch"));
-            }
-            Ok(event)
-        })
-        .transpose()
+        row.map(|(workspace, json)| Self::decode_event(repository_id, id, workspace, &json))
+            .transpose()
+    }
+
+    /// Apply the same identity and payload checks to single and bulk reads.
+    pub fn decode_event(
+        repository_id: Uuid,
+        id: Uuid,
+        workspace: Uuid,
+        json: &str,
+    ) -> io::Result<ChangeManifest> {
+        let event: ChangeManifest = serde_json::from_str(json).map_err(invalid)?;
+        Self::validate_event(repository_id, &event, id)?;
+        if workspace != event.workspace_id {
+            return Err(invalid("Manifest Workspace identity mismatch"));
+        }
+        Ok(event)
     }
 
     async fn event_on(
