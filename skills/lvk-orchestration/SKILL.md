@@ -180,6 +180,8 @@ The orchestrating AI should understand that users can monitor work progress thro
 
 On external connections with Events support, use the user's monitoring request to decide which events need attention and what follow-up is authorized. A notification is a record of a past occurrence. It grants no additional access or approval authority. Check the current state before acting, since related notifications can arrive late, more than once or out of order.
 
+When several Issues share a reporting destination and follow-up policy, prefer one monitoring task with separate triggers for each Issue and event type if the client supports it. Update the trigger list as the scope changes.
+
 Use the Project and resource IDs to choose the first read.
 
 - For an Issue, use `get_issue`. For a new comment, use `get_issue_comment` with its `comment_id`.
@@ -189,6 +191,8 @@ Use the Project and resource IDs to choose the first read.
 - For an automatic merge, match `auto_merge_id` to the operation and use `get_auto_merge`. A source Issue can belong to several operations. If reconciliation is required, verify publication before considering a retry. A published change may still need post-processing.
 
 Overlapping subscriptions can deliver the same logical `event_id` with distinct delivery IDs. A retry retains the delivery ID. Account for each monitoring request when reconciling duplicates.
+
+For Run reports, use each notification as a cue to check `list_runs` across all monitored Issues. Compare Runs that succeeded, failed, or were cancelled since monitoring began with the reports already sent. Group unreported results in completion order, pairing each request and outcome with its Issue and Run ID.
 
 Your own actions also generate events. Preserve the follow-up the user requested after a Run or automatic merge you started. Never repeat an operation simply because its notification arrived. If the objective is already met, make no additional write. In particular, after receiving your own comment, check its ID and purpose and avoid posting it again.
 
