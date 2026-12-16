@@ -117,6 +117,7 @@ pub struct Principal {
     pub channel: &'static str,
     pub expires: i64,
     pub revision: i64,
+    pub oauth_client_id: Option<String>,
     session_hash: Option<String>,
 }
 impl Principal {
@@ -130,6 +131,7 @@ impl Principal {
             channel: "local",
             expires: i64::MAX,
             revision: 0,
+            oauth_client_id: None,
             session_hash: None,
         }
     }
@@ -153,6 +155,7 @@ impl Principal {
             channel,
             expires,
             revision,
+            oauth_client_id: None,
             session_hash: None,
         })
     }
@@ -500,6 +503,7 @@ impl Access {
             let claims = self.verify_access(&config, token).await?;
             let member = self.identity(&claims.iss, &claims.sub, None).await?;
             let mut p = Principal::member(&member, revision, "mcp", claims.exp)?;
+            p.oauth_client_id = claims.client_id.or(claims.azp);
             p.scopes = claims.scope.split_whitespace().map(str::to_owned).collect();
             if !p.scopes.contains("lvk:read") {
                 return Err(Error::forbidden("insufficient_scope"));

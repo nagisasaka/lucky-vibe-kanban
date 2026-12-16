@@ -626,7 +626,8 @@
             "agent-toolsDesc": "原生 MCP 伺服器和技能",
             "remote-projects": "專案",
             "remote-projectsDesc": "管理專案",
-            "mcp-integration": "MCP integration"
+            "mcp-integration": "MCP integration",
+            "webhooks": "Webhook"
           }
         },
         "general": {
@@ -1132,7 +1133,9 @@
           "unpublished": "The remote branch does not currently point to the confirmed source SHA.",
           "newReview": "Review another push"
         },
-        "scope": {}
+        "scope": {
+          "webhooks": "管理員可管理此 LVK 執行個體的對外 HTTP 通知。"
+        }
       },
       "integrations": {
         "github": {
@@ -1197,6 +1200,35 @@
         "delegate": "Select a link to hand it to your browser and OS. LVK cannot confirm that the editor opened or connected.",
         "loading": "Resolving links…",
         "empty": "No external editors configured. Add an integration in Settings."
+      },
+      "webhooks": {
+        "title": "接收端",
+        "description": "以 JSON 格式傳送已選事件。資料包含議題標題，請僅新增可信任的接收端。",
+        "add": "新增接收端",
+        "edit": "編輯接收端",
+        "delete": "刪除「{{name}}」？",
+        "name": "顯示名稱",
+        "enabled": "已啟用",
+        "disabled": "已停用",
+        "url": "接收端 URL",
+        "scheme": "請使用 HTTPS。本機和私人網路也可使用 HTTP。",
+        "preserve": "留空以保留 {{origin}} 的 URL。不會顯示已儲存的認證資訊。",
+        "auth": "驗證",
+        "keep": "保留已儲存的標頭",
+        "none": "無驗證",
+        "replace": "設定新的 HTTP 標頭",
+        "changeAuth": "如需變更 URL，請設定新的標頭或選擇無驗證。",
+        "header": "標頭名稱",
+        "value": "標頭值",
+        "projects": "專案",
+        "allProjects": "所有專案，包含未來新增的專案",
+        "events": "已選事件數 {{count}}",
+        "selectAll": "全選",
+        "clear": "清除選取",
+        "stop": "變更 URL、驗證或篩選條件，或停用或刪除接收端，都會取消等候傳送的通知。",
+        "invalid": "請檢查 URL、標頭、專案和事件。伺服器必須能解析主機名稱。",
+        "failed": "無法確認 Webhook 設定。請檢查權限後重新載入。",
+        "conflict": "此接收端已變更。請取消編輯後重新開啟。"
       }
     },
     "projects": {

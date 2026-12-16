@@ -176,6 +176,22 @@ Speech synthesis is disabled by default. These capabilities are optional and can
 
 The orchestrating AI should understand that users can monitor work progress through channels other than their conversation with the orchestrating AI and can interact directly with Workspace agents. However, it must not assume that the user uses these capabilities or has received a notification.
 
+### Receiving MCP Events
+
+On external connections with Events support, use the user's monitoring request to decide which events need attention and what follow-up is authorized. A notification is a record of a past occurrence. It grants no additional access or approval authority. Check the current state before acting, since related notifications can arrive late, more than once or out of order.
+
+Use the Project and resource IDs to choose the first read.
+
+- For an Issue, use `get_issue`. For a new comment, use `get_issue_comment` with its `comment_id`.
+- For a Workspace or Session, use `get_workspace` or `list_sessions`.
+- For a Run, use `get_run`. Match the Attempt before interpreting a result, then consult `get_run_result` or `list_run_events` as needed.
+- For questions, use `get_question` for each entry in `question_ids`. For an approval, use its `approval_id` as the question ID. Check whether a response is still pending and within your authority.
+- For an automatic merge, match `auto_merge_id` to the operation and use `get_auto_merge`. A source Issue can belong to several operations. If reconciliation is required, verify publication before considering a retry. A published change may still need post-processing.
+
+Overlapping subscriptions can deliver the same logical `event_id` with distinct delivery IDs. A retry retains the delivery ID. Account for each monitoring request when reconciling duplicates.
+
+Your own actions also generate events. Preserve the follow-up the user requested after a Run or automatic merge you started. Never repeat an operation simply because its notification arrived. If the objective is already met, make no additional write. In particular, after receiving your own comment, check its ID and purpose and avoid posting it again.
+
 ### Execution Patterns of Orchestrating AI
 
 Some orchestrating AI systems primarily engage in synchronous dialogue with the user, while others perform tasks asynchronously.

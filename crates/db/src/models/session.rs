@@ -138,12 +138,23 @@ impl Session {
         let session =
             Self::create_with_working_dir(&mut tx, data, id, workspace_id, agent_working_dir)
                 .await?;
+        let events = crate::domain_events::for_workspace(
+            pool,
+            &mut tx,
+            workspace_id,
+            crate::domain_events::Detail::SessionCreated {
+                workspace_id,
+                session_id: id,
+            },
+        )
+        .await;
         crate::ui_changes::commit(
             tx,
             pool,
             crate::ui_changes::UiChange::WorkspaceSessions(workspace_id),
         )
         .await?;
+        crate::domain_events::publish(pool, events);
         Ok(session)
     }
 

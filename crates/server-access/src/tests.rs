@@ -1868,3 +1868,34 @@ async fn status_displays_only_authenticated_current_browser_identity() {
             .is_null()
     );
 }
+
+#[tokio::test]
+async fn local_outbound_credentials_are_bound_to_purpose_and_destination() {
+    let f = Fixture::new(false).await;
+    let access = &f.access;
+    sqlx::query("CREATE TABLE webhook_destinations(id BLOB PRIMARY KEY)")
+        .execute(access.pool())
+        .await
+        .unwrap();
+    std::fs::remove_file(&access.0.key_path).unwrap();
+    let id = Uuid::new_v4();
+    let data = serde_json::json!({"header":"fixture-secret"});
+    let sealed = access.seal_outbound("webhook", id, &data).await.unwrap();
+    assert_eq!(access.open_outbound("webhook", id, &sealed).unwrap(), data);
+    for result in [
+        access.open_outbound("mcp", id, &sealed),
+        access.open_outbound("webhook", Uuid::new_v4(), &sealed),
+        access.open_outbound("webhook", id, &sealed[..16]),
+    ] {
+        assert!(result.is_err());
+    }
+    sqlx::query("INSERT INTO webhook_destinations VALUES (?)")
+        .bind(id)
+        .execute(access.pool())
+        .await
+        .unwrap();
+    std::fs::remove_file(&access.0.key_path).unwrap();
+    assert!(access.open_outbound("webhook", id, &sealed).is_err());
+    assert!(access.seal_outbound("webhook", id, &data).await.is_none());
+    assert!(!access.0.key_path.exists());
+}

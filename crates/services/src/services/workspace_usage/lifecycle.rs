@@ -51,7 +51,7 @@ pub async fn ensure_wiki_board_link(
     pool: &SqlitePool,
     workspace: &Workspace,
 ) -> anyhow::Result<()> {
-    ensure_wiki_board_link_for_project(pool, workspace, None).await
+    ensure_link(pool, workspace, None, false).await
 }
 
 /// The caller must validate an explicit Project against the repository's current
@@ -60,6 +60,15 @@ pub async fn ensure_wiki_board_link_for_project(
     pool: &SqlitePool,
     workspace: &Workspace,
     project_id: Option<Uuid>,
+) -> anyhow::Result<()> {
+    ensure_link(pool, workspace, project_id, true).await
+}
+
+async fn ensure_link(
+    pool: &SqlitePool,
+    workspace: &Workspace,
+    project_id: Option<Uuid>,
+    creating: bool,
 ) -> anyhow::Result<()> {
     let Some(owner) = workspace
         .execution_owner
@@ -144,7 +153,15 @@ pub async fn ensure_wiki_board_link_for_project(
         .execute(&mut *tx).await?;
     }
     db::models::board_tag::attach_system(&mut tx, *project_id, issue_id).await?;
+    use db::domain_events::Detail;
+    // Backfill of a historical owner is not a new Workspace.
+    let details =
+        std::iter::once(Detail::IssueCreated).chain(creating.then_some(Detail::WorkspaceCreated {
+            workspace_id: workspace.id,
+        }));
+    let events = db::domain_events::for_issue(pool, &mut tx, issue_id, details).await;
     db::issue_search::commit(tx, pool).await?;
+    db::domain_events::publish(pool, events);
     Ok(())
 }
 

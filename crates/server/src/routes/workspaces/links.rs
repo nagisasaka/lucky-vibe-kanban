@@ -56,22 +56,40 @@ pub(crate) async fn upsert_local_workspace_link<'a>(
     Ok(())
 }
 
-pub(crate) async fn link_workspace_to_issue(
-    deployment: &DeploymentImpl,
+pub(crate) async fn link_new_workspace_to_issue(
+    pool: &sqlx::SqlitePool,
+    workspace: &Workspace,
+    project_id: Uuid,
+    issue_id: Uuid,
+) -> Result<(), ApiError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    link(&mut tx, workspace, project_id, issue_id).await?;
+    let events = db::domain_events::for_workspace(
+        pool,
+        &mut tx,
+        workspace.id,
+        db::domain_events::Detail::WorkspaceCreated {
+            workspace_id: workspace.id,
+        },
+    )
+    .await;
+    tx.commit().await?;
+    db::domain_events::publish(pool, events);
+    Ok(())
+}
+
+async fn link(
+    conn: &mut sqlx::SqliteConnection,
     workspace: &Workspace,
     project_id: Uuid,
     issue_id: Uuid,
 ) -> Result<(), ApiError> {
     workspace.require_interactive()?;
     crate::routes::local_remote::issue_archive::require_unarchived(
-        &deployment.db().pool,
-        project_id,
-        issue_id,
+        &mut *conn, project_id, issue_id,
     )
     .await?;
-    upsert_local_workspace_link(&deployment.db().pool, workspace.id, project_id, issue_id).await?;
-
-    Ok(())
+    upsert_local_workspace_link(conn, workspace.id, project_id, issue_id).await
 }
 
 pub async fn link_workspace(
@@ -79,8 +97,8 @@ pub async fn link_workspace(
     State(deployment): State<DeploymentImpl>,
     Json(payload): Json<LinkWorkspaceRequest>,
 ) -> Result<ResponseJson<ApiResponse<()>>, ApiError> {
-    link_workspace_to_issue(
-        &deployment,
+    link(
+        &mut *deployment.db().pool.acquire().await?,
         &workspace,
         payload.project_id,
         payload.issue_id,
@@ -235,5 +253,72 @@ mod tests {
                 .expect("count links");
 
         assert_eq!(count, 0);
+    }
+}
+
+#[tokio::test]
+async fn workspace_and_session_scope_is_fixed_at_creation() {
+    use db::models::{
+        session::{CreateSession, Session},
+        workspace::CreateWorkspace,
+    };
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    db::run_migrations(&pool).await.unwrap();
+    let project = Uuid::new_v4();
+    let issue = Uuid::new_v4();
+    let status = Uuid::new_v4();
+    sqlx::query("INSERT INTO projects(id,name,key) VALUES(?,'Test','FIX')")
+        .bind(project)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',0)").bind(status).bind(project).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,1,'FIX-1',?,'Issue',0)").bind(issue).bind(project).bind(status).execute(&pool).await.unwrap();
+    let (_guard, mut recv) = crate::outbound::observe(&pool);
+    let data = CreateSession {
+        name: None,
+        executor: None,
+    };
+    for created in [false, true] {
+        let id = Uuid::new_v4();
+        let ws = Workspace::create(
+            &pool,
+            &CreateWorkspace {
+                branch: id.to_string(),
+                name: None,
+            },
+            id,
+        )
+        .await
+        .unwrap();
+        if created {
+            link_new_workspace_to_issue(&pool, &ws, project, issue)
+                .await
+                .unwrap();
+            let event = recv.try_recv().unwrap();
+            assert_eq!(event.name(), "workspace.created");
+            assert_eq!(event.project_id, project);
+            assert!(event.matches_issue(issue));
+        } else {
+            Session::create(&pool, &data, Uuid::new_v4(), id)
+                .await
+                .unwrap();
+            link(&mut pool.acquire().await.unwrap(), &ws, project, issue)
+                .await
+                .unwrap();
+        }
+        assert!(recv.try_recv().is_err());
+        let session = Uuid::new_v4();
+        Session::create(&pool, &data, session, id).await.unwrap();
+        let event = recv.try_recv().unwrap();
+        assert_eq!(event.name(), "session.created");
+        assert!(event.matches_issue(issue));
+        assert_eq!(event.workspace_id(), Some(id));
+        assert_eq!(event.mcp_payload()["session_id"], session.to_string());
+        assert!(recv.try_recv().is_err());
     }
 }

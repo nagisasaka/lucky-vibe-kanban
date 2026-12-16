@@ -156,6 +156,62 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn generated_columns_are_internal_but_auto_merge_outcomes_are_public() {
+    use db::models::{
+        integration::IntegrationRun,
+        workspace::Workspace,
+        workspace_usage::{WorkspaceExecutionResult, WorkspaceExecutionTerminalStatus},
+    };
+
+    for kind in ["openwiki_sync", "integration"] {
+        let f = Fixture::new(kind).await;
+        let (send, events) = std::sync::mpsc::channel();
+        let _guard = db::domain_events::register(
+            &f.pool,
+            std::sync::Arc::new(move |batch| send.send(batch).unwrap()),
+        );
+        if kind == "openwiki_sync" {
+            let before = db::domain_events::issue(&mut f.pool.acquire().await.unwrap(), f.issue)
+                .await
+                .unwrap()
+                .unwrap();
+            f.agent_status(f.run, "succeeded").await;
+            let result = WorkspaceExecutionResult {
+                status: WorkspaceExecutionTerminalStatus::Succeeded,
+                completed_at: chrono::Utc::now(),
+                error: None,
+                wiki_commit: Some("published".into()),
+                no_op: false,
+            };
+            Workspace::save_execution_result(&f.pool, f.workspace, kind, Some(f.run), &result)
+                .await
+                .unwrap();
+            f.assert_status("Done").await;
+            // The same generated Issue can also be a linked or adopted source.
+            let mut conn = f.pool.acquire().await.unwrap();
+            assert!(
+                db::domain_events::status_change(&mut conn, Some(before))
+                    .await
+                    .is_empty()
+            );
+        } else {
+            let mut run = IntegrationRun::find(&f.pool, f.run).await.unwrap();
+            run.status = "blocked".into();
+            run.save(&f.pool).await.unwrap();
+            f.assert_status("In Review").await;
+            let batch = events.try_recv().unwrap();
+            assert_eq!(batch.len(), 1);
+            assert_eq!(batch[0].name(), "auto_merge.failed");
+            IntegrationRun::request_cancel(&f.pool, f.run)
+                .await
+                .unwrap();
+            f.assert_status("In Progress").await;
+        }
+        assert!(events.try_recv().is_err());
+    }
+}
+
+#[tokio::test]
 async fn generated_sync_publication_is_distinct_from_agent_success_and_archive() {
     let f = Fixture::new("openwiki_sync").await;
     f.assert_status("In Progress").await;

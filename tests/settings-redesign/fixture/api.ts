@@ -211,6 +211,7 @@ export function installFixtureApi() {
       return success(config);
     }
     if (path === "/api/interaction-settings") return nativeFetch(input, init);
+    if (path.startsWith("/api/webhooks")) return nativeFetch(input, init);
     if (path === "/api/runtime-access-settings") {
       if (method === "PUT")
         runtime = { ...body, revision: runtime.revision + 1, source: "saved" };

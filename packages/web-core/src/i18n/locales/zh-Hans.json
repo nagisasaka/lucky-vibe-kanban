@@ -649,7 +649,8 @@
             "agent-toolsDesc": "原生 MCP 服务器和技能",
             "remote-projects": "项目",
             "remote-projectsDesc": "管理项目",
-            "mcp-integration": "MCP integration"
+            "mcp-integration": "MCP integration",
+            "webhooks": "Webhook"
           }
         },
         "general": {
@@ -1160,7 +1161,9 @@
           "unpublished": "The remote branch does not currently point to the confirmed source SHA.",
           "newReview": "Review another push"
         },
-        "scope": {}
+        "scope": {
+          "webhooks": "管理员可管理此 LVK 实例的出站 HTTP 通知。"
+        }
       },
       "integrations": {
         "github": {
@@ -1225,6 +1228,35 @@
         "delegate": "Select a link to hand it to your browser and OS. LVK cannot confirm that the editor opened or connected.",
         "loading": "Resolving links…",
         "empty": "No external editors configured. Add an integration in Settings."
+      },
+      "webhooks": {
+        "title": "接收端",
+        "description": "以 JSON 格式发送已选事件。数据包含议题标题，请仅添加可信的接收端。",
+        "add": "添加接收端",
+        "edit": "编辑接收端",
+        "delete": "删除「{{name}}」？",
+        "name": "显示名称",
+        "enabled": "已启用",
+        "disabled": "已停用",
+        "url": "接收端 URL",
+        "scheme": "请使用 HTTPS。本地和私有网络也可使用 HTTP。",
+        "preserve": "留空以保留 {{origin}} 的 URL。不会显示已保存的凭据。",
+        "auth": "身份验证",
+        "keep": "保留已保存的请求头",
+        "none": "不验证",
+        "replace": "设置新的 HTTP 请求头",
+        "changeAuth": "如需更改 URL，请设置新的请求头或选择不验证。",
+        "header": "请求头名称",
+        "value": "请求头值",
+        "projects": "项目",
+        "allProjects": "所有项目，包括未来新建的项目",
+        "events": "已选事件数 {{count}}",
+        "selectAll": "全选",
+        "clear": "清空选择",
+        "stop": "更改 URL、身份验证或筛选条件，以及停用或删除接收端，都会取消待发送的通知。",
+        "invalid": "请检查 URL、请求头、项目和事件。服务器必须能够解析主机名。",
+        "failed": "无法确认 Webhook 设置。请检查权限后重新加载。",
+        "conflict": "此接收端已变更。请取消编辑后重新打开。"
       }
     },
     "projects": {

@@ -46,6 +46,26 @@ async fn isolated_conversation_repair_publication_drift_and_idempotence() -> any
     result
 }
 
+fn blocked_outcome(
+    events: &mut tokio::sync::mpsc::UnboundedReceiver<db::domain_events::Event>,
+    id: Uuid,
+) -> anyhow::Result<Uuid> {
+    let outcomes = std::iter::from_fn(|| events.try_recv().ok())
+        .filter(|event| event.name().starts_with("auto_merge."))
+        .collect::<Vec<_>>();
+    ensure!(
+        outcomes.len() == 1,
+        "expected one blocked outcome, got {}",
+        outcomes.len()
+    );
+    let failed = outcomes[0].mcp_payload();
+    ensure!(failed["event_type"] == "auto_merge.failed");
+    ensure!(failed["auto_merge_id"] == id.to_string());
+    ensure!(failed["status"] == "blocked" && failed["published"] == false);
+    ensure!(failed["needs_reconciliation"] == false);
+    Ok(outcomes[0].event_id)
+}
+
 async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> anyhow::Result<()> {
     let modes = [
         "success",
@@ -395,8 +415,18 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                     .bind(format!("FIX{index}-{}", i+1)).bind(progress).execute(pool).await?;
             }
         }
+        let (_guard, mut notifications) = crate::outbound::observe(pool);
         run.create_with_card(pool, &format!("candidate-{id}"), "conversation fixture")
             .await?;
+        let issue_event = notifications.try_recv()?;
+        let workspace_event = notifications.try_recv()?;
+        ensure!(
+            issue_event.name() == "issue.created" && workspace_event.name() == "workspace.created"
+        );
+        ensure!(
+            workspace_event.workspace_id() == Some(workspace)
+                && workspace_event.project_id == project
+        );
         if mode == "source-head-unavailable" {
             for selected in &run.payload.sources {
                 for (kind, resource) in [
@@ -428,6 +458,11 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             workspace,
         )
         .await?;
+        let session_event = notifications.try_recv()?;
+        ensure!(
+            session_event.name() == "session.created"
+                && session_event.workspace_id() == Some(workspace)
+        );
         run.session_id = Some(session.id);
         run.status = "integrating".into();
         run.save(pool).await?;
@@ -675,6 +710,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             advance(deployment, IntegrationRun::find(pool, id).await?).await?;
             let stopped = IntegrationRun::find(pool, id).await?;
             ensure!(stopped.status == "blocked");
+            blocked_outcome(&mut notifications, id)?;
             reject_wiki_setup(deployment, &stopped, &candidate).await?;
             continue;
         }
@@ -781,7 +817,8 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                     payload: AgentEventPayload::LifecycleChanged { status },
                 },
             )
-            .await?;
+            .await?
+            .publish(pool);
         }
         if mode == "wiki-unsettled" {
             sqlx::query("UPDATE agent_process_registry SET registry_status='running',pid=999999997,process_started_at=datetime('now','subsec') WHERE run_attempt_id=?").bind(attempt.run_attempt_id).execute(pool).await?;
@@ -792,6 +829,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             ensure!(!IntegrationRun::find(pool, id).await?.payload.published);
         }
         sqlx::query("UPDATE agent_process_registry SET registry_status='exited',pid=999999997,process_started_at=datetime('now','subsec'),observed_exited_at=datetime('now','subsec') WHERE run_attempt_id IN (SELECT id FROM agent_run_attempts WHERE agent_run_id=?)").bind(agent).execute(pool).await?;
+        let mut failed_id = None;
         if wiki_resume || target_busy {
             let wiki_id = Uuid::new_v4();
             record_wiki_audit(
@@ -884,6 +922,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             }
             let mut stopped = IntegrationRun::find(pool, id).await?;
             ensure!(stopped.status == "blocked" && !stopped.payload.published);
+            failed_id = Some(blocked_outcome(&mut notifications, id)?);
             resume(deployment, &mut stopped).await?;
             // A later successful Run in the same conversation owns the finish.
             let mut followup = request.clone();
@@ -968,6 +1007,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             advance(deployment, IntegrationRun::find(pool, id).await?).await?;
             let stopped = IntegrationRun::find(pool, id).await?;
             ensure!(stopped.status == "blocked" && stopped.payload.publication_request.is_none());
+            blocked_outcome(&mut notifications, id)?;
             ensure!(git(&["rev-parse", "main"])? == base);
             continue;
         }
@@ -1030,6 +1070,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                     && !stopped.payload.publication_intent
             );
             ensure!(git(&["rev-parse", "main"])? == base);
+            blocked_outcome(&mut notifications, id)?;
             unchanged.push((source_workspace.id, stale()));
             continue;
         }
@@ -1048,6 +1089,28 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         let result = advance(deployment, next).await;
         if let Some(call) = cancellation {
             call.await??;
+        }
+        // Keep the fault installed while the production error handler
+        // reconciles Git. Only the second, explicit recovery may succeed.
+        if mode.ends_with("receipt-crash") || mode == "archive-after-publication" {
+            let error = result.as_ref().unwrap_err();
+            runtime::hold(deployment, id, error.to_string()).await?;
+            let outcomes = std::iter::from_fn(|| notifications.try_recv().ok())
+                .filter(|e| e.name().starts_with("auto_merge."))
+                .collect::<Vec<_>>();
+            ensure!(outcomes.len() == 1, "{mode} expected one failure");
+            let failed = outcomes[0].mcp_payload();
+            ensure!(failed["event_type"] == "auto_merge.failed");
+            ensure!(failed["auto_merge_id"] == id.to_string());
+            ensure!(
+                failed["status"] == "recovery_required" && failed["needs_reconciliation"] == true
+            );
+            if mode == "archive-after-publication" {
+                ensure!(failed["published"] == true);
+            } else {
+                ensure!(failed["published"].is_null());
+            }
+            failed_id = Some(outcomes[0].event_id);
         }
         if mode.ends_with("receipt-crash") {
             let uncertain = IntegrationRun::find(pool, id).await?;
@@ -1074,7 +1137,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         } else if mode == "archive-after-publication" {
             ensure!(result.is_err());
             let pending = IntegrationRun::find(pool, id).await?;
-            ensure!(pending.payload.published && pending.status == "post_processing");
+            ensure!(pending.payload.published && pending.status == "recovery_required");
             sqlx::query("DROP TRIGGER fixture_finish_failure")
                 .execute(pool)
                 .await?;
@@ -1101,6 +1164,32 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             result?;
         }
         let end = IntegrationRun::find(pool, id).await?;
+        let outcomes: Vec<_> = std::iter::from_fn(|| notifications.try_recv().ok())
+            .filter(|e| e.name().starts_with("auto_merge."))
+            .collect();
+        if cancel {
+            ensure!(outcomes.is_empty());
+        } else {
+            ensure!(
+                outcomes.len() == 1,
+                "{mode}: {} outcome events",
+                outcomes.len()
+            );
+            ensure!(Some(outcomes[0].event_id) != failed_id);
+            let outcome = outcomes[0].mcp_payload();
+            ensure!(outcome["auto_merge_id"] == id.to_string());
+            ensure!(
+                outcome["event_type"]
+                    == if blocked {
+                        "auto_merge.failed"
+                    } else {
+                        "auto_merge.succeeded"
+                    }
+            );
+            ensure!(
+                outcome["published"] == end.payload.published && outcome["status"] == end.status
+            );
+        }
         ensure!(!end.payload.retained.contains_key("evidence"));
         for selected in &end.payload.sources {
             let ws = selected.selection.workspace_id;

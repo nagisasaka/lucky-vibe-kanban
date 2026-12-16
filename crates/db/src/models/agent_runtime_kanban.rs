@@ -13,9 +13,9 @@ pub(super) async fn sync_kanban_lifecycle(
     event: &AgentEventEnvelope,
     previous: &(AgentRunStatus, Option<Uuid>),
     applied: ReducerApply,
-) -> Result<(), sqlx::Error> {
+) -> Result<bool, sqlx::Error> {
     let AgentEventPayload::LifecycleChanged { status } = event.payload else {
-        return Ok(());
+        return Ok(false);
     };
     let current_projection = applied == ReducerApply::Applied;
     let entering_wait = matches!(
@@ -27,7 +27,7 @@ pub(super) async fn sync_kanban_lifecycle(
     let reconcile_start = applied == ReducerApply::AppliedDegraded
         && !matches!(status, AgentRunStatus::Pending | AgentRunStatus::Starting);
     if !(current_projection || reconcile_start) {
-        return Ok(());
+        return Ok(false);
     }
 
     let new_attempt = previous.1 != Some(event.run_attempt_id);
@@ -36,19 +36,8 @@ pub(super) async fn sync_kanban_lifecycle(
             previous.0,
             AgentRunStatus::Pending | AgentRunStatus::Starting
         );
-    let mut starting = status == AgentRunStatus::Running && before_running;
+    let starting = status == AgentRunStatus::Running && before_running;
     let was_cancelling = previous.0 == AgentRunStatus::Cancelling;
-    if status == AgentRunStatus::Running && was_cancelling && !starting {
-        // The cancellation request can project before the host's first Started.
-        // Ordinary Running updates have their own timestamp and do not acquire.
-        let started_at: Option<DateTime<Utc>> = sqlx::query_scalar(
-            "SELECT process_started_at FROM agent_process_registry WHERE run_attempt_id = ?",
-        )
-        .bind(event.run_attempt_id)
-        .fetch_one(&mut **tx)
-        .await?;
-        starting = started_at == Some(event.timestamp);
-    }
     let terminal = status.is_terminal() && (new_attempt || !previous.0.is_terminal());
     let waiting_without_running = entering_wait && (before_running || was_cancelling);
     let terminal_without_running = terminal && (before_running || was_cancelling);
@@ -56,7 +45,7 @@ pub(super) async fn sync_kanban_lifecycle(
         starting || waiting_without_running || terminal_without_running || reconcile_start;
     let promote = current_projection && (starting || entering_wait || terminal);
     if !(can_acquire || terminal || promote) {
-        return Ok(());
+        return Ok(false);
     }
     let link: Option<(Uuid, bool)> = sqlx::query_as(
         "SELECT l.issue_id, COALESCE(r.execution_mode = 'review', 0)
@@ -67,7 +56,7 @@ pub(super) async fn sync_kanban_lifecycle(
     .fetch_optional(&mut **tx)
     .await?;
     let Some((issue_id, review)) = link else {
-        return Ok(());
+        return Ok(false);
     };
     let moved = if can_acquire || terminal {
         sync_status(tx, issue_id, review, event, status, can_acquire).await?
@@ -77,7 +66,7 @@ pub(super) async fn sync_kanban_lifecycle(
     if moved || promote {
         super::super::issue_order::promote(tx, issue_id).await?;
     }
-    Ok(())
+    Ok(moved)
 }
 
 #[derive(FromRow)]
@@ -287,8 +276,12 @@ pub async fn unlink_workspace_from_issue(
     workspace_id: Uuid,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let before = crate::domain_events::linked_issue(pool, &mut tx, workspace_id).await;
     unlink_workspace_from_issue_in(&mut tx, workspace_id).await?;
-    tx.commit().await
+    let notices = crate::domain_events::status_change(&mut tx, before).await;
+    tx.commit().await?;
+    crate::domain_events::publish(pool, notices);
+    Ok(())
 }
 
 pub async fn unlink_workspace_from_issue_in(

@@ -10,9 +10,12 @@ import unittest
 import uuid
 
 ROUTES = Path('crates/server/src/routes')
+MODELS = Path('crates/db/src/models')
 SOURCE = (ROUTES / 'board_run_events.rs').read_text()
-QUERY = ((ROUTES / 'sessions/question_commands.sql').read_text()
-         + (ROUTES / 'sessions/pending_async_questions.sql').read_text()
+QUERY = ((MODELS / 'question_commands.sql').read_text()
+         + re.search(r'"(, question_runs AS .*?)",', SOURCE, re.S).group(1)
+         + (ROUTES / 'sessions/active_question_attempts.sql').read_text()
+         + (MODELS / 'pending_async_questions.sql').read_text()
          + re.search(r'let pending_rows:.*?r#"(.*?)"#', SOURCE, re.S).group(1))
 SCHEMA = re.search(r'sqlx::raw_sql\(r#"(.*?)"#', SOURCE, re.S).group(1)
 
@@ -46,7 +49,7 @@ class SnapshotTests(unittest.TestCase):
                             (run, self.attempts[run].bytes, 1, json.dumps(envelope)))
 
     def pending(self):
-        return self.db.execute(QUERY, ('a', 'a')).fetchall()
+        return self.db.execute(QUERY, ('a', 'a', 'a')).fetchall()
 
     def test_partial_answers_across_sessions_and_workspace_identity(self):
         self.assertEqual([row[4] for row in self.pending()], ['one'] * 4 + ['two'] * 2)
@@ -102,6 +105,42 @@ class SnapshotTests(unittest.TestCase):
         retry = uuid.uuid4()
         command('r1', retry, f'question:{first}:{retry}')
         self.assertEqual(ids(), [second])
+
+    def test_only_an_exact_later_user_marker_settles_each_question(self):
+        attempt = self.attempts['r1']
+        first, second = [f'{attempt}:message:{i}' for i in range(2)]
+        # Vary ID lengths so the suffix window also contains the quoted marker.
+        message = 'later-' + 'x' * 80
+        later = f'{attempt}:{message}:0'
+
+        def insert(sequence, payload):
+            self.db.execute('INSERT INTO agent_events(agent_run_id,run_attempt_id,sequence,event_envelope) VALUES(?,?,?,?)',
+                            ('r1', attempt.bytes, sequence, json.dumps({'payload': payload})))
+
+        def reply(sequence, question, *, role='user', suffix='', match=True):
+            key = uuid.uuid4()
+            content = (f'青🔵\nLVK question: {second}\nLVK question: {question}'
+                       f'\nLVK question answer: {key if match else uuid.uuid4()}{suffix}')
+            insert(sequence, {'type': 'message', 'data': {'message': {
+                'role': role, 'content': content, 'message_id': str(key)}}})
+
+        def ids():
+            return {row[3] for row in self.pending() if row[1] == 'r1'}
+
+        # This valid-looking marker follows the first batch but precedes its own question.
+        reply(2, later)
+        insert(3, {'type': 'provider_extension', 'data': {
+            'provider_namespace': 'codex', 'provider_event': 'async_questions',
+            'payload': {'schema_version': 1, 'message_id': message, 'questions': [{'title': 'Next'}]}}})
+        reply(4, second, role='assistant')
+        reply(5, second, suffix=' ')
+        reply(6, second, match=False)
+        self.assertEqual(ids(), {first, second, later})
+        reply(7, first)
+        reply(8, first)
+        self.assertEqual(ids(), {second, later})
+        reply(9, later)
+        self.assertEqual(ids(), {second})
 
     def test_no_longer_answerable_questions(self):
         for status in ['succeeded', 'failed', 'cancelled', 'crashed', 'audit_failed', 'cancelling']:

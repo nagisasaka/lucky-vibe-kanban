@@ -625,7 +625,8 @@
             "agent-toolsDesc": "Native MCP servers and Skills",
             "remote-projects": "프로젝트",
             "remote-projectsDesc": "프로젝트 관리",
-            "mcp-integration": "MCP integration"
+            "mcp-integration": "MCP integration",
+            "webhooks": "웹훅"
           }
         },
         "general": {
@@ -1126,7 +1127,9 @@
           "unpublished": "The remote branch does not currently point to the confirmed source SHA.",
           "newReview": "Review another push"
         },
-        "scope": {}
+        "scope": {
+          "webhooks": "관리자가 이 LVK 인스턴스에서 보내는 HTTP 알림을 관리합니다."
+        }
       },
       "integrations": {
         "github": {
@@ -1191,6 +1194,35 @@
         "delegate": "Select a link to hand it to your browser and OS. LVK cannot confirm that the editor opened or connected.",
         "loading": "Resolving links…",
         "empty": "No external editors configured. Add an integration in Settings."
+      },
+      "webhooks": {
+        "title": "전송 대상",
+        "description": "선택한 이벤트를 JSON으로 보냅니다. 이슈 제목이 포함되므로 신뢰할 수 있는 대상만 등록하세요.",
+        "add": "전송 대상 추가",
+        "edit": "전송 대상 편집",
+        "delete": "{{name}}을(를) 삭제할까요?",
+        "name": "표시 이름",
+        "enabled": "사용",
+        "disabled": "사용 안 함",
+        "url": "대상 URL",
+        "scheme": "HTTPS를 사용하세요. 로컬 및 사설 네트워크에서는 HTTP도 허용됩니다.",
+        "preserve": "비워 두면 {{origin}}의 URL을 유지합니다. 저장된 인증 정보는 표시되지 않습니다.",
+        "auth": "인증",
+        "keep": "저장된 헤더 유지",
+        "none": "인증 없음",
+        "replace": "새 HTTP 헤더 설정",
+        "changeAuth": "URL을 변경하려면 새 헤더를 설정하거나 인증 없음을 선택하세요.",
+        "header": "헤더 이름",
+        "value": "헤더 값",
+        "projects": "프로젝트",
+        "allProjects": "향후 생성할 프로젝트를 포함한 모든 프로젝트",
+        "events": "선택한 이벤트 수 {{count}}",
+        "selectAll": "전체 선택",
+        "clear": "선택 해제",
+        "stop": "URL, 인증 또는 필터를 변경하거나 전송 대상을 사용 중지 또는 삭제하면 대기 중인 전송이 취소됩니다.",
+        "invalid": "URL, 헤더, 프로젝트 및 이벤트를 확인하세요. 서버가 호스트 이름을 확인할 수 있어야 합니다.",
+        "failed": "웹훅 설정을 확인할 수 없습니다. 권한을 확인하고 새로고침하세요.",
+        "conflict": "이 전송 대상이 변경되었습니다. 편집을 취소하고 다시 여세요."
       }
     },
     "projects": {

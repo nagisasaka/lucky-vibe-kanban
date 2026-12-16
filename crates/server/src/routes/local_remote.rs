@@ -2,6 +2,7 @@ pub mod board_api;
 pub(crate) mod issue_archive;
 pub(crate) mod issue_attachments;
 pub(crate) mod issue_delete;
+pub(crate) mod issue_events;
 pub(crate) mod issue_relations;
 #[cfg(test)]
 mod issue_update_tests;
@@ -900,7 +901,7 @@ pub(crate) async fn create_local_issue_with_tags_outcome(
 ) -> Result<Issue, IssueMutationError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let created = create_issue_on(&mut tx, request, tag_ids).await?;
-    db::issue_search::commit(tx, pool)
+    issue_events::added(pool, tx, created.id, None)
         .await
         .map_err(issue_commit_failure)?;
     Ok(created)
@@ -1036,6 +1037,7 @@ async fn update_local_issue_with_order_guard_outcome(
     expected_sort_order: Option<f64>,
 ) -> Result<Issue, IssueMutationError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let edit = issue_events::Edit::begin(pool, &mut tx, issue_id).await;
     let (issue, search_changed) = update_issue_on(
         &mut tx,
         issue_id,
@@ -1044,12 +1046,9 @@ async fn update_local_issue_with_order_guard_outcome(
         expected_sort_order,
     )
     .await?;
-    if search_changed {
-        db::issue_search::commit(tx, pool).await
-    } else {
-        tx.commit().await
-    }
-    .map_err(issue_commit_failure)?;
+    edit.commit(pool, tx, search_changed)
+        .await
+        .map_err(issue_commit_failure)?;
     Ok(issue)
 }
 
@@ -2212,7 +2211,7 @@ async fn create_issue_comment(
     .await?;
 
     db::models::issue_order::promote(&mut tx, request.issue_id).await?;
-    db::issue_search::commit(tx, &deployment.db().pool).await?;
+    issue_events::added(&deployment.db().pool, tx, request.issue_id, Some(id)).await?;
     let data = get_issue_comment(&deployment.db().pool, id).await?;
     Ok(ResponseJson(MutationResponse { data, txid: txid() }))
 }

@@ -192,19 +192,23 @@ that key through these steps to keep its registrations.
 ### Queue recovery and backups
 
 LVK queues notifications after the event commits. An enqueue failure leaves
-the Run and its questions available. Restart recovery handles jobs already
-stored in `data/jobs.sqlite`. It attempts eligible jobs for up to one hour
-after the event, using current subscription settings and Run state. An
-unacknowledged attempt can be repeated. Old pending deliveries are discarded
-at upgrade.
+the Run and its questions available. Restart recovery handles stored jobs in two
+independent SQLite files.
 
-A stopped-instance backup can include `jobs.sqlite` and any SQLite sidecars
-from the same stop. Follow the local storage and consistency requirements in
-[SQLite WAL backups](SQLITE.md). To restore a past backup with an empty queue,
-restore the matching primary DB, VAPID and access keys while the target is
-stopped. Leave out the queue database and its sidecars from the restored
-instance. LVK creates a new queue on start and resumes deliveries for new
-events.
+- Web Push uses `data/jobs.sqlite`. It attempts eligible jobs for up to one
+  hour after the event, using current subscription settings and Run state.
+- Webhooks and MCP Events use `data/outbound-jobs.sqlite`. Apalis limits each
+  new job to six attempts with jittered exponential backoff. Recovery follows
+  Apalis defaults. There is no separate elapsed-time limit. See the
+  [delivery rules](../openwiki/integrations/outbound-events.md#配送と障害時の扱い).
+
+An unacknowledged attempt can be repeated. For a stopped-instance backup,
+save each queue with its SQLite sidecars from the same stop. Protect both
+files as private data. Follow the local storage and consistency requirements
+in [SQLite WAL backups](SQLITE.md). To restore with empty queues, restore the
+matching primary DB, VAPID and access keys while the target is stopped.
+Omit both queue databases and their sidecars. LVK recreates them on start
+and resumes deliveries for new events.
 
 ### Mobile verification
 

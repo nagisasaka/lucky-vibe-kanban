@@ -174,7 +174,7 @@ pub(super) async fn accepted_question_command(
     question: &str,
 ) -> Result<Uuid, ApiError> {
     Ok(sqlx::query_scalar(concat!(
-        include_str!("../routes/sessions/question_commands.sql"),
+        include_str!("../../../db/src/models/question_commands.sql"),
         "SELECT COALESCE((
             SELECT c.command_id FROM question_commands c
             WHERE c.session_id=a.session_id AND c.agent_run_id=? AND c.question_id=a.question_id

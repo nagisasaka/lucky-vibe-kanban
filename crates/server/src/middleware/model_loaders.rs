@@ -15,8 +15,11 @@ use uuid::Uuid;
 
 use crate::DeploymentImpl;
 
-pub(crate) const VISIBLE_WORKSPACES: &str = include_str!("sql/visible_workspaces.sql");
-pub(crate) type WorkspaceMembership = (Option<Uuid>, Option<Uuid>);
+pub(crate) const VISIBLE_WORKSPACES: &str = concat!(
+    include_str!("../../../db/src/models/workspace_membership.sql"),
+    include_str!("sql/visible_workspaces.sql")
+);
+pub(crate) use db::models::workspace::WorkspaceMembership;
 
 pub(crate) fn visible_projects(project_ids: &BTreeSet<Uuid>) -> String {
     serde_json::json!(
@@ -33,12 +36,9 @@ pub(crate) async fn workspace_membership(
     id: Uuid,
     project_ids: &BTreeSet<Uuid>,
 ) -> Result<Option<WorkspaceMembership>, sqlx::Error> {
-    let sql = format!("{VISIBLE_WORKSPACES} SELECT project_id,issue_id FROM visible WHERE id=?2");
-    sqlx::query_as(sqlx::AssertSqlSafe(sql))
-        .bind(visible_projects(project_ids))
-        .bind(id)
-        .fetch_optional(conn)
-        .await
+    Ok(Workspace::membership(conn, id)
+        .await?
+        .filter(|(owner, _)| owner.is_none_or(|id| project_ids.contains(&id))))
 }
 
 pub async fn load_workspace_middleware(

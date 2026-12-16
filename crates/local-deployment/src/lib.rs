@@ -34,7 +34,6 @@ mod agent_runtime_supervisor;
 mod command;
 pub mod container;
 mod copy;
-pub mod domain_events;
 pub mod process_host;
 mod process_supervisor;
 pub mod pty;
@@ -63,15 +62,13 @@ pub struct LocalDeployment {
 }
 
 impl LocalDeployment {
-    pub async fn new_with_domain_events<T, F>(
+    pub async fn new_with_startup<T, F>(
         shutdown: CancellationToken,
         address: Option<std::net::SocketAddr>,
         initialize: impl FnOnce(sqlx::SqlitePool) -> F,
     ) -> Result<(Self, T), DeploymentError>
     where
-        F: std::future::Future<
-                Output = Result<(Option<domain_events::DomainEventPublisher>, T), DeploymentError>,
-            >,
+        F: std::future::Future<Output = Result<T, DeploymentError>>,
     {
         let mut raw_config = load_config_from_file(&config_path()).await;
 
@@ -97,7 +94,7 @@ impl LocalDeployment {
         let filesystem = FilesystemService::new();
 
         let db = DBService::new().await?;
-        let (publisher, startup_resource) = initialize(db.pool.clone()).await?;
+        let startup_resource = initialize(db.pool.clone()).await?;
         let events = EventService::new(db.clone()).await?;
 
         services::services::workspace_usage::backfill(&db.pool).await?;
@@ -138,8 +135,7 @@ impl LocalDeployment {
             db.clone(),
             config.clone(),
             client_info.clone(),
-        )
-        .with_domain_events(publisher);
+        );
         let container = LocalContainerService::new(
             db.clone(),
             agent_run_port.clone(),
@@ -194,7 +190,7 @@ impl LocalDeployment {
 #[async_trait]
 impl Deployment for LocalDeployment {
     async fn new(shutdown: CancellationToken) -> Result<Self, DeploymentError> {
-        Self::new_with_domain_events(shutdown, None, |_| async { Ok((None, ())) })
+        Self::new_with_startup(shutdown, None, |_| async { Ok(()) })
             .await
             .map(|(deployment, ())| deployment)
     }

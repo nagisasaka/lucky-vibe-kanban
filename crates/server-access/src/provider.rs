@@ -390,6 +390,9 @@ impl Access {
 }
 #[derive(Clone, Deserialize)]
 pub(crate) struct AccessClaims {
+    // Auth0 profiles identify the OAuth client with one of these signed claims.
+    pub azp: Option<String>,
+    pub client_id: Option<String>,
     pub iss: String,
     pub sub: String,
     pub exp: i64,

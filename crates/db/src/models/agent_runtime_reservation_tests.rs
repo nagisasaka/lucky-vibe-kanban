@@ -225,9 +225,11 @@ async fn reservation_first_terminal_host_batch_preserves_evidence_and_replays() 
             &[],
             attempt.run_attempt_id,
             1,
+            None,
         )
         .await
-        .unwrap();
+        .unwrap()
+        .value;
         assert_eq!(inserted.len(), 1);
         let row: (String, i64, Option<i64>) = sqlx::query_as(
             "SELECT registry_status,last_host_event_sequence,pid FROM agent_process_registry",
@@ -243,10 +245,12 @@ async fn reservation_first_terminal_host_batch_preserves_evidence_and_replays() 
                 &[],
                 &[],
                 attempt.run_attempt_id,
-                1
+                1,
+                None,
             )
             .await
             .unwrap()
+            .value
             .is_empty()
         );
         let row_after: (String, i64, Option<i64>) = sqlx::query_as(
@@ -281,7 +285,8 @@ async fn reservation_host_cursor_rejects_foreign_identity_and_rolls_back_failure
                 &[],
                 &[],
                 attempt.run_attempt_id,
-                1
+                1,
+                None,
             )
             .await,
             Err(AgentRuntimePersistenceError::IdentityConflict { .. })
@@ -296,7 +301,8 @@ async fn reservation_host_cursor_rejects_foreign_identity_and_rolls_back_failure
             &[],
             &[],
             attempt.run_attempt_id,
-            1
+            1,
+            None,
         )
         .await
         .is_err()
@@ -316,6 +322,7 @@ async fn reservation_host_cursor_rejects_foreign_identity_and_rolls_back_failure
         &[],
         attempt.run_attempt_id,
         1,
+        None,
     )
     .await
     .unwrap();
@@ -329,7 +336,8 @@ async fn reservation_host_cursor_rejects_foreign_identity_and_rolls_back_failure
             &[],
             &[],
             attempt.run_attempt_id,
-            2
+            2,
+            None,
         )
         .await,
         Err(AgentRuntimePersistenceError::IdempotencyConflict { .. })

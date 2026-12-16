@@ -19,6 +19,7 @@ use crate::DeploymentImpl;
 
 type ApiResult<T> = Result<Json<T>, StatusCode>;
 
+mod events;
 mod payload;
 mod vapid;
 mod worker;

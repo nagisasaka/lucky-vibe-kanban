@@ -307,6 +307,7 @@ async fn execute(
                                     "Current Issue version changed; re-read the Issue before saving the result".into(),
                                 ).into());
                             }
+                            let edit=crate::routes::local_remote::issue_events::Edit::begin(&owned.pool,&mut tx,issue).await;
                             let (state, search_changed) = versions::edit_on(
                                 &mut tx, issue, version, patch, false,
                             )
@@ -314,11 +315,7 @@ async fn execute(
                             let value =
                                 json!({"state":state.metadata(),"implementation_started":false});
                             owned.succeed_in(&mut tx, id, &value).await?;
-                            if search_changed {
-                                db::issue_search::commit(tx, &owned.pool).await
-                            } else {
-                                tx.commit().await
-                            }
+                            edit.commit(&owned.pool,tx,search_changed).await
                             .map_err(crate::routes::local_remote::issue_commit_failure)?;
                             Ok(state)
                         }
@@ -367,6 +364,8 @@ async fn commit_clone(
     if !running {
         return Err(ApiError::Conflict("Clone receipt is closed".into()).into());
     }
+    let edit =
+        crate::routes::local_remote::issue_events::Edit::begin(pool, &mut tx, args.issue_id).await;
     let state = versions::clone_on(
         &mut tx,
         args.project_id,
@@ -384,7 +383,7 @@ async fn commit_clone(
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
-    db::issue_search::commit(tx, pool)
+    edit.commit(pool, tx, true)
         .await
         .map_err(crate::routes::local_remote::issue_commit_failure)?;
     Ok(state)

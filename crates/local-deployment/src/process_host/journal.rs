@@ -156,10 +156,17 @@ impl HostJournal {
             self.failure = Some("invalid host journal append identity/sequence".into());
             return self.healthy();
         }
-        let flush_now = matches!(
-            event.payload,
-            HostEventPayload::Started { .. } | HostEventPayload::Terminal { .. }
-        );
+        // The control reply only acknowledges waiter acceptance. Make the
+        // actual native delivery result replayable without waiting for a timer.
+        let flush_now = match &event.payload {
+            HostEventPayload::Started { .. } | HostEventPayload::Terminal { .. } => true,
+            HostEventPayload::Projected { durable_events, .. } => durable_events.iter().any(|e| {
+                matches!(
+                    e.payload,
+                    executors::runtime::AgentEventPayload::InputResolved { .. }
+                )
+            }),
+        };
         let mut durable = event.clone();
         if let HostEventPayload::Projected { live_events, .. } = &mut durable.payload {
             // Usage is a persisted latest-value plane, unlike transient text.
@@ -299,13 +306,17 @@ impl HostJournalReplay {
         session: Uuid,
         run: Uuid,
     ) -> Result<(), ProcessHostError> {
+        let evidence_error = |error| match error {
+            executors::runtime::NativeAuditError::Io(error) => ProcessHostError::Io(error),
+            error => ProcessHostError::Audit(error.to_string()),
+        };
         let mut audit = executors::runtime::NativeAuditEvidenceReader::open(
             directory,
             session,
             run,
             self.attempt,
         )
-        .map_err(|error| ProcessHostError::Audit(error.to_string()))?;
+        .map_err(evidence_error)?;
         let saved_after = self.after;
         self.after = 0;
         let mut terminal_manifest = None;
@@ -350,16 +361,12 @@ impl HostJournalReplay {
                     }
                 };
                 if let Some(reference) = reference {
-                    audit
-                        .verify_reference(&reference)
-                        .map_err(|error| ProcessHostError::Audit(error.to_string()))?;
+                    audit.verify_reference(&reference).map_err(evidence_error)?;
                 }
             }
         }
         if let Some(manifest) = terminal_manifest {
-            audit
-                .verify_terminal(&manifest)
-                .map_err(|error| ProcessHostError::Audit(error.to_string()))?;
+            audit.verify_terminal(&manifest).map_err(evidence_error)?;
         }
         self.reader.seek(SeekFrom::Start(0)).await?;
         self.through = 0;

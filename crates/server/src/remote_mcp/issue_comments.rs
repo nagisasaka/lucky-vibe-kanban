@@ -30,7 +30,7 @@ struct AddArgs {
     issue_id: Uuid,
     /// Supply for reviews, retries or recovery. Omit only for one-off posts. The receipt returns a generated UUID. If lost, recovery and deduplication are not guaranteed. Do not automatically retry without an ID. Check list_issue_comments.
     request_id: Uuid,
-    /// Markdown comment. Recording it does not change the Issue status or notify an agent.
+    /// Markdown comment. Recording it can notify subscribers and does not change the Issue status.
     #[schemars(length(min = 1, max = 16000))]
     message: String,
     /// Self-reported reviewer label, not a verified identity. Supplying it requires review_target.
@@ -213,7 +213,7 @@ pub(super) async fn call(
                     }
                     owned.operations().succeed_in(&mut tx,id,&result).await?;
                     commit_started = true;
-                    db::issue_search::commit(tx, &owned.pool).await?;
+                    crate::routes::local_remote::issue_events::added(&owned.pool,tx,args.issue_id,Some(id)).await?;
                     Ok(Some(result))
                 }.await;
                 match result {

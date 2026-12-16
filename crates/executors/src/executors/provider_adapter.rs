@@ -1358,14 +1358,15 @@ fn classify_frame(
             })
         }
         "approval_resolved" | "permission_response" | "tool_approval_response" => {
+            let (Some(id), Some(approved)) = (
+                value(&["approval_id", "id", "request_id"]).and_then(Value::as_str),
+                value(&["approved", "allow"]).and_then(Value::as_bool),
+            ) else {
+                return Ok(TypedProviderEvent::AuditOnly { event_type });
+            };
             Ok(TypedProviderEvent::ApprovalResolved {
-                id: value(&["approval_id", "id", "request_id"])
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown-approval")
-                    .to_string(),
-                approved: value(&["approved", "allow"])
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
+                id: id.to_owned(),
+                approved,
                 reason: value(&["reason", "message"])
                     .and_then(Value::as_str)
                     .map(str::to_owned),
@@ -1384,14 +1385,15 @@ fn classify_frame(
             })
         }
         "input_resolved" | "question_answered" | "answer" => {
+            let (Some(id), Some(answered)) = (
+                value(&["input_id", "id", "request_id"]).and_then(Value::as_str),
+                value(&["answered", "ok"]).and_then(Value::as_bool),
+            ) else {
+                return Ok(TypedProviderEvent::AuditOnly { event_type });
+            };
             Ok(TypedProviderEvent::InputResolved {
-                id: value(&["input_id", "id", "request_id"])
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown-input")
-                    .to_string(),
-                answered: value(&["answered", "ok"])
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true),
+                id: id.to_owned(),
+                answered,
             })
         }
         "usage" | "token_usage" | "tokens" => Ok(TypedProviderEvent::TokenUsage {
@@ -2512,6 +2514,11 @@ fn project_typed_event(
             approved,
             reason,
         } => AgentEventPayload::ApprovalResolved {
+            explicit: event
+                .raw
+                .payload_json
+                .as_ref()
+                .and_then(|raw| raw["explicit"].as_bool()),
             approval_id: id.clone(),
             approved: *approved,
             reason: reason.clone(),

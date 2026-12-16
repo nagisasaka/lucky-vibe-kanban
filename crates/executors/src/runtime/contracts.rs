@@ -505,6 +505,11 @@ pub enum AgentEventPayload {
     },
     ApprovalResolved {
         approval_id: String,
+        /// Set by the provider waiter. Timeouts, cancellations and errors
+        /// close the waiter but are not explicit approval decisions.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        explicit: Option<bool>,
         approved: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<String>,

@@ -38,9 +38,9 @@ sources:
   - id: openwiki-source-162bcfe1ee47c1047ccf7d52
     resource: repo://crates/server/src/routes/agent_runs.rs
   - id: openwiki-source-7bfc4f09216ae8ed82449315
-    resource: repo://crates/server/src/routes/sessions/pending_async_questions.sql
+    resource: repo://crates/db/src/models/pending_async_questions.sql
   - id: openwiki-source-c1ce58d503769272032b437a
-    resource: repo://crates/server/src/routes/sessions/question_commands.sql
+    resource: repo://crates/db/src/models/question_commands.sql
   - id: openwiki-source-7272325fd3387a1cecfd5cbc
     resource: repo://crates/utils/src/process/owned_group.rs
 generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
@@ -74,7 +74,7 @@ Agent Runtime は [Session 内の Agent Run](../concepts/session-and-agent-run.m
 
 Run の入力は request の input、attempt の使用量は snapshot の event_json に保存する。UI は最新 attempt の snapshot を native_sequence 順で扱い、canonical cursor を進めない。観測がなければ前の attempt の値を引き継がない。累積使用量と圧縮で減る context 占有量は別に表示する。
 
-非同期質問は attempt ID、message ID、質問の位置から作る質問 ID で識別する。Session、Board、Push、MCP は同じ判定で未回答を抽出する。同名質問への回答は独立する。配送済みコマンドまたは対応する後続 user event の末尾を、質問 ID とコマンド UUID で照合する。末尾はバイト単位で比較し、回答に NUL や Unicode を含んでも配送を認識できる。後続メッセージの検索は同じ attempt の user message に限り、部分インデックスを使う。配送失敗や未確定の予約は、追加の配送証拠が得られるまで保全する。[回答の照合](../../crates/server/src/routes/sessions/pending_async_questions.sql)
+非同期質問は attempt ID、message ID、質問の位置から作る質問 ID で識別する。Session、Board、Push、MCP は同じ判定で未回答を抽出する。同名質問への回答は独立する。配送済みコマンドまたは対応する後続 user event の末尾を、質問 ID とコマンド UUID で照合する。末尾はバイト単位で比較し、回答に NUL や Unicode を含んでも配送を認識できる。後続メッセージの検索は同じ attempt の user message に限り、部分インデックスを使う。配送失敗や未確定の予約は、追加の配送証拠が得られるまで保全する。[回答の照合](../../crates/db/src/models/pending_async_questions.sql)
 
 Host 接続・再接続・死亡 Host の回復は Protocol 2 を使い、Native Audit 済みの frame を `Projected` として渡す。通信の Protocol 1 と `Mapped` は撤去済みである。保存済み Host journal の batch version 1 は保存形式の識別子として扱う。[Host 通信](../../crates/local-deployment/src/process_host.rs)・[復旧](../../crates/local-deployment/src/agent_run_port.rs)
 
@@ -105,6 +105,10 @@ Linux の所有プロセス回収は、未回収の leader をアンカーとし
 アンカーの消滅、権限不足、列挙失敗、未知の I/O エラーや読み取れない stat は失敗として扱う。捕捉時の開始時刻・process group・session の一致確認と pidfd による signal は維持し、PID 再利用を終了済みとして除外しない。この共通処理は Run だけでなく Claude の利用枠取得、Codex discovery、PTY の回収にも使われる。利用枠の停止ガードは [provider の利用枠取得](../integrations/agent-providers.md#claude-の利用枠取得と回収失敗)を参照する。
 
 Provider の turn 完了、OS exit、Host Terminal は同じではない。Host は cleanup 後に出力を drain し、監査を閉じて terminal を記録する。exit 0 だけから provider の成功を作らず、後着の成功で取消、監査失敗や非ゼロ終了を上書きしない。通信失敗だけで死亡と決めたり、代替 provider を勝手に起動したりしない。[終端処理](../../crates/local-deployment/src/process_host.rs)
+
+通常の制御は受付時の Attempt を Run のロック取得後に照合する。途中で交代していれば新 Attempt に送らない。取消受理後に Started が届いても開始事実だけを保持し、状態は `Cancelling` のままにする。停止確認後は監査異常を診断に残して `Cancelled` に確定する。未起動を確認できる予約も取消可能である。
+
+[正本の保存](../../crates/db/src/models/agent_runtime.rs)では、最新 Attempt を確認し、Host の終端に伴う退出・監査の確定、観測 cursor、状態と Board の同期を同じ transaction で行う。監視は Attempt の終端を確認し、保存失敗時は確定した cursor から再開する。Host 停止時は journal と監査を検証する。取得できない退出コードや正確な時刻は推定せず、停止の確認時点と欠損の診断を残す。質問結果と [外向けイベント](../integrations/outbound-events.md) は確定した個別の事実に従う。
 
 ### Codex の子エージェントと親の完了
 

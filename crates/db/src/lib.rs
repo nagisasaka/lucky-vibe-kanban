@@ -12,6 +12,7 @@ use sqlx::{
 };
 use utils::assets::asset_dir;
 
+pub mod domain_events;
 pub mod issue_embedding;
 pub mod issue_search;
 mod migration_compat;

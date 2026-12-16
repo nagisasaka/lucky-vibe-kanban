@@ -2,8 +2,6 @@
 //! issuer-validation relaxation is provided. Normal server builds omit this module.
 use super::*;
 pub async fn access(pool: SqlitePool, directory: PathBuf, jwks: serde_json::Value) -> Access {
-    let issuer = "https://fixture.auth0.com/";
-    provider::validate_issuer(issuer).unwrap();
     sqlx::raw_sql(include_str!(
         "../../db/migrations/20261018010000_chatgpt_client_credentials.sql"
     ))
@@ -22,6 +20,17 @@ pub async fn access(pool: SqlitePool, directory: PathBuf, jwks: serde_json::Valu
     .execute(&pool)
     .await
     .unwrap();
+    migrated_access(pool, directory, jwks).await
+}
+
+/// Same issuer, member and keys on a database with real LVK migrations.
+pub async fn migrated_access(
+    pool: SqlitePool,
+    directory: PathBuf,
+    jwks: serde_json::Value,
+) -> Access {
+    let issuer = "https://fixture.auth0.com/";
+    provider::validate_issuer(issuer).unwrap();
     let key_path = directory.join("access.key");
     store::ensure_key(&key_path).unwrap();
     let access = Access(Arc::new(Inner {
@@ -70,4 +79,12 @@ pub async fn web_session(access: &Access) -> String {
 /// Downstream boundary tests only; never exposed by production builds.
 pub fn internal_token(access: &Access) -> String {
     access.0.internal_token.clone()
+}
+
+pub async fn mcp_member(access: &Access) -> Principal {
+    let member = access
+        .identity("https://fixture.auth0.com/", "member", None)
+        .await
+        .unwrap();
+    Principal::member(&member, 1, "mcp", now() + 300).unwrap()
 }

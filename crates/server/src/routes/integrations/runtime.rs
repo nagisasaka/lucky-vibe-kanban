@@ -266,7 +266,11 @@ pub(super) async fn cancel(
     Ok(())
 }
 
-async fn hold(deployment: &DeploymentImpl, id: Uuid, error: String) -> anyhow::Result<()> {
+pub(super) async fn hold(
+    deployment: &DeploymentImpl,
+    id: Uuid,
+    error: String,
+) -> anyhow::Result<()> {
     let mut conversation = IntegrationRun::find(&deployment.db().pool, id).await?;
     if conversation.payload.publication_intent {
         conversation

@@ -170,7 +170,61 @@ pub struct IntegrationRun {
     pub updated_at: String,
 }
 
-impl IntegrationRun {}
+use crate::domain_events::{self as events, Detail, Event};
+
+impl IntegrationRun {
+    // Read the source list in adoption order, with one entry per Issue. Never
+    // use the generated management card as a subscription filter.
+    async fn outcome(
+        &self,
+        conn: &mut SqliteConnection,
+        previous: &str,
+    ) -> sqlx::Result<Option<Event>> {
+        let status = self.status.as_str();
+        if previous == status || !matches!(status, "succeeded" | "blocked" | "recovery_required") {
+            return Ok(None);
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut source_issues = vec![];
+        for source in &self.payload.sources {
+            let id = source.selection.card_id;
+            if seen.insert(id)
+                && let Some(issue) = events::issue(conn, id).await?
+                && issue.project_id == self.project_id
+            {
+                source_issues.push(issue);
+            }
+        }
+        let auto_merge_id = self.id;
+        let needs_reconciliation = status == "recovery_required";
+        // A missing publication receipt cannot prove that Git did not move.
+        let published = if self.payload.published {
+            Some(true)
+        } else if needs_reconciliation {
+            None
+        } else {
+            Some(false)
+        };
+        let detail = if status == "succeeded" {
+            Detail::AutoMergeSucceeded {
+                auto_merge_id,
+                status: status.into(),
+                published,
+                needs_reconciliation,
+                source_issues,
+            }
+        } else {
+            Detail::AutoMergeFailed {
+                auto_merge_id,
+                status: status.into(),
+                published,
+                needs_reconciliation,
+                source_issues,
+            }
+        };
+        Ok(Some(Event::new(self.project_id, detail)))
+    }
+}
 
 pub fn resource_key(id: Uuid) -> String {
     id.simple().to_string()
@@ -326,10 +380,21 @@ impl IntegrationRun {
             .execute(&mut *tx).await?;
         sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,workspace_id,payload) VALUES(?,?,?,?,?,?,'queued',?,?)")
         .bind(self.id).bind(&self.request_key).bind(self.project_id).bind(self.repository_id).bind(&self.storage_identity).bind(&self.target_ref).bind(workspace_id).bind(&self.payload).execute(&mut *tx).await?;
+        let created = events::for_issue(
+            pool,
+            &mut tx,
+            card_id,
+            [
+                Detail::IssueCreated,
+                Detail::WorkspaceCreated { workspace_id },
+            ],
+        )
+        .await;
         let result =
             crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await;
         crate::issue_search::notify(pool);
         result?;
+        events::publish(pool, created);
         Ok(())
     }
 
@@ -404,10 +469,30 @@ impl IntegrationRun {
             .await
     }
     pub async fn save(&self, pool: &SqlitePool) -> Result<(), sqlx::Error> {
-        self.save_on(&mut *pool.acquire().await?).await
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let previous: Option<String> = if events::enabled(pool) {
+            events::capture(
+                sqlx::query_scalar("SELECT status FROM integration_runs WHERE id=?")
+                    .bind(self.id)
+                    .fetch_optional(&mut *tx)
+                    .await,
+            )
+        } else {
+            None
+        };
+        self.save_on(&mut tx).await?;
+        let outcome = match previous {
+            Some(previous) => events::capture(self.outcome(&mut tx, &previous).await),
+            None => None,
+        };
+        tx.commit().await?;
+        if let Some(event) = outcome {
+            events::publish(pool, vec![event]);
+        }
+        Ok(())
     }
 
-    pub async fn save_on(&self, connection: &mut SqliteConnection) -> Result<(), sqlx::Error> {
+    async fn save_on(&self, connection: &mut SqliteConnection) -> Result<(), sqlx::Error> {
         // Cancellation is never overwritten by a worker's older observation.
         sqlx::query("UPDATE integration_runs SET status=?,workspace_id=?,session_id=?,agent_run_id=?,payload=?,error=?,updated_at=datetime('now','subsec') WHERE id=?")
             .bind(&self.status).bind(self.workspace_id).bind(self.session_id).bind(self.agent_run_id)
@@ -437,6 +522,7 @@ impl IntegrationRun {
         .bind(run.project_id)
         .fetch_optional(&mut *tx)
         .await?;
+        let mut changes = Vec::new();
         for source in &mut run.payload.sources {
             if source.done_result.is_some() {
                 continue;
@@ -469,8 +555,17 @@ impl IntegrationRun {
                 continue;
             }
             let count = if let Some(done) = done {
-                sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=? AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind IN ('ready','in_progress','in_review','done'))")
-                    .bind(done).bind(source.selection.card_id).bind(run.project_id).execute(&mut *tx).await?.rows_affected()
+                let before = if events::enabled(pool) {
+                    events::capture(events::issue(&mut tx, source.selection.card_id).await)
+                } else {
+                    None
+                };
+                let count = sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=? AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind IN ('ready','in_progress','in_review','done'))")
+                    .bind(done).bind(source.selection.card_id).bind(run.project_id).execute(&mut *tx).await?.rows_affected();
+                if count == 1 {
+                    changes.extend(events::status_change(&mut tx, before).await);
+                }
+                count
             } else {
                 0
             };
@@ -519,6 +614,7 @@ impl IntegrationRun {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        events::publish(pool, changes);
         Ok(run)
     }
 }
@@ -1093,7 +1189,16 @@ pub(crate) mod tests {
         // Historical dedicated cards use the direct completion path.
         run.payload.card_id = Some(dedicated_id);
         run.save(&pool).await.unwrap();
+        let (send, events) = std::sync::mpsc::channel();
+        let _guard = events::register(
+            &pool,
+            std::sync::Arc::new(move |batch| send.send(batch).unwrap()),
+        );
         let completed = complete_cards(&pool, run.id).await.unwrap();
+        let batch = events.try_recv().unwrap();
+        assert_eq!(batch.len(), 1);
+        assert_eq!(batch[0].name(), "issue.status_changed");
+        assert!(batch[0].matches_issue(source_id));
         let source = &completed.payload.sources[0];
         assert_eq!(source.done_result.as_deref(), Some("done"));
         assert_eq!(completed.payload.card_done_result.as_deref(), Some("done"));
@@ -1112,6 +1217,7 @@ pub(crate) mod tests {
             .await
             .unwrap();
         complete_cards(&pool, run.id).await.unwrap();
+        assert!(events.try_recv().is_err());
         let status: Uuid = sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
             .bind(source.selection.card_id)
             .fetch_one(&pool)
@@ -1669,5 +1775,68 @@ mod conversation_tests {
                 .await
                 .is_err()
         );
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn auto_merge_transitions_distinguish_receipts_and_recovery() {
+    let (pool, mut run, _) = tests::fixture().await;
+    let (send, mut recv) = tokio::sync::mpsc::unbounded_channel();
+    let _guard = events::register(
+        &pool,
+        std::sync::Arc::new(move |batch| {
+            for event in batch {
+                send.send(event).unwrap();
+            }
+        }),
+    );
+    let original = run.payload.sources[0].clone();
+    let source = original.selection.card_id;
+    run.payload.sources.push(original);
+    run.payload.card_id = Some(Uuid::new_v4());
+    let mut identities = std::collections::BTreeSet::new();
+    for (status, published, expected) in [
+        ("blocked", false, Some(Some(false))),
+        ("blocked", false, None),
+        ("integrating", false, None),
+        ("blocked", false, Some(Some(false))),
+        ("cancelled", false, None),
+        ("publishing", false, None),
+        ("recovery_required", false, Some(None)),
+        ("post_processing", true, None),
+        ("recovery_required", true, Some(Some(true))),
+        ("post_processing", true, None),
+        ("succeeded", true, Some(Some(true))),
+        ("succeeded", true, None),
+    ] {
+        run.status = status.into();
+        run.payload.published = published;
+        run.save(&pool).await.unwrap();
+        if let Some(receipt) = expected {
+            let event = recv.try_recv().unwrap();
+            assert!(identities.insert(event.event_id));
+            assert!(event.matches_issue(source));
+            assert!(!event.matches_issue(run.payload.card_id.unwrap()));
+            let payload = event.mcp_payload();
+            assert_eq!(payload["auto_merge_id"], run.id.to_string());
+            assert_eq!(payload["status"], status);
+            assert_eq!(
+                payload["event_type"],
+                if status == "succeeded" {
+                    "auto_merge.succeeded"
+                } else {
+                    "auto_merge.failed"
+                }
+            );
+            assert_eq!(
+                payload["needs_reconciliation"],
+                status == "recovery_required"
+            );
+            assert_eq!(payload["published"], serde_json::json!(receipt));
+            assert_eq!(payload["source_issues"].as_array().unwrap().len(), 1);
+            assert!(payload["source_issues"][0].get("title").is_none());
+        }
+        assert!(recv.try_recv().is_err());
     }
 }
