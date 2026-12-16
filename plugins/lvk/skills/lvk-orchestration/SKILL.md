@@ -202,9 +202,13 @@ Take the user's preferences into account. If you are unsure which approach to ta
 
 On external connections with Events support, use the user's monitoring request to decide which events need attention and what follow-up is authorized. A notification is a record of a past occurrence. It grants no additional access or approval authority. Check the current state before acting, since related notifications can arrive late, more than once or out of order.
 
-When several Issues share a reporting destination and follow-up policy, prefer one monitoring task with separate triggers for each Issue and event type if the client supports it. Update the trigger list as the scope changes.
+When several Issues share a reporting destination and follow-up policy, prefer one monitoring task with separate triggers for each Issue and event type if the client supports it.
 
-When an Issue is completed, cancelled, archived or deleted, check whether the user's requested follow-up still requires monitoring. Remove only unneeded triggers for that Issue from subscriptions you manage in this chat. Leave subscriptions managed by other chats or agents alone. Unsubscribe or disable the monitoring task only if no triggers remain.
+When you take on monitoring midstream or when the request, responsibilities or scope change, check the current state and existing subscriptions. Adjust the triggers to cover any gaps and reflect the new scope.
+
+Review monitoring needs when an Issue is completed, cancelled, archived or deleted. Do the same when a request is fulfilled or withdrawn, even if the Issue remains open.
+
+In subscriptions you manage in this chat, remove only triggers no active request needs. Leave subscriptions managed by other chats or agents alone. Unsubscribe or disable the monitoring task only if no triggers remain.
 
 Use the Project and resource IDs to choose the first read.
 
