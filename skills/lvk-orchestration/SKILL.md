@@ -182,6 +182,8 @@ On external connections with Events support, use the user's monitoring request t
 
 When several Issues share a reporting destination and follow-up policy, prefer one monitoring task with separate triggers for each Issue and event type if the client supports it. Update the trigger list as the scope changes.
 
+When an Issue is completed, cancelled, archived or deleted, check whether the user's requested follow-up still requires monitoring. Remove only unneeded triggers for that Issue from subscriptions you manage in this chat. Leave subscriptions managed by other chats or agents alone. Unsubscribe or disable the monitoring task only if no triggers remain.
+
 Use the Project and resource IDs to choose the first read.
 
 - For an Issue, use `get_issue`. For a new comment, use `get_issue_comment` with its `comment_id`.
