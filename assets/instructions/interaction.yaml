@@ -191,6 +191,8 @@ start_workspace:
   after: |-
     Briefly inform the user of the result of starting execution and the selected execution strategy.
 
+    If you are responsible for handling questions or approval requests during the Run, reviewing its outcome, or following up afterward, consider subscribing to MCP Events. Check existing subscriptions and choose only the events you need for questions (`question.requested`), approval requests (`approval.requested`), or Run outcomes (`run.succeeded`, `run.failed`, `run.cancelled`). Once subscribed, check the current state for any questions or status changes you may have missed before the subscription took effect.
+
 start_session:
   before: |-
     - Continuing an existing Session is recommended when its context is valuable. Create a new Session when independent investigation or review, or reasoning uninfluenced by past judgments, is needed.
@@ -206,6 +208,8 @@ start_session:
   after: |-
     Briefly inform the user of the result of starting execution and the selected execution strategy.
 
+    If you are responsible for handling questions or approval requests during the Run, reviewing its outcome, or following up afterward, consider subscribing to MCP Events. Check existing subscriptions and choose only the events you need for questions (`question.requested`), approval requests (`approval.requested`), or Run outcomes (`run.succeeded`, `run.failed`, `run.cancelled`). Once subscribed, check the current state for any questions or status changes you may have missed before the subscription took effect.
+
 continue_session:
   before: |-
     - Assess the value of using the context of the existing Session. Create a new Session when independent investigation or review, or reasoning uninfluenced by past judgments, is needed.
@@ -220,6 +224,8 @@ continue_session:
     - Devise the execution strategy yourself and delegate specific implementation tactics to the responsible agent. Do not unnecessarily add instructions that duplicate the Issue body or instructions already provided by the execution mode itself.
   after: |-
     Briefly inform the user of the result of starting execution and the selected execution strategy.
+
+    If you are responsible for handling questions or approval requests during the Run, reviewing its outcome, or following up afterward, consider subscribing to MCP Events. Check existing subscriptions and choose only the events you need for questions (`question.requested`), approval requests (`approval.requested`), or Run outcomes (`run.succeeded`, `run.failed`, `run.cancelled`). Once subscribed, check the current state for any questions or status changes you may have missed before the subscription took effect.
 
 steer_run:
   before: |-
