@@ -4433,7 +4433,7 @@ mod tests {
                 .await
                 .unwrap();
             assert!(matches!(
-                port.control(command).await,
+                port.control(command, Some(attempt.run_attempt_id)).await,
                 Err(AgentRunPortError::Rejected(message)) if message.contains("Dedicated review")
             ));
         }
