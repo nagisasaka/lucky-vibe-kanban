@@ -134,19 +134,46 @@ pub(crate) struct AgentProcessRegistry {
     lock: Arc<Mutex<()>>,
 }
 
-impl AgentProcessRegistry {
-    pub(crate) async fn stop_provider(&self, pid: u32, group: Option<u32>) -> io::Result<()> {
+/// Owned by one Attempt monitor. Descendants may leave the provider's
+/// group and cannot be rediscovered once the provider exits.
+#[derive(Default)]
+pub(super) struct ProviderCleanup {
+    pending: Option<utils::process::CancelledDescendants>,
+    pub(super) diagnostic: Option<String>,
+    #[cfg(test)]
+    pub(super) deny_descendant_stop: bool,
+}
+
+impl ProviderCleanup {
+    pub(super) async fn confirm_pending(&mut self) -> io::Result<()> {
+        if let Some(children) = &self.pending {
+            #[cfg(test)]
+            if self.deny_descendant_stop {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            children.terminate().await?;
+            self.pending = None;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn stop_provider(&mut self, pid: u32, group: Option<u32>) -> io::Result<()> {
         if pid <= 1 || pid == std::process::id() {
             return Err(io::Error::other("invalid provider identity"));
         }
-        let descendants = utils::process::CancelledDescendants::capture(Some(pid))?;
+        self.pending = Some(utils::process::CancelledDescendants::capture(Some(pid))?);
         let process = RegisteredAgentProcess::new(Uuid::nil(), None, None, None, pid, group, None);
         let (stopped, children) =
-            tokio::join!(terminate_os_process_tree(&process), descendants.terminate());
-        stopped?;
-        children
+            tokio::join!(terminate_os_process_tree(&process), self.confirm_pending());
+        if let Err(error) = children {
+            self.diagnostic = Some(format!("Provider descendant stop unconfirmed: {error}"));
+            return Err(error);
+        }
+        stopped.map(|_| ())
     }
+}
 
+impl AgentProcessRegistry {
     pub(crate) async fn observe_provider(
         &self,
         pid: u32,

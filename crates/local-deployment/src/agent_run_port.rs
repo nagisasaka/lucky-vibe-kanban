@@ -50,7 +50,7 @@ use uuid::Uuid;
 
 use crate::{
     agent_process_registry::{
-        AgentProcessRegistry, RegisteredAgentProcess, RegisteredProcessPresence,
+        AgentProcessRegistry, ProviderCleanup, RegisteredAgentProcess, RegisteredProcessPresence,
     },
     process_host::{
         HOST_PROTOCOL_VERSION, HostBootstrap, HostCommand, HostEventPayload, HostExecutionEnv,
@@ -1278,17 +1278,38 @@ impl LocalAgentRunPort {
             .is_ok_and(|presence| presence == RegisteredProcessPresence::Exited)
     }
 
-    async fn recover_dead_process_host_in(
+    async fn recover_dead_process_host(
         &self,
         request: &AgentRunRequestEnvelope,
         attempt: &RunAttemptRequest,
         host: &HostObservation,
         asset_root: &Path,
+        cleanup: &mut ProviderCleanup,
     ) -> Result<bool, AgentRunPortError> {
         if !self.host_is_confirmed_absent(host).await {
             return Ok(false);
         }
         require_host_protocol(host.host_protocol_version)?;
+        // Even an absent leader or an empty journal cannot discharge a
+        // previous stop failure. Keep the diagnostic through DB contention.
+        if let Some(reason) = &cleanup.diagnostic {
+            let error = AgentRuntimeError::new(AgentRuntimeErrorKind::ProcessCrashed, reason)
+                .with_provider(Some(request.provider_id.as_str()));
+            self.append_event(
+                request,
+                attempt,
+                AgentEventPayload::Error { error },
+                vec![],
+                Utc::now(),
+                None,
+            )
+            .await?;
+            cleanup.diagnostic = None;
+        }
+        cleanup
+            .confirm_pending()
+            .await
+            .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
         let instance = host
             .host_instance_id
             .as_deref()
@@ -1379,7 +1400,7 @@ impl LocalAgentRunPort {
                     "conflicting process identity".into(),
                 ));
             }
-            self.process_registry
+            cleanup
                 .stop_provider(pid, group)
                 .await
                 .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
@@ -1405,12 +1426,23 @@ impl LocalAgentRunPort {
                 error.to_string(),
             )),
         };
-        if let Err(ProcessHostError::Io(error)) = &audit
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            return Err(AgentRunPortError::Unavailable(error.to_string()));
-        }
         if let Err(error) = audit {
+            // Journal I/O can hide stop evidence. Native Audit I/O cannot
+            // undo an audit failure already recorded by the Host.
+            match &error {
+                ProcessHostError::Io(_) => {
+                    return Err(AgentRunPortError::Unavailable(error.to_string()));
+                }
+                ProcessHostError::Audit(executors::runtime::NativeAuditError::Io(io))
+                    if io.kind() != std::io::ErrorKind::NotFound
+                        && !observed
+                            .as_ref()
+                            .is_some_and(|facts| facts.audit_error.is_some()) =>
+                {
+                    return Err(AgentRunPortError::Unavailable(error.to_string()));
+                }
+                _ => {}
+            }
             let reason = format!("Host recovery evidence unavailable: {error}");
             if pid.is_none() && !observed.as_ref().is_some_and(|o| o.launch_error.is_some()) {
                 self.record_host_recovery_failure(request, attempt, &reason)
@@ -3395,6 +3427,19 @@ mod tests {
         );
     }
 
+    fn command(run: Uuid, command: AgentRunPortCommand) -> AgentRunPortCommandEnvelope {
+        let command_id = Uuid::new_v4();
+        AgentRunPortCommandEnvelope {
+            schema_version: executors::runtime::AGENT_RUN_COMMAND_SCHEMA_VERSION,
+            command_id,
+            idempotency_key: command_id.to_string(),
+            agent_run_id: run,
+            correlation_id: command_id,
+            created_at: Utc::now(),
+            command,
+        }
+    }
+
     #[cfg(target_os = "linux")]
     mod recovery_tests;
 
@@ -3404,7 +3449,8 @@ mod tests {
         AgentRunRequestEnvelope,
         RunAttemptRequest,
     ) {
-        let (root, port, request, attempt) = full_prelaunch_fixture().await;
+        let (root, mut port, request, attempt) = full_prelaunch_fixture().await;
+        port.process_registry = AgentProcessRegistry::new(root.path().join("registry.json"));
         let pool = &port.db.pool;
         AgentRunRecord::persist_identity_before_launch(pool, &request, &attempt)
             .await
@@ -3830,7 +3876,7 @@ mod tests {
                     &attempt,
                     123,
                     frames.clone().into_iter(),
-                    true,
+                    Some(successful_exit()),
                 )
                 .await;
                 port.apply_host_events(&request, &attempt, page[..2].to_vec())
@@ -3990,9 +4036,7 @@ mod tests {
             })
             .await;
             for (before, split) in [(0, true), (0, false), (1, true), (1, false)] {
-                let (root, mut port, request, attempt) = notification_host().await;
-                port.process_registry =
-                    AgentProcessRegistry::new(root.path().join("registry.json"));
+                let (root, port, request, attempt) = notification_host().await;
                 let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
                 let _guard = db::domain_events::register(
                     &port.db.pool,
@@ -4008,7 +4052,7 @@ mod tests {
                         }
                     }),
                 );
-                let (_, _, mut page) = replay_frames(
+                let (_, _, page) = replay_frames(
                     root.path(),
                     &request,
                     &attempt,
@@ -4017,15 +4061,12 @@ mod tests {
                         .clone()
                         .into_iter()
                         .take(if case == "missing" { 1 } else { 2 }),
-                    true,
+                    Some(HostObservations {
+                        provider_success: (!split).then_some(true),
+                        ..successful_exit()
+                    }),
                 )
                 .await;
-                if split
-                    && let HostEventPayload::Terminal { observations, .. } =
-                        &mut page.last_mut().unwrap().payload
-                {
-                    observations.provider_success = None;
-                }
                 port.apply_host_events(&request, &attempt, page[..before].to_vec())
                     .await
                     .unwrap();
@@ -4069,8 +4110,7 @@ mod tests {
     async fn restart_recovers_cancelling_from_journal_without_any_command() {
         let frames = crate::process_host::native_round_trip("duplicate").await;
         for case in ["terminal", "no-terminal", "corrupt", "missing-audit"] {
-            let (root, mut port, request, attempt) = notification_host().await;
-            port.process_registry = AgentProcessRegistry::new(root.path().join("registry.json"));
+            let (_root, port, request, attempt) = notification_host().await;
             let history = recovery_history(&port, frames[0]["input_id"].as_str().unwrap());
             let (host, path, page) = replay_frames(
                 &utils::assets::asset_dir(),
@@ -4078,7 +4118,7 @@ mod tests {
                 &attempt,
                 i32::MAX as u32,
                 frames.clone().into_iter(),
-                case != "no-terminal",
+                (case != "no-terminal").then(successful_exit),
             )
             .await;
             port.apply_host_events(&request, &attempt, page[..2].to_vec())
@@ -4135,6 +4175,37 @@ mod tests {
         }
     }
 
+    impl LocalAgentRunPort {
+        async fn recover_dead_process_host_in(
+            &self,
+            request: &AgentRunRequestEnvelope,
+            attempt: &RunAttemptRequest,
+            host: &HostObservation,
+            root: &Path,
+        ) -> Result<bool, AgentRunPortError> {
+            self.recover_dead_process_host(
+                request,
+                attempt,
+                host,
+                root,
+                &mut ProviderCleanup::default(),
+            )
+            .await
+        }
+    }
+
+    fn successful_exit() -> HostObservations {
+        HostObservations {
+            process_exited: true,
+            group_stopped: true,
+            descendants_stopped: true,
+            provider_success: Some(true),
+            natural_exit: true,
+            exit_code: Some(0),
+            ..Default::default()
+        }
+    }
+
     async fn replay_fixture(
         root: &Path,
         request: &AgentRunRequestEnvelope,
@@ -4154,7 +4225,15 @@ mod tests {
                 serde_json::json!({"method":"item/agentMessage/delta", "params":{"threadId":"fixture-root", "turnId":"fixture-turn", "itemId":"answer", "delta":"streaming fragment"}})
             }
         });
-        replay_frames(root, request, attempt, provider_pid, frames, terminal).await
+        replay_frames(
+            root,
+            request,
+            attempt,
+            provider_pid,
+            frames,
+            terminal.then(successful_exit),
+        )
+        .await
     }
 
     async fn replay_frames(
@@ -4163,7 +4242,7 @@ mod tests {
         attempt: &RunAttemptRequest,
         provider_pid: u32,
         frames: impl Iterator<Item = serde_json::Value>,
-        terminal: bool,
+        terminal: Option<HostObservations>,
     ) -> (
         HostObservation,
         PathBuf,
@@ -4251,22 +4330,22 @@ mod tests {
             }
             events.push(host_event);
         }
-        if terminal {
+        if let Some(observations) = terminal {
             let event = HostEvent {
                 sequence: journal.next_sequence(),
                 event_id: Uuid::new_v4(),
                 timestamp: Utc::now(),
                 payload: HostEventPayload::Terminal {
-                    observations: HostObservations {
-                        process_exited: true,
-                        group_stopped: true,
-                        descendants_stopped: true,
-                        provider_success: Some(true),
-                        natural_exit: true,
-                        exit_code: Some(0),
-                        ..Default::default()
+                    audit_manifest: if observations.audit_error.is_some() {
+                        writer
+                            .close_with_status(
+                                executors::runtime::NativeAuditIntegrityStatus::AuditFailed,
+                            )
+                            .unwrap()
+                    } else {
+                        writer.close().unwrap()
                     },
-                    audit_manifest: writer.close().unwrap(),
+                    observations,
                 },
             };
             journal.append(event.clone()).await.unwrap();
@@ -5090,10 +5169,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn admitted_cancel_cannot_follow_a_retry_while_waiting_for_the_run_lock() {
+    async fn retry_fences_inflight_replayed_and_resubmitted_stops() {
         use services::services::agent_runtime::AgentRunCommandService;
-        let (root, mut port, request, first) = notification_host().await;
-        port.process_registry = AgentProcessRegistry::new(root.path().join("registry.json"));
+        let (root, port, request, first) = notification_host().await;
         let (_, _, page) =
             replay_fixture(root.path(), &request, &first, i32::MAX as u32, 0, true).await;
         let guard = port
@@ -5102,38 +5180,57 @@ mod tests {
             .await
             .lock_owned()
             .await;
-        let command_id = Uuid::new_v4();
-        let service = AgentRunCommandService::new(&port.db.pool, &port);
         use db::models::agent_runtime::AgentRunCommandRecord;
-        let clear = AgentRunPortCommandEnvelope {
-            schema_version: executors::runtime::AGENT_RUN_COMMAND_SCHEMA_VERSION,
-            command_id: Uuid::new_v4(),
-            idempotency_key: "old clear".into(),
-            agent_run_id: request.agent_run_id,
-            correlation_id: command_id,
-            created_at: Utc::now(),
-            command: AgentRunPortCommand::GoalClear,
+        let service = AgentRunCommandService::new(&port.db.pool, &port);
+        let run = request.agent_run_id;
+        let controls = [
+            AgentRunPortCommand::InterruptTurn,
+            AgentRunPortCommand::GoalClear,
+            AgentRunPortCommand::GoalUpdate {
+                objective: None,
+                status: Some(executors::runtime::AgentGoalStatus::Complete),
+                token_budget: None,
+            },
+        ]
+        .map(|op| command(run, op));
+        for control in &controls {
+            AgentRunCommandRecord::enqueue(&port.db.pool, control)
+                .await
+                .unwrap();
+            AgentRunCommandRecord::claim(&port.db.pool, control.command_id)
+                .await
+                .unwrap();
+            AgentRunCommandRecord::mark_failed(&port.db.pool, control.command_id, "lost reply")
+                .await
+                .unwrap();
+        }
+        let stop = || {
+            command(
+                run,
+                AgentRunPortCommand::Cancel {
+                    reason: "cancel first".into(),
+                },
+            )
         };
-        AgentRunCommandRecord::enqueue(&port.db.pool, &clear)
+        // Failed, pending and interrupted requests share one restart pass.
+        for interrupted in [false, true] {
+            let other = stop();
+            AgentRunCommandRecord::enqueue(&port.db.pool, &other)
+                .await
+                .unwrap();
+            if interrupted {
+                AgentRunCommandRecord::claim(&port.db.pool, other.command_id)
+                    .await
+                    .unwrap();
+            }
+        }
+        let deliveries = AgentRunCommandRecord::startup_deliveries(&port.db.pool)
             .await
             .unwrap();
-        assert_eq!(
-            AgentRunCommandRecord::startup_deliveries(&port.db.pool)
-                .await
-                .unwrap(),
-            [(clear.command_id, first.run_attempt_id)]
-        );
-        let cancel = AgentRunPortCommandEnvelope {
-            schema_version: executors::runtime::AGENT_RUN_COMMAND_SCHEMA_VERSION,
-            command_id,
-            idempotency_key: command_id.to_string(),
-            agent_run_id: request.agent_run_id,
-            correlation_id: command_id,
-            created_at: Utc::now(),
-            command: AgentRunPortCommand::Cancel {
-                reason: "cancel first".into(),
-            },
-        };
+        assert_eq!(deliveries.len(), controls.len());
+        assert!(deliveries.iter().all(|(_, id)| *id == first.run_attempt_id));
+        let cancel = stop();
+        let command_id = cancel.command_id;
         let delivery = service.dispatch(cancel.clone());
         let retry = RunAttemptRequest {
             run_attempt_id: Uuid::new_v4(),
@@ -5171,32 +5268,43 @@ mod tests {
                 .to_string()
                 .contains("command attempt was replaced")
         );
-        assert!(service.dispatch(cancel).await.is_err());
-        // Both production startup paths recover Host observers before
-        // redelivering pending/failed commands. An old stop has no target.
-        for delivery in ["pending", "delivering", "failed"] {
-            sqlx::query("UPDATE agent_run_commands SET delivery_status=? WHERE command_id=?")
-                .bind(delivery)
-                .bind(command_id)
-                .execute(&port.db.pool)
+        let restarted = LocalAgentRunPort::new(port.db.clone());
+        restarted.reconcile_process_hosts().await;
+        let report = AgentRunCommandService::new(&port.db.pool, &restarted)
+            .reconcile_startup()
+            .await
+            .unwrap();
+        assert_eq!(
+            (report.recovered_inflight, report.delivered, report.failed),
+            (1, 0, 0)
+        );
+        // An explicit duplicate must also be rejected before claiming the row.
+        use db::models::agent_runtime::AgentRuntimePersistenceError::IdempotencyConflict;
+        use services::services::agent_runtime::AgentRunCommandError::Persistence;
+        for old in controls.iter().chain([&cancel]) {
+            assert!(matches!(
+                service.dispatch(old.clone()).await,
+                Err(Persistence(IdempotencyConflict { .. }))
+            ));
+            let fresh = command(run, old.command.clone());
+            let (_, target) = AgentRunCommandRecord::enqueue(&port.db.pool, &fresh)
                 .await
                 .unwrap();
-            let restarted = LocalAgentRunPort::new(port.db.clone());
-            restarted.reconcile_process_hosts().await;
-            let report = AgentRunCommandService::new(&port.db.pool, &restarted)
-                .reconcile_startup()
+            assert_eq!(target, retry.run_attempt_id);
+        }
+        // Non-terminal goal updates keep their existing idempotency behavior.
+        let update = command(
+            run,
+            AgentRunPortCommand::GoalUpdate {
+                objective: Some("continue".into()),
+                status: None,
+                token_budget: None,
+            },
+        );
+        for _ in 0..2 {
+            AgentRunCommandRecord::enqueue(&port.db.pool, &update)
                 .await
                 .unwrap();
-            assert_eq!((report.delivered, report.failed), (0, 0));
-            assert_eq!(
-                restarted
-                    .query(request.agent_run_id)
-                    .await
-                    .unwrap()
-                    .state
-                    .status,
-                AgentRunStatus::Starting
-            );
         }
         port.apply_host_events(&request, &first, page)
             .await
@@ -5431,8 +5539,7 @@ mod tests {
     #[tokio::test]
     async fn dead_host_does_not_complete_with_a_live_provider_and_recovers_partial_tail_as_crashed()
     {
-        let (root, mut port, request, attempt) = notification_host().await;
-        port.process_registry = AgentProcessRegistry::new(root.path().join("registry.json"));
+        let (root, port, request, attempt) = notification_host().await;
         let frames = crate::process_host::native_round_trip("duplicate").await;
         let history = recovery_history(&port, frames[0]["input_id"].as_str().unwrap());
         let (mut host, _, _) = replay_frames(
@@ -5441,7 +5548,7 @@ mod tests {
             &attempt,
             std::process::id(),
             frames.into_iter(),
-            true,
+            Some(successful_exit()),
         )
         .await;
         assert!(matches!(

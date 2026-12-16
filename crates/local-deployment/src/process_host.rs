@@ -223,7 +223,7 @@ pub enum ProcessHostError {
     #[error("provider launch failed: {0}")]
     Launch(String),
     #[error("Native Audit failed: {0}")]
-    Audit(String),
+    Audit(#[from] executors::runtime::NativeAuditError),
 }
 
 struct SharedHost {
@@ -297,19 +297,15 @@ impl SharedHost {
     }
 
     async fn launch(self: &Arc<Self>, launch: HostLaunchRequest) -> Result<(), ProcessHostError> {
-        let mut writer = NativeAuditWriter::create(launch.audit_metadata.clone())
-            .map_err(|error| ProcessHostError::Audit(error.to_string()))?;
-        let canonical_input_ref = writer
-            .append_canonical_input(&launch.canonical_input, launch.correlation_id)
-            .map_err(|error| ProcessHostError::Audit(error.to_string()))?;
-        writer
-            .append_native_input(
-                NativeAuditChannel::NativeInput,
-                "application/vnd.vibe-kanban.direct-provider-launch+json",
-                launch.correlation_id,
-                &launch.audited_launch_payload,
-            )
-            .map_err(|error| ProcessHostError::Audit(error.to_string()))?;
+        let mut writer = NativeAuditWriter::create(launch.audit_metadata.clone())?;
+        let canonical_input_ref =
+            writer.append_canonical_input(&launch.canonical_input, launch.correlation_id)?;
+        writer.append_native_input(
+            NativeAuditChannel::NativeInput,
+            "application/vnd.vibe-kanban.direct-provider-launch+json",
+            launch.correlation_id,
+            &launch.audited_launch_payload,
+        )?;
 
         let env = launch.env.clone().into_execution_env();
         let prepare = launch_direct_provider(DirectProviderLaunchRequest {

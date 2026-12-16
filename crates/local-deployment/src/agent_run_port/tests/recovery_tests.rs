@@ -3,19 +3,6 @@ use services::services::agent_runtime::AgentRunCommandService;
 use super::*;
 use crate::process_host::{AuthenticatedHostCommand, HostResponse};
 
-fn command(run: Uuid, command: AgentRunPortCommand) -> AgentRunPortCommandEnvelope {
-    let command_id = Uuid::new_v4();
-    AgentRunPortCommandEnvelope {
-        schema_version: executors::runtime::AGENT_RUN_COMMAND_SCHEMA_VERSION,
-        command_id,
-        idempotency_key: command_id.to_string(),
-        agent_run_id: run,
-        correlation_id: command_id,
-        created_at: Utc::now(),
-        command,
-    }
-}
-
 async fn attach(
     port: &LocalAgentRunPort,
     attempt: &RunAttemptRequest,
@@ -33,24 +20,29 @@ async fn attach(
 #[tokio::test]
 async fn failed_stop_and_audit_are_independent_of_acceptance_and_exit_code() {
     for cancel in [true, false] {
-        let (root, mut port, request, attempt) = notification_host().await;
-        port.process_registry = AgentProcessRegistry::new(root.path().join("registry.json"));
+        let (root, port, request, attempt) = notification_host().await;
         let mut child = Command::new("sleep")
             .arg("60")
             .kill_on_drop(true)
             .spawn()
             .unwrap();
-        let (host, path, mut page) = replay_fixture(
+        let (host, _, mut page) = replay_frames(
             root.path(),
             &request,
             &attempt,
             child.id().unwrap(),
-            0,
-            true,
+            std::iter::empty(),
+            Some(HostObservations {
+                stop_error: Some("stop failed".into()),
+                audit_error: Some("audit failed".into()),
+                descendants_stopped: true,
+                provider_success: Some(true),
+                ..Default::default()
+            }),
         )
         .await;
-        let mut end = page.pop().unwrap();
-        port.apply_host_events(&request, &attempt, page.clone())
+        let end = page.pop().unwrap();
+        port.apply_host_events(&request, &attempt, page)
             .await
             .unwrap();
         let history = recovery_history(&port, "");
@@ -59,31 +51,6 @@ async fn failed_stop_and_audit_are_independent_of_acceptance_and_exit_code() {
                 .await
                 .unwrap();
         }
-        let HostEventPayload::Terminal { observations, .. } = &mut end.payload else {
-            unreachable!()
-        };
-        observations.stop_error = Some("stop failed".into());
-        observations.audit_error = Some("audit failed".into());
-        observations.exit_code = None;
-        observations.natural_exit = false;
-        observations.process_exited = false;
-        observations.group_stopped = false;
-        // This child has no descendants. The Host failed to stop its leader
-        // and could not finish the audit. Replay the exact same facts on disk.
-        observations.descendants_stopped = true;
-        std::fs::remove_file(&path).unwrap();
-        let mut disk = crate::process_host::journal::HostJournal::create(
-            &path,
-            attempt.run_attempt_id,
-            Uuid::parse_str(host.host_instance_id.as_deref().unwrap()).unwrap(),
-        )
-        .await
-        .unwrap();
-        for event in page {
-            disk.append(event).await.unwrap();
-        }
-        disk.append(end.clone()).await.unwrap();
-        drop(disk);
         let mut terminal = port.subscribe_terminal_events();
         assert!(
             port.apply_host_events(&request, &attempt, vec![end.clone()])
@@ -145,6 +112,84 @@ async fn failed_stop_and_audit_are_independent_of_acceptance_and_exit_code() {
                 .unwrap(),
             None
         );
+    }
+}
+
+#[tokio::test]
+async fn verified_stop_with_failed_audit_is_independent_of_native_files() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use AgentRunStatus::{AuditFailed, Cancelled, Cancelling};
+    for (expected, event) in [(Cancelled, "run.cancelled"), (AuditFailed, "run.failed")] {
+        for mode in ["live", "missing", "denied"] {
+            let (root, port, request, attempt) = notification_host().await;
+            let (host, path, mut page) = replay_frames(
+                root.path(),
+                &request,
+                &attempt,
+                i32::MAX as u32,
+                std::iter::empty(),
+                Some(HostObservations {
+                    audit_error: Some("audit close failed".into()),
+                    ..successful_exit()
+                }),
+            )
+            .await;
+            let end = page.pop().unwrap();
+            port.apply_host_events(&request, &attempt, page)
+                .await
+                .unwrap();
+            if expected == Cancelled {
+                port.append_lifecycle(&request, &attempt, Cancelling)
+                    .await
+                    .unwrap();
+            }
+            let history = recovery_history(&port, "");
+            let recover =
+                || port.recover_dead_process_host_in(&request, &attempt, &host, root.path());
+            let audit = root.path().join(utils::native_audit::attempt_relative_dir(
+                request.session_id,
+                request.agent_run_id,
+                attempt.run_attempt_id,
+            ));
+            match mode {
+                "live" => port
+                    .apply_host_events(&request, &attempt, vec![end])
+                    .await
+                    .unwrap(),
+                "missing" => {
+                    std::fs::remove_dir_all(audit).unwrap();
+                    assert!(recover().await.unwrap());
+                }
+                "denied" => {
+                    // Journal I/O still blocks settlement, even with the provider gone.
+                    let hidden = path.with_extension("hidden");
+                    std::fs::rename(&path, &hidden).unwrap();
+                    std::fs::create_dir(&path).unwrap();
+                    assert!(recover().await.is_err());
+                    let state = port.query(request.agent_run_id).await.unwrap().state;
+                    assert!(!state.status.is_terminal());
+                    std::fs::remove_dir(&path).unwrap();
+                    std::fs::rename(hidden, &path).unwrap();
+
+                    // EACCES as a normal user. Force ENOTDIR if privileged.
+                    std::fs::set_permissions(&audit, std::fs::Permissions::from_mode(0)).unwrap();
+                    if std::fs::read_dir(&audit).is_ok() {
+                        std::fs::rename(&audit, audit.with_extension("hidden")).unwrap();
+                        std::fs::write(&audit, b"").unwrap();
+                    }
+                    let result = recover().await;
+                    std::fs::set_permissions(&audit, std::fs::Permissions::from_mode(0o700))
+                        .unwrap();
+                    assert!(result.unwrap());
+                }
+                _ => unreachable!(),
+            }
+            let state = port.query(request.agent_run_id).await.unwrap().state;
+            assert_eq!(state.status, expected, "{mode}");
+            assert_eq!(state.last_error.unwrap().message, "audit close failed");
+            assert_eq!(history(), [event]);
+        }
     }
 }
 
@@ -264,8 +309,7 @@ async fn restart_releases_unsent_once_and_only_with_launch_evidence() {
 
 #[tokio::test]
 async fn blocked_steer_and_lost_cancel_reply_do_not_block_reconnected_cancel() {
-    let (root, mut port, request, attempt) = notification_host().await;
-    port.process_registry = AgentProcessRegistry::new(root.path().join("registry.json"));
+    let (root, port, request, attempt) = notification_host().await;
     let (host, _, page) =
         replay_fixture(root.path(), &request, &attempt, i32::MAX as u32, 0, true).await;
     let instance = Uuid::parse_str(host.host_instance_id.as_ref().unwrap()).unwrap();
@@ -357,10 +401,9 @@ async fn blocked_steer_and_lost_cancel_reply_do_not_block_reconnected_cancel() {
 
 #[tokio::test]
 async fn disconnected_live_host_requires_stalled_cancellation_and_matching_pidfd() {
-    let (root, mut port, request, attempt) = notification_host().await;
+    let (_root, port, request, attempt) = notification_host().await;
     let run = request.agent_run_id;
     let id = attempt.run_attempt_id;
-    port.process_registry = AgentProcessRegistry::new(root.path().join("registry.json"));
     let mut host = Command::new("sleep")
         .arg("60")
         .kill_on_drop(true)
@@ -432,4 +475,91 @@ async fn disconnected_live_host_requires_stalled_cancellation_and_matching_pidfd
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn retry_keeps_captured_descendants_after_leader_exit() {
+    use AgentRunStatus::{Cancelled, Cancelling, Crashed, Running};
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    for (initial, expected, event) in [
+        (Cancelling, Cancelled, "run.cancelled"),
+        (Running, Crashed, "run.failed"),
+    ] {
+        let (root, port, request, attempt) = notification_host().await;
+        let mut child = Command::new("sh")
+            .args(["-c", "setsid sh -c 'echo ready; exec sleep 60' & wait"])
+            .stdout(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        assert_eq!(lines.next_line().await.unwrap().as_deref(), Some("ready"));
+        let (host, _, page) = replay_frames(
+            root.path(),
+            &request,
+            &attempt,
+            child.id().unwrap(),
+            std::iter::empty(),
+            None,
+        )
+        .await;
+        port.apply_host_events(&request, &attempt, page)
+            .await
+            .unwrap();
+        if initial == Cancelling {
+            port.append_lifecycle(&request, &attempt, AgentRunStatus::Cancelling)
+                .await
+                .unwrap();
+        }
+        let history = recovery_history(&port, "");
+        let mut settled = port.subscribe_terminal_events();
+        let mut cleanup = ProviderCleanup::default();
+        cleanup.deny_descendant_stop = true;
+        let mut recover = async || {
+            port.recover_dead_process_host(&request, &attempt, &host, root.path(), &mut cleanup)
+                .await
+        };
+        let (first, _) = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(recover(), child.wait())
+        })
+        .await
+        .unwrap();
+        assert!(first.is_err());
+        // Only the detached child survives. A fresh scan of the leader
+        // would now be empty, even though its original pidfd is still live.
+        assert!(recover().await.is_err());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), lines.next_line())
+                .await
+                .is_err()
+        );
+        let state = port.query(request.agent_run_id).await.unwrap().state;
+        assert_eq!(state.status, initial);
+        let message = state.last_error.unwrap().message;
+        assert!(message.contains("descendant stop unconfirmed"));
+        let registry = || {
+            sqlx::query_scalar::<_, String>("SELECT registry_status FROM agent_process_registry")
+                .fetch_one(&port.db.pool)
+        };
+        assert_eq!(registry().await.unwrap(), "running");
+        assert!(settled.try_recv().is_err() && history().is_empty());
+
+        let history = recovery_history(&port, "");
+        cleanup.deny_descendant_stop = false;
+        assert!(
+            port.recover_dead_process_host(&request, &attempt, &host, root.path(), &mut cleanup)
+                .await
+                .unwrap()
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), lines.next_line())
+                .await
+                .unwrap()
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(registry().await.unwrap(), "exited");
+        assert_eq!(settled.try_recv().unwrap().status, expected);
+        assert_eq!(history(), [event]);
+    }
 }

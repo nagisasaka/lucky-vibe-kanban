@@ -86,11 +86,28 @@ impl CancelledDescendants {
         }
     }
 
-    pub async fn terminate(self) -> std::io::Result<()> {
+    pub async fn terminate(&self) -> std::io::Result<()> {
         #[cfg(target_os = "linux")]
         {
             use std::os::fd::AsRawFd;
+            fn exited(fd: &std::os::fd::OwnedFd) -> std::io::Result<bool> {
+                let mut poll = nix::libc::pollfd {
+                    fd: fd.as_raw_fd(),
+                    events: nix::libc::POLLIN,
+                    revents: 0,
+                };
+                // SAFETY: valid one-element pollfd buffer, nonblocking.
+                if unsafe { nix::libc::poll(&mut poll, 1, 0) } < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(poll.revents & nix::libc::POLLIN != 0)
+            }
+
             for fd in &self.processes {
+                // A previously denied signal may still be denied after exit.
+                if exited(fd)? {
+                    continue;
+                }
                 // SAFETY: pidfd is live; null siginfo requests a normal signal.
                 let result = unsafe {
                     nix::libc::syscall(
@@ -112,19 +129,10 @@ impl CancelledDescendants {
                 loop {
                     let mut all_exited = true;
                     for fd in &self.processes {
-                        let mut poll = nix::libc::pollfd {
-                            fd: fd.as_raw_fd(),
-                            events: nix::libc::POLLIN,
-                            revents: 0,
-                        };
-                        // SAFETY: valid one-element pollfd buffer, nonblocking.
-                        if unsafe { nix::libc::poll(&mut poll, 1, 0) } < 0 {
-                            return Err(std::io::Error::last_os_error());
-                        }
-                        all_exited &= poll.revents & nix::libc::POLLIN != 0;
+                        all_exited &= exited(fd)?;
                     }
                     if all_exited {
-                        return Ok(());
+                        return Ok::<_, std::io::Error>(());
                     }
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }

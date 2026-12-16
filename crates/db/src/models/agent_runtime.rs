@@ -857,12 +857,23 @@ impl AgentRunCommandRecord {
                 .bind(&command.idempotency_key)
                 .fetch_one(&mut *tx)
                 .await?;
-        // A repeated HTTP request must not turn an undelivered Cancel
-        // from a previous Attempt into a fresh stop after Retry.
+        // Existing outbox rows cannot prove which Attempt admitted them.
+        // Interrupt maps to Cancel, and clearing or completing a goal can
+        // end a keepalive turn. Only a fresh request may stop a later Attempt.
+        let may_stop = matches!(
+            command.command,
+            AgentRunPortCommand::Cancel { .. }
+                | AgentRunPortCommand::InterruptTurn
+                | AgentRunPortCommand::GoalClear
+                | AgentRunPortCommand::GoalUpdate {
+                    status: Some(executors::runtime::AgentGoalStatus::Complete),
+                    ..
+                }
+        );
         if record.command_envelope.0 != *command
             || (number > 1
                 && inserted.rows_affected() == 0
-                && matches!(command.command, AgentRunPortCommand::Cancel { .. })
+                && may_stop
                 && record.delivery_status != "delivered")
         {
             return Err(AgentRuntimePersistenceError::IdempotencyConflict {

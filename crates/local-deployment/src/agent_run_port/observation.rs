@@ -77,6 +77,7 @@ impl LocalAgentRunPort {
         attempt: &RunAttemptRequest,
         observer: &AttemptObserver,
     ) {
+        let mut cleanup = ProviderCleanup::default();
         let mut failures = 0usize;
         let mut subscription = None;
         let mut cancel_sent = false;
@@ -192,11 +193,12 @@ impl LocalAgentRunPort {
                         observer.connection_failed.store(true, Ordering::Relaxed);
                         tracing::debug!(%error, "process host disconnected");
                         match self
-                            .recover_dead_process_host_in(
+                            .recover_dead_process_host(
                                 request,
                                 attempt,
                                 &host,
                                 &utils::assets::asset_dir(),
+                                &mut cleanup,
                             )
                             .await
                         {
