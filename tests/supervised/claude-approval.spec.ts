@@ -195,10 +195,11 @@ test("Claude uses the common approval UI and returns decisions to the original r
           correlation_id: randomUUID(),
           created_at: new Date().toISOString(),
           approval_id: pending[0].payload.data.approval_id,
+          event_id: pending[0].event_id,
           approved: true,
         },
       });
-      expect(late.ok()).toBe(false);
+      expect(late.status()).toBe(409);
       expect(responses().slice(before)).toEqual(native);
       const finalState = await state();
       const session = finalState.session_id;

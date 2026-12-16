@@ -6,7 +6,7 @@ use axum::{
     response::{IntoResponse, Json as ResponseJson},
     routing::{get, post},
 };
-use db::models::agent_runtime::{AgentEventRecord, subscribe_agent_event_changes};
+use db::models::agent_runtime::{AgentEventRecord, CommandTarget, subscribe_agent_event_changes};
 use deployment::Deployment;
 use executors::runtime::{
     AGENT_RUN_COMMAND_SCHEMA_VERSION, AgentEventEnvelope, AgentLiveEvent, AgentRunPortCommand,
@@ -57,6 +57,11 @@ pub struct SubmitAgentRunInputRequest {
     #[ts(flatten)]
     pub identity: AgentRunControlIdentity,
     pub input_id: String,
+    // Only a replay of a pre-migration receipt may omit the event.
+    #[ts(type = "string")]
+    pub event_id: Option<Uuid>,
+    #[ts(optional)]
+    pub retry_of: Option<Uuid>,
     pub content: String,
 }
 
@@ -87,6 +92,11 @@ pub struct ResolveAgentRunApprovalRequest {
     #[ts(flatten)]
     pub identity: AgentRunControlIdentity,
     pub approval_id: String,
+    // Only a replay of a pre-migration receipt may omit the event.
+    #[ts(type = "string")]
+    pub event_id: Option<Uuid>,
+    #[ts(optional)]
+    pub retry_of: Option<Uuid>,
     pub approved: bool,
     #[serde(default)]
     #[ts(optional)]
@@ -232,8 +242,10 @@ pub(crate) async fn dispatch_cancel(
         AgentRunPortCommand::Cancel {
             reason: request.reason,
         },
-        None,
-        request.run_attempt_id,
+        CommandTarget {
+            attempt: request.run_attempt_id,
+            ..Default::default()
+        },
     )
     .await
 }
@@ -257,13 +269,18 @@ async fn submit_agent_run_input(
     Path(agent_run_id): Path<Uuid>,
     axum::Json(request): axum::Json<SubmitAgentRunInputRequest>,
 ) -> Result<ResponseJson<ApiResponse<RunState>>, ApiError> {
-    dispatch_control(
+    dispatch_control_for_input(
         &deployment,
         agent_run_id,
         request.identity,
         AgentRunPortCommand::SubmitInput {
             input_id: request.input_id,
             content: request.content,
+        },
+        CommandTarget {
+            event: request.event_id,
+            retry_of: request.retry_of,
+            ..Default::default()
         },
     )
     .await
@@ -322,7 +339,7 @@ async fn resolve_agent_run_approval(
     Path(agent_run_id): Path<Uuid>,
     axum::Json(request): axum::Json<ResolveAgentRunApprovalRequest>,
 ) -> Result<ResponseJson<ApiResponse<RunState>>, ApiError> {
-    dispatch_control(
+    dispatch_control_for_input(
         &deployment,
         agent_run_id,
         request.identity,
@@ -330,6 +347,11 @@ async fn resolve_agent_run_approval(
             approval_id: request.approval_id,
             approved: request.approved,
             reason: request.reason,
+        },
+        CommandTarget {
+            event: request.event_id,
+            retry_of: request.retry_of,
+            ..Default::default()
         },
     )
     .await
@@ -358,27 +380,25 @@ pub(crate) async fn dispatch_control(
     identity: AgentRunControlIdentity,
     command: AgentRunPortCommand,
 ) -> Result<ResponseJson<ApiResponse<RunState>>, ApiError> {
-    dispatch_control_for_input(deployment, agent_run_id, identity, command, None).await
+    dispatch_control_for_input(
+        deployment,
+        agent_run_id,
+        identity,
+        command,
+        CommandTarget::default(),
+    )
+    .await
 }
 
-/// Remote answers pin the exact question event, including its run attempt.
-/// Direct UI callers retain the existing current-input semantics.
+/// HTTP and MCP pin the original event and, for a retry, the observed failure.
 pub(crate) async fn dispatch_control_for_input(
     deployment: &DeploymentImpl,
     agent_run_id: Uuid,
     identity: AgentRunControlIdentity,
     command: AgentRunPortCommand,
-    expected_input_event: Option<Uuid>,
+    target: CommandTarget,
 ) -> Result<ResponseJson<ApiResponse<RunState>>, ApiError> {
-    dispatch_control_inner(
-        deployment,
-        agent_run_id,
-        identity,
-        command,
-        expected_input_event,
-        None,
-    )
-    .await?;
+    dispatch_control_inner(deployment, agent_run_id, identity, command, target).await?;
     get_agent_run(State(deployment.clone()), Path(agent_run_id)).await
 }
 
@@ -387,8 +407,7 @@ async fn dispatch_control_inner(
     agent_run_id: Uuid,
     identity: AgentRunControlIdentity,
     command: AgentRunPortCommand,
-    expected_input_event: Option<Uuid>,
-    expected_attempt: Option<Uuid>,
+    target: CommandTarget,
 ) -> Result<(), ApiError> {
     let run = db::models::agent_runtime::AgentRunRecord::find(&deployment.db().pool, agent_run_id)
         .await?
@@ -400,39 +419,45 @@ async fn dispatch_control_inner(
             "Dedicated review runs are read-only. Start a new chat in REVIEW mode.".into(),
         ));
     }
-    // UI and remote answers share the Session admission lock. Recheck the
-    // canonical input immediately before reserving its durable command.
-    let _approval_guard = if let AgentRunPortCommand::ResolveApproval { approval_id, .. } = &command
-    {
-        let guard = deployment
-            .queued_message_service()
-            .lock_session(run.session_id)
-            .await;
-        validate_pending_approval(
-            &deployment.db().pool,
-            run.workspace_id,
-            agent_run_id,
-            identity.command_id,
-            approval_id,
-            expected_input_event,
-        )
-        .await?;
-        Some(guard)
-    } else {
-        None
+    let envelope = AgentRunPortCommandEnvelope {
+        schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
+        command_id: identity.command_id,
+        idempotency_key: identity.idempotency_key,
+        agent_run_id,
+        correlation_id: identity.correlation_id,
+        created_at: identity.created_at,
+        command,
     };
-    let _input_guard = if let AgentRunPortCommand::SubmitInput { input_id, content } = &command {
+    let service = AgentRunCommandService::new(&deployment.db().pool, deployment.agent_run_port());
+    if service
+        .recorded(&envelope, target)
+        .await
+        .map_err(command_api_error)?
+    {
+        return Ok(());
+    }
+    let command = &envelope.command;
+    let _guard = if matches!(
+        command,
+        AgentRunPortCommand::ResolveApproval { .. } | AgentRunPortCommand::SubmitInput { .. }
+    ) {
         let guard = deployment
             .queued_message_service()
             .lock_session(run.session_id)
             .await;
-        validate_pending_input_answer(
+        if service
+            .recorded(&envelope, target)
+            .await
+            .map_err(command_api_error)?
+        {
+            return Ok(());
+        }
+        validate_response(
             &deployment.db().pool,
             run.workspace_id,
             agent_run_id,
-            identity.command_id,
-            (input_id, content),
-            expected_input_event,
+            command,
+            target,
         )
         .await?;
         Some(guard)
@@ -443,7 +468,7 @@ async fn dispatch_control_inner(
         db::models::workspace::Workspace::find_by_id(&deployment.db().pool, run.workspace_id)
             .await?
             .ok_or_else(|| ApiError::BadRequest("Workspace not found".into()))?;
-    if matches!(&command, AgentRunPortCommand::Retry { .. })
+    if matches!(command, AgentRunPortCommand::Retry { .. })
         && (workspace.archived || workspace.worktree_deleted)
     {
         use services::services::container::ContainerService;
@@ -455,7 +480,7 @@ async fn dispatch_control_inner(
     // Serialise free-form intervention against candidate freezing/publication.
     // The port independently checks the durable Integration identity and phase.
     let _integration_guard = if workspace.is_execution_only()
-        && matches!(&command, AgentRunPortCommand::Steer { .. })
+        && matches!(command, AgentRunPortCommand::Steer { .. })
     {
         if let Some(owner) =
             db::models::integration::workspace_owner(&deployment.db().pool, workspace.id).await?
@@ -471,9 +496,14 @@ async fn dispatch_control_inner(
         None
     };
     if workspace.is_execution_only() {
-        match &command {
+        match command {
             AgentRunPortCommand::Cancel { .. } => {
-                return super::workspaces::usage::stop(deployment, &workspace).await;
+                return super::workspaces::usage::stop_with_command(
+                    deployment,
+                    &workspace,
+                    Some((envelope, target)),
+                )
+                .await;
             }
             AgentRunPortCommand::Steer { .. }
                 if db::models::integration::IntegrationRun::allows_instruction(
@@ -508,130 +538,90 @@ async fn dispatch_control_inner(
                 &deployment.db().pool,
                 &workspace,
                 &run.request_envelope,
-                &command,
+                command,
             )
             .await
             .map_err(|error| ApiError::Conflict(error.to_string()))? => {}
             _ => workspace.require_interactive()?,
         }
     }
-    let envelope = AgentRunPortCommandEnvelope {
-        schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
-        command_id: identity.command_id,
-        idempotency_key: identity.idempotency_key,
-        agent_run_id,
-        correlation_id: identity.correlation_id,
-        created_at: identity.created_at,
-        command,
+    service
+        .dispatch_targeted(envelope, target)
+        .await
+        .map_err(command_api_error)
+}
+
+pub(crate) async fn validate_response(
+    pool: &sqlx::SqlitePool,
+    workspace: Uuid,
+    run: Uuid,
+    command: &AgentRunPortCommand,
+    target: CommandTarget,
+) -> Result<(), ApiError> {
+    let event_id = target.event.ok_or_else(|| {
+        ApiError::BadRequest("An event_id is required for a new answer or decision".into())
+    })?;
+    let (kind, key, id) = match command {
+        AgentRunPortCommand::SubmitInput { input_id, .. } => {
+            ("input_requested", "input_id", input_id)
+        }
+        AgentRunPortCommand::ResolveApproval { approval_id, .. } => {
+            ("approval_requested", "approval_id", approval_id)
+        }
+        _ => {
+            return Err(ApiError::BadRequest(
+                "Expected an answer or approval".into(),
+            ));
+        }
     };
-    let service = AgentRunCommandService::new(&deployment.db().pool, deployment.agent_run_port());
-    match expected_attempt {
-        Some(attempt) => service.dispatch_for_attempt(envelope, attempt).await,
-        None => service.dispatch(envelope).await,
-    }
-    .map_err(command_api_error)
-}
-
-/// UI and MCP decisions reserve the same exact unresolved approval under the
-/// Session lock. A delivery with an unknown outcome must retain its command ID.
-pub(crate) async fn validate_pending_approval(
-    pool: &sqlx::SqlitePool,
-    workspace: Uuid,
-    run: Uuid,
-    command: Uuid,
-    approval: &str,
-    expected_event: Option<Uuid>,
-) -> Result<(), ApiError> {
-    let retry: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM agent_run_commands WHERE command_id=? AND agent_run_id=?)",
-    )
-    .bind(command)
-    .bind(run)
-    .fetch_one(pool)
-    .await?;
-    if retry {
-        return Ok(());
-    }
     let pending = super::sessions::questions::pending_blocking(pool, workspace)
         .await
-        .map_err(|_| ApiError::Conflict("Approval state unavailable".into()))?;
-    let matches = pending.iter().any(|event| {
-        event["agent_run_id"] == serde_json::json!(run)
-            && event["payload"]["type"] == "approval_requested"
-            && event["payload"]["data"]["approval_id"] == approval
-            && expected_event.is_none_or(|id| event["event_id"] == serde_json::json!(id))
-    });
-    let reserved: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_run_commands WHERE agent_run_id=? AND json_extract(command_envelope,'$.command.type')='resolve_approval' AND json_extract(command_envelope,'$.command.data.approval_id')=?)")
-        .bind(run).bind(approval).fetch_one(pool).await?;
-    if !matches || reserved {
-        return Err(ApiError::Conflict(
-            "Approval resolved, reserved, cancelled or expired; refresh the Session".into(),
-        ));
+        .map_err(|_| ApiError::Conflict("Question state unavailable".into()))?;
+    let event = pending.iter().find(|e| {
+        e["agent_run_id"] == serde_json::json!(run)
+            && e["event_id"] == serde_json::json!(event_id)
+            && e["payload"]["type"] == kind
+            && e["payload"]["data"][key] == *id
+    }).ok_or_else(|| ApiError::Conflict(
+        "Question or approval changed, reserved, delivered, resolved or expired. Refresh the Session.".into()
+    ))?;
+    if event["retry_of"] != serde_json::json!(target.retry_of) {
+        let message = match event["delivery_status"].as_str() {
+            Some("undelivered") => {
+                "Interrupted before delivery. Refresh and submit a new request with retry_of."
+            }
+            Some("unconfirmed") => {
+                "Delivery unconfirmed. Repeating may duplicate delivery. Check the Session before submitting a new request with retry_of."
+            }
+            _ => "Previous command changed. Refresh the Session.",
+        };
+        return Err(ApiError::Conflict(message.into()));
     }
-    Ok(())
-}
-
-/// Validate structured answers before reserving a command in either UI or MCP.
-pub(crate) async fn validate_pending_input_answer(
-    pool: &sqlx::SqlitePool,
-    workspace: Uuid,
-    run: Uuid,
-    command_id: Uuid,
-    input: (&str, &str),
-    expected_event: Option<Uuid>,
-) -> Result<(), ApiError> {
-    validate_pending_input(pool, workspace, run, command_id, input.0, expected_event).await?;
-    if let Some(metadata) = super::sessions::questions::pending_blocking(pool, workspace)
-        .await
-        .map_err(|_| ApiError::Conflict("Input state unavailable".into()))?
-        .iter()
-        .find(|event| {
-            event["agent_run_id"] == serde_json::json!(run)
-                && event["payload"]["data"]["input_id"] == input.0
-        })
-        .and_then(|event| event.pointer("/payload/data/provider_metadata"))
+    if let AgentRunPortCommand::SubmitInput { content, .. } = command
+        && let Some(metadata) = event.pointer("/payload/data/provider_metadata")
     {
-        executors::executors::codex::client::validate_question_answer_content(metadata, input.1)
-            .map_err(|error| ApiError::BadRequest(error.to_string()))?;
+        executors::executors::codex::client::validate_question_answer_content(metadata, content)
+            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
     }
     Ok(())
 }
 
-/// Caller holds the Session lock until dispatch has reserved the command.
-/// A retry with the same command ID still goes through canonical envelope
-/// equality checks; a second ID cannot answer an already reserved question.
-pub(crate) async fn validate_pending_input(
-    pool: &sqlx::SqlitePool,
-    workspace: Uuid,
-    run: Uuid,
-    command_id: Uuid,
-    input: &str,
-    expected_event: Option<Uuid>,
-) -> Result<(), ApiError> {
-    let retry: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM agent_run_commands WHERE command_id=? AND agent_run_id=?)",
-    )
-    .bind(command_id)
-    .bind(run)
-    .fetch_one(pool)
-    .await?;
-    if retry {
-        return Ok(());
-    }
+async fn response_status(
+    State(deployment): State<DeploymentImpl>,
+    Path((run, event)): Path<(Uuid, Uuid)>,
+) -> Result<ResponseJson<ApiResponse<serde_json::Value>>, ApiError> {
+    let pool = &deployment.db().pool;
+    let workspace = sqlx::query_scalar("SELECT workspace_id FROM agent_runs WHERE id=?")
+        .bind(run)
+        .fetch_one(pool)
+        .await?;
     let pending = super::sessions::questions::pending_blocking(pool, workspace)
         .await
-        .map_err(|_| ApiError::Conflict("Input state unavailable".into()))?;
-    if !pending.iter().any(|event| {
-        event["agent_run_id"] == serde_json::json!(run)
-            && event["payload"]["type"] == "input_requested"
-            && event["payload"]["data"]["input_id"] == input
-            && expected_event.is_none_or(|id| event["event_id"] == serde_json::json!(id))
-    }) {
-        return Err(ApiError::Conflict(
-            "Input has been answered, reserved or expired; refresh the Session".into(),
-        ));
-    }
-    Ok(())
+        .map_err(|_| ApiError::Conflict("Question state unavailable".into()))?;
+    let value = pending.iter().find(|e| { e["agent_run_id"] == serde_json::json!(run) && e["event_id"] == serde_json::json!(event) })
+        .map(|e|serde_json::json!({"retry_of":e["retry_of"],"delivery_status":e["delivery_status"]}))
+        .unwrap_or_else(||serde_json::json!({"delivery_status":"unavailable"}));
+    Ok(ResponseJson(ApiResponse::success(value)))
 }
 
 async fn stream_agent_run_events_ws(
@@ -864,14 +854,16 @@ fn command_api_error(error: AgentRunCommandError) -> ApiError {
         AgentRunCommandError::Port(AgentRunPortError::Rejected(message)) => {
             ApiError::BadRequest(message)
         }
-        AgentRunCommandError::DeliveryInProgress(command_id) => ApiError::Conflict(format!(
-            "AgentRun command {command_id} is already being delivered"
-        )),
+        err @ (AgentRunCommandError::Recorded { .. }
+        | AgentRunCommandError::Persistence(
+            db::models::agent_runtime::AgentRuntimePersistenceError::IdempotencyConflict { .. }
+            | db::models::agent_runtime::AgentRuntimePersistenceError::IdentityConflict { .. },
+        )) => ApiError::Conflict(err.to_string()),
         other => ApiError::BadRequest(other.to_string()),
     }
 }
 
-pub(super) fn router(_: &DeploymentImpl) -> Router<DeploymentImpl> {
+pub(crate) fn router(_: &DeploymentImpl) -> Router<DeploymentImpl> {
     Router::new()
         .route(
             "/agent-runs/session/{session_id}",
@@ -896,6 +888,10 @@ pub(super) fn router(_: &DeploymentImpl) -> Router<DeploymentImpl> {
         .route(
             "/agent-runs/{agent_run_id}/approval",
             post(resolve_agent_run_approval),
+        )
+        .route(
+            "/agent-runs/{agent_run_id}/responses/{event_id}",
+            get(response_status),
         )
         .route("/agent-runs/{agent_run_id}/retry", post(retry_agent_run))
         .route(

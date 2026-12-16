@@ -97,11 +97,16 @@ impl Remote {
             Some(cursor)=>Some(sqlx::query_scalar("SELECT created_at FROM agent_run_commands WHERE command_id=? AND agent_run_id=?").bind(cursor).bind(args.agent_run_id).fetch_optional(&self.pool).await?.ok_or_else(||anyhow::anyhow!("Stale or foreign command cursor; refresh activity"))?),
             None=>None,
         };
-        let rows=sqlx::query("SELECT command_id,delivery_status,created_at,updated_at,json_extract(command_envelope,'$.command.type') AS kind FROM agent_run_commands WHERE agent_run_id=? AND (? IS NULL OR created_at<? OR (created_at=? AND command_id<?)) ORDER BY created_at DESC,command_id DESC LIMIT ?")
+        let rows=sqlx::query("SELECT command_id,delivery_status,delivery_attempts,failure_kind,admitted_attempt_id,target_event_id,retry_of,created_at,updated_at,json_extract(command_envelope,'$.command.type') AS kind FROM agent_run_commands WHERE agent_run_id=? AND (? IS NULL OR created_at<? OR (created_at=? AND command_id<?)) ORDER BY created_at DESC,command_id DESC LIMIT ?")
             .bind(args.agent_run_id).bind(&before).bind(&before).bind(&before).bind(args.cursor).bind(limit+1).fetch_all(&self.pool).await?;
         let items=rows.into_iter().map(|row|->anyhow::Result<Value>{
             let kind:Option<String>=row.try_get("kind")?;
-            Ok(json!({"id":row.try_get::<Uuid,_>("command_id")?,"run_id":args.agent_run_id,"workspace_id":args.workspace_id,"kind":kind,"delivery_status":row.try_get::<String,_>("delivery_status")?,"created_at":row.try_get::<String,_>("created_at")?,"updated_at":row.try_get::<String,_>("updated_at")?,"instruction_readable":matches!(kind.as_deref(),Some("steer"|"submit_input"|"goal_update")),"implementation_unverified":true,"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}))
+            Ok(json!({"id":row.try_get::<Uuid,_>("command_id")?,"run_id":args.agent_run_id,"workspace_id":args.workspace_id,"kind":kind,"delivery_status":row.try_get::<String,_>("delivery_status")?,
+                "delivery_attempts":row.try_get::<i64,_>("delivery_attempts")?,
+                "failure_kind":row.try_get::<Option<String>,_>("failure_kind")?,
+                "admitted_attempt_id":row.try_get::<Option<Uuid>,_>("admitted_attempt_id")?,
+                "target_event_id":row.try_get::<Option<Uuid>,_>("target_event_id")?,
+                "retry_of":row.try_get::<Option<Uuid>,_>("retry_of")?,"created_at":row.try_get::<String,_>("created_at")?,"updated_at":row.try_get::<String,_>("updated_at")?,"instruction_readable":matches!(kind.as_deref(),Some("steer"|"submit_input"|"goal_update")),"implementation_unverified":true,"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}))
         }).collect::<anyhow::Result<Vec<_>>>()?;
         Ok(page(items, limit))
     }
@@ -111,7 +116,7 @@ impl Remote {
             .require_run(args.project_id, args.workspace_id, args.agent_run_id)
             .await?;
         let limit = super::read::page_limit(args.limit, 16000)?;
-        let row=sqlx::query("SELECT delivery_status,json_extract(command_envelope,'$.command.type') AS kind,CASE json_extract(command_envelope,'$.command.type') WHEN 'steer' THEN json_extract(command_envelope,'$.command.data.content') WHEN 'submit_input' THEN json_extract(command_envelope,'$.command.data.content') WHEN 'goal_update' THEN json_extract(command_envelope,'$.command.data.objective') ELSE NULL END AS content FROM agent_run_commands WHERE command_id=? AND agent_run_id=?")
+        let row=sqlx::query("SELECT delivery_status,delivery_attempts,failure_kind,admitted_attempt_id,target_event_id,retry_of,json_extract(command_envelope,'$.command.type') AS kind,CASE json_extract(command_envelope,'$.command.type') WHEN 'steer' THEN json_extract(command_envelope,'$.command.data.content') WHEN 'submit_input' THEN json_extract(command_envelope,'$.command.data.content') WHEN 'goal_update' THEN json_extract(command_envelope,'$.command.data.objective') ELSE NULL END AS content FROM agent_run_commands WHERE command_id=? AND agent_run_id=?")
             .bind(args.command_id).bind(args.agent_run_id).fetch_optional(&self.pool).await?.ok_or_else(||anyhow::anyhow!("Command does not exist in this run"))?;
         let text: Option<String> = row.try_get("content")?;
         let available = text.is_some();
@@ -126,7 +131,12 @@ impl Remote {
         );
         let end = (args.offset as usize + limit as usize).min(total);
         Ok(
-            json!({"command_id":args.command_id,"run_id":args.agent_run_id,"kind":row.try_get::<Option<String>,_>("kind")?,"delivery_status":row.try_get::<String,_>("delivery_status")?,"instruction_available":available,"content":text.chars().skip(args.offset as usize).take(limit as usize).collect::<String>(),"offset":args.offset,"has_more":end<total,"next_offset":if end<total {Some(end)} else {None},"implementation_unverified":true,"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}),
+            json!({"command_id":args.command_id,"run_id":args.agent_run_id,"kind":row.try_get::<Option<String>,_>("kind")?,"delivery_status":row.try_get::<String,_>("delivery_status")?,
+                "delivery_attempts":row.try_get::<i64,_>("delivery_attempts")?,
+                "failure_kind":row.try_get::<Option<String>,_>("failure_kind")?,
+                "admitted_attempt_id":row.try_get::<Option<Uuid>,_>("admitted_attempt_id")?,
+                "target_event_id":row.try_get::<Option<Uuid>,_>("target_event_id")?,
+                "retry_of":row.try_get::<Option<Uuid>,_>("retry_of")?,"instruction_available":available,"content":text.chars().skip(args.offset as usize).take(limit as usize).collect::<String>(),"offset":args.offset,"has_more":end<total,"next_offset":if end<total {Some(end)} else {None},"implementation_unverified":true,"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}),
         )
     }
 }

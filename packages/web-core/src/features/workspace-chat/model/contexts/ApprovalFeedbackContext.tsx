@@ -4,6 +4,7 @@ import { createHmrContext } from '@/shared/lib/hmrContext';
 import { useApprovalMutation } from '../hooks/useApprovalMutation';
 
 interface ActiveApproval {
+  target: import('@/shared/lib/agentRunApi').ResponseTarget;
   approvalId: string;
   agentRunId: string;
 }
@@ -69,6 +70,7 @@ export function ApprovalFeedbackProvider({
 
       await denyAsync({
         approvalId: activeApproval.approvalId,
+        target: activeApproval.target,
         agentRunId: activeApproval.agentRunId,
         reason: message.trim() || undefined,
       });

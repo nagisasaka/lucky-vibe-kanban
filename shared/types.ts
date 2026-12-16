@@ -214,9 +214,9 @@ export type IntegrationRun = { id: string, request_key: string, project_id: stri
 
 export type CreateIntegrationRequest = { request_id: string, project_id: string, repository_id: string, target_branch: string, selections: Array<IntegrationSelection>, executor_config: ExecutorConfig | null, skip_validation?: boolean, instructions?: string, };
 
-export type PendingAgentQuestion = { id: string, session_id: string, agent_run_id: string, workspace_id: string, title: string, options: Array<string>, delivery_status: string | null, };
+export type PendingAgentQuestion = { id: string, session_id: string, agent_run_id: string, workspace_id: string, title: string, options: Array<string>, delivery_status: string | null, retry_of: string | null, };
 
-export type AnswerAgentQuestion = { request_id: string, question_id: string, answer: string, retry_unconfirmed: boolean, };
+export type AnswerAgentQuestion = { request_id: string, question_id: string, answer: string, retry_of: string | null, };
 
 export type ConfigureRepositoryMemory = { documentation_mode: DocumentationMode, target_branch?: string, output_language?: string, };
 
@@ -1361,9 +1361,9 @@ export type AgentRunControlIdentity = { command_id: string, idempotency_key: str
 
 export type CancelAgentRunRequest = { reason: string, force: boolean, run_attempt_id?: string, command_id: string, idempotency_key: string, correlation_id: string, created_at: string, };
 
-export type SubmitAgentRunInputRequest = { input_id: string, content: string, command_id: string, idempotency_key: string, correlation_id: string, created_at: string, };
+export type SubmitAgentRunInputRequest = { input_id: string, event_id: string, retry_of?: string, content: string, command_id: string, idempotency_key: string, correlation_id: string, created_at: string, };
 
-export type ResolveAgentRunApprovalRequest = { approval_id: string, approved: boolean, reason?: string, command_id: string, idempotency_key: string, correlation_id: string, created_at: string, };
+export type ResolveAgentRunApprovalRequest = { approval_id: string, event_id: string, retry_of?: string, approved: boolean, reason?: string, command_id: string, idempotency_key: string, correlation_id: string, created_at: string, };
 
 export type RetryAgentRunRequest = { mode: RunAttemptMode, run_attempt_id: string, command_id: string, idempotency_key: string, correlation_id: string, created_at: string, };
 

@@ -2407,16 +2407,19 @@ impl LocalAgentRunPort {
 
     async fn validate_durable_command(
         &self,
+        admitted_attempt: Uuid,
         command: &AgentRunPortCommandEnvelope,
     ) -> Result<(), AgentRunPortError> {
         let stored: Option<Json<AgentRunPortCommandEnvelope>> = sqlx::query_scalar(
             r#"
             SELECT command_envelope FROM agent_run_commands
             WHERE command_id = ? AND idempotency_key = ?
+              AND delivery_status='delivering' AND delivery_attempts=1 AND admitted_attempt_id=?
             "#,
         )
         .bind(command.command_id)
         .bind(&command.idempotency_key)
+        .bind(admitted_attempt)
         .fetch_optional(&self.db.pool)
         .await
         .map_err(port_database)?;
@@ -2571,7 +2574,8 @@ impl AgentRunPort for LocalAgentRunPort {
         command
             .validate_current()
             .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
-        self.validate_durable_command(&command).await?;
+        self.validate_durable_command(admitted_attempt, &command)
+            .await?;
         if !matches!(&command.command, AgentRunPortCommand::Cancel { .. }) {
             let (request, _) = self.load_request(command.agent_run_id).await?;
             let workspace = Workspace::find_by_id(&self.db.pool, request.workspace.workspace_id)
@@ -2658,6 +2662,21 @@ impl AgentRunPort for LocalAgentRunPort {
         {
             return Err(AgentRunPortError::Rejected(
                 "canonical projection is degraded; only cancellation is allowed".into(),
+            ));
+        }
+        if matches!(
+            command.command,
+            AgentRunPortCommand::SubmitInput { .. } | AgentRunPortCommand::ResolveApproval { .. }
+        ) && !db::models::agent_runtime::AgentRunCommandRecord::response_open(
+            &self.db.pool,
+            request.workspace.workspace_id,
+            command.command_id,
+        )
+        .await
+        .map_err(port_database)?
+        {
+            return Err(AgentRunPortError::Rejected(
+                "Question or approval resolved or expired before Host delivery".into(),
             ));
         }
         match &command.command {
@@ -2757,6 +2776,19 @@ impl AgentRunPort for LocalAgentRunPort {
                     attempt.run_attempt_id,
                 )
                 .await?;
+                if command.idempotency_key.starts_with("question:")
+                    && db::models::agent_runtime::AgentRunCommandRecord::pending_async_delivery(
+                        &mut *self.db.pool.acquire().await.map_err(port_database)?,
+                        command.command_id,
+                    )
+                    .await
+                    .map_err(port_database)?
+                    .is_none()
+                {
+                    return Err(AgentRunPortError::Rejected(
+                        "Question answered or expired before Host delivery".into(),
+                    ));
+                }
                 self.write_attached_control(
                     &request,
                     &attempt,
@@ -2823,32 +2855,17 @@ impl AgentRunPort for LocalAgentRunPort {
                 direct_intent(request.intent, *mode)?;
                 let previous = attempt;
                 let state = self.query(agent_run_id).await?;
-                // A retry may have been accepted before its command receipt
-                // was saved. Reconcile that exact attempt before allocating an
-                // attempt number or considering the current terminal status.
-                let accepted: Option<(Json<RunAttemptRequest>, String)> = sqlx::query_as(
-                    "SELECT a.request_envelope,p.registry_status FROM agent_run_attempts a JOIN agent_process_registry p ON p.run_attempt_id=a.id WHERE a.id=?"
-                ).bind(run_attempt_id).fetch_optional(&self.db.pool).await.map_err(port_database)?;
-                if let Some((accepted, registry_status)) = accepted {
-                    if accepted.agent_run_id != agent_run_id
-                        || accepted.request_id != command.command_id
-                        || accepted.idempotency_key != command.idempotency_key
-                        || accepted.mode != *mode
-                    {
-                        return Err(AgentRunPortError::Rejected(
-                            "Retry identity conflicts with the accepted attempt".into(),
-                        ));
-                    }
-                    accepted
-                        .validate_for_run(&request)
-                        .map_err(|e| AgentRunPortError::Rejected(e.to_string()))?;
-                    if registry_status == "reserved"
-                        && state.state.last_run_attempt_number < accepted.attempt_number
-                    {
-                        let workspace = self.validate_workspace(&request).await?;
-                        self.start_attempt(request, accepted.0, workspace).await;
-                    }
-                    return Ok(());
+                if sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT 1 FROM agent_run_attempts WHERE id=?)",
+                )
+                .bind(run_attempt_id)
+                .fetch_one(&self.db.pool)
+                .await
+                .map_err(port_database)?
+                {
+                    return Err(AgentRunPortError::Rejected(
+                        "Retry requires a new Attempt ID".into(),
+                    ));
                 }
                 if !state.state.status.is_terminal() {
                     return Err(AgentRunPortError::Rejected(
@@ -3240,6 +3257,12 @@ mod tests {
         .await
         .expect("create runtime schema");
         sqlx::raw_sql(include_str!(
+            "../../db/migrations/20261216000100_single_delivery_commands.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!(
             "../../db/migrations/20261026180000_agent_starting_recovery.sql"
         ))
         .execute(&pool)
@@ -3481,6 +3504,16 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    async fn claim_control(pool: &sqlx::SqlitePool, command: &AgentRunPortCommandEnvelope) {
+        use db::models::agent_runtime::{AgentRunCommandRecord, CommandAdmission};
+        let CommandAdmission::New(fresh) =
+            AgentRunCommandRecord::enqueue(pool, command).await.unwrap()
+        else {
+            panic!()
+        };
+        fresh.claim(pool).await.unwrap();
     }
 
     fn command(run: Uuid, command: AgentRunPortCommand) -> AgentRunPortCommandEnvelope {
@@ -3766,9 +3799,7 @@ mod tests {
                     run_attempt_id: Uuid::new_v4(),
                 },
             };
-            db::models::agent_runtime::AgentRunCommandRecord::enqueue(pool, &command)
-                .await
-                .unwrap();
+            claim_control(pool, &command).await;
             assert!(matches!(
                 port.control(command, attempt.run_attempt_id).await,
                 Err(AgentRunPortError::Rejected(message)) if message.contains("Dedicated review")
@@ -3781,7 +3812,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn accepted_retry_is_reconciled_after_lost_command_ack_without_another_launch() {
+    async fn retry_cannot_reuse_an_accepted_attempt() {
         let template = setup_runtime_db().await;
         let (request, initial) = persisted_codex_run(&template).await;
         let pool = SqlitePoolOptions::new()
@@ -3845,17 +3876,13 @@ mod tests {
                 run_attempt_id: retry.run_attempt_id,
             },
         };
-        db::models::agent_runtime::AgentRunCommandRecord::enqueue(&pool, &command)
-            .await
-            .unwrap();
+        claim_control(&pool, &command).await;
         let port = LocalAgentRunPort::new(DBService { pool: pool.clone() });
-        port.control(command.clone(), retry.run_attempt_id)
-            .await
-            .unwrap();
-        port.control(command.clone(), retry.run_attempt_id)
-            .await
-            .unwrap();
-
+        assert!(
+            port.control(command.clone(), retry.run_attempt_id)
+                .await
+                .is_err()
+        );
         let attempts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agent_run_attempts")
             .fetch_one(&pool)
             .await
@@ -3864,9 +3891,7 @@ mod tests {
         let mut conflicting = command;
         conflicting.command_id = Uuid::new_v4();
         conflicting.idempotency_key = "another-action".into();
-        db::models::agent_runtime::AgentRunCommandRecord::enqueue(&pool, &conflicting)
-            .await
-            .unwrap();
+        claim_control(&pool, &conflicting).await;
         assert!(
             port.control(conflicting.clone(), retry.run_attempt_id)
                 .await
@@ -3995,8 +4020,18 @@ mod tests {
                     .unwrap();
                 };
                 let service = AgentRunCommandService::new(pool, &port);
+                let event=sqlx::query_scalar("SELECT event_id FROM agent_events WHERE json_extract(event_envelope,'$.payload.type')='input_requested'").fetch_one(pool).await.unwrap();
                 let ((), result) = tokio::time::timeout(Duration::from_secs(8), async {
-                    tokio::join!(control, service.dispatch(command))
+                    tokio::join!(
+                        control,
+                        service.dispatch_targeted(
+                            command,
+                            db::models::agent_runtime::CommandTarget {
+                                event: Some(event),
+                                ..Default::default()
+                            }
+                        )
+                    )
                 })
                 .await
                 .unwrap();
@@ -4601,9 +4636,7 @@ mod tests {
                 reason: "fixture Stop".into(),
             },
         };
-        db::models::agent_runtime::AgentRunCommandRecord::enqueue(&port.db.pool, &cancel)
-            .await
-            .unwrap();
+        claim_control(&port.db.pool, &cancel).await;
         let (stop, launch, duplicate) = tokio::join!(
             port.control(cancel, attempt.run_attempt_id),
             port.launch_reserved(request.agent_run_id),
@@ -5257,7 +5290,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn retry_fences_inflight_replayed_and_resubmitted_stops() {
+    async fn retry_fences_inflight_and_resubmitted_controls() {
         use services::services::agent_runtime::AgentRunCommandService;
         let (root, port, request, first) = notification_host().await;
         let (_, _, page) =
@@ -5272,6 +5305,9 @@ mod tests {
         let service = AgentRunCommandService::new(&port.db.pool, &port);
         let run = request.agent_run_id;
         let controls = [
+            AgentRunPortCommand::Steer {
+                content: "old instruction".into(),
+            },
             AgentRunPortCommand::InterruptTurn,
             AgentRunPortCommand::GoalClear,
             AgentRunPortCommand::GoalUpdate {
@@ -5282,12 +5318,14 @@ mod tests {
         ]
         .map(|op| command(run, op));
         for control in &controls {
-            AgentRunCommandRecord::enqueue(&port.db.pool, control)
-                .await
-                .unwrap();
-            AgentRunCommandRecord::claim(&port.db.pool, control.command_id)
-                .await
-                .unwrap();
+            let db::models::agent_runtime::CommandAdmission::New(fresh) =
+                AgentRunCommandRecord::enqueue(&port.db.pool, control)
+                    .await
+                    .unwrap()
+            else {
+                panic!()
+            };
+            fresh.claim(&port.db.pool).await.unwrap();
             AgentRunCommandRecord::mark_failed(&port.db.pool, control.command_id, "lost reply")
                 .await
                 .unwrap();
@@ -5303,20 +5341,17 @@ mod tests {
         // Failed, pending and interrupted requests share one restart pass.
         for interrupted in [false, true] {
             let other = stop();
-            AgentRunCommandRecord::enqueue(&port.db.pool, &other)
-                .await
-                .unwrap();
-            if interrupted {
-                AgentRunCommandRecord::claim(&port.db.pool, other.command_id)
+            let db::models::agent_runtime::CommandAdmission::New(fresh) =
+                AgentRunCommandRecord::enqueue(&port.db.pool, &other)
                     .await
-                    .unwrap();
+                    .unwrap()
+            else {
+                panic!()
+            };
+            if interrupted {
+                fresh.claim(&port.db.pool).await.unwrap();
             }
         }
-        let deliveries = AgentRunCommandRecord::startup_deliveries(&port.db.pool)
-            .await
-            .unwrap();
-        assert_eq!(deliveries.len(), controls.len());
-        assert!(deliveries.iter().all(|(_, id)| *id == first.run_attempt_id));
         let cancel = stop();
         let command_id = cancel.command_id;
         let delivery = service.dispatch(cancel.clone());
@@ -5358,41 +5393,30 @@ mod tests {
         );
         let restarted = LocalAgentRunPort::new(port.db.clone());
         restarted.reconcile_process_hosts().await;
-        let report = AgentRunCommandService::new(&port.db.pool, &restarted)
-            .reconcile_startup()
-            .await
-            .unwrap();
         assert_eq!(
-            (report.recovered_inflight, report.delivered, report.failed),
-            (1, 0, 0)
+            AgentRunCommandRecord::close_interrupted(&port.db.pool)
+                .await
+                .unwrap(),
+            2
         );
-        // An explicit duplicate must also be rejected before claiming the row.
-        use db::models::agent_runtime::AgentRuntimePersistenceError::IdempotencyConflict;
-        use services::services::agent_runtime::AgentRunCommandError::Persistence;
+        assert_eq!(
+            AgentRunCommandRecord::close_interrupted(&port.db.pool)
+                .await
+                .unwrap(),
+            0
+        );
         for old in controls.iter().chain([&cancel]) {
-            assert!(matches!(
-                service.dispatch(old.clone()).await,
-                Err(Persistence(IdempotencyConflict { .. }))
-            ));
+            assert!(matches!(service.dispatch(old.clone()).await,
+                Err(services::services::agent_runtime::AgentRunCommandError::Recorded{status,..}) if status=="failed"));
             let fresh = command(run, old.command.clone());
-            let (_, target) = AgentRunCommandRecord::enqueue(&port.db.pool, &fresh)
-                .await
-                .unwrap();
-            assert_eq!(target, retry.run_attempt_id);
-        }
-        // Non-terminal goal updates keep their existing idempotency behavior.
-        let update = command(
-            run,
-            AgentRunPortCommand::GoalUpdate {
-                objective: Some("continue".into()),
-                status: None,
-                token_budget: None,
-            },
-        );
-        for _ in 0..2 {
-            AgentRunCommandRecord::enqueue(&port.db.pool, &update)
-                .await
-                .unwrap();
+            let db::models::agent_runtime::CommandAdmission::New(new) =
+                AgentRunCommandRecord::enqueue(&port.db.pool, &fresh)
+                    .await
+                    .unwrap()
+            else {
+                panic!()
+            };
+            assert_eq!(new.attempt, retry.run_attempt_id);
         }
         port.apply_host_events(&request, &first, page)
             .await

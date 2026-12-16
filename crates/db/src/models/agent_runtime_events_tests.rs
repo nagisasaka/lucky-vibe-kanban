@@ -523,7 +523,6 @@ async fn async_batch_matches_delivered_questions_by_id() {
             .unwrap();
         AgentRunCommandRecord::claim(&f.pool, command_id)
             .await
-            .unwrap()
             .unwrap();
         assert!(f.take().is_empty());
         if i == 2 {
@@ -549,10 +548,7 @@ async fn async_batch_matches_delivered_questions_by_id() {
             AgentRunCommandRecord::enqueue(&f.pool, &retry_command)
                 .await
                 .unwrap();
-            AgentRunCommandRecord::claim(&f.pool, retry)
-                .await
-                .unwrap()
-                .unwrap();
+            AgentRunCommandRecord::claim(&f.pool, retry).await.unwrap();
             assert!(f.take().is_empty());
             retry
         } else {
@@ -762,6 +758,44 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn late_answer_evidence_closes_a_retry_waiting_for_host_access() {
+    let f = Fixture::new(ExecutionMode::Plan).await;
+    let (id, original) = f.reserve_answer().await;
+    AgentRunCommandRecord::claim(&f.pool, original.command_id)
+        .await
+        .unwrap();
+    AgentRunCommandRecord::close_interrupted(&f.pool)
+        .await
+        .unwrap();
+    let retry = Uuid::new_v4();
+    let command = AgentRunPortCommandEnvelope {
+        command_id: retry,
+        idempotency_key: format!("question:{id}:{retry}"),
+        command: AgentRunPortCommand::Steer {
+            content: format!("secret\nLVK question: {id}\nLVK question answer: {retry}"),
+        },
+        ..original.clone()
+    };
+    AgentRunCommandRecord::enqueue(&f.pool, &command)
+        .await
+        .unwrap();
+    AgentRunCommandRecord::claim(&f.pool, retry).await.unwrap();
+    for available in [true, false] {
+        if !available {
+            f.record_steer(&original, 3).await;
+        }
+        let mut conn = f.pool.acquire().await.unwrap();
+        assert_eq!(
+            AgentRunCommandRecord::pending_async_delivery(&mut conn, retry)
+                .await
+                .unwrap()
+                .is_some(),
+            available
+        );
+    }
+}
+
+#[tokio::test]
 async fn async_delivery_and_close_resolve_once_in_either_order() {
     #[derive(Debug, PartialEq)]
     enum Evidence {
@@ -785,10 +819,7 @@ async fn async_delivery_and_close_resolve_once_in_either_order() {
         let f = Fixture::new(ExecutionMode::Plan).await;
         let (id, command) = f.reserve_answer().await;
         let key = command.command_id;
-        AgentRunCommandRecord::claim(&f.pool, key)
-            .await
-            .unwrap()
-            .unwrap();
+        AgentRunCommandRecord::claim(&f.pool, key).await.unwrap();
         let close = Payload::LifecycleChanged { status };
         if close_first {
             f.batch(vec![close.clone()]).await;
@@ -860,10 +891,7 @@ async fn async_answer_is_bound_to_its_attempt_even_after_replacement() {
         let key = command.command_id;
         let attempt = f.attempt.run_attempt_id;
         if claimed {
-            AgentRunCommandRecord::claim(&f.pool, key)
-                .await
-                .unwrap()
-                .unwrap();
+            AgentRunCommandRecord::claim(&f.pool, key).await.unwrap();
         }
         f.retry().await;
         if !claimed {

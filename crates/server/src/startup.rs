@@ -1,7 +1,7 @@
 use std::{fs, io, path::Path, time::Duration};
 
 use deployment::{Deployment, DeploymentError};
-use services::services::{agent_runtime::AgentRunCommandService, container::ContainerService};
+use services::services::container::ContainerService;
 use tokio_util::sync::CancellationToken;
 use utils::assets::asset_dir;
 
@@ -198,19 +198,8 @@ async fn initialize_deployment_with_address(
 }
 
 /// Common to standalone and embedded startup. The deployment has already
-/// registered the Attempt observers before replay and setup gate recovery.
+/// registered the Attempt observers before setup gate recovery.
 pub async fn reconcile_agent_runs(deployment: &DeploymentImpl) -> Result<(), DeploymentError> {
-    let command_reconciliation =
-        AgentRunCommandService::new(&deployment.db().pool, deployment.agent_run_port())
-            .reconcile_startup()
-            .await
-            .map_err(|err| DeploymentError::Other(anyhow::anyhow!(err.to_string())))?;
-    tracing::info!(
-        recovered_inflight = command_reconciliation.recovered_inflight,
-        delivered = command_reconciliation.delivered,
-        failed = command_reconciliation.failed,
-        "Reconciled durable direct AgentRun commands"
-    );
     spawn_setup_launch_gate_watcher(deployment.clone());
     let setup_gate_count = reconcile_setup_launch_gates(deployment)
         .await

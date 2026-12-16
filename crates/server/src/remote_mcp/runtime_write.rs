@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use anyhow::ensure;
 use async_trait::async_trait;
-use db::models::{session::Session, workspace::Workspace};
+use db::models::{agent_runtime::CommandTarget, session::Session, workspace::Workspace};
 use deployment::Deployment;
 use executors::{
     profile::NextRunOverrides,
@@ -84,6 +84,8 @@ struct AnswerArgs {
     kind: Kind,
     /// Pass revision from get_question after reading the full question. An answered or changed question conflicts.
     expected_revision: String,
+    /// Only for an explicit new response after a failed command. Pass retry_of from get_question. Unconfirmed delivery may be duplicated. Use a NEW request_id.
+    retry_of: Option<Uuid>,
     /// Plain text for one question; for a native multi-question request use
     /// JSON {"answers":[{"question":"native question ID","answer":["selected label or text"]}]}.
     /// Include every question from get_question's provider_metadata.params.questions.
@@ -112,7 +114,7 @@ pub(super) trait RuntimeActions: Send + Sync {
         _approval: String,
         _approved: bool,
         _reason: Option<String>,
-        _event: Uuid,
+        _event: CommandTarget,
     ) -> Result<Value, ApiError> {
         Err(ApiError::Conflict("Approval runtime unavailable".into()))
     }
@@ -172,7 +174,7 @@ pub(super) trait RuntimeActions: Send + Sync {
         answer: String,
         kind: Kind,
         actor: String,
-        event: Option<Uuid>,
+        event: CommandTarget,
     ) -> Result<Value, ApiError>;
 }
 pub(super) struct ExistingRuntime(pub DeploymentImpl);
@@ -220,7 +222,7 @@ impl RuntimeActions for ExistingRuntime {
         approval: String,
         approved: bool,
         reason: Option<String>,
-        event: Uuid,
+        event: CommandTarget,
     ) -> Result<Value, ApiError> {
         let state = agent_runs::dispatch_control_for_input(
             &self.0,
@@ -231,7 +233,7 @@ impl RuntimeActions for ExistingRuntime {
                 approved,
                 reason,
             },
-            Some(event),
+            event,
         )
         .await?
         .0
@@ -407,7 +409,7 @@ impl RuntimeActions for ExistingRuntime {
         answer: String,
         kind: Kind,
         actor: String,
-        event: Option<Uuid>,
+        event: CommandTarget,
     ) -> Result<Value, ApiError> {
         let accepted_command = match kind {
             Kind::AsyncSpecification => {
@@ -421,7 +423,7 @@ impl RuntimeActions for ExistingRuntime {
                         request_id: operation,
                         question_id: question.clone(),
                         answer,
-                        retry_unconfirmed: false,
+                        retry_of: event.retry_of,
                     },
                     &actor,
                 )
@@ -673,18 +675,19 @@ pub(super) async fn call(
             if let Err(error)=validate_run(&owned.pool,&args.target,false).await {return failure(error);}
             let pending=owned.pending_questions(args.target.project_id,args.target.workspace_id,args.target.session_id).await;
             let Ok((issue,questions))=pending else {return ("failed",json!({"code":"question_state_unavailable"}));};
-            let question = questions.iter().find(|q|q.id==args.question_id && q.run==args.target.agent_run_id && q.kind==args.kind && q.revision()==args.expected_revision && q.delivery_status.is_none());
+            let question = questions.iter().find(|q|q.id==args.question_id && q.run==args.target.agent_run_id && q.kind==args.kind && q.revision()==args.expected_revision && q.retry_of==args.retry_of && q.delivery_status.as_deref()!=Some("in_progress"));
             let Some(question) = question else {
-                return ("failed",json!({"code":"question_conflict","message":"Question changed, expired, already answered or delivery is unconfirmed; refresh its current state"}));
+                return ("failed",json!({"code":"question_conflict","message":"Question changed, in progress, delivered or expired. Refresh get_question and check delivery before explicitly retrying with retry_of."}));
             };
             if args.kind == Kind::BlockingSpecification && question.event_id.is_none() {
                 return ("failed",json!({"code":"question_identity_unavailable"}));
             }
-            let event = question.event_id;
+            let event = CommandTarget{event:question.event_id,retry_of:args.retry_of,..Default::default()};
             let url=owned.workspace_link(args.target.project(),issue,args.target.workspace_id);
             match dispatch.answer(args.target,operation,args.question_id,args.answer,args.kind,format!("mcp:{actor}"),event).await {
                 Ok(mut value)=>{value["url"]=json!(url);("succeeded",value)},
-                Err(_error)=>dispatch_failure(),
+                Err(ApiError::Conflict(_))=>("failed",json!({"code":"question_conflict","message":"Response rejected. Refresh get_question to check the current request and previous delivery."})),
+                Err(_)=>("uncertain",json!({"code":"answer_delivery_unconfirmed","command_id":operation,"message":"Delivery unconfirmed. Repeating may duplicate delivery. Inspect get_question and the Session first."})),
             }
         }).await?
     } else {

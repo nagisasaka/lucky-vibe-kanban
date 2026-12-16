@@ -55,12 +55,12 @@ function Harness() {
         scope={`regression:${session}`}
         questions={questions}
         disabled={false}
-        onAnswer={async (question, answer, retryUnconfirmed) => {
+        onAnswer={async (question, answer, retryOf) => {
           await agentRunsApi.answerQuestion(
             session,
             question.id,
             answer,
-            retryUnconfirmed,
+            retryOf,
           );
         }}
       />

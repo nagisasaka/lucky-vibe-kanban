@@ -82,7 +82,11 @@ async fn page(pool: &SqlitePool, project: Uuid, after: Option<i64>) -> Result<Pa
           AND NOT EXISTS(SELECT 1 FROM agent_run_attempts n WHERE n.agent_run_id=r.id AND n.attempt_number>a.attempt_number)
           AND json_extract(e.event_envelope,'$.payload.type') IN ('input_requested','approval_requested')
           AND NOT EXISTS(SELECT 1 FROM agent_events x WHERE x.agent_run_id=e.agent_run_id AND x.run_attempt_id=e.run_attempt_id AND x.sequence>e.sequence AND json_extract(x.event_envelope,'$.payload.type') IN ('input_resolved','approval_resolved') AND COALESCE(json_extract(x.event_envelope,'$.payload.data.input_id'),json_extract(x.event_envelope,'$.payload.data.approval_id'))=COALESCE(json_extract(e.event_envelope,'$.payload.data.input_id'),json_extract(e.event_envelope,'$.payload.data.approval_id')))
-          AND NOT EXISTS(SELECT 1 FROM agent_run_commands c WHERE c.agent_run_id=e.agent_run_id AND json_extract(c.command_envelope,'$.command.type') IN ('submit_input','resolve_approval') AND (json_extract(c.command_envelope,'$.command.type')='resolve_approval' OR c.created_at>=e.created_at) AND COALESCE(json_extract(c.command_envelope,'$.command.data.input_id'),json_extract(c.command_envelope,'$.command.data.approval_id'))=COALESCE(json_extract(e.event_envelope,'$.payload.data.input_id'),json_extract(e.event_envelope,'$.payload.data.approval_id')))
+          AND NOT EXISTS(SELECT 1 FROM agent_run_commands c WHERE c.agent_run_id=e.agent_run_id AND c.delivery_status!='failed'
+              AND ((json_extract(c.command_envelope,'$.command.type')='submit_input' AND json_extract(e.event_envelope,'$.payload.type')='input_requested')
+                OR (json_extract(c.command_envelope,'$.command.type')='resolve_approval' AND json_extract(e.event_envelope,'$.payload.type')='approval_requested'))
+              AND (lower(hex(c.target_event_id))=replace(json_extract(e.event_envelope,'$.event_id'),'-','')
+                OR (c.target_event_id IS NULL AND julianday(c.created_at)>=julianday(e.created_at))) AND COALESCE(json_extract(c.command_envelope,'$.command.data.input_id'),json_extract(c.command_envelope,'$.command.data.approval_id'))=COALESCE(json_extract(e.event_envelope,'$.payload.data.input_id'),json_extract(e.event_envelope,'$.payload.data.approval_id')))
         UNION ALL
         SELECT q.event_row, q.agent_run_id, i.simple_id, q.id, q.workspace_id,
                COALESCE(length(trim(q.title))>0, false)
@@ -587,7 +591,8 @@ mod tests {
             CREATE TABLE local_issues(id BLOB, project_id BLOB, simple_id TEXT);
             CREATE TABLE agent_events(session_id BLOB, agent_run_id BLOB, run_attempt_id BLOB, sequence INTEGER, run_attempt_number INTEGER DEFAULT 1, event_envelope TEXT, created_at TEXT DEFAULT (datetime('now','subsec')));
             CREATE TABLE agent_run_commands(agent_run_id BLOB, command_envelope TEXT, created_at TEXT DEFAULT (datetime('now','subsec')),
-                command_id BLOB, delivery_status TEXT, idempotency_key TEXT);
+                command_id BLOB, delivery_status TEXT DEFAULT 'pending', idempotency_key TEXT,target_event_id BLOB,
+                failure_kind TEXT,delivery_attempts INTEGER DEFAULT 0);
             CREATE TABLE agent_question_answers(question_id TEXT PRIMARY KEY, session_id BLOB, request_id BLOB, result TEXT);
         "#).execute(&pool).await.unwrap();
         sqlx::raw_sql(include_str!(
@@ -680,7 +685,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO agent_run_commands(agent_run_id,command_id,delivery_status,idempotency_key,command_envelope) VALUES(?,?,'failed',?,?)")
+        sqlx::query("INSERT INTO agent_run_commands(agent_run_id,command_id,delivery_status,idempotency_key,command_envelope,delivery_attempts) VALUES(?,?,'failed',?,?,1)")
             .bind(run).bind(command).bind(format!("question:{second}"))
             .bind(json!({"command_id":command,"command":{"type":"steer","data":{"content":format!("Answer\nLVK question: {second}\nLVK question answer: {command}")}}}).to_string()).execute(&pool).await.unwrap();
         let page = super::page(&pool, project, None).await.unwrap();

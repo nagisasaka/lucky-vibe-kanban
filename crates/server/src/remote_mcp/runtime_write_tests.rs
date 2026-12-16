@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use db::models::{
+    agent_runtime::CommandTarget,
     session::{CreateSession, Session},
     workspace::{CreateWorkspace, Workspace},
 };
@@ -52,7 +53,7 @@ impl FixtureRuntime {
         answer: String,
         kind: Kind,
         actor: String,
-        event: Option<Uuid>,
+        event: CommandTarget,
     ) -> Result<Value, ApiError> {
         match kind {
             Kind::AsyncSpecification => {
@@ -68,7 +69,7 @@ impl FixtureRuntime {
                         request_id: operation,
                         question_id: question,
                         answer,
-                        retry_unconfirmed: false,
+                        retry_of: event.retry_of,
                     },
                     &actor,
                     |run, identity, command| async move {
@@ -90,12 +91,14 @@ impl FixtureRuntime {
             }
             Kind::BlockingSpecification => {
                 let _guard = self.queue.lock_session(target.session_id).await;
-                agent_runs::validate_pending_input_answer(
+                agent_runs::validate_response(
                     &self.pool,
                     target.workspace_id,
                     target.agent_run_id,
-                    operation,
-                    (&question, &answer),
+                    &AgentRunPortCommand::SubmitInput {
+                        input_id: question.clone(),
+                        content: answer.clone(),
+                    },
                     event,
                 )
                 .await?;
@@ -123,16 +126,19 @@ impl RuntimeActions for FixtureRuntime {
         approval: String,
         approved: bool,
         reason: Option<String>,
-        event: Uuid,
+        event: CommandTarget,
     ) -> Result<Value, ApiError> {
         let _guard = self.queue.lock_session(target.session_id).await;
-        agent_runs::validate_pending_approval(
+        agent_runs::validate_response(
             &self.pool,
             target.workspace_id,
             target.agent_run_id,
-            operation,
-            &approval,
-            Some(event),
+            &AgentRunPortCommand::ResolveApproval {
+                approval_id: approval.clone(),
+                approved,
+                reason: reason.clone(),
+            },
+            event,
         )
         .await?;
         self.record(target.agent_run_id,operation,json!({"type":"resolve_approval","data":{"approval_id":approval,"approved":approved,"reason":reason}})).await?;
@@ -246,7 +252,7 @@ impl RuntimeActions for FixtureRuntime {
         answer: String,
         kind: Kind,
         actor: String,
-        event: Option<Uuid>,
+        event: CommandTarget,
     ) -> Result<Value, ApiError> {
         self.answer_impl(target, operation, question, answer, kind, actor, event)
             .await
@@ -375,6 +381,14 @@ pub(super) async fn insert_question_attempt(pool: &SqlitePool, target: &Target) 
     (turn, attempt)
 }
 
+async fn blocking_target(pool: &SqlitePool, target: &Target) -> CommandTarget {
+    let event:String=sqlx::query_scalar("SELECT json_extract(event_envelope,'$.event_id') FROM agent_events WHERE agent_run_id=? AND json_extract(event_envelope,'$.payload.type')='input_requested'").bind(target.agent_run_id).fetch_one(pool).await.unwrap();
+    CommandTarget {
+        event: Some(event.parse().unwrap()),
+        ..Default::default()
+    }
+}
+
 pub(super) async fn emit_questions(pool: &SqlitePool, target: &Target) -> String {
     let (turn, attempt) = insert_question_attempt(pool, target).await;
     sqlx::query("INSERT INTO agent_run_state(agent_run_id,state_schema_version,reducer_version,last_run_attempt_number,last_event_sequence,state_json) VALUES(?,1,1,1,3,'{}')").bind(target.agent_run_id).execute(pool).await.unwrap();
@@ -384,8 +398,9 @@ pub(super) async fn emit_questions(pool: &SqlitePool, target: &Target) -> String
         json!({"type":"approval_requested","data":{"approval_id":"approval","action":"execute"}}),
     ];
     for (n, payload) in payloads.into_iter().enumerate() {
+        let event_id = Uuid::new_v4();
         sqlx::query("INSERT INTO agent_events(event_id,session_id,agent_run_id,turn_id,run_attempt_id,run_attempt_number,sequence,correlation_id,schema_version,payload_version,event_envelope) VALUES(?,?,?,?,?,1,?,?,1,1,?)")
-            .bind(Uuid::new_v4()).bind(target.session_id).bind(target.agent_run_id).bind(turn).bind(attempt).bind(n as i64+1).bind(Uuid::new_v4()).bind(json!({"agent_run_id":target.agent_run_id,"session_id":target.session_id,"run_attempt_id":attempt,"event_id":Uuid::new_v4(),"payload":payload}).to_string()).execute(pool).await.unwrap();
+            .bind(event_id).bind(target.session_id).bind(target.agent_run_id).bind(turn).bind(attempt).bind(n as i64+1).bind(Uuid::new_v4()).bind(json!({"agent_run_id":target.agent_run_id,"session_id":target.session_id,"run_attempt_id":attempt,"event_id":event_id,"payload":payload}).to_string()).execute(pool).await.unwrap();
     }
     format!("{attempt}:msg:0")
 }
@@ -701,7 +716,7 @@ async fn blocked_goal_question_crosses_server_delivery_boundary() {
                 request_id: operation,
                 question_id: question,
                 answer: "Blue".into(),
-                retry_unconfirmed: false,
+                retry_of: None,
             },
             "fixture",
             |run, identity, command| async move {
@@ -838,14 +853,14 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
         request_id: Uuid::new_v4(),
         question_id: question.clone(),
         answer: answer.into(),
-        retry_unconfirmed: retry,
+        retry_of: retry,
     };
     assert!(
         service::answer_with_dispatch(
             &remote.pool,
             &fixture.queue,
             session.clone(),
-            request("Blue", false),
+            request("Blue", None),
             "fixture",
             &deliver
         )
@@ -863,55 +878,26 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
         .execute(&remote.pool)
         .await
         .unwrap();
-    let report = AgentRunCommandService::new(&remote.pool, &port)
-        .reconcile_startup()
-        .await
-        .unwrap();
-    assert_eq!(report.delivered, 0);
-    assert_eq!(report.recovered_inflight, 1);
+    use db::models::agent_runtime::AgentRunCommandRecord;
+    assert_eq!(
+        AgentRunCommandRecord::close_interrupted(pool)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        AgentRunCommandRecord::close_interrupted(pool)
+            .await
+            .unwrap(),
+        0
+    );
     assert_eq!(port.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-    // A crash before the first claim can also leave a question pending.
-    sqlx::query("UPDATE agent_run_commands SET delivery_status='pending' WHERE command_id=?")
-        .bind(original)
-        .execute(&remote.pool)
-        .await
-        .unwrap();
-    let pending_report = AgentRunCommandService::new(&remote.pool, &port)
-        .reconcile_startup()
-        .await
-        .unwrap();
-    assert_eq!(pending_report.delivered, 0);
-    assert_eq!(port.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-    let other = Uuid::new_v4();
-    db::models::agent_runtime::AgentRunCommandRecord::enqueue(
-        &remote.pool,
-        &AgentRunPortCommandEnvelope {
-            schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
-            command_id: other,
-            idempotency_key: format!("approval:{other}"),
-            agent_run_id: target.agent_run_id,
-            correlation_id: other,
-            created_at: chrono::Utc::now(),
-            command: AgentRunPortCommand::ResolveApproval {
-                approval_id: "fixture".into(),
-                approved: false,
-                reason: None,
-            },
-        },
-    )
-    .await
-    .unwrap();
-    let queued = db::models::agent_runtime::AgentRunCommandRecord::startup_deliveries(&remote.pool)
-        .await
-        .unwrap();
-    assert!(queued.iter().any(|(id, _)| *id == other));
-    assert!(!queued.iter().any(|(id, _)| *id == original));
     assert!(
         service::answer_with_dispatch(
             &remote.pool,
             &fixture.queue,
             session.clone(),
-            request("Blue", false),
+            request("Blue", None),
             "fixture",
             &deliver
         )
@@ -923,7 +909,7 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
             &remote.pool,
             &fixture.queue,
             session.clone(),
-            request("Green", true),
+            request("Green", Some(original)),
             "fixture",
             &deliver
         )
@@ -940,7 +926,7 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
             &remote.pool,
             &fixture.queue,
             session.clone(),
-            request("Blue", true),
+            request("Blue", Some(original)),
             "fixture",
             &deliver
         )
@@ -952,7 +938,7 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
         .execute(&remote.pool)
         .await
         .unwrap();
-    let retry_request = request("Blue", true);
+    let retry_request = request("Blue", Some(original));
     let retry_id = retry_request.request_id;
     service::answer_with_dispatch(
         &remote.pool,
@@ -986,7 +972,7 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
             &remote.pool,
             &fixture.queue,
             session,
-            request("Blue", true),
+            request("Blue", Some(original)),
             "fixture",
             &deliver
         )
@@ -1033,7 +1019,7 @@ async fn stranded_delivering_question_can_only_be_retried_explicitly() {
         request_id: Uuid::new_v4(),
         question_id: question.clone(),
         answer: "Blue\0test".into(),
-        retry_unconfirmed: false,
+        retry_of: None,
     };
     let first = initial.request_id;
     assert!(
@@ -1053,11 +1039,14 @@ async fn stranded_delivering_question_can_only_be_retried_explicitly() {
         .execute(pool)
         .await
         .unwrap();
+    db::models::agent_runtime::AgentRunCommandRecord::close_interrupted(pool)
+        .await
+        .unwrap();
     let retry = service::AnswerAgentQuestion {
         request_id: Uuid::new_v4(),
         question_id: question,
         answer: "Blue\0test".into(),
-        retry_unconfirmed: true,
+        retry_of: Some(first),
     };
     service::answer_with_dispatch(pool, &fixture.queue, session, retry, "fixture", &deliver)
         .await
@@ -1178,11 +1167,10 @@ async fn unrelated_steer_uuid_collision_releases_question_for_a_fresh_request() 
             "Blue".into(),
             Kind::AsyncSpecification,
             "local-user".into(),
-            None,
+            CommandTarget::default(),
         )
     };
-    assert!(matches!(answer(used).await, Err(ApiError::Database(error))
-        if error.as_database_error().is_some_and(|e| e.is_unique_violation())));
+    assert!(matches!(answer(used).await, Err(ApiError::Conflict(_))));
     let reserved: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM agent_question_answers WHERE question_id=?)",
     )
@@ -1200,6 +1188,60 @@ async fn unrelated_steer_uuid_collision_releases_question_for_a_fresh_request() 
         fresh
     );
     assert_eq!(dispatch.calls.lock().await.len(), 1);
+}
+
+#[tokio::test]
+async fn mcp_async_answer_can_explicitly_replace_an_unstarted_command() {
+    let (remote, runtime, principal, target, _) = fixture().await;
+    let question = emit_questions(&remote.pool, &target).await;
+    let old = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO agent_question_answers(question_id,session_id,request_id,actor,answer)
+                 VALUES(?,?,?,'fixture','Blue')",
+    )
+    .bind(&question)
+    .bind(target.session_id)
+    .bind(old)
+    .execute(&remote.pool)
+    .await
+    .unwrap();
+    let command = json!({"command_id":old,"command":{"type":"steer","data":{
+        "content":format!("Question: Choose a colour\nAnswer: Blue\n\nLVK question: {question}\nLVK question answer: {old}")
+    }}});
+    sqlx::query("INSERT INTO agent_run_commands(command_id,agent_run_id,idempotency_key,command_schema_version,command_envelope)
+                 VALUES(?,?,?,1,?)")
+        .bind(old).bind(target.agent_run_id).bind(format!("question:{question}:{old}"))
+        .bind(command.to_string()).execute(&remote.pool).await.unwrap();
+    db::models::agent_runtime::AgentRunCommandRecord::close_interrupted(&remote.pool)
+        .await
+        .unwrap();
+    let mut args = input(&target);
+    args.as_object_mut().unwrap().remove("request_id");
+    args["question_id"] = json!(question);
+    args["kind"] = json!("async_specification");
+    let detail = questions::call(&remote, "get_question", args.clone())
+        .await
+        .unwrap();
+    assert_eq!(detail["delivery_status"], "undelivered");
+    assert_eq!(detail["retry_of"], json!(old));
+    args["answer"] = json!("Blue");
+    args["expected_revision"] = detail["revision"].clone();
+    for explicit in [false, true] {
+        args["request_id"] = json!(Uuid::new_v4());
+        if explicit {
+            args["retry_of"] = detail["retry_of"].clone();
+        }
+        for _ in 0..2 {
+            runtime_write::call(&remote, &principal, "answer_question", args.clone())
+                .await
+                .unwrap();
+            assert_eq!(
+                settle(&remote, &principal, &target, &args).await["status"],
+                if explicit { "succeeded" } else { "failed" }
+            );
+        }
+    }
+    assert_eq!(runtime.calls.lock().await.len(), 1);
 }
 
 #[tokio::test]
@@ -1228,11 +1270,11 @@ async fn question_answers_share_real_reservations_and_reject_direct_duplicates()
             "Blue".into(),
             Kind::AsyncSpecification,
             "local-user".into(),
-            None,
+            CommandTarget::default(),
         )
     );
     remote_result.unwrap();
-    direct_result.unwrap();
+    assert!(matches!(direct_result, Ok(_) | Err(ApiError::Conflict(_))));
     let receipt = settle(&remote, &principal, &target, &args).await;
     assert!(matches!(
         receipt["status"].as_str(),
@@ -1253,7 +1295,7 @@ async fn question_answers_share_real_reservations_and_reject_direct_duplicates()
                 "Green".into(),
                 Kind::AsyncSpecification,
                 "local-user".into(),
-                None,
+                CommandTarget::default(),
             )
             .await
             .is_err()
@@ -1274,13 +1316,18 @@ async fn question_answers_share_real_reservations_and_reject_direct_duplicates()
         .await
         .unwrap();
     assert!(
-        agent_runs::validate_pending_input(
+        agent_runs::validate_response(
             &remote.pool,
             target.workspace_id,
             target.agent_run_id,
-            Uuid::new_v4(),
-            "blocking",
-            Some(Uuid::new_v4())
+            &AgentRunPortCommand::SubmitInput {
+                input_id: "blocking".into(),
+                content: "A".into()
+            },
+            CommandTarget {
+                event: Some(Uuid::new_v4()),
+                ..Default::default()
+            }
         )
         .await
         .is_err()
@@ -1305,7 +1352,7 @@ async fn question_answers_share_real_reservations_and_reject_direct_duplicates()
                 "B".into(),
                 Kind::BlockingSpecification,
                 "local-user".into(),
-                None,
+                blocking_target(&remote.pool, &target).await,
             )
             .await
             .is_err()
@@ -1344,7 +1391,7 @@ async fn directly_answered_plan_question_disappears_from_mcp_without_a_new_run()
             "A".into(),
             Kind::BlockingSpecification,
             "local-user".into(),
-            None,
+            blocking_target(&remote.pool, &target).await,
         )
         .await
         .unwrap();
@@ -1418,7 +1465,7 @@ async fn native_question_content_is_checked_before_ui_or_mcp_reservation() {
                 "incomplete".into(),
                 Kind::BlockingSpecification,
                 "local-user".into(),
-                None
+                blocking_target(&remote.pool, &target).await
             )
             .await
             .is_err()
@@ -1707,4 +1754,468 @@ async fn native_adopted_execution_settings_explain_fixed_identity_without_discov
     );
     assert_eq!(actual["executor_config"], json!(config));
     assert_eq!(actual["provider_settings_verified"], false);
+}
+
+fn control(
+    run: Uuid,
+    command: AgentRunPortCommand,
+) -> executors::runtime::AgentRunPortCommandEnvelope {
+    let id = Uuid::new_v4();
+    executors::runtime::AgentRunPortCommandEnvelope {
+        agent_run_id: run,
+        command_id: id,
+        correlation_id: id,
+        created_at: chrono::Utc::now(),
+        idempotency_key: id.to_string(),
+        schema_version: 1,
+        command,
+    }
+}
+
+#[tokio::test]
+async fn startup_and_duplicate_requests_never_dispatch_any_saved_control() {
+    use AgentRunPortCommand::*;
+    use db::models::agent_runtime::AgentRunCommandRecord;
+    use services::services::agent_runtime::AgentRunCommandService;
+    let (remote, _, _, target, _) = fixture().await;
+    let pool = &remote.pool;
+    emit_questions(pool, &target).await;
+    let port = QuestionDeliveryPort {
+        calls: Default::default(),
+        runs: Default::default(),
+    };
+    let service = AgentRunCommandService::new(pool, &port);
+    let mut saved = Vec::new();
+    for kind in [
+        Cancel {
+            reason: "stop".into(),
+        },
+        InterruptTurn,
+        Steer {
+            content: "old".into(),
+        },
+        SubmitInput {
+            input_id: "blocking".into(),
+            content: "a".into(),
+        },
+        ResolveApproval {
+            approval_id: "approval".into(),
+            approved: true,
+            reason: None,
+        },
+        ResolveApproval {
+            approval_id: "approval".into(),
+            approved: false,
+            reason: Some("no".into()),
+        },
+        GoalUpdate {
+            objective: Some("goal".into()),
+            status: None,
+            token_budget: None,
+        },
+        GoalClear,
+        Retry {
+            mode: executors::runtime::RunAttemptMode::Restart,
+            run_attempt_id: Uuid::new_v4(),
+        },
+    ] {
+        for (state, count) in [
+            ("failed", 106),
+            ("pending", 0),
+            ("delivering", 1),
+            ("delivered", 1),
+        ] {
+            let command = control(target.agent_run_id, kind.clone());
+            sqlx::query("INSERT INTO agent_run_commands(command_id,agent_run_id,command_schema_version,command_envelope,idempotency_key,delivery_status,delivery_attempts,last_error,delivered_at)
+              VALUES(?,?,1,?,?,?,?, 'original',CASE WHEN ?='delivered' THEN datetime('now') END)")
+              .bind(command.command_id).bind(target.agent_run_id).bind(sqlx::types::Json(&command))
+              .bind(&command.idempotency_key).bind(state).bind(count).bind(state).execute(pool).await.unwrap();
+            assert_eq!(
+                service.dispatch(command.clone()).await.is_ok(),
+                state == "delivered"
+            );
+            saved.push((command, state, count));
+        }
+    }
+    for expected in [18, 0, 0] {
+        assert_eq!(
+            AgentRunCommandRecord::close_interrupted(pool)
+                .await
+                .unwrap(),
+            expected
+        );
+        for (command, state, count) in &saved {
+            assert_eq!(
+                service.dispatch(command.clone()).await.is_ok(),
+                *state == "delivered"
+            );
+            let row = sqlx::query_as::<_, AgentRunCommandRecord>(
+                "SELECT * FROM agent_run_commands WHERE command_id=?",
+            )
+            .bind(command.command_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            assert_eq!(row.delivery_attempts, *count);
+            assert_eq!(row.delivered_at.is_some(), *state == "delivered");
+            assert_eq!(
+                row.failure_kind.as_deref(),
+                match *state {
+                    "pending" => Some("undelivered"),
+                    "delivering" => Some("unconfirmed"),
+                    _ => None,
+                }
+            );
+            assert!(row.last_error.unwrap().ends_with("original"));
+        }
+    }
+    assert!(port.runs.lock().await.is_empty());
+    let fresh = control(
+        target.agent_run_id,
+        Steer {
+            content: "fresh".into(),
+        },
+    );
+    let (a, b) = tokio::join!(
+        service.dispatch(fresh.clone()),
+        service.dispatch(fresh.clone())
+    );
+    assert!(a.is_err() && b.is_err());
+    assert!(service.dispatch(fresh.clone()).await.is_err());
+    assert_eq!(port.runs.lock().await.len(), 1);
+    service
+        .dispatch(control(target.agent_run_id, fresh.command))
+        .await
+        .unwrap();
+    assert_eq!(port.runs.lock().await.len(), 2);
+}
+
+#[tokio::test]
+async fn native_retries_require_the_observed_failure_and_exact_event() {
+    use db::models::agent_runtime::{AgentRunCommandRecord, CommandAdmission};
+    use services::services::agent_runtime::AgentRunCommandService;
+    for approved in [None, Some(false), Some(true)] {
+        for interrupted in [false, true] {
+            let (remote, _, _, target, _) = fixture().await;
+            let pool = &remote.pool;
+            emit_questions(pool, &target).await;
+            let op = match approved {
+                None => AgentRunPortCommand::SubmitInput {
+                    input_id: "blocking".into(),
+                    content: "answer".into(),
+                },
+                Some(approved) => AgentRunPortCommand::ResolveApproval {
+                    approval_id: "approval".into(),
+                    approved,
+                    reason: None,
+                },
+            };
+            let run = target.agent_run_id;
+            let event = service::pending_blocking(pool, target.workspace_id)
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|e| (e["payload"]["type"] == "approval_requested") == approved.is_some())
+                .unwrap();
+            let mut selection = CommandTarget {
+                event: serde_json::from_value(event["event_id"].clone()).unwrap(),
+                ..Default::default()
+            };
+            let old = control(run, op.clone());
+            let CommandAdmission::New(fresh) = AgentRunCommandRecord::admit(pool, &old, selection)
+                .await
+                .unwrap()
+            else {
+                panic!()
+            };
+            if interrupted {
+                fresh.claim(pool).await.unwrap();
+            }
+            let new = || control(run, op.clone());
+            assert!(
+                AgentRunCommandRecord::admit(pool, &new(), selection)
+                    .await
+                    .is_err()
+            );
+            AgentRunCommandRecord::close_interrupted(pool)
+                .await
+                .unwrap();
+            let current = service::pending_blocking(pool, target.workspace_id)
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|e| e["event_id"] == event["event_id"])
+                .unwrap();
+            assert_eq!(
+                current["delivery_status"],
+                if interrupted {
+                    "unconfirmed"
+                } else {
+                    "undelivered"
+                }
+            );
+            assert_eq!(current["retry_of"], json!(old.command_id));
+            let port = QuestionDeliveryPort {
+                calls: Default::default(),
+                runs: Default::default(),
+            };
+            let service = AgentRunCommandService::new(pool, &port);
+            assert!(
+                service
+                    .dispatch_targeted(old.clone(), selection)
+                    .await
+                    .is_err()
+            );
+            assert!(service.dispatch_targeted(new(), selection).await.is_err());
+            selection.retry_of = Some(old.command_id);
+            let (a, b) = tokio::join!(
+                service.dispatch_targeted(new(), selection),
+                service.dispatch_targeted(new(), selection)
+            );
+            assert!(a.is_err() && b.is_err());
+            assert_eq!(port.runs.lock().await.len(), 1);
+            selection.retry_of = Some(
+                sqlx::query_scalar(
+                    "SELECT command_id FROM agent_run_commands ORDER BY rowid DESC LIMIT 1",
+                )
+                .fetch_one(pool)
+                .await
+                .unwrap(),
+            );
+            let final_request = new();
+            for _ in 0..2 {
+                service
+                    .dispatch_targeted(final_request.clone(), selection)
+                    .await
+                    .unwrap();
+            }
+            let mut changed = final_request.clone();
+            changed.command = AgentRunPortCommand::GoalClear;
+            assert!(service.dispatch_targeted(changed, selection).await.is_err());
+            assert!(
+                service
+                    .dispatch_targeted(
+                        final_request,
+                        CommandTarget {
+                            event: Some(Uuid::new_v4()),
+                            ..selection
+                        }
+                    )
+                    .await
+                    .is_err()
+            );
+            assert!(service.dispatch_targeted(new(), selection).await.is_err());
+            assert_eq!(port.runs.lock().await.len(), 2);
+        }
+    }
+}
+
+// Deployment owns global paths and background monitors. Exercise the real
+// Axum handlers and startup boundary in their own empty instance.
+#[test]
+fn direct_http_response_admission_after_restart() -> anyhow::Result<()> {
+    let instance = tempfile::Builder::new().prefix("command-http-").tempdir()?;
+    let output = std::process::Command::new(std::env::current_exe()?)
+        .args([
+            "--ignored",
+            "--exact",
+            "remote_mcp::runtime_write_tests::isolated_http_command_fixture",
+        ])
+        .env("LVK_INSTANCE_DIR", instance.path())
+        .env(
+            "DATABASE_URL",
+            format!("sqlite://{}/data/db.v2.sqlite", instance.path().display()),
+        )
+        .output()?;
+    assert!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "child of direct_http_response_admission_after_restart"]
+async fn isolated_http_command_fixture() -> anyhow::Result<()> {
+    use axum::{body::Body, http::Request};
+    use deployment::Deployment;
+    use tower::ServiceExt;
+    let dir = std::path::PathBuf::from(std::env::var("LVK_INSTANCE_DIR")?);
+    anyhow::ensure!(
+        dir.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("command-http-")
+            && dir.read_dir()?.next().is_none()
+    );
+    std::fs::create_dir(dir.join("data"))?;
+    let config = services::services::config::Config {
+        onboarding_acknowledged: true,
+        workspace_dir: Some(dir.join("workspaces").display().to_string()),
+        ..Default::default()
+    };
+    std::fs::write(dir.join("data/config.json"), serde_json::to_vec(&config)?)?;
+    let db = db::DBService::new().await?;
+    let (_, _, _, target, _) = fixture_with_pool(db.pool.clone()).await;
+    emit_questions(&db.pool, &target).await;
+    let run = target.agent_run_id;
+    let request: executors::runtime::AgentRunRequestEnvelope = serde_json::from_value(json!({
+        "schema_version":1,"payload_version":1,"agent_run_id":run,"session_id":target.session_id,
+        "request_id":Uuid::new_v4(),"idempotency_key":"fixture","turn_id":Uuid::new_v4(),
+        "correlation_id":Uuid::new_v4(),"intent":"initial","runtime_profile_id":"CODEX:default","provider_id":"codex",
+        "workspace":{"workspace_id":target.workspace_id,"mode":"shared_workspace","path":"/fixture"},
+        "input":{"message_id":Uuid::new_v4(),"role":"user","content":"test"},"created_at":chrono::Utc::now()
+    }))?;
+    sqlx::query("UPDATE agent_runs SET request_envelope=?")
+        .bind(sqlx::types::Json(&request))
+        .execute(&db.pool)
+        .await?;
+    sqlx::query("UPDATE agent_run_state SET state_json=?")
+        .bind(sqlx::types::Json(executors::runtime::RunState::pending(
+            &request,
+        )))
+        .execute(&db.pool)
+        .await?;
+    let mut cases = Vec::new();
+    for event in service::pending_blocking(&db.pool, target.workspace_id).await? {
+        let (path, kind, status) = if event["payload"]["type"] == "input_requested" {
+            (
+                "input",
+                AgentRunPortCommand::SubmitInput {
+                    input_id: "blocking".into(),
+                    content: "a".into(),
+                },
+                "pending",
+            )
+        } else {
+            (
+                "approval",
+                AgentRunPortCommand::ResolveApproval {
+                    approval_id: "approval".into(),
+                    approved: true,
+                    reason: None,
+                },
+                "delivering",
+            )
+        };
+        let old = control(run, kind);
+        sqlx::query("INSERT INTO agent_run_commands(command_id,agent_run_id,command_schema_version,command_envelope,idempotency_key,delivery_status,delivery_attempts)
+            VALUES(?,?,1,?,?,?,?)").bind(old.command_id).bind(run).bind(sqlx::types::Json(&old)).bind(&old.idempotency_key).bind(status).bind(status=="delivering").execute(&db.pool).await?;
+        cases.push((path, event["event_id"].as_str().unwrap().to_owned(), old));
+    }
+    assert_eq!(cases.len(), 2);
+    let steer = control(
+        run,
+        AgentRunPortCommand::Steer {
+            content: "first only".into(),
+        },
+    );
+    sqlx::query("INSERT INTO agent_run_commands(command_id,agent_run_id,command_schema_version,command_envelope,idempotency_key,delivery_status,delivery_attempts,last_error)
+        VALUES(?,?,1,?,?,'failed',1,'first attempt failed')")
+        .bind(steer.command_id).bind(run).bind(sqlx::types::Json(&steer))
+        .bind(&steer.idempotency_key).execute(&db.pool).await?;
+    db.pool.close().await;
+    let shutdown = tokio_util::sync::CancellationToken::new();
+    let d = crate::DeploymentImpl::new(shutdown.clone()).await?;
+    let app = agent_runs::router(&d).with_state(d.clone());
+    for (path, event, old) in cases {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get(format!("/agent-runs/{run}/responses/{event}")).body(Body::empty())?,
+            )
+            .await?;
+        let status: Value =
+            serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 10000).await?)?;
+        assert_eq!(
+            status["data"]["retry_of"],
+            json!(old.command_id),
+            "{status}"
+        );
+        assert_eq!(
+            status["data"]["delivery_status"],
+            if path == "input" {
+                "undelivered"
+            } else {
+                "unconfirmed"
+            }
+        );
+        let post = |body: Value| {
+            app.clone().oneshot(
+                Request::post(format!("/agent-runs/{run}/{path}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+        };
+        let mut body = serde_json::to_value(&old.command)?["data"].clone();
+        body["created_at"] = json!(old.created_at);
+        body["correlation_id"] = json!(old.correlation_id);
+        body["idempotency_key"] = json!(old.idempotency_key);
+        body["command_id"] = json!(old.command_id);
+        let legacy = post(body.clone()).await?;
+        assert_eq!(legacy.status(), 409);
+        let text = axum::body::to_bytes(legacy.into_body(), 10000).await?;
+        assert!(String::from_utf8_lossy(&text).contains("failed"));
+        body["event_id"] = json!(event);
+        assert_eq!(post(body.clone()).await?.status(), 409);
+        let id = Uuid::new_v4();
+        body["command_id"] = json!(id);
+        body["idempotency_key"] = json!(id);
+        assert_eq!(post(body.clone()).await?.status(), 409);
+        body["retry_of"] = json!(old.command_id);
+        // No Host exists. The new command alone reaches the port and fails.
+        assert!(!post(body.clone()).await?.status().is_success());
+        assert_eq!(post(body.clone()).await?.status(), 409);
+        if path == "approval" {
+            body["approved"] = json!(false)
+        } else {
+            body["content"] = json!("b")
+        }
+        assert_eq!(post(body).await?.status(), 409);
+        let attempts:i64=sqlx::query_scalar("SELECT delivery_attempts FROM agent_run_commands WHERE command_id=? AND delivery_status='failed'").bind(id).fetch_one(&d.db().pool).await?;
+        assert_eq!(attempts, 1);
+    }
+    // The next Attempt may be reserved before its first projected event.
+    let pool = &d.db().pool;
+    sqlx::query("UPDATE agent_run_attempts SET status='failed' WHERE agent_run_id=?")
+        .bind(run)
+        .execute(pool)
+        .await?;
+    sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,
+            attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope,status)
+        SELECT randomblob(16),agent_run_id,turn_id,randomblob(16),'second',2,'restart',transport,
+            schema_version,payload_version,capability_snapshot,request_envelope,'running'
+        FROM agent_run_attempts WHERE agent_run_id=? AND attempt_number=1")
+        .bind(run).execute(pool).await?;
+    assert!(
+        service::pending_blocking(pool, target.workspace_id)
+            .await?
+            .is_empty()
+    );
+    let body = json!({"command_id":steer.command_id,"idempotency_key":steer.idempotency_key,
+        "correlation_id":steer.correlation_id,"created_at":steer.created_at,"content":"first only"});
+    for _ in 0..2 {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post(format!("/agent-runs/{run}/steer"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))?,
+            )
+            .await?;
+        assert_eq!(response.status(), 409);
+        let text = axum::body::to_bytes(response.into_body(), 10000).await?;
+        assert!(String::from_utf8_lossy(&text).contains("first attempt failed"));
+    }
+    let attempts: i64 =
+        sqlx::query_scalar("SELECT delivery_attempts FROM agent_run_commands WHERE command_id=?")
+            .bind(steer.command_id)
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(attempts, 1);
+    shutdown.cancel();
+    Ok(())
 }
