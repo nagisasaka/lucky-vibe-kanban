@@ -434,13 +434,6 @@ pub(super) async fn create_agent_run(
     let capability_snapshot =
         direct_provider_capability_snapshot(provider, runtime_profile_id.clone());
     validate_execution_config(&launch.executor_config, &capability_snapshot)?;
-    executors::executors::provider_adapter::validate_goal_prompt(
-        &launch.executor_config,
-        &launch.prompt,
-        (launch.literal_goal || launch.graph_snapshot_id.is_some())
-            .then_some(launch.prompt.as_str()),
-    )
-    .map_err(|error| ApiError::BadRequest(error.to_string()))?;
     validate_required_capabilities(
         launch.intent,
         launch.provider_session.is_some(),

@@ -72,10 +72,7 @@ impl CodexSlashCommand {
     }
 
     fn parse_for_run(prompt: &str, env: &ExecutionEnv) -> Option<Self> {
-        if env.contains_key("LVK_HELP")
-            || env.contains_key("LVK_LITERAL_GOAL")
-            || env.contains_key("LVK_GRAPH_CONSULTATION")
-        {
+        if env.literal_input() {
             return None;
         }
         Self::parse(prompt)
@@ -1447,20 +1444,17 @@ mod tests {
     };
 
     #[test]
-    fn help_and_explicit_objectives_are_literal_even_when_they_start_with_commands() {
+    fn only_chat_interprets_leading_slash_commands() {
         for prompt in [
             "/fast とは何ですか？",
             "/goal とは？",
             "  /status の表示を改善する",
             "/goal resume",
         ] {
-            let env = super::ExecutionEnv::new(crate::env::RepoContext::default());
+            let mut env = super::ExecutionEnv::new(crate::env::RepoContext::default());
             assert!(CodexSlashCommand::parse_for_run(prompt, &env).is_some());
-            for marker in ["LVK_HELP", "LVK_LITERAL_GOAL", "LVK_GRAPH_CONSULTATION"] {
-                let mut env = env.clone();
-                env.insert(marker, "1");
-                assert!(CodexSlashCommand::parse_for_run(prompt, &env).is_none());
-            }
+            env.mark_literal_input();
+            assert!(CodexSlashCommand::parse_for_run(prompt, &env).is_none());
         }
     }
 
@@ -1636,10 +1630,10 @@ for line in sys.stdin:
             previous
         );
 
-        let run = async |input: &str| {
+        let run = async |input: &str, env: &ExecutionEnv| {
             std::fs::write(&calls, "").unwrap();
             let mut launched = executor
-                .spawn_slash_command(cwd, input, Some("thread-1"), vec![], &env)
+                .spawn_slash_command(cwd, input, Some("thread-1"), vec![], env)
                 .await
                 .unwrap();
             let mut stdout = launched.child.inner().stdout.take().unwrap();
@@ -1674,7 +1668,7 @@ for line in sys.stdin:
             ("/review", "review/start"),
             ("/review check errors", "review/start"),
         ] {
-            let requests = run(input).await;
+            let requests = run(input, &env).await;
             assert!(requests.iter().any(|r| r["method"] == operation), "{input}");
             assert!(
                 !requests.iter().any(|r| r["method"] == "thread/goal/set"),
@@ -1701,7 +1695,7 @@ for line in sys.stdin:
             );
         }
 
-        let resumed = run("/goal resume").await;
+        let resumed = run("/goal resume", &env).await;
         let changes: Vec<_> = resumed
             .iter()
             .filter(|r| r["method"] == "thread/goal/set")
@@ -1722,7 +1716,7 @@ for line in sys.stdin:
 
         let valid = format!("/goal   {objective}  ");
         validate_goal_prompt(&config, &valid, None).unwrap();
-        let requests = run(&valid).await;
+        let requests = run(&valid, &env).await;
         let methods: Vec<_> = requests
             .iter()
             .map(|request| request["method"].as_str().unwrap())
@@ -1759,6 +1753,16 @@ for line in sys.stdin:
         );
         assert_eq!(requests[5]["params"]["status"], "active");
         assert_eq!(requests[5]["params"]["objective"], objective);
+
+        // The same text supplied as an objective must set the full objective.
+        let mut literal = env.clone();
+        literal.mark_literal_input();
+        let requests = run("/goal resume", &literal).await;
+        let activation = requests
+            .iter()
+            .find(|r| r["method"] == "thread/goal/set" && r["params"]["status"] == "active")
+            .unwrap();
+        assert_eq!(activation["params"]["objective"], "/goal resume");
     }
 
     #[test]

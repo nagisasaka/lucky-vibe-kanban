@@ -2685,7 +2685,7 @@ pub fn validate_goal_prompt(
 pub fn memory_source_completion_allowed(
     provider: DirectProvider,
     executor_config: &ExecutorConfig,
-    prompt: &str,
+    command_input: Option<&str>,
 ) -> bool {
     if matches!(
         resolve_execution_mode(executor_config),
@@ -2693,6 +2693,9 @@ pub fn memory_source_completion_allowed(
     ) {
         return false;
     }
+    let Some(prompt) = command_input else {
+        return true;
+    };
     if provider == DirectProvider::Codex {
         use super::codex::slash_commands::{CodexGoalCommand, CodexSlashCommand};
         return matches!(
@@ -2804,7 +2807,7 @@ mod tests {
                 !memory_source_completion_allowed(
                     DirectProvider::Codex,
                     &ExecutorConfig::new(crate::executors::BaseCodingAgent::Codex),
-                    prompt
+                    Some(prompt)
                 ),
                 "{prompt}"
             );
@@ -2818,7 +2821,7 @@ mod tests {
                 memory_source_completion_allowed(
                     DirectProvider::Codex,
                     &ExecutorConfig::new(crate::executors::BaseCodingAgent::Codex),
-                    prompt
+                    Some(prompt)
                 ),
                 "{prompt}"
             );
@@ -2841,7 +2844,7 @@ mod tests {
                         execution_mode: Some(mode),
                         ..ExecutorConfig::new(crate::executors::BaseCodingAgent::Codex)
                     },
-                    "Investigate failure"
+                    None
                 ),
                 expected,
                 "{mode:?}"

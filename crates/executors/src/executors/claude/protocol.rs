@@ -728,19 +728,25 @@ while True:
         let mut agent: super::super::ClaudeCode = serde_json::from_value(
             serde_json::json!({"approvals":false,"model":"test","effort":"high","base_command_override":"python3","append_prompt":" custom"}),
         ).unwrap();
-        for (index, (prompt, expected)) in [
-            ("/fast とは何ですか？", "「/fast とは何ですか？」"),
-            ("  /goal とは？", "「  /goal とは？」"),
-            ("通常の質問", "通常の質問"),
-            ("/compact", "/compact"),
+        for (index, (literal, prompt, expected_prompt)) in [
+            (true, "/fast とは何ですか？", "「/fast とは何ですか？」"),
+            (
+                true,
+                "/help この課題の依存は？",
+                "「/help この課題の依存は？」",
+            ),
+            (true, "  /goal とは？", "「  /goal とは？」"),
+            (true, "通常の質問", "通常の質問"),
+            (false, "/fast とは何ですか？", "/fast とは何ですか？"),
+            (false, "/compact", "/compact"),
         ]
         .into_iter()
         .enumerate()
         {
             let mut env = env.clone();
-            agent.review_mode = index < 3;
-            if agent.review_mode {
-                env.insert("LVK_HELP", "1");
+            agent.review_mode = prompt != "/compact";
+            if literal {
+                env.mark_literal_input();
             }
             let current = format!("CURRENT run {index}");
             env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", current.clone());
@@ -751,7 +757,13 @@ while True:
             if index >= 2 {
                 std::fs::write(dir.path().join("CLAUDE.md"), "user guidance").unwrap();
             }
-            let mut args = vec!["-u".into(), "-c".into(), MOCK.into(), "compact".into()];
+            let mut args = vec![
+                "-u".into(),
+                "-c".into(),
+                MOCK.into(),
+                "compact".into(),
+                "--replay-user-messages".into(),
+            ];
             if index > 0 {
                 args.extend([
                     "--resume".into(),
@@ -784,7 +796,7 @@ while True:
             let event = |kind: &str| events.iter().find(|e| e["type"] == kind).unwrap().clone();
             assert_eq!(
                 event("user")["message"]["content"],
-                format!("{expected} custom")
+                format!("{expected_prompt} custom")
             );
             assert_eq!(event("system")["subtype"], "compact_boundary");
             assert_eq!(event("result")["subtype"], "success");
@@ -807,6 +819,10 @@ while True:
             }
             assert_eq!(body, expected);
             let args = event("fixture")["args"].as_array().unwrap().clone();
+            assert_eq!(
+                args.iter().any(|arg| arg == "--replay-user-messages"),
+                prompt == expected_prompt
+            );
             let arg = |key: &str| args[args.iter().position(|a| a == key).unwrap() + 1].clone();
             assert_eq!(
                 arg("--append-system-prompt"),

@@ -5,6 +5,17 @@ use tokio::process::Command;
 use crate::command::CmdOverrides;
 
 const MEMORY_INSTRUCTIONS: &str = "LVK_REPOSITORY_MEMORY_INSTRUCTIONS";
+const LITERAL_INPUT: &str = "LVK_LITERAL_INPUT";
+
+/// Help has a non-command header at admission. Only the isolated Help
+/// workspace can supply the extracted question at dispatch.
+pub fn is_literal_input(
+    literal_goal: bool,
+    graph_snapshot_id: Option<&str>,
+    help_question: Option<&str>,
+) -> bool {
+    literal_goal || graph_snapshot_id.is_some() || help_question.is_some()
+}
 
 // Cutover diagnostic only. A retired name is never registered or dispatched.
 pub(crate) fn retired_lvk_tool(name: &str) -> bool {
@@ -102,6 +113,14 @@ pub struct ExecutionEnv {
 }
 
 impl ExecutionEnv {
+    pub fn mark_literal_input(&mut self) {
+        self.insert(LITERAL_INPUT, "1");
+    }
+
+    pub fn literal_input(&self) -> bool {
+        self.contains_key(LITERAL_INPUT)
+    }
+
     pub(crate) fn ordinary_workspace(&self) -> bool {
         self.contains_key("VK_WORKSPACE_ID")
             && !self.contains_key("LVK_INTEGRATION_WORKER")
@@ -200,7 +219,7 @@ impl ExecutionEnv {
         // paths can exceed execve's per-variable limit even before CLI startup.
         command.env_remove(MEMORY_INSTRUCTIONS);
         for (key, value) in &self.vars {
-            if key != MEMORY_INSTRUCTIONS {
+            if key != MEMORY_INSTRUCTIONS && key != LITERAL_INPUT {
                 command.env(key, value);
             }
         }
@@ -249,6 +268,7 @@ mod tests {
     fn workspace_stdio_child_drops_instance_even_after_profile_overrides() {
         let mut env = ExecutionEnv::new(RepoContext::default());
         env.insert("VK_WORKSPACE_ID", "workspace");
+        env.mark_literal_input();
         let env = env.with_overrides(&HashMap::from([
             ("LVK_INSTANCE_DIR".into(), "/parent".into()),
             ("LVK_MCP_BACKEND_URL".into(), "http://127.0.0.1:3000".into()),
@@ -256,6 +276,7 @@ mod tests {
         let mut child = Command::new("fixture");
         env.apply_to_command(&mut child);
         let vars = child.as_std().get_envs().collect::<HashMap<_, _>>();
+        assert!(!vars.contains_key(std::ffi::OsStr::new(LITERAL_INPUT)));
         assert_eq!(
             vars.get(std::ffi::OsStr::new("LVK_INSTANCE_DIR")),
             Some(&None)

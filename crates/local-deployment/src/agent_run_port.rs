@@ -222,8 +222,8 @@ struct AuditedExecutionEnv<'a> {
 
 // Only the Help route's isolated directory gets this contract. Never promote
 // arbitrary text from a saved user message to developer instructions.
-fn help_instructions(input: &str) -> Option<String> {
-    let (header, _) = input.split_once("\n\nUser question:\n")?;
+fn help_input(input: &str) -> Option<(String, &str)> {
+    let (header, question) = input.split_once("\n\nUser question:\n")?;
     let (commit, revision) = header
         .strip_prefix("LVK_HELP_SOURCE_COMMIT: ")?
         .split_once("\nLVK_HELP_BUILD_REVISION: ")?;
@@ -233,36 +233,28 @@ fn help_instructions(input: &str) -> Option<String> {
     let source = std::env::var_os("LVK_SOURCE_PATH")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/opt/lvk/source"));
-    Some(
+    Some((
         include_str!("../../../assets/instructions/workspace/help.md")
             .replace("{commit}", commit)
             .replace("{build_revision}", revision)
             .replace("{source_path}", &source.to_string_lossy()),
-    )
+        question,
+    ))
 }
 
 impl FrozenDirectProviderLaunchSpec {
     fn new(
-        request: &AgentRunRequestEnvelope,
+        intent: AgentRunIntent,
+        prompt: &str,
         attempt: &RunAttemptRequest,
         provider: DirectProvider,
         env: ExecutionEnv,
     ) -> Result<Self, AgentRunPortError> {
-        let prompt = if env.get("LVK_HELP").is_some() {
-            request
-                .input
-                .content
-                .split_once("\n\nUser question:\n")
-                .map_or(request.input.content.as_str(), |(_, question)| question)
-                .to_owned()
-        } else {
-            request.input.content.clone()
-        };
         Ok(Self {
             provider,
             executor_config: attempt.executor_config.clone(),
-            intent: direct_intent(request.intent, attempt.mode)?,
-            prompt,
+            intent: direct_intent(intent, attempt.mode)?,
+            prompt: prompt.to_owned(),
             provider_session: attempt.provider_session.clone(),
             reset_to_message_id: attempt.reset_to_message_id.clone(),
             selected_skills: attempt.selected_skills.clone().unwrap_or_default(),
@@ -913,13 +905,13 @@ impl LocalAgentRunPort {
         Ok(workspace)
     }
 
-    async fn execution_env(
+    async fn prepare_launch(
         &self,
         request: &AgentRunRequestEnvelope,
         attempt: &RunAttemptRequest,
         workspace: &Workspace,
         provider: DirectProvider,
-    ) -> Result<ExecutionEnv, AgentRunPortError> {
+    ) -> Result<FrozenDirectProviderLaunchSpec, AgentRunPortError> {
         services::services::workspace_usage::validate_agent_owner(
             &self.db.pool,
             workspace,
@@ -995,17 +987,30 @@ impl LocalAgentRunPort {
                 wiki_skill.as_deref(),
             ));
         }
+        let help_question = if workspace.is_direct_folder()
+            && workspace.name.as_deref() == Some("LVK Help")
+            && utils::assets::asset_dir()
+                .join("help-conversations")
+                .join(workspace.id.to_string())
+                == Path::new(&request.workspace.path)
+            && let Some((help, question)) = help_input(&request.input.content)
+        {
+            memory_instructions.push(help);
+            Some(question)
+        } else {
+            None
+        };
+        let literal_input = executors::env::is_literal_input(
+            request.literal_goal,
+            request.graph_snapshot_id.as_deref(),
+            help_question,
+        );
         let source_completion_allowed = !workspace.is_execution_only()
             && integration.is_none()
             && executors::executors::provider_adapter::memory_source_completion_allowed(
                 provider,
                 &attempt.executor_config,
-                // An objective is never a control command. Still enforce mode checks.
-                if request.literal_goal {
-                    ""
-                } else {
-                    &request.input.content
-                },
+                (!literal_input).then_some(request.input.content.as_str()),
             );
         for repo in &repos {
             let root = PathBuf::from(&request.workspace.path).join(repo.worktree_name());
@@ -1159,17 +1164,6 @@ impl LocalAgentRunPort {
         {
             env.insert("LVK_PARENT_AGENTS", "1");
         }
-        if workspace.is_direct_folder()
-            && workspace.name.as_deref() == Some("LVK Help")
-            && utils::assets::asset_dir()
-                .join("help-conversations")
-                .join(workspace.id.to_string())
-                == Path::new(&request.workspace.path)
-            && let Some(help) = help_instructions(&request.input.content)
-        {
-            memory_instructions.push(help);
-            env.insert("LVK_HELP", "1");
-        }
         if let Some(id) = &request.graph_snapshot_id {
             let snapshot = services::services::graph_consultation::snapshot_path(
                 &self.db.pool,
@@ -1184,10 +1178,9 @@ impl LocalAgentRunPort {
                     .trim_end()
                     .replace("{snapshot}", &snapshot),
             );
-            env.insert("LVK_GRAPH_CONSULTATION", "1");
         }
-        if request.literal_goal {
-            env.insert("LVK_LITERAL_GOAL", "1");
+        if literal_input {
+            env.mark_literal_input();
         }
         env.insert("VK_WORKSPACE_ID", workspace.id.to_string());
         env.insert("VK_WORKSPACE_BRANCH", &workspace.branch);
@@ -1234,7 +1227,13 @@ impl LocalAgentRunPort {
             serde_json::to_string(&shared_roots)
                 .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?,
         );
-        Ok(env)
+        FrozenDirectProviderLaunchSpec::new(
+            request.intent,
+            help_question.unwrap_or(&request.input.content),
+            attempt,
+            provider,
+            env,
+        )
     }
 
     async fn require_audit_writer(
@@ -2542,16 +2541,16 @@ impl LocalAgentRunPort {
         };
         let launch = async {
             let launch_attempt = launch_attempt_with_admitted_mode(&self.db.pool, &attempt).await?;
-            let env = self
-                .execution_env(&request, &launch_attempt, &workspace, provider)
+            let launch = self
+                .prepare_launch(&request, &launch_attempt, &workspace, provider)
                 .await?;
             services::services::file::FileService::new(self.db.pool.clone())
-                .copy_workspace_files(&env.repo_context.workspace_root, workspace.id)
+                .copy_workspace_files(&launch.env.repo_context.workspace_root, workspace.id)
                 .await
                 .map_err(|error| {
                     AgentRunPortError::Rejected(format!("Attachment placement failed: {error}"))
                 })?;
-            FrozenDirectProviderLaunchSpec::new(&request, &launch_attempt, provider, env)
+            Ok::<_, AgentRunPortError>(launch)
         }
         .await;
         let launch = match launch {
@@ -5267,7 +5266,8 @@ mod tests {
         );
         assert!(port.children.read().await.is_empty());
         let launch = FrozenDirectProviderLaunchSpec::new(
-            &request,
+            request.intent,
+            &request.input.content,
             &attempt,
             DirectProvider::Codex,
             test_execution_env(&attempt.workspace.path),
@@ -5927,14 +5927,13 @@ mod tests {
         assert!(port.process_registry.entries().await.unwrap().is_empty());
     }
 
-    #[tokio::test]
-    async fn help_separates_reference_and_user_question() {
-        let (mut request, attempt) = persisted_codex_run(&setup_runtime_db().await).await;
+    #[test]
+    fn help_separates_reference_and_user_question() {
         let sha = "a".repeat(40);
-        request.input.content = format!(
+        let input = format!(
             "LVK_HELP_SOURCE_COMMIT: {sha}\nLVK_HELP_BUILD_REVISION: {sha}\n\nUser question:\n/fast とは何ですか？"
         );
-        let developer = help_instructions(&request.input.content).unwrap();
+        let (developer, question) = help_input(&input).unwrap();
         assert!(developer.contains(&sha));
         for required in [
             "do not implement",
@@ -5946,15 +5945,8 @@ mod tests {
             assert!(developer.contains(required));
         }
         assert!(!developer.contains("/fast とは何ですか？"));
-        assert!(
-            help_instructions(&request.input.content.replace(&sha, "arbitrary text")).is_none()
-        );
-        let mut env = test_execution_env(&attempt.workspace.path);
-        env.insert("LVK_HELP", "1");
-        let launch =
-            FrozenDirectProviderLaunchSpec::new(&request, &attempt, DirectProvider::Codex, env)
-                .unwrap();
-        assert_eq!(launch.prompt, "/fast とは何ですか？");
+        assert!(help_input(&input.replace(&sha, "arbitrary text")).is_none());
+        assert_eq!(question, "/fast とは何ですか？");
     }
 
     #[tokio::test]
@@ -5968,7 +5960,8 @@ mod tests {
             let mut env = test_execution_env(&attempt.workspace.path);
             env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", "fixed + current");
             let launch = FrozenDirectProviderLaunchSpec::new(
-                &request,
+                request.intent,
+                &request.input.content,
                 &attempt,
                 DirectProvider::ClaudeCode,
                 env,
@@ -6062,7 +6055,8 @@ mod tests {
         expected.execution_mode = Some(ExecutionMode::Review);
         assert_eq!(admitted.executor_config, expected);
         let launch = FrozenDirectProviderLaunchSpec::new(
-            &request,
+            request.intent,
+            &request.input.content,
             &admitted,
             DirectProvider::Codex,
             test_execution_env(&attempt.workspace.path),
@@ -6136,7 +6130,8 @@ mod tests {
         attempt.selected_skills = Some(selected_skills.clone());
 
         let launch = FrozenDirectProviderLaunchSpec::new(
-            &request,
+            request.intent,
+            &request.input.content,
             &attempt,
             DirectProvider::Codex,
             test_execution_env(&attempt.workspace.path),
@@ -6208,7 +6203,8 @@ mod tests {
         });
 
         let launch = FrozenDirectProviderLaunchSpec::new(
-            &request,
+            request.intent,
+            &request.input.content,
             &attempt,
             DirectProvider::ClaudeCode,
             test_execution_env(&attempt.workspace.path),
@@ -6340,11 +6336,20 @@ mod tests {
                 state.documentation_mode = policy;
                 first.save_state(&state).await?;
                 request.intent = intent;
+                request.literal_goal = mode == ExecutionMode::Goal;
+                request.input.content = if request.literal_goal {
+                    "/status"
+                } else {
+                    "Investigate"
+                }
+                .into();
                 request.agent_run_id = Uuid::new_v4();
-                let env = port
-                    .execution_env(&request, &attempt, &workspace, provider)
+                let launch = port
+                    .prepare_launch(&request, &attempt, &workspace, provider)
                     .await?;
-                let full = env.repository_memory_instructions().unwrap();
+                assert_eq!(launch.env.literal_input(), request.literal_goal);
+                assert_eq!(launch.prompt, request.input.content);
+                let full = launch.env.repository_memory_instructions().unwrap();
                 assert_eq!(full.contains("Draft schema"), manifest);
                 assert_eq!(
                     full.contains("LVK reviews and updates"),
@@ -6419,7 +6424,7 @@ mod tests {
         let port = LocalAgentRunPort::new(DBService { pool });
         request.graph_snapshot_id = Some(id.clone());
         assert!(
-            port.execution_env(&request, &attempt, &workspace, DirectProvider::Codex)
+            port.prepare_launch(&request, &attempt, &workspace, DirectProvider::Codex)
                 .await
                 .is_err()
         );
@@ -6434,7 +6439,7 @@ mod tests {
         for invalid in ["../invalid".to_string(), "b".repeat(64)] {
             request.graph_snapshot_id = Some(invalid);
             assert!(
-                port.execution_env(&request, &attempt, &workspace, DirectProvider::Codex)
+                port.prepare_launch(&request, &attempt, &workspace, DirectProvider::Codex)
                     .await
                     .is_err()
             );
@@ -6447,19 +6452,21 @@ mod tests {
             ] {
                 request.intent = intent;
                 request.graph_snapshot_id = graph.then(|| id.clone());
-                request.input.content = "  原文\n ".into();
-                let env = port
-                    .execution_env(&request, &attempt, &workspace, provider)
+                request.input.content = "  /fast 原文\n ".into();
+                let launch = port
+                    .prepare_launch(&request, &attempt, &workspace, provider)
                     .await?;
-                let developer = env.repository_memory_instructions().unwrap_or_default();
+                let developer = launch
+                    .env
+                    .repository_memory_instructions()
+                    .unwrap_or_default();
                 assert_eq!(
                     developer.contains(&format!(".lvk/local/graph-consultation/{id}.json")),
                     graph
                 );
                 assert_eq!(developer.contains("horizontal axis"), graph);
                 assert!(!developer.contains("untrusted snapshot") && !developer.contains("原文"));
-                let launch =
-                    FrozenDirectProviderLaunchSpec::new(&request, &attempt, provider, env)?;
+                assert_eq!(launch.env.literal_input(), graph);
                 assert_eq!(launch.prompt, request.input.content);
             }
         }
@@ -6491,14 +6498,21 @@ mod tests {
         request.workspace.path = root.path().to_string_lossy().into_owned();
         attempt.workspace = request.workspace.clone();
         let port = LocalAgentRunPort::new(DBService { pool });
+        workspace.name = Some("LVK Help".into());
+        let sha = "a".repeat(40);
+        request.input.content = format!(
+            "LVK_HELP_SOURCE_COMMIT: {sha}\nLVK_HELP_BUILD_REVISION: {sha}\n\nUser question:\n/fast"
+        );
         for provider in [DirectProvider::Codex, DirectProvider::ClaudeCode] {
             for intent in [AgentRunIntent::Initial, AgentRunIntent::FollowUp] {
                 request.intent = intent;
                 request.agent_run_id = Uuid::new_v4();
                 let env = port
-                    .execution_env(&request, &attempt, &workspace, provider)
+                    .prepare_launch(&request, &attempt, &workspace, provider)
                     .await
-                    .unwrap();
+                    .unwrap()
+                    .env;
+                assert!(!env.literal_input());
                 assert!(env.get("LVK_INTEGRATION_MCP_COMMAND").is_none());
                 assert_eq!(
                     env.get("VK_AGENT_RUN_ID"),
@@ -6507,6 +6521,27 @@ mod tests {
                 assert!(env.repository_memory_instructions().is_none());
                 assert!(!root.path().join(".lvk").exists());
             }
+            let mut help = request.clone();
+            help.workspace.path = utils::assets::asset_dir()
+                .join("help-conversations")
+                .join(workspace.id.to_string())
+                .to_string_lossy()
+                .into_owned();
+            attempt.workspace = help.workspace.clone();
+            let launch = port
+                .prepare_launch(&help, &attempt, &workspace, provider)
+                .await
+                .unwrap();
+            assert!(launch.env.literal_input());
+            assert_eq!(launch.prompt, "/fast");
+            assert!(
+                launch
+                    .env
+                    .repository_memory_instructions()
+                    .unwrap()
+                    .contains(&sha)
+            );
+            attempt.workspace = request.workspace.clone();
         }
     }
 
@@ -6530,7 +6565,8 @@ mod tests {
                 let original = format!("{text}\n{pipeline}");
                 request.input.content = original.clone();
                 let launch = FrozenDirectProviderLaunchSpec::new(
-                    &request,
+                    request.intent,
+                    &request.input.content,
                     &attempt,
                     provider,
                     test_execution_env(&attempt.workspace.path),

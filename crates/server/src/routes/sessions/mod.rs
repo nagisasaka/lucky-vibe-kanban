@@ -424,9 +424,15 @@ pub(crate) async fn prepare_coding_agent_execution_for_session(
         )
         .await
         .map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    } else if !literal_goal {
-        crate::routes::issue_goal::preflight(&executor_config, &prompt)?;
     }
+    let literal_input =
+        executors::env::is_literal_input(literal_goal, graph_snapshot_id.as_deref(), None);
+    executors::executors::provider_adapter::validate_goal_prompt(
+        &executor_config,
+        &prompt,
+        literal_input.then_some(prompt.as_str()),
+    )
+    .map_err(|error| ApiError::BadRequest(error.to_string()))?;
     let pool = &deployment.db().pool;
 
     let workspace = Workspace::find_by_id(pool, session.workspace_id)
@@ -513,11 +519,7 @@ pub(crate) async fn prepare_coding_agent_execution_for_session(
 
     // The saved-Goal UI action and MCP adapter both use this exact command.
     // Never silently start a fresh provider thread when its binding is missing.
-    if graph_snapshot_id.is_none()
-        && !literal_goal
-        && prompt.trim() == "/goal resume"
-        && provider_session.is_none()
-    {
+    if !literal_input && prompt.trim() == "/goal resume" && provider_session.is_none() {
         return Err(ApiError::Conflict(
             "Saved Goal resume requires an existing provider session binding".into(),
         ));
