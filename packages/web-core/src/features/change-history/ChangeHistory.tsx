@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -17,8 +17,7 @@ type Props = { projectId: string; userId?: string | null };
 export default function ChangeHistory(props: Props) {
   const { t } = useTranslation('common');
   const nav = useAppNavigation();
-  const { search, searchStr } = useLocation();
-  const state = parseHistory(search, searchStr);
+  const state = parseHistory(useLocation().search);
   if (!state)
     return (
       <div className="p-double" role="alert">
@@ -45,6 +44,11 @@ function History({
   const nav = useAppNavigation();
   const mobile = useIsMobile();
   const [back, setBack] = useState(false);
+  const location = useLocation();
+  const row = useRef<HTMLButtonElement>(null);
+  const resume = useRef(
+    (location.state as { historyPages?: number }).historyPages
+  );
   const key = ['change-history', projectId, userId, filters];
   const options = { gcTime: 0, retry: false } as const;
   const repositories = useQuery({
@@ -102,6 +106,35 @@ function History({
       });
   };
   const record = detail.data?.items[0];
+  const pages = list.data?.pages.length ?? 0;
+  // Remember the effective selection, including the desktop default. Keep only
+  // identifiers and depth. Re-read through the normal permission checks on return.
+  useLayoutEffect(() => {
+    if (userId)
+      nav.rememberHistory(
+        projectId,
+        userId,
+        { ...location.search, selected: current },
+        pages
+      );
+  }, [nav, projectId, userId, location.search, current, pages]);
+
+  // Only a normal view switch requests restoration. Explicit links and graph
+  // transfers start fresh. New records may have pushed the selection farther down.
+  useLayoutEffect(() => {
+    if (!resume.current || list.isFetching || list.isError) return;
+    if (
+      list.hasNextPage &&
+      (pages < resume.current ||
+        (record && !items.some((item) => identity(item) === current)))
+    ) {
+      void list.fetchNextPage();
+      return;
+    }
+    if (selected && detail.isPending && !row.current) return;
+    row.current?.scrollIntoView({ block: 'center' });
+    resume.current = undefined;
+  });
   const day = (date: string) =>
     new Date(date).toLocaleDateString(i18n.language, {
       year: 'numeric',
@@ -161,6 +194,7 @@ function History({
                     )}
                     <button
                       type="button"
+                      ref={id === current ? row : undefined}
                       aria-current={id === current}
                       className="group relative block w-full py-base pl-8 pr-double text-left hover:bg-secondary focus-visible:ring-inset focus-visible:ring-1 focus-visible:ring-brand aria-[current=true]:bg-panel"
                       onClick={() =>

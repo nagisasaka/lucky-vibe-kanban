@@ -330,13 +330,16 @@ export function KanbanGraph({
     [nodes]
   );
   const total = snapshot?.issue_ids.length ?? 0;
-  const historyIds = selectedSet
-    ? [...selectedSet].filter((id) => currentIds.has(id))
+  // A saved selection survives switching to the whole graph and filtering it.
+  const historyScope = selectedSet
+    ? 'fromGraph'
     : relationAnchor
-      ? [...visible]
-      : filtered && filterReady
-        ? [...matches].filter((id) => currentIds.has(id))
-        : [];
+      ? 'fromRelated'
+      : 'fromMatches';
+  const historyTarget =
+    selectedSet ??
+    (relationAnchor ? visible : filtered && filterReady ? matches : []);
+  const historyIds = [...historyTarget].filter((id) => currentIds.has(id));
   const selectedPlaced = selectedSet
     ? [...selectedSet].filter((id) => placed.has(id)).length
     : 0;
@@ -477,7 +480,7 @@ export function KanbanGraph({
               className="rounded-sm px-base py-half text-normal hover:bg-panel focus-visible:ring-1 focus-visible:ring-brand"
               onClick={() => onHistory(historyIds)}
             >
-              {t('changeHistory.fromGraph')}
+              {t(`changeHistory.${historyScope}`, { count: historyIds.length })}
             </button>
           )}
         </div>

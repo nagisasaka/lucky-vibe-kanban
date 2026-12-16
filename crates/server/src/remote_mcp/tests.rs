@@ -3858,6 +3858,11 @@ async fn change_manifests_remote_read() -> anyhow::Result<()> {
     .execute(pool)
     .await?;
     sqlx::query("CREATE TABLE local_issues(id BLOB PRIMARY KEY,project_id BLOB,simple_id TEXT,archived BOOLEAN)").execute(pool).await?;
+    sqlx::raw_sql(include_str!(
+        "../../../db/migrations/20261216000000_manifest_search.sql"
+    ))
+    .execute(pool)
+    .await?;
     let project = Uuid::from_u128(1);
     let issue = Uuid::new_v4();
     let workspace = Uuid::new_v4();

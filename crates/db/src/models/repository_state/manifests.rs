@@ -17,7 +17,7 @@ impl RepositoryMemoryStore {
         Ok(())
     }
 
-    async fn read_event_on(
+    pub async fn read_event_on(
         repository_id: Uuid,
         conn: &mut SqliteConnection,
         id: Uuid,
@@ -119,7 +119,12 @@ impl RepositoryMemoryStore {
         }
         sqlx::query("INSERT INTO repository_change_manifests(repository_id,id,workspace_id,payload) VALUES(?,?,?,?)")
             .bind(self.repository_id).bind(event.event_id).bind(event.workspace_id).bind(json)
-            .execute(conn).await.map_err(invalid)?;
+            .execute(&mut *conn).await.map_err(invalid)?;
+        if !self.fixture {
+            crate::manifest_search::index(conn, event)
+                .await
+                .map_err(invalid)?;
+        }
         Ok(())
     }
 

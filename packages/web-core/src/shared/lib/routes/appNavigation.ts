@@ -70,6 +70,12 @@ export interface AppNavigation {
     viewerId?: string | null,
     target?: { issues: string } | { issue: string }
   ): void;
+  rememberHistory(
+    projectId: string,
+    viewerId: string,
+    search: Record<string, unknown>,
+    pages: number
+  ): void;
   setHistorySearch(projectId: string, search: Record<string, unknown>): void;
   setGraphScope(projectId: string, all: boolean): void;
   clearGraphFocus(projectId: string): void;

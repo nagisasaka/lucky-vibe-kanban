@@ -93,9 +93,26 @@ export function ManifestDiff({
   const text = patch.data?.map((item) => item.patch).join('');
   if (files.isError) return <p role="alert">{t('changeHistory.noDiff')}</p>;
   if (files.isPending) return <p>{t('states.loading')}</p>;
-  if (!files.data.length) return <p>{t('changeHistory.emptyDiff')}</p>;
+  // Git deliberately omits private paths before pagination. Compare the
+  // completed list with the Manifest, never request a patch for an omitted path.
+  const visible = new Set(files.data.map((file) => file.path));
+  const incomplete = record.changed_paths.some((path) => !visible.has(path));
+  if (!files.data.length)
+    return (
+      <p role="status">
+        {t(incomplete ? 'changeHistory.hiddenDiff' : 'changeHistory.emptyDiff')}
+      </p>
+    );
   return (
     <div className="min-w-0 space-y-base">
+      {incomplete && (
+        <p
+          role="status"
+          className="border-l-2 border-brand bg-secondary px-base py-half text-normal"
+        >
+          {t('changeHistory.partialDiff')}
+        </p>
+      )}
       <div className="max-h-48 overflow-auto rounded-sm border border-border">
         {files.data.map((file) => (
           <button

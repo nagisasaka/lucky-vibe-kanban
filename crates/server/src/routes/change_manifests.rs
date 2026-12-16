@@ -12,7 +12,9 @@ use utils::response::ApiResponse;
 use uuid::Uuid;
 
 use crate::{
-    change_manifests::{ManifestItem, ManifestKey, ManifestPage, ManifestQuery, Selection, search},
+    change_manifests::{
+        ManifestItem, ManifestKey, ManifestPage, ManifestQuery, Selection, begin_read, search,
+    },
     error::ApiError,
 };
 
@@ -50,7 +52,7 @@ async fn read(
             "Project read permission required".into(),
         ));
     }
-    let mut tx = pool.begin().await?;
+    let mut tx = begin_read(&pool, Some(project)).await?;
     sqlx::query("SELECT id FROM projects WHERE id=?")
         .bind(project)
         .fetch_one(&mut *tx)

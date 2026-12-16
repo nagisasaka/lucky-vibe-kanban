@@ -6,7 +6,7 @@ use utils::mcp_error::Category;
 use uuid::Uuid;
 
 use super::{Remote, board_input, errors, issue_search, native_issue::Binding, read};
-use crate::change_manifests::{ManifestQuery, Selection, search, target_projects};
+use crate::change_manifests::{ManifestQuery, Selection, begin_read, search, target_projects};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -39,7 +39,7 @@ pub(super) async fn call(
         runs: run_ids,
         ..Default::default()
     };
-    let mut tx = remote.pool.begin().await?;
+    let mut tx = begin_read(&remote.pool, project_id).await?;
     let required = || {
         errors::rejection_with_message(Category::Validation, "project_required: supply project_id")
     };

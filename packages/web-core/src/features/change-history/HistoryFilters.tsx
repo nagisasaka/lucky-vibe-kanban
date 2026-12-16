@@ -89,7 +89,7 @@ export function HistoryFilters({
       workspace_id: read('workspace_id'),
       since,
       until,
-      changed_path: read('changed_path'),
+      changed_path: String(form.get('changed_path') ?? '') || undefined,
       commit_sha: read('commit_sha'),
     });
     setError(false);

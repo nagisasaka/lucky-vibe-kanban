@@ -238,7 +238,10 @@ export function createLocalAppNavigation(): AppNavigation {
     graphEnterFrom?: string;
     graphPaneOpen?: boolean;
   };
-  const historyVisits = new Map<string, Record<string, unknown>>();
+  const historyVisits = new Map<
+    string,
+    { search: Record<string, unknown>; pages: number }
+  >();
   const graphVisits = new Map<
     string,
     GraphHistory & { search: Record<string, unknown>; graphEntry: string }
@@ -285,6 +288,13 @@ export function createLocalAppNavigation(): AppNavigation {
     goToWorkspaceVsCode: (workspaceId, transition) =>
       navigateTo({ kind: 'workspace-vscode', workspaceId }, transition),
     goToExport: (transition) => navigateTo({ kind: 'export' }, transition),
+    rememberHistory: (projectId, viewerId, search, pages) => {
+      const key = JSON.stringify([viewerId, projectId]);
+      historyVisits.delete(key);
+      historyVisits.set(key, { search, pages });
+      if (historyVisits.size > 30)
+        historyVisits.delete(historyVisits.keys().next().value!);
+    },
     setHistorySearch: (projectId, search) => {
       void router.navigate({
         to: '/projects/$projectId/change-history',
@@ -311,17 +321,13 @@ export function createLocalAppNavigation(): AppNavigation {
             graphVisits.delete(graphVisits.keys().next().value!);
         }
       }
-      if (key && projectView(projectId) === 'change-history') {
-        historyVisits.delete(key);
-        historyVisits.set(key, location.search);
-        if (historyVisits.size > 30)
-          historyVisits.delete(historyVisits.keys().next().value!);
-      }
       if (view === 'change-history') {
+        const saved = !target && key ? historyVisits.get(key) : undefined;
         void router.navigate({
           to: '/projects/$projectId/change-history',
           params: { projectId },
-          search: target ?? (key ? historyVisits.get(key) : undefined) ?? {},
+          search: target ?? saved?.search ?? {},
+          state: (previous) => ({ ...previous, historyPages: saved?.pages }),
         });
         return;
       }

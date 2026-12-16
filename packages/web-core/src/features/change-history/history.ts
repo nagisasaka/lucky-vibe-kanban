@@ -43,18 +43,8 @@ const schema = z
   })
   .strict();
 
-export function parseHistory(
-  search: Record<string, unknown>,
-  searchStr: string
-) {
-  // The router parses JSON-like URL values, including all-digit SHA prefixes.
-  const raw = new URLSearchParams(searchStr);
-  const input = { ...search };
-  for (const key of ['commit_sha', 'changed_path']) {
-    if (raw.has(key) && typeof input[key] !== 'string')
-      input[key] = raw.get(key);
-  }
-  const result = schema.safeParse(input);
+export function parseHistory(search: Record<string, unknown>) {
+  const result = schema.safeParse(search);
   if (!result.success) return null;
   const { issues, selected, tab, ...values } = result.data;
   const filters: Filters = { ...values, issue_ids: issues };

@@ -357,15 +357,41 @@ try {
     content.getByText("future answer", { exact: false }),
   ).toHaveCount(0);
   await capture("diff");
-  const open = (m) =>
-    page.goto(history + "?manifests=" + pair(m) + "&tab=diff");
+  const open = async (m) => {
+    await page.goto(history + "?manifests=" + pair(m) + "&tab=diff");
+    await expect(rows).toHaveCount(1);
+  };
   await open(same);
   await expect(content).toContainText("No differences");
   await open(missing);
   await expect(content).toContainText("Cannot compare");
   await button("Changes").click();
   await expect(content).toContainText("during shutdown");
-  console.log("Fixed set, recorded Diff and unavailable comparisons passed");
+  // The Git reader omits private paths without reporting them as exclusions.
+  const hiddenCommit = await commit("# withheld content", ".gitignore");
+  const hidden = add(30, group[7].id, {
+    summary: "Hidden change",
+    base_commit: later,
+    source_commit: hiddenCommit,
+    changed_paths: [".gitignore"],
+  });
+  const mixed = add(31, group[7].id, {
+    base_commit: source,
+    source_commit: hiddenCommit,
+    changed_paths: ["other.txt", ".gitignore"],
+  });
+  await open(hidden);
+  await expect(content).toContainText("None of the recorded files");
+  await expect(content).not.toContainText("No differences");
+  await capture("hidden");
+  await open(mixed);
+  await expect(content).toContainText("Partial diff");
+  await expect(
+    content.getByText("future answer", { exact: false }).first(),
+  ).toBeVisible();
+  await expect(content).not.toContainText("withheld content");
+  await capture("mixed");
+  console.log("Fixed, empty, unavailable and restricted Diff passed");
   const ids = group.map((i) => i.id);
   await page.goto(history + "?issues=" + ids.slice(0, 3).join(","));
   await expect(rows).toHaveCount(8);
@@ -404,7 +430,7 @@ try {
   await graph.press("ArrowRight");
   const manual = await camera();
   await capture("graph");
-  await button("View history for selected issues").click();
+  await button("View history for 20 selected issues").click();
   await expect(rows.first()).toBeVisible();
   assert.deepEqual(
     new Set(new URL(page.url()).searchParams.get("issues").split(",")),
@@ -439,6 +465,84 @@ try {
     [newer, records[0], records[3], records[6]].map((m) => m.summary),
   );
   console.log("Graph state, explicit transfer, Issue panel passed");
+  // Use unquoted MCP link parameters that JSON parsing could silently coerce.
+  for (const prefix of ["1e23456", "100"])
+    add(40, group[8].id, {
+      source_commit: prefix.padEnd(40, "a"),
+      summary: "SHA " + prefix,
+      changed_paths: ["1e3"],
+    });
+  for (const prefix of ["1e2", "1e23456"]) {
+    const query = {
+      commit_sha: prefix,
+      changed_path: "1e3",
+      issue_ids: [ids[8]],
+    };
+    const found = await list(query);
+    assert.deepEqual(
+      found.items.map((item) => item.summary),
+      ["SHA 1e23456"],
+    );
+    await page.goto(
+      history +
+        "?issues=" +
+        ids[8] +
+        "&commit_sha=" +
+        prefix +
+        "&changed_path=1e3",
+    );
+    await expect(content).toContainText(found.items[0].summary);
+    await button("Search").click();
+    await expect(rows).toHaveCount(1);
+    await expect(content).toContainText(found.items[0].summary);
+    assert.equal(new URL(page.url()).searchParams.get("commit_sha"), prefix);
+  }
+  await capture("literal");
+  const many = Array.from({ length: 34 }, (_, i) =>
+    add(60 + i, ids[9], { summary: "Reading " + i }),
+  );
+  await page.goto(history + "?issues=" + ids[9]);
+  await expect(content).toContainText(many[0].summary);
+  await button("Graph").click();
+  await expect(graph).toBeVisible();
+  add(59, ids[9], { summary: "Newer record" });
+  await button("Change History").click();
+  await expect(rows.first()).toContainText("Newer record");
+  await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
+  await expect(content).toContainText(many[0].summary);
+  await button("Load more").click();
+  await rows.nth(26).click();
+  await button("Diff").click();
+  await button("Graph").click();
+  await expect(graph).toBeVisible();
+  await button("Change History").click();
+  await expect(rows).toHaveCount(35);
+  await expect(rows.nth(26)).toHaveAttribute("aria-current", "true");
+  await expect(rows.nth(26)).toBeInViewport();
+  await expect(content).toContainText(many[25].summary);
+  await expect(button("Diff")).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    content.getByText("recorded answer", { exact: false }).first(),
+  ).toBeVisible();
+  await capture("restored");
+  await rows.nth(27).click();
+  await expect(content).toContainText(many[26].summary);
+
+  await page.goto(
+    base + "/projects/" + a + "/graph?issues=" + ids.slice(0, 3).join(","),
+  );
+  await button("Whole graph").click();
+  await page.getByPlaceholder("Search issues...").fill(group[19].title);
+  await expect(page.getByText(/1 shown \/ 20 issues/)).toBeVisible();
+  await capture("selection");
+  await button("View history for 3 selected issues").click();
+  await expect(rows).toHaveCount(8);
+  assert.equal(
+    new URL(page.url()).searchParams.get("issues"),
+    ids.slice(0, 3).join(","),
+  );
+  await expect(button("Changes")).toHaveAttribute("aria-pressed", "true");
+  console.log("Literal links, auto and paged selections, graph scope passed");
   await configure("JA", "DARK");
   await page.reload();
   await button("右サイドバーを隠す").click();
