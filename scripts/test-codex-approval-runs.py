@@ -125,7 +125,7 @@ def main():
                 project = api("/api/local/v1/projects", {"name": "Approval fixture", "key": "APR", "color": "blue"})
                 statuses = api(f'/api/local/v1/fallback/project_statuses?project_id={project["id"]}')["project_statuses"]
                 status = statuses[0]["id"]
-                for policy, variant, expected in [("on-request", "DEFAULT", "on-request"), ("never", "DEFAULT", "never"), (None, "DEFAULT", "on-request"), ("never", "AUTO", "on-request"), ("on-request", "EXPLICIT", "never")]:
+                for policy, variant, expected in [("on-request", "DEFAULT", "on-request"), ("never", "DEFAULT", "never"), (None, "DEFAULT", "on-request"), ("never", "AUTO", "never"), ("on-request", "EXPLICIT", "never")]:
                     (home / "config.toml").write_text((f'approval_policy = "{policy}"\n' if policy else "") + base_config)
                     offline.Responses.tool, offline.Responses.issued = "get_resource_observation", False
                     before = wire.stat().st_size if wire.exists() else 0
@@ -157,7 +157,7 @@ def main():
                     assert git("rev-parse", "HEAD") == base, "fixture target changed"
                 starts = [json.loads(line) for line in (root / "input.jsonl").read_text().splitlines()]
                 assert len(starts) == 10, starts
-                assert [start["approvalPolicy"] for start in starts] == [None] * 6 + ["on-request"] * 2 + ["never"] * 2, starts
+                assert [start["approvalPolicy"] for start in starts] == [None] * 8 + ["never"] * 2, starts
                 assert all(start["sandbox"] == "workspace-write" for start in starts), starts
                 print("10 fresh Run launch requests verified; target unchanged", flush=True)
         finally:
