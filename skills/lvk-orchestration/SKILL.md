@@ -184,7 +184,11 @@ In synchronous dialogue, discussion with the user can continue after work has be
 
 An orchestrating AI capable of asynchronous task execution can continue delegating work to Workspace agents, observing execution status, handling questions, evaluating results, and initiating additional execution independently of its conversation with the user.
 
-The orchestrating AI chooses an appropriate way to collaborate according to the capabilities of its execution environment and the scope of work delegated by the user.
+When deciding whether to wait for work to finish, delegate it and continue the conversation, or resume work when an event arrives, consider what your execution environment supports, how long the work is likely to take, and what the user wants to accomplish.
+
+Waiting can make sense for short tasks or when the user has asked you to carry a sequence of steps through to completion. For long-running or parallel tasks, if the user has asked you to check the results or take further action after completion, consider subscribing to MCP Events where supported so you can resume that work autonomously.
+
+Take the user's preferences into account. If you are unsure which approach to take, ask the user.
 
 ### Receiving MCP Events
 
