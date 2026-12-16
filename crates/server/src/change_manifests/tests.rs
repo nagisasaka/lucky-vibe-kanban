@@ -1,16 +1,21 @@
 use db::manifest_search::backfill;
 use serde_json::json;
-use sqlx::{SqlitePool, sqlite::SqlitePoolOptions};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 
 use super::*;
 
 const PROJECT: Uuid = Uuid::from_u128(1);
 const MIGRATION: &str = include_str!("../../../db/migrations/20261216000000_manifest_search.sql");
 
-async fn fixture() -> anyhow::Result<SqlitePool> {
+async fn fixture(dir: &tempfile::TempDir) -> anyhow::Result<SqlitePool> {
     let pool = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
+        .max_connections(2)
+        .connect_with(
+            SqliteConnectOptions::new()
+                .filename(dir.path().join("history.sqlite"))
+                .create_if_missing(true)
+                .journal_mode(SqliteJournalMode::Wal),
+        )
         .await?;
     sqlx::raw_sql(include_str!(
         "../../../db/migrations/20261116000000_change_manifests.sql"
@@ -69,7 +74,8 @@ fn query(words: &[&str]) -> ManifestQuery {
 
 #[tokio::test]
 async fn indexed_history_lifecycle() -> anyhow::Result<()> {
-    let pool = fixture().await?;
+    let dir = tempfile::tempdir()?;
+    let pool = fixture(&dir).await?;
     let mut tx = pool.begin().await?;
     for n in 1..=24 {
         import(&mut tx, &event(n, if n <= 3 { 2 } else { 1 })).await?;
@@ -80,7 +86,6 @@ async fn indexed_history_lifecycle() -> anyhow::Result<()> {
 
     // Publishing writes FTS immediately. Direct imports leave pending keys.
     let m = event(25, 1);
-    let dir = tempfile::tempdir()?;
     let files = utils::repository_memory::RepositoryMemoryStore::at_artifacts(dir.path())?;
     RepositoryMemoryStore::with_artifacts(&pool, m.repository_id, files)
         .publish_event(&m)
@@ -95,7 +100,11 @@ async fn indexed_history_lifecycle() -> anyhow::Result<()> {
     import(&mut tx, &event(26, 1)).await?;
     import(&mut tx, &event(27, 3)).await?;
     tx.commit().await?;
-    let mut tx = begin_read(&pool, Some(PROJECT)).await?;
+    let mut tx = loop {
+        if let Some(tx) = ready_snapshot(&pool, pool.begin().await?, PROJECT).await? {
+            break tx;
+        }
+    };
     let page = search(
         &mut tx,
         PROJECT,
@@ -173,10 +182,62 @@ async fn indexed_history_lifecycle() -> anyhow::Result<()> {
     .bind(Uuid::from_u128(26))
     .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     assert!(
-        search(&mut tx, PROJECT, query(&["不在"]), Selection::default())
+        ready_snapshot(&pool, pool.begin().await?, PROJECT)
             .await
             .is_err()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn import_allows_another_writer_between_batches() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let pool = fixture(&dir).await?;
+    sqlx::raw_sql(MIGRATION).execute(&pool).await?;
+    let mut tx = pool.begin().await?;
+    for n in 1..=33 {
+        import(&mut tx, &event(n, 1)).await?;
+    }
+    tx.commit().await?;
+
+    // Reserve a separate connection before repair. Its deferred transaction
+    // takes no lock until the first batch has committed.
+    let mut writer = pool.begin().await?;
+    assert!(
+        ready_snapshot(&pool, pool.begin().await?, PROJECT)
+            .await?
+            .is_none()
+    );
+    let indexed: i64 = sqlx::query_scalar("SELECT count(*) FROM manifest_search_fts")
+        .fetch_one(&mut *writer)
+        .await?;
+    assert_eq!(indexed, 32);
+    import(&mut writer, &event(34, 2)).await?;
+    writer.commit().await?;
+
+    assert!(
+        ready_snapshot(&pool, pool.begin().await?, PROJECT)
+            .await?
+            .is_none()
+    );
+    let mut tx = ready_snapshot(&pool, pool.begin().await?, PROJECT)
+        .await?
+        .expect("both imports indexed");
+    let all = search(
+        &mut tx,
+        PROJECT,
+        query(&["確認"]),
+        Selection {
+            issues_only: true,
+            ..Default::default()
+        },
+    )
+    .await?;
+    assert_eq!(
+        all.issue_ids.unwrap(),
+        BTreeSet::from([Uuid::from_u128(1), Uuid::from_u128(2)])
     );
     Ok(())
 }

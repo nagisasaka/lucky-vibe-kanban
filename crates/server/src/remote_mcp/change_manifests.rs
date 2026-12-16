@@ -6,7 +6,7 @@ use utils::mcp_error::Category;
 use uuid::Uuid;
 
 use super::{Remote, board_input, errors, issue_search, native_issue::Binding, read};
-use crate::change_manifests::{ManifestQuery, Selection, begin_read, search, target_projects};
+use crate::change_manifests::{ManifestQuery, Selection, ready_snapshot, search, target_projects};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -39,7 +39,29 @@ pub(super) async fn call(
         runs: run_ids,
         ..Default::default()
     };
-    let mut tx = begin_read(&remote.pool, project_id).await?;
+    let (mut tx, project) = loop {
+        let mut tx = remote.pool.begin().await?;
+        let project =
+            resolve_project(remote, &mut tx, project_id, binding, &query, &selection).await?;
+        if let Some(tx) = ready_snapshot(&remote.pool, tx, project).await? {
+            break (tx, project);
+        }
+    };
+    let page = search(&mut tx, project, query, selection).await?;
+    tx.commit().await?;
+    let mut value = serde_json::to_value(page)?;
+    value["ui_origin"] = json!(issue_search::ui_origin(&remote.config.public_base_url));
+    Ok(value)
+}
+
+async fn resolve_project(
+    remote: &Remote,
+    conn: &mut sqlx::SqliteConnection,
+    project_id: Option<Uuid>,
+    binding: Option<Binding>,
+    query: &ManifestQuery,
+    selection: &Selection,
+) -> anyhow::Result<Uuid> {
     let required = || {
         errors::rejection_with_message(Category::Validation, "project_required: supply project_id")
     };
@@ -47,14 +69,14 @@ pub(super) async fn call(
     if project.is_none() {
         if let Some(issues) = &query.issue_ids {
             for key in issues {
-                let (_, owner) = board_input::issue(remote, &mut tx, key, project).await?;
+                let (_, owner) = board_input::issue(remote, conn, key, project).await?;
                 project = Some(owner);
             }
         } else if selection.runs.is_some()
             || query.workspace_id.is_some()
             || query.repository_id.is_some()
         {
-            let projects = target_projects(&mut tx, &query, &selection).await?;
+            let projects = target_projects(conn, query, selection).await?;
             let mut visible = projects
                 .into_iter()
                 .filter(|p| remote.config.project_ids.contains(p));
@@ -66,19 +88,15 @@ pub(super) async fn call(
     }
     if project.is_none()
         && let Some(binding) = binding
-        && let Some(issue) = binding.linked_issue(&mut tx).await?
+        && let Some(issue) = binding.linked_issue(conn).await?
     {
         project = Some(
-            board_input::issue(remote, &mut tx, &issue.to_string(), None)
+            board_input::issue(remote, conn, &issue.to_string(), None)
                 .await?
                 .1,
         );
     }
     let project = project.ok_or_else(required)?;
-    remote.require_project_on(&mut tx, project).await?;
-    let page = search(&mut tx, project, query, selection).await?;
-    tx.commit().await?;
-    let mut value = serde_json::to_value(page)?;
-    value["ui_origin"] = json!(issue_search::ui_origin(&remote.config.public_base_url));
-    Ok(value)
+    remote.require_project_on(conn, project).await?;
+    Ok(project)
 }

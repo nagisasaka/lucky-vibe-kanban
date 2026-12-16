@@ -1,5 +1,5 @@
-//! Derived indexes for finalized Manifests. Writes and repairs use the same
-//! transaction as the source insert or the snapshot that observed a pending row.
+//! Derived indexes for finalized Manifests. New writes are synchronous.
+//! Imports are encoded outside the writer lock and committed in short batches.
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::Value;
 use sqlx::{QueryBuilder, SqliteConnection, SqlitePool};
@@ -22,15 +22,28 @@ fn fields(value: Value, out: &mut Vec<String>) {
     }
 }
 
+fn terms(event: &ChangeManifest) -> String {
+    let mut tokens = Vec::new();
+    fields(serde_json::json!(event.semantics), &mut tokens);
+    // As in Issue search, 'g' cannot be a hex bigram. It blocks cross-field phrases.
+    tokens.join(" g ")
+}
+
 pub(crate) async fn index(
     conn: &mut SqliteConnection,
     event: &ChangeManifest,
 ) -> Result<(), sqlx::Error> {
-    let Some(issue) = event.task_id else {
-        return Ok(());
-    };
-    let mut tokens = Vec::new();
-    fields(serde_json::json!(event.semantics), &mut tokens);
+    if event.task_id.is_some() {
+        write(conn, event, terms(event)).await?;
+    }
+    Ok(())
+}
+
+async fn write(
+    conn: &mut SqliteConnection,
+    event: &ChangeManifest,
+    terms: String,
+) -> Result<(), sqlx::Error> {
     let key: i64 = sqlx::query_scalar(
         "UPDATE manifest_search SET created_at=?,source_commit=?,changed_paths=?
          WHERE repository_id=? AND event_id=? AND issue_id=? AND created_at IS NULL RETURNING key",
@@ -40,13 +53,12 @@ pub(crate) async fn index(
     .bind(serde_json::json!(event.changed_paths).to_string())
     .bind(event.repository_id)
     .bind(event.event_id)
-    .bind(issue)
+    .bind(event.task_id)
     .fetch_one(&mut *conn)
     .await?;
-    // As in Issue search, 'g' cannot be a hex bigram. It blocks cross-field phrases.
     sqlx::query("INSERT INTO manifest_search_fts(rowid,terms) VALUES(?,?)")
         .bind(key)
-        .bind(tokens.join(" g "))
+        .bind(terms)
         .execute(conn)
         .await?;
     Ok(())
@@ -54,7 +66,12 @@ pub(crate) async fn index(
 
 const BATCH: usize = 32;
 
-async fn batch(conn: &mut SqliteConnection, project: Option<Uuid>) -> Result<usize, sqlx::Error> {
+type Source = (Uuid, Uuid, Uuid, String);
+
+async fn pending(
+    conn: &mut SqliteConnection,
+    project: Option<Uuid>,
+) -> Result<Vec<Source>, sqlx::Error> {
     let mut sql = QueryBuilder::new(
         "SELECT m.repository_id,m.id,m.workspace_id,m.payload
          FROM manifest_search s INDEXED BY manifest_search_pending
@@ -64,34 +81,42 @@ async fn batch(conn: &mut SqliteConnection, project: Option<Uuid>) -> Result<usi
     if let Some(id) = project {
         sql.push(" AND s.project_id=").push_bind(id);
     }
-    sql.push(" LIMIT ").push_bind(BATCH as i64);
-    let rows = sql
-        .build_query_as::<(Uuid, Uuid, Uuid, String)>()
-        .fetch_all(&mut *conn)
-        .await?;
-    let count = rows.len();
-    for (repo, id, workspace, json) in rows {
-        let event = RepositoryMemoryStore::decode_event(repo, id, workspace, &json)
-            .map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
-        index(conn, &event).await?;
+    sql.push(" ORDER BY s.project_id,s.key LIMIT ")
+        .push_bind(BATCH as i64);
+    sql.build_query_as::<Source>().fetch_all(conn).await
+}
+
+/// Repair one bounded batch. A concurrent repair, replacement or deletion
+/// invalidates the prepared batch. The next snapshot picks up any remaining rows.
+pub async fn repair_batch(pool: &SqlitePool, project: Option<Uuid>) -> Result<bool, sqlx::Error> {
+    let rows = pending(&mut *pool.acquire().await?, project).await?;
+    if rows.is_empty() {
+        return Ok(false);
     }
-    Ok(count)
+    let (rows, prepared) = tokio::task::spawn_blocking(move || {
+        let mut prepared = Vec::with_capacity(rows.len());
+        for (repo, id, workspace, json) in &rows {
+            let event = RepositoryMemoryStore::decode_event(*repo, *id, *workspace, json)
+                .map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
+            let tokens = terms(&event);
+            prepared.push((event, tokens));
+        }
+        Ok::<_, sqlx::Error>((rows, prepared))
+    })
+    .await
+    .map_err(|e| sqlx::Error::Protocol(e.to_string()))??;
+
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    if pending(&mut tx, project).await? == rows {
+        for (event, tokens) in prepared {
+            write(&mut tx, &event, tokens).await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(true)
 }
 
 pub async fn backfill(pool: &SqlitePool) -> Result<(), sqlx::Error> {
-    loop {
-        let mut tx = pool.begin().await?;
-        let n = batch(&mut tx, None).await?;
-        tx.commit().await?;
-        if n < BATCH {
-            return Ok(());
-        }
-    }
-}
-
-/// Handles direct imports after startup. Normal reads only probe the partial
-/// pending index. A failed import must surface an error, never a false miss.
-pub async fn ensure_indexed(conn: &mut SqliteConnection, project: Uuid) -> Result<(), sqlx::Error> {
-    while batch(conn, Some(project)).await? == BATCH {}
+    while repair_batch(pool, None).await? {}
     Ok(())
 }

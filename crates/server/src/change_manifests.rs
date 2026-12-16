@@ -7,7 +7,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
 use db::{
     issue_search::keyword_match,
-    manifest_search::{ensure_indexed, timestamp},
+    manifest_search::{repair_batch, timestamp},
     models::repository_state::RepositoryMemoryStore,
 };
 use schemars::JsonSchema;
@@ -164,26 +164,26 @@ fn candidates(
     sql
 }
 
-/// Pin a read snapshot before resolving permissions. Only a pending import
-/// may require a write. In that case restart as a writer before any checks,
-/// so simultaneous list/detail reads cannot race to upgrade stale snapshots.
-pub(crate) async fn begin_read(
+/// Keep the authorized snapshot only when its index is complete. A repair
+/// releases the connection and requires fresh Project resolution and access checks.
+pub(crate) async fn ready_snapshot(
     pool: &SqlitePool,
-    project: Option<Uuid>,
-) -> sqlx::Result<Transaction<'static, Sqlite>> {
-    let mut tx = pool.begin().await?;
-    let mut sql = QueryBuilder::new(
+    mut tx: Transaction<'static, Sqlite>,
+    project: Uuid,
+) -> sqlx::Result<Option<Transaction<'static, Sqlite>>> {
+    let pending = sqlx::query(
         "SELECT 1 FROM manifest_search INDEXED BY manifest_search_pending
-         WHERE created_at IS NULL AND project_id IS NOT NULL",
-    );
-    if let Some(id) = project {
-        sql.push(" AND project_id=").push_bind(id);
-    }
-    if sql.build().fetch_optional(&mut *tx).await?.is_none() {
-        return Ok(tx);
+         WHERE created_at IS NULL AND project_id=? LIMIT 1",
+    )
+    .bind(project)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if pending.is_none() {
+        return Ok(Some(tx));
     }
     tx.rollback().await?;
-    pool.begin_with("BEGIN IMMEDIATE").await
+    repair_batch(pool, Some(project)).await?;
+    Ok(None)
 }
 
 pub(crate) async fn target_projects(
@@ -247,7 +247,6 @@ pub(crate) async fn search(
                 .ok_or("Invalid history cursor")
         })
         .transpose()?;
-    ensure_indexed(conn, project_id).await?;
     let columns = if selection.issues_only {
         "SELECT DISTINCT i.id"
     } else {
