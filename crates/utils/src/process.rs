@@ -16,17 +16,78 @@ const PROCESS_EXIT_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Default)]
 pub struct CancelledDescendants {
     #[cfg(target_os = "linux")]
-    processes: Vec<std::os::fd::OwnedFd>,
+    processes: Vec<(std::os::fd::OwnedFd, u32, u64)>,
+}
+
+/// Identity evidence for a captured process, never authority to signal a PID.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+pub struct CapturedDescendant {
+    pub pid: u32,
+    boot_id: uuid::Uuid,
+    #[ts(type = "number")]
+    start_ticks: u64,
+}
+
+#[cfg(target_os = "linux")]
+fn boot_id() -> std::io::Result<uuid::Uuid> {
+    std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?
+        .trim()
+        .parse()
+        .map_err(std::io::Error::other)
+}
+
+impl CapturedDescendant {
+    /// Only observe the recorded PID. A missing process or a different
+    /// incarnation proves exit. Unreadable procfs does not.
+    pub fn exited(&self) -> std::io::Result<bool> {
+        #[cfg(target_os = "linux")]
+        {
+            if self.pid <= 1 || self.pid > i32::MAX as u32 || self.boot_id.is_nil() {
+                return Err(std::io::Error::other("missing descendant identity"));
+            }
+            if self.boot_id != boot_id()? {
+                return Ok(true);
+            }
+            let Some(fd) = open_pidfd(self.pid)? else {
+                return Ok(true);
+            };
+            if exited(&fd)? {
+                return Ok(true);
+            }
+            // A failed stat read (including hidden procfs entries) cannot
+            // prove exit. Recheck the descriptor on the next observation.
+            Ok(linux_process_identity(self.pid)?.1 != self.start_ticks)
+        }
+        #[cfg(not(target_os = "linux"))]
+        Ok(false)
+    }
 }
 
 impl CancelledDescendants {
+    /// Use the start time validated when pinning, even if the PID has since
+    /// been reused. The boot cannot change while these descriptors are held.
+    pub fn identities(&self) -> std::io::Result<Vec<CapturedDescendant>> {
+        #[cfg(target_os = "linux")]
+        {
+            let boot_id = boot_id()?;
+            Ok(self
+                .processes
+                .iter()
+                .map(|&(_, pid, start_ticks)| CapturedDescendant {
+                    pid,
+                    boot_id,
+                    start_ticks,
+                })
+                .collect())
+        }
+        #[cfg(not(target_os = "linux"))]
+        Ok(Vec::new())
+    }
+
     pub fn capture(root: Option<u32>) -> std::io::Result<Self> {
         #[cfg(target_os = "linux")]
         {
-            use std::{
-                collections::{HashMap, HashSet},
-                os::fd::FromRawFd,
-            };
+            use std::collections::{HashMap, HashSet};
             let Some(root) = root else {
                 return Ok(Self::default());
             };
@@ -59,22 +120,15 @@ impl CancelledDescendants {
             descendants.remove(&root);
             let mut processes = Vec::new();
             for pid in descendants {
-                // SAFETY: pidfd_open takes integer arguments and returns an
-                // owned descriptor; it does not signal or dereference memory.
-                let fd = unsafe { nix::libc::syscall(nix::libc::SYS_pidfd_open, pid, 0) };
-                if fd < 0 {
-                    let error = std::io::Error::last_os_error();
-                    if error.raw_os_error() == Some(nix::libc::ESRCH) {
-                        continue;
-                    }
-                    return Err(error);
-                }
-                // SAFETY: the successfully opened descriptor is owned here.
-                let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(fd as i32) };
+                let Some(fd) = open_pidfd(pid)? else {
+                    continue;
+                };
                 // A PID may have exited/recycled between enumeration and open.
                 // Only retain the descriptor when its original identity agrees.
-                if linux_process_identity(pid).ok().as_ref() == entries.get(&pid) {
-                    processes.push(fd);
+                if let Ok((parent, start)) = linux_process_identity(pid)
+                    && entries.get(&pid) == Some(&(parent, start))
+                {
+                    processes.push((fd, pid, start));
                 }
             }
             Ok(Self { processes })
@@ -90,20 +144,7 @@ impl CancelledDescendants {
         #[cfg(target_os = "linux")]
         {
             use std::os::fd::AsRawFd;
-            fn exited(fd: &std::os::fd::OwnedFd) -> std::io::Result<bool> {
-                let mut poll = nix::libc::pollfd {
-                    fd: fd.as_raw_fd(),
-                    events: nix::libc::POLLIN,
-                    revents: 0,
-                };
-                // SAFETY: valid one-element pollfd buffer, nonblocking.
-                if unsafe { nix::libc::poll(&mut poll, 1, 0) } < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(poll.revents & nix::libc::POLLIN != 0)
-            }
-
-            for fd in &self.processes {
+            for (fd, _, _) in &self.processes {
                 // A previously denied signal may still be denied after exit.
                 if exited(fd)? {
                     continue;
@@ -128,7 +169,7 @@ impl CancelledDescendants {
             tokio::time::timeout(PROCESS_EXIT_WAIT_TIMEOUT, async {
                 loop {
                     let mut all_exited = true;
-                    for fd in &self.processes {
+                    for (fd, _, _) in &self.processes {
                         all_exited &= exited(fd)?;
                     }
                     if all_exited {
@@ -147,6 +188,40 @@ impl CancelledDescendants {
         }
         Ok(())
     }
+}
+
+#[cfg(target_os = "linux")]
+fn open_pidfd(pid: u32) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
+    use std::os::fd::FromRawFd;
+    // SAFETY: pidfd_open takes integer arguments and returns an
+    // owned descriptor; it does not signal or dereference memory.
+    let fd = unsafe { nix::libc::syscall(nix::libc::SYS_pidfd_open, pid, 0) };
+    if fd < 0 {
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() == Some(nix::libc::ESRCH) {
+            return Ok(None);
+        }
+        return Err(error);
+    }
+    // SAFETY: the successfully opened descriptor is owned here.
+    Ok(Some(unsafe {
+        std::os::fd::OwnedFd::from_raw_fd(fd as i32)
+    }))
+}
+
+#[cfg(target_os = "linux")]
+fn exited(fd: &std::os::fd::OwnedFd) -> std::io::Result<bool> {
+    use std::os::fd::AsRawFd;
+    let mut poll = nix::libc::pollfd {
+        fd: fd.as_raw_fd(),
+        events: nix::libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: valid one-element pollfd buffer, nonblocking.
+    if unsafe { nix::libc::poll(&mut poll, 1, 0) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(poll.revents & nix::libc::POLLIN != 0)
 }
 
 #[cfg(target_os = "linux")]
@@ -251,10 +326,21 @@ mod tests {
             .unwrap();
         let sleeper: u32 = line.trim().parse().unwrap();
         let captured = CancelledDescendants::capture(provider.inner().id()).unwrap();
-        assert!(captured.processes.len() >= 2);
+        let identities = captured.identities().unwrap();
+        assert!(identities.len() >= 2);
+        let mut reused = identities
+            .iter()
+            .find(|id| id.pid == sleeper)
+            .unwrap()
+            .clone();
+        assert!(!reused.exited().unwrap());
+        reused.start_ticks += 1;
+        assert!(reused.exited().unwrap());
+        assert!(identities.iter().all(|id| !id.exited().unwrap()));
         // Native interruption/host exit may leave the separate session alive.
         provider.kill().await.unwrap();
         captured.terminate().await.unwrap();
+        assert!(identities.iter().all(|id| id.exited().unwrap()));
         let stat = std::fs::read_to_string(format!("/proc/{sleeper}/stat"));
         assert!(
             stat.is_err()

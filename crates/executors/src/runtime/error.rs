@@ -36,6 +36,9 @@ pub struct AgentRuntimeError {
     pub provider_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub will_retry: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(inline)]
+    pub unconfirmed_descendants: Option<Vec<workspace_utils::process::CapturedDescendant>>,
 }
 
 impl AgentRuntimeError {
@@ -48,6 +51,7 @@ impl AgentRuntimeError {
             exit_code: None,
             provider_code: None,
             will_retry: None,
+            unconfirmed_descendants: None,
         }
     }
 

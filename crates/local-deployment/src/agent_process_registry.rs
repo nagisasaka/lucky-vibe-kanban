@@ -145,6 +145,15 @@ pub(super) struct ProviderCleanup {
 }
 
 impl ProviderCleanup {
+    pub(super) const FAILURE: &str = "Provider descendant stop unconfirmed: ";
+
+    pub(super) fn pending_identities(&self) -> io::Result<Vec<utils::process::CapturedDescendant>> {
+        self.pending
+            .as_ref()
+            .ok_or_else(|| io::Error::other("missing captured descendants"))?
+            .identities()
+    }
+
     pub(super) async fn confirm_pending(&mut self) -> io::Result<()> {
         if let Some(children) = &self.pending {
             #[cfg(test)]
@@ -166,7 +175,7 @@ impl ProviderCleanup {
         let (stopped, children) =
             tokio::join!(terminate_os_process_tree(&process), self.confirm_pending());
         if let Err(error) = children {
-            self.diagnostic = Some(format!("Provider descendant stop unconfirmed: {error}"));
+            self.diagnostic = Some(format!("{}{error}", Self::FAILURE));
             return Err(error);
         }
         stopped.map(|_| ())

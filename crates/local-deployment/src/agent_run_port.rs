@@ -1278,6 +1278,42 @@ impl LocalAgentRunPort {
             .is_ok_and(|presence| presence == RegisteredProcessPresence::Exited)
     }
 
+    // Inspect the Attempt's actual errors. A later error can overwrite
+    // last_error without discharging an earlier stop failure.
+    async fn confirm_recorded_descendants(&self, attempt: Uuid) -> Result<bool, AgentRunPortError> {
+        let errors: Vec<Json<AgentRuntimeError>> = sqlx::query_scalar(
+            "SELECT json_extract(event_envelope,'$.payload.data.error') FROM agent_events
+             WHERE run_attempt_id=? AND json_extract(event_envelope,'$.payload.type')='error'",
+        )
+        .bind(attempt)
+        .fetch_all(&self.db.pool)
+        .await
+        .map_err(port_database)?;
+        let mut recorded = false;
+        for Json(error) in errors {
+            // A stop failure without its identities is still unresolved.
+            let stop_failure = error.kind == AgentRuntimeErrorKind::ProcessCrashed
+                && error.message.starts_with(ProviderCleanup::FAILURE);
+            if !stop_failure && error.unconfirmed_descendants.is_none() {
+                continue;
+            }
+            let Some(descendants) = error.unconfirmed_descendants.filter(|ids| !ids.is_empty())
+            else {
+                return Err(AgentRunPortError::Unavailable(error.message));
+            };
+            recorded = true;
+            for child in descendants {
+                if !child
+                    .exited()
+                    .map_err(|e| AgentRunPortError::Unavailable(e.to_string()))?
+                {
+                    return Err(AgentRunPortError::Unavailable(error.message));
+                }
+            }
+        }
+        Ok(recorded)
+    }
+
     async fn recover_dead_process_host(
         &self,
         request: &AgentRunRequestEnvelope,
@@ -1293,8 +1329,13 @@ impl LocalAgentRunPort {
         // Even an absent leader or an empty journal cannot discharge a
         // previous stop failure. Keep the diagnostic through DB contention.
         if let Some(reason) = &cleanup.diagnostic {
-            let error = AgentRuntimeError::new(AgentRuntimeErrorKind::ProcessCrashed, reason)
+            let mut error = AgentRuntimeError::new(AgentRuntimeErrorKind::ProcessCrashed, reason)
                 .with_provider(Some(request.provider_id.as_str()));
+            error.unconfirmed_descendants = Some(
+                cleanup
+                    .pending_identities()
+                    .map_err(|e| AgentRunPortError::Unavailable(e.to_string()))?,
+            );
             self.append_event(
                 request,
                 attempt,
@@ -1310,6 +1351,9 @@ impl LocalAgentRunPort {
             .confirm_pending()
             .await
             .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
+        let prior_cleanup = self
+            .confirm_recorded_descendants(attempt.run_attempt_id)
+            .await?;
         let instance = host
             .host_instance_id
             .as_deref()
@@ -1390,12 +1434,13 @@ impl LocalAgentRunPort {
                 self.apply_host_events(request, attempt, vec![started.clone()])
                     .await?;
             }
-            if observed
-                .as_ref()
-                .is_some_and(|facts| facts.process_exited && facts.group_stopped)
+            if prior_cleanup
+                || observed
+                    .as_ref()
+                    .is_some_and(|facts| facts.process_exited && facts.group_stopped)
             {
-                // Never signal a potentially reused PID after the Host
-                // already observed the original process group stop.
+                // Neither a previous cleanup nor the Host's exit report
+                // authorizes signalling a potentially reused PID or group.
                 return Err(AgentRunPortError::Unavailable(
                     "conflicting process identity".into(),
                 ));
@@ -4106,6 +4151,17 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
+    async fn attach_dead_host(
+        port: &LocalAgentRunPort,
+        attempt: &RunAttemptRequest,
+        host: &HostObservation,
+    ) {
+        sqlx::query("UPDATE agent_process_registry SET host_endpoint='127.0.0.1:1',host_token='fixture',host_instance_id=?,host_pid=?,host_start_identity=?,host_protocol_version=? WHERE run_attempt_id=?")
+                .bind(&host.host_instance_id).bind(host.host_pid).bind(&host.host_start_identity).bind(host.host_protocol_version).bind(attempt.run_attempt_id)
+                .execute(&port.db.pool).await.unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn restart_recovers_cancelling_from_journal_without_any_command() {
         let frames = crate::process_host::native_round_trip("duplicate").await;
@@ -4136,9 +4192,7 @@ mod tests {
                     ));
                 std::fs::rename(&audit, audit.with_extension("hidden")).unwrap();
             }
-            sqlx::query("UPDATE agent_process_registry SET host_endpoint='127.0.0.1:1',host_token='fixture',host_instance_id=?,host_pid=?,host_start_identity=?,host_protocol_version=? WHERE run_attempt_id=?")
-                .bind(host.host_instance_id).bind(host.host_pid).bind(host.host_start_identity).bind(host.host_protocol_version).bind(attempt.run_attempt_id)
-                .execute(&port.db.pool).await.unwrap();
+            attach_dead_host(&port, &attempt, &host).await;
             port.append_lifecycle(&request, &attempt, AgentRunStatus::Cancelling)
                 .await
                 .unwrap();
@@ -4248,6 +4302,22 @@ mod tests {
         PathBuf,
         Vec<crate::process_host::HostEvent>,
     ) {
+        replay_in_group(root, request, attempt, provider_pid, None, frames, terminal).await
+    }
+
+    async fn replay_in_group(
+        root: &Path,
+        request: &AgentRunRequestEnvelope,
+        attempt: &RunAttemptRequest,
+        provider_pid: u32,
+        process_group_id: Option<u32>,
+        frames: impl Iterator<Item = serde_json::Value>,
+        terminal: Option<HostObservations>,
+    ) -> (
+        HostObservation,
+        PathBuf,
+        Vec<crate::process_host::HostEvent>,
+    ) {
         use executors::runtime::{NativeAuditChannel, NativeAuditDirection, NativeAuditFrame};
 
         use crate::process_host::{HostEvent, journal::HostJournal};
@@ -4286,7 +4356,7 @@ mod tests {
             timestamp: Utc::now(),
             payload: HostEventPayload::Started {
                 provider_pid,
-                process_group_id: None,
+                process_group_id,
                 executable: "fixture".into(),
                 canonical_input_ref: reference,
                 audit_manifest: writer.manifest().clone(),

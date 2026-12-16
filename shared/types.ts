@@ -1260,7 +1260,7 @@ export type AgentRuntimeError = { kind: AgentRuntimeErrorKind, message: string, 
 /**
  * Allowlisted provider classification, never a native message or detail.
  */
-provider_code?: string | null, will_retry?: boolean | null, };
+provider_code?: string | null, will_retry?: boolean | null, unconfirmed_descendants?: Array<{ pid: number, boot_id: string, start_ticks: number, }> | null, };
 
 export enum AgentRuntimeErrorKind { executable_not_found = "executable_not_found", command_build_failed = "command_build_failed", auth_required = "auth_required", startup_failed = "startup_failed", protocol_failed = "protocol_failed", process_crashed = "process_crashed", output_parse_failed = "output_parse_failed", approval_cancelled = "approval_cancelled", approval_timed_out = "approval_timed_out", cancelled = "cancelled", unknown = "unknown" }
 

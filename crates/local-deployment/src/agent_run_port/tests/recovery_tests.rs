@@ -477,28 +477,56 @@ async fn disconnected_live_host_requires_stalled_cancellation_and_matching_pidfd
     .unwrap();
 }
 
+async fn record_error(
+    port: &LocalAgentRunPort,
+    request: &AgentRunRequestEnvelope,
+    attempt: &RunAttemptRequest,
+    error: AgentRuntimeError,
+) {
+    port.append_event(
+        request,
+        attempt,
+        AgentEventPayload::Error { error },
+        vec![],
+        Utc::now(),
+        None,
+    )
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn retry_keeps_captured_descendants_after_leader_exit() {
     use AgentRunStatus::{Cancelled, Cancelling, Crashed, Running};
     use tokio::io::{AsyncBufReadExt, BufReader};
-    for (initial, expected, event) in [
-        (Cancelling, Cancelled, "run.cancelled"),
-        (Running, Crashed, "run.failed"),
+    for (initial, expected, event, restart) in [
+        (Cancelling, Cancelled, "run.cancelled", false),
+        (Cancelling, Cancelled, "run.cancelled", true),
+        (Running, Crashed, "run.failed", true),
     ] {
-        let (root, port, request, attempt) = notification_host().await;
+        let (_root, port, request, attempt) = notification_host().await;
         let mut child = Command::new("sh")
-            .args(["-c", "setsid sh -c 'echo ready; exec sleep 60' & wait"])
+            .args([
+                "-c",
+                "exec 3<&0; setsid sh -c 'echo $$; exec cat <&3' & wait",
+            ])
+            .process_group(0)
+            .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .kill_on_drop(true)
             .spawn()
             .unwrap();
+        let release = child.stdin.take().unwrap();
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        assert_eq!(lines.next_line().await.unwrap().as_deref(), Some("ready"));
-        let (host, _, page) = replay_frames(
-            root.path(),
+        let detached: u32 = lines.next_line().await.unwrap().unwrap().parse().unwrap();
+        let leader = child.id().unwrap();
+        let assets = utils::assets::asset_dir();
+        let (host, _, page) = replay_in_group(
+            &assets,
             &request,
             &attempt,
-            child.id().unwrap(),
+            leader,
+            Some(leader),
             std::iter::empty(),
             None,
         )
@@ -511,12 +539,13 @@ async fn retry_keeps_captured_descendants_after_leader_exit() {
                 .await
                 .unwrap();
         }
+        attach_dead_host(&port, &attempt, &host).await;
         let history = recovery_history(&port, "");
         let mut settled = port.subscribe_terminal_events();
         let mut cleanup = ProviderCleanup::default();
         cleanup.deny_descendant_stop = true;
         let mut recover = async || {
-            port.recover_dead_process_host(&request, &attempt, &host, root.path(), &mut cleanup)
+            port.recover_dead_process_host(&request, &attempt, &host, &assets, &mut cleanup)
                 .await
         };
         let (first, _) = tokio::time::timeout(Duration::from_secs(10), async {
@@ -525,6 +554,10 @@ async fn retry_keeps_captured_descendants_after_leader_exit() {
         .await
         .unwrap();
         assert!(first.is_err());
+        assert!(
+            port.provider_is_confirmed_absent(leader, Some(leader))
+                .await
+        );
         // Only the detached child survives. A fresh scan of the leader
         // would now be empty, even though its original pidfd is still live.
         assert!(recover().await.is_err());
@@ -535,8 +568,16 @@ async fn retry_keeps_captured_descendants_after_leader_exit() {
         );
         let state = port.query(request.agent_run_id).await.unwrap().state;
         assert_eq!(state.status, initial);
-        let message = state.last_error.unwrap().message;
-        assert!(message.contains("descendant stop unconfirmed"));
+        let error = state.last_error.unwrap();
+        assert!(error.message.starts_with(ProviderCleanup::FAILURE));
+        assert!(
+            error
+                .message
+                .contains(&std::io::Error::from(std::io::ErrorKind::PermissionDenied).to_string())
+        );
+        let ids = error.unconfirmed_descendants.unwrap();
+        let captured = ids.iter().find(|id| id.pid == detached).unwrap();
+        assert!(!captured.exited().unwrap());
         let registry = || {
             sqlx::query_scalar::<_, String>("SELECT registry_status FROM agent_process_registry")
                 .fetch_one(&port.db.pool)
@@ -544,22 +585,78 @@ async fn retry_keeps_captured_descendants_after_leader_exit() {
         assert_eq!(registry().await.unwrap(), "running");
         assert!(settled.try_recv().is_err() && history().is_empty());
 
-        let history = recovery_history(&port, "");
-        cleanup.deny_descendant_stop = false;
+        let history;
+        if restart {
+            drop(cleanup);
+            let mut restarted = LocalAgentRunPort::new(port.db.clone());
+            restarted.process_registry = port.process_registry.clone();
+            // A more recent error must not conceal an unconfirmed child.
+            let later = AgentRuntimeError::new(AgentRuntimeErrorKind::Unknown, "later diagnostic");
+            record_error(&port, &request, &attempt, later).await;
+            settled = restarted.subscribe_terminal_events();
+            let before_exit = recovery_history(&restarted, "");
+            restarted.reconcile_process_hosts().await;
+            // The third disconnect enters recovery at about three seconds.
+            assert!(
+                tokio::time::timeout(Duration::from_secs(5), settled.recv())
+                    .await
+                    .is_err()
+            );
+            let status = restarted.host_status(request.agent_run_id).await.unwrap();
+            assert!(status.connection_failed);
+            assert_eq!(registry().await.unwrap(), "running");
+            let state = restarted.query(request.agent_run_id).await.unwrap().state;
+            assert_eq!(state.status, initial);
+            assert!(before_exit().is_empty());
+            assert!(!captured.exited().unwrap());
+            history = recovery_history(&restarted, "");
+            drop(release);
+            restarted.reconcile_process_hosts().await;
+        } else {
+            cleanup.deny_descendant_stop = false;
+            history = recovery_history(&port, "");
+            assert!(
+                port.recover_dead_process_host(&request, &attempt, &host, &assets, &mut cleanup)
+                    .await
+                    .unwrap()
+            );
+        }
         assert!(
-            port.recover_dead_process_host(&request, &attempt, &host, root.path(), &mut cleanup)
-                .await
-                .unwrap()
-        );
-        assert!(
-            tokio::time::timeout(Duration::from_secs(1), lines.next_line())
+            tokio::time::timeout(Duration::from_secs(2), lines.next_line())
                 .await
                 .unwrap()
                 .unwrap()
                 .is_none()
         );
-        assert_eq!(registry().await.unwrap(), "exited");
-        assert_eq!(settled.try_recv().unwrap().status, expected);
+        let end = tokio::time::timeout(Duration::from_secs(10), settled.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(end.status, expected);
+        port.reconcile_process_hosts().await;
         assert_eq!(history(), [event]);
+        assert_eq!(registry().await.unwrap(), "exited");
+        assert!(settled.try_recv().is_err());
     }
+}
+
+#[tokio::test]
+async fn descendant_failure_without_identity_is_not_exit_evidence() {
+    let (_root, port, request, attempt) = notification_host().await;
+    let error = AgentRuntimeError::new(
+        AgentRuntimeErrorKind::ProcessCrashed,
+        format!("{}permission denied", ProviderCleanup::FAILURE),
+    );
+    record_error(&port, &request, &attempt, error).await;
+    assert!(
+        port.confirm_recorded_descendants(attempt.run_attempt_id)
+            .await
+            .is_err()
+    );
+    assert!(
+        !port
+            .confirm_recorded_descendants(Uuid::new_v4())
+            .await
+            .unwrap()
+    );
 }
