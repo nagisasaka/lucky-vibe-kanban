@@ -322,6 +322,8 @@ start_auto_merge:
   after: |-
     Briefly inform the user of the result of starting the automatic merge, the Issues included in the merge, and the target branch.
 
+    If you are responsible for checking the result or taking further action, consider waiting for the merge to finish or, if MCP Events are available, checking existing subscriptions and subscribing as needed to track this merge.
+
 cancel_auto_merge:
   before: |-
     Consider whether stopping the automatic merge is necessary. If additional instructions can achieve the objective, also consider providing additional instructions to the responsible agent.
