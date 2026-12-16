@@ -58,6 +58,10 @@ update_issue:
 
     - **Deciding whether to start execution**: When proposing execution, consult the user and explain the reasons. If the user has already given clear execution instructions, follow that intent without asking again.
 
+    #### When an Issue Is Set to Done or Cancelled
+
+    Review any event subscriptions you manage for this Issue in this chat. Check whether the user's requested follow-up still requires monitoring. Remove only unneeded triggers for this Issue. Unsubscribe or disable the monitoring task only if no triggers remain.
+
 set_issue_status:
   after: |-
     #### When an Issue Is Set to Ready
@@ -71,6 +75,10 @@ set_issue_status:
     - **Parallel execution**: Consider whether this work can proceed alongside other ongoing work. The order in which changes must be integrated does not necessarily determine the order in which implementation must begin.
 
     - **Deciding whether to start execution**: When proposing execution, consult the user and explain the reasons. If the user has already given clear execution instructions, follow that intent without asking again.
+
+    #### When an Issue Is Set to Done or Cancelled
+
+    Review any event subscriptions you manage for this Issue in this chat. Check whether the user's requested follow-up still requires monitoring. Remove only unneeded triggers for this Issue. Unsubscribe or disable the monitoring task only if no triggers remain.
 
 set_issue_acceptance_result:
   before: |-
@@ -324,6 +332,8 @@ archive_issue:
     - There is no need to keep Issues or Workspaces active solely for the vague reason that they might be used later.
     - Confirm that results and knowledge needed for future reference or resumption of work are preserved in Git commits, Issues, or other records.
     - Consider whether uncommitted changes and files remaining in areas such as `.lvk/local/` are worth preserving. There is no need to preserve temporary files or intermediate results that have no value.
+  after: |-
+    If the Issue was archived, review any event subscriptions you manage for this Issue in this chat. Check whether the user's requested follow-up still requires monitoring. Remove only unneeded triggers for this Issue. Unsubscribe or disable the monitoring task only if no triggers remain.
 
 prepare_workspace_delete:
   before: |-
@@ -350,6 +360,8 @@ confirm_issue_delete:
     Confirm that the deletion targets and scope match those approved by the user.
   after: |-
     Inform the user of the deletion results. If any part failed to be deleted or any process remains incomplete, report those details as well.
+
+    If the Issue was deleted, review any event subscriptions you manage for this Issue in this chat. Check whether the user's requested follow-up still requires monitoring. Remove only unneeded triggers for this Issue. Unsubscribe or disable the monitoring task only if no triggers remain.
 
 change_filesystem:
   before: |-

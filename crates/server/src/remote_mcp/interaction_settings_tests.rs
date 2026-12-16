@@ -17,7 +17,7 @@ const PRIVATE: [&str; 3] = [
 #[test]
 fn bundled_instructions_match_the_general_catalog() {
     assert_eq!(STANDARD.len(), 37);
-    for (timing, count) in [(Before, 30), (After, 24)] {
+    for (timing, count) in [(Before, 30), (After, 25)] {
         assert_eq!(
             STANDARD
                 .values()
