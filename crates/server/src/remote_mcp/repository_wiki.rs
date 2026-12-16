@@ -465,14 +465,9 @@ mod tests {
             .unwrap();
         assert_eq!(complete["wiki_complete"], true);
         assert!(complete.get("next_action").is_none());
-        assert_eq!(
-            read(Some(failed_result.clone())).await["wiki_complete"],
-            false
-        );
-        assert_eq!(
-            read(Some(failed_result.clone())).await["reconciliation_status"],
-            "failed"
-        );
+        let original = read(Some(failed_result)).await;
+        assert_eq!(original["wiki_complete"], false);
+        assert_eq!(original["reconciliation_status"], "failed");
         assert_eq!(
             execution_evidence(&store, retry, AgentRunStatus::Failed, Some(&result))
                 .await

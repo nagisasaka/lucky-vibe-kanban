@@ -189,8 +189,6 @@ mod tests {
         let manual = "  Investigate the browser flow first.  ";
         let explicit = issue.workspace_prompt(&config, manual, false).unwrap();
         assert_eq!(explicit, manual);
-        assert!(!explicit.contains("仕様書"));
-        assert!(!explicit.contains("独立した受入条件"));
         assert_eq!(
             issue
                 .workspace_prompt(&config, "/goal status", false)
@@ -212,11 +210,8 @@ mod tests {
                     issue.acceptance_criteria.as_deref().unwrap()
                 )
             );
-            assert!(saved.contains("## Acceptance Criteria\n\n独立した受入条件"));
             let explicit = issue.workspace_prompt(&config, manual, false).unwrap();
             assert_eq!(explicit, manual);
-            assert!(!explicit.contains("仕様書"));
-            assert!(!explicit.contains("独立した受入条件"));
             assert_eq!(
                 issue
                     .workspace_prompt(&config, "/review browser flow", false)

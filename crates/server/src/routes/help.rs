@@ -461,14 +461,19 @@ mod tests {
     }
     #[test]
     fn prompt_bounds_help_without_changing_review_contract() {
+        let sha = "a".repeat(40);
         let source = crate::bundled_source::SourceInfo {
             path: "/opt/lvk/source".into(),
-            build_revision: "a".into(),
-            commit: "a".into(),
+            build_revision: sha.clone(),
+            commit: sha.clone(),
             history_scope: "ancestors",
         };
         let prompt = help_prompt(&source, "How do I submit a PR?");
-        assert!(prompt.ends_with("\n\nUser question:\nHow do I submit a PR?"));
-        assert!(!prompt.contains("private settings"));
+        assert_eq!(
+            prompt,
+            format!(
+                "LVK_HELP_SOURCE_COMMIT: {sha}\nLVK_HELP_BUILD_REVISION: {sha}\n\nUser question:\nHow do I submit a PR?"
+            )
+        );
     }
 }

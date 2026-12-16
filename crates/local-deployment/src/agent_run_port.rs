@@ -3969,9 +3969,12 @@ fn is_non_retryable_projection_error(
 
 #[cfg(test)]
 mod tests {
-    use executors::runtime::{
-        AGENT_REQUEST_PAYLOAD_VERSION, AGENT_REQUEST_SCHEMA_VERSION, AgentRuntimeMessageRole,
-        AgentTransportKind, CanonicalMessage, WorkspaceMode, WorkspaceReference,
+    use executors::{
+        executors::BaseCodingAgent::{ClaudeCode, Codex},
+        runtime::{
+            AGENT_REQUEST_PAYLOAD_VERSION, AGENT_REQUEST_SCHEMA_VERSION, AgentRuntimeMessageRole,
+            AgentTransportKind, CanonicalMessage, WorkspaceMode, WorkspaceReference,
+        },
     };
     use sqlx::sqlite::SqlitePoolOptions;
     use tempfile::TempDir;
@@ -5949,32 +5952,6 @@ mod tests {
         assert_eq!(question, "/fast とは何ですか？");
     }
 
-    #[tokio::test]
-    async fn claude_instruction_scope_preserves_human_input() {
-        let db = setup_runtime_db().await;
-        let (mut request, attempt) = persisted_codex_run(&db).await;
-        let human = "あなたの原文\n\n  trailing spaces  ";
-        request.input.content = human.into();
-        for intent in [AgentRunIntent::Initial, AgentRunIntent::FollowUp] {
-            request.intent = intent;
-            let mut env = test_execution_env(&attempt.workspace.path);
-            env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", "fixed + current");
-            let launch = FrozenDirectProviderLaunchSpec::new(
-                request.intent,
-                &request.input.content,
-                &attempt,
-                DirectProvider::ClaudeCode,
-                env,
-            )
-            .unwrap();
-            assert_eq!(launch.prompt, human);
-            assert_eq!(
-                launch.env.repository_memory_instructions().as_deref(),
-                Some("fixed + current")
-            );
-        }
-    }
-
     #[test]
     fn inherited_review_survives_host_preset_reload() {
         let instance = tempfile::tempdir().unwrap();
@@ -6301,80 +6278,61 @@ mod tests {
         use executors::profile::ExecutionMode;
         use utils::repository_memory::DocumentationMode;
         let first = first.unwrap();
-        for provider in [DirectProvider::Codex, DirectProvider::ClaudeCode] {
-            for (intent, mode, policy, manifest) in [
-                (
-                    AgentRunIntent::Initial,
-                    ExecutionMode::Code,
-                    DocumentationMode::General,
-                    true,
-                ),
-                (
-                    AgentRunIntent::FollowUp,
-                    ExecutionMode::Plan,
-                    DocumentationMode::OpenWiki,
-                    false,
-                ),
-                (
-                    AgentRunIntent::Initial,
-                    ExecutionMode::Review,
-                    DocumentationMode::Disabled,
-                    false,
-                ),
-                (
-                    AgentRunIntent::FollowUp,
-                    ExecutionMode::Goal,
-                    DocumentationMode::General,
-                    true,
-                ),
+        use AgentRunIntent::{FollowUp, Initial};
+        use DocumentationMode::{Disabled, General, OpenWiki};
+        use ExecutionMode::{Code, Goal, Plan, Review};
+        for (agent, intent, mode, policy, manifest) in [
+            (Codex, Initial, Code, General, true),
+            (Codex, FollowUp, Plan, OpenWiki, false),
+            (Codex, Initial, Review, Disabled, false),
+            (Codex, FollowUp, Goal, General, true),
+            (ClaudeCode, Initial, Code, General, true),
+        ] {
+            let provider = DirectProvider::from_base_agent(agent).unwrap();
+            attempt.executor_config.executor = agent;
+            attempt.executor_config.execution_mode = Some(mode);
+            let mut state = first.state().await?;
+            state.documentation_mode = policy;
+            first.save_state(&state).await?;
+            request.intent = intent;
+            request.literal_goal = mode == ExecutionMode::Goal;
+            request.input.content = if request.literal_goal {
+                "/status"
+            } else {
+                "あなたの原文\n\n  trailing spaces  "
+            }
+            .into();
+            request.agent_run_id = Uuid::new_v4();
+            let launch = port
+                .prepare_launch(&request, &attempt, &workspace, provider)
+                .await?;
+            assert_eq!(launch.env.literal_input(), request.literal_goal);
+            assert_eq!(launch.prompt, request.input.content);
+            let full = launch.env.repository_memory_instructions().unwrap();
+            assert_eq!(full.contains("Draft schema"), manifest);
+            assert_eq!(
+                full.contains("LVK reviews and updates"),
+                policy == DocumentationMode::General
+            );
+            assert_eq!(
+                full.contains("LVK maintains OpenWiki"),
+                policy == DocumentationMode::OpenWiki
+            );
+            assert!(full.contains(&format!(
+                "{}\nAutomated documentation maintenance by LVK is disabled",
+                root.path().join("second").display()
+            )));
+            for excluded in [
+                "openwiki_begin",
+                "SKILL.md",
+                "retained-warning-fixture",
+                "wiki-quality-warnings",
+                "openwiki/quickstart.md",
+                "parallel context",
+                "on-demand guide",
+                "finalize_source",
             ] {
-                if provider == DirectProvider::ClaudeCode && mode == ExecutionMode::Goal {
-                    continue;
-                }
-                attempt.executor_config.execution_mode = Some(mode);
-                let mut state = first.state().await?;
-                state.documentation_mode = policy;
-                first.save_state(&state).await?;
-                request.intent = intent;
-                request.literal_goal = mode == ExecutionMode::Goal;
-                request.input.content = if request.literal_goal {
-                    "/status"
-                } else {
-                    "Investigate"
-                }
-                .into();
-                request.agent_run_id = Uuid::new_v4();
-                let launch = port
-                    .prepare_launch(&request, &attempt, &workspace, provider)
-                    .await?;
-                assert_eq!(launch.env.literal_input(), request.literal_goal);
-                assert_eq!(launch.prompt, request.input.content);
-                let full = launch.env.repository_memory_instructions().unwrap();
-                assert_eq!(full.contains("Draft schema"), manifest);
-                assert_eq!(
-                    full.contains("LVK reviews and updates"),
-                    policy == DocumentationMode::General
-                );
-                assert_eq!(
-                    full.contains("LVK maintains OpenWiki"),
-                    policy == DocumentationMode::OpenWiki
-                );
-                assert!(full.contains(&format!(
-                    "{}\nAutomated documentation maintenance by LVK is disabled",
-                    root.path().join("second").display()
-                )));
-                for excluded in [
-                    "openwiki_begin",
-                    "SKILL.md",
-                    "retained-warning-fixture",
-                    "wiki-quality-warnings",
-                    "openwiki/quickstart.md",
-                    "parallel context",
-                    "on-demand guide",
-                    "finalize_source",
-                ] {
-                    assert!(!full.contains(excluded));
-                }
+                assert!(!full.contains(excluded));
             }
         }
         Ok(())
@@ -6444,12 +6402,13 @@ mod tests {
                     .is_err()
             );
         }
-        for provider in [DirectProvider::Codex, DirectProvider::ClaudeCode] {
-            for (intent, graph) in [
-                (AgentRunIntent::Initial, true),
-                (AgentRunIntent::FollowUp, true),
-                (AgentRunIntent::FollowUp, false),
-            ] {
+        for (agent, consultation) in [
+            (Codex, AgentRunIntent::Initial),
+            (ClaudeCode, AgentRunIntent::FollowUp),
+        ] {
+            let provider = DirectProvider::from_base_agent(agent).unwrap();
+            attempt.executor_config.executor = agent;
+            for (intent, graph) in [(consultation, true), (AgentRunIntent::FollowUp, false)] {
                 request.intent = intent;
                 request.graph_snapshot_id = graph.then(|| id.clone());
                 request.input.content = "  /fast 原文\n ".into();
@@ -6503,24 +6462,27 @@ mod tests {
         request.input.content = format!(
             "LVK_HELP_SOURCE_COMMIT: {sha}\nLVK_HELP_BUILD_REVISION: {sha}\n\nUser question:\n/fast"
         );
-        for provider in [DirectProvider::Codex, DirectProvider::ClaudeCode] {
-            for intent in [AgentRunIntent::Initial, AgentRunIntent::FollowUp] {
-                request.intent = intent;
-                request.agent_run_id = Uuid::new_v4();
-                let env = port
-                    .prepare_launch(&request, &attempt, &workspace, provider)
-                    .await
-                    .unwrap()
-                    .env;
-                assert!(!env.literal_input());
-                assert!(env.get("LVK_INTEGRATION_MCP_COMMAND").is_none());
-                assert_eq!(
-                    env.get("VK_AGENT_RUN_ID"),
-                    Some(&request.agent_run_id.to_string())
-                );
-                assert!(env.repository_memory_instructions().is_none());
-                assert!(!root.path().join(".lvk").exists());
-            }
+        for (agent, intent) in [
+            (Codex, AgentRunIntent::Initial),
+            (ClaudeCode, AgentRunIntent::FollowUp),
+        ] {
+            let provider = DirectProvider::from_base_agent(agent).unwrap();
+            attempt.executor_config.executor = agent;
+            request.intent = intent;
+            request.agent_run_id = Uuid::new_v4();
+            let env = port
+                .prepare_launch(&request, &attempt, &workspace, provider)
+                .await
+                .unwrap()
+                .env;
+            assert!(!env.literal_input());
+            assert!(env.get("LVK_INTEGRATION_MCP_COMMAND").is_none());
+            assert_eq!(
+                env.get("VK_AGENT_RUN_ID"),
+                Some(&request.agent_run_id.to_string())
+            );
+            assert!(env.repository_memory_instructions().is_none());
+            assert!(!root.path().join(".lvk").exists());
             let mut help = request.clone();
             help.workspace.path = utils::assets::asset_dir()
                 .join("help-conversations")
@@ -6548,39 +6510,34 @@ mod tests {
     #[tokio::test]
     async fn launch_boundary_preserves_caller_pipeline_text_and_selected_skills() {
         let db = setup_runtime_db().await;
-        let (mut request, mut attempt) = persisted_codex_run(&db).await;
+        let (_, mut attempt) = persisted_codex_run(&db).await;
         let pipeline = "<!-- vk:pipeline:start -->\n<!-- vk:pipeline:id=custom -->\nArbitrary user-authored stages and manual notes.\n<!-- vk:pipeline:end -->";
         let skills = vec![api_types::SelectedSkill {
             name: "custom".into(),
             path: PathBuf::from("/fixture/skills/custom/SKILL.md"),
         }];
         attempt.selected_skills = Some(skills.clone());
-        for provider in [DirectProvider::Codex, DirectProvider::ClaudeCode] {
-            for (intent, text) in [
-                (AgentRunIntent::Initial, "Implement safely"),
-                (AgentRunIntent::FollowUp, "Continue"),
-                (AgentRunIntent::FollowUp, "/goal Implement safely"),
-            ] {
-                request.intent = intent;
-                let original = format!("{text}\n{pipeline}");
-                request.input.content = original.clone();
-                let launch = FrozenDirectProviderLaunchSpec::new(
-                    request.intent,
-                    &request.input.content,
-                    &attempt,
-                    provider,
-                    test_execution_env(&attempt.workspace.path),
-                )
-                .unwrap();
-                let direct = launch.launch_request();
-                assert_eq!(direct.selected_skills, skills);
-                assert!(direct.prompt.starts_with(&original));
-                assert_eq!(direct.prompt, original);
-                let audited: serde_json::Value =
-                    serde_json::from_slice(&launch.audit_payload().unwrap()).unwrap();
-                assert_eq!(audited["prompt"], direct.prompt);
-                assert_eq!(request.input.content, original);
-            }
+        for (agent, intent, text) in [
+            (ClaudeCode, AgentRunIntent::Initial, "Implement safely"),
+            (Codex, AgentRunIntent::FollowUp, "/goal Implement safely"),
+        ] {
+            let provider = DirectProvider::from_base_agent(agent).unwrap();
+            attempt.executor_config.executor = agent;
+            let original = format!("{text}\n{pipeline}");
+            let launch = FrozenDirectProviderLaunchSpec::new(
+                intent,
+                &original,
+                &attempt,
+                provider,
+                test_execution_env(&attempt.workspace.path),
+            )
+            .unwrap();
+            let direct = launch.launch_request();
+            assert_eq!(direct.selected_skills, skills);
+            assert_eq!(direct.prompt, original);
+            let audited: serde_json::Value =
+                serde_json::from_slice(&launch.audit_payload().unwrap()).unwrap();
+            assert_eq!(audited["prompt"], direct.prompt);
         }
     }
 

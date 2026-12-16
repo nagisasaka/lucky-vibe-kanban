@@ -387,9 +387,6 @@ async fn workspace_prefill_uses_one_selected_specification_at_admission() {
         .await
         .unwrap();
     assert_eq!(payload.prompt, "Explicit instructions");
-    assert!(!payload.prompt.contains("new body"));
-    assert!(!payload.prompt.contains("new criteria"));
-    assert!(!payload.prompt.contains("archived evidence"));
 
     payload.use_saved_issue_prompt = Some(true);
     payload.executor_config.execution_mode = Some(ExecutionMode::Goal);

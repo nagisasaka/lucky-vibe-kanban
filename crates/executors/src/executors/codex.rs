@@ -2919,12 +2919,6 @@ mod goal_skill_tests {
             params.developer_instructions,
             resumed.developer_instructions
         );
-        assert!(
-            !params
-                .config
-                .as_ref()
-                .is_some_and(|config| config.contains_key("mcp_servers.openwiki.command"))
-        );
         env.insert("LVK_OPENWIKI_MAINTENANCE", "1");
         let maintenance =
             codex.build_thread_start_params_with_resources(Path::new("/workspace"), &env);

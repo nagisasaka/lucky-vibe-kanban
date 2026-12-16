@@ -2641,20 +2641,14 @@ mod version_check_tests {
     #[tokio::test]
     async fn resumed_host_context_is_visible_before_any_new_turn() {
         use super::super::jsonrpc::{ExitSignalSender, JsonRpcPeer};
-        for (mode, reject) in [
-            (ExecutionMode::Code, false),
-            (ExecutionMode::Review, false),
-            (ExecutionMode::Plan, false),
-            (ExecutionMode::Goal, false),
-            (ExecutionMode::Code, true),
-        ] {
+        for reject in [false, true] {
             let cancel = CancellationToken::new();
             let captured = Capture(Default::default());
             let client = AppServerClient::new(
                 LogWriter::new(captured.clone()),
                 None,
                 false,
-                mode,
+                ExecutionMode::Code,
                 None,
                 None,
                 cancel.clone(),

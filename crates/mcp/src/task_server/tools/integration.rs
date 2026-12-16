@@ -127,23 +127,21 @@ mod tests {
         assert!(from_value::<WriteInput>(write.clone()).is_ok());
         assert!(from_value::<WriteInput>(json!({})).is_err());
         assert!(from_value::<ContextInput>(write.clone()).is_err());
-        for name in [
-            "workspace_id",
-            "repository_id",
-            "session_id",
-            "agent_run_id",
-            "target_branch",
-            "action",
-            "expected_commit",
-            "code_commit",
-            "wiki_commit",
-            "reason",
-            "command",
-            "reference_section",
+        // Neither tool input may supply the host's binding or choose a Git candidate.
+        for (name, value) in [
+            ("workspace_id", json!(Uuid::new_v4())),
+            ("repository_id", json!(Uuid::new_v4())),
+            ("session_id", json!(Uuid::new_v4())),
+            ("agent_run_id", json!(Uuid::new_v4())),
+            ("target_branch", json!("main")),
+            ("action", json!("publish_auto_merge")),
+            ("expected_commit", json!("a".repeat(40))),
+            ("code_commit", json!("b".repeat(40))),
+            ("wiki_commit", json!("c".repeat(40))),
         ] {
             let mut read = json!({});
             let mut attempted = write.clone();
-            attempted[name] = json!(Uuid::new_v4());
+            attempted[name] = value;
             read[name] = attempted[name].clone();
             assert!(from_value::<WriteInput>(attempted).is_err(), "{name}");
             assert!(from_value::<ContextInput>(read).is_err(), "{name}");

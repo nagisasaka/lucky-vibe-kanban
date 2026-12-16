@@ -392,27 +392,36 @@ mod tests {
         let get = || runtime_read::call(&remote, "get_settings", query.clone());
         let mut current = get().await?;
         assert_eq!(current["settings"]["documentation_mode"], "disabled");
-        let mut reader = actor.clone();
-        reader.scopes.remove("lvk:write");
+        let mut input = query.clone();
         for mode in ["general", "openwiki", "disabled"] {
-            let mut input = query.clone();
             input["request_id"] = json!(Uuid::new_v4());
             input["edit_token"] = current["edit_token"].clone();
             input["patch"] = json!({"documentation_mode":mode});
-            assert!(update(&remote, &reader, input.clone()).await.is_err());
             let first = update(&remote, &actor, input.clone()).await?;
             assert_eq!(first["status"], "succeeded", "{first}");
-            assert_eq!(
-                update(&remote, &actor, input.clone()).await?["operation_id"],
-                first["operation_id"]
-            );
-            input["request_id"] = json!(Uuid::new_v4());
-            input["patch"] = json!({"documentation_mode":"general","output_language":"ja"});
-            assert_eq!(update(&remote, &actor, input).await?["status"], "failed");
+            if mode == "general" {
+                assert_eq!(
+                    update(&remote, &actor, input.clone()).await?["operation_id"],
+                    first["operation_id"]
+                );
+                // A new operation using the pre-save token must not undo the change.
+                input["request_id"] = json!(Uuid::new_v4());
+                input["patch"] = json!({"documentation_mode":"disabled"});
+                assert_eq!(
+                    update(&remote, &actor, input.clone()).await?["status"],
+                    "failed"
+                );
+            }
             current = get().await?;
             assert_eq!(current["settings"]["documentation_mode"], mode);
             assert_eq!(current["settings"]["output_language"], "en");
         }
+        let mut reader = actor.clone();
+        reader.scopes.remove("lvk:write");
+        input["request_id"] = json!(Uuid::new_v4());
+        input["edit_token"] = current["edit_token"].clone();
+        input["patch"] = json!({"documentation_mode":"general"});
+        assert!(update(&remote, &reader, input).await.is_err());
         Ok(())
     }
 

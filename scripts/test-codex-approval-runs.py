@@ -127,7 +127,7 @@ def main():
                 status = statuses[0]["id"]
                 for policy, variant, expected in [("on-request", "DEFAULT", "on-request"), ("never", "DEFAULT", "never"), (None, "DEFAULT", "on-request"), ("never", "AUTO", "on-request"), ("on-request", "EXPLICIT", "never")]:
                     (home / "config.toml").write_text((f'approval_policy = "{policy}"\n' if policy else "") + base_config)
-                    offline.Responses.issued = False
+                    offline.Responses.tool, offline.Responses.issued = "get_resource_observation", False
                     before = wire.stat().st_size if wire.exists() else 0
                     normal = api("/api/workspaces/start", {"name": "approval fixture", "repos": [{"repo_id": registered["id"], "target_branch": "main"}], "executor_config": {"executor": "CODEX", "variant": variant}, "prompt": "Call get_resource_observation once, then finish. Do not modify any file.", "linked_issue": None})
                     agent = normal["agent_run"]["agent_run_id"]
@@ -143,7 +143,7 @@ def main():
                     source = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
                     issue = api("/api/local/v1/issues", {"project_id": project["id"], "status_id": status, "title": "approval source", "description": "Fixture only", "sort_order": 0, "extension_metadata": {}})
                     api(f'/api/workspaces/{workspace["id"]}/links', {"project_id": project["id"], "issue_id": issue["id"]})
-                    offline.Responses.issued = False
+                    offline.Responses.tool, offline.Responses.issued = "get_auto_merge_context", False
                     before = wire.stat().st_size
                     integration = api("/api/integrations", {"request_id": str(uuid.uuid4()), "project_id": project["id"], "repository_id": registered["id"], "target_branch": "main", "selections": [{"card_id": issue["id"], "workspace_id": workspace["id"], "expected_commit": source}], "executor_config": {"executor": "CODEX", "variant": variant}, "skip_validation": True, "instructions": "Call get_auto_merge_context with section=status once, then finish. Never request publication. Do not modify files or publish."})
                     run = poll(lambda: api(f'/api/integrations/{integration["id"]}'), lambda r: r.get("agent_run_id") is not None or r["status"] == "blocked")

@@ -732,10 +732,9 @@ while True:
             (true, "/fast とは何ですか？", "「/fast とは何ですか？」"),
             (
                 true,
-                "/help この課題の依存は？",
-                "「/help この課題の依存は？」",
+                "  /help この課題の依存は？",
+                "「  /help この課題の依存は？」",
             ),
-            (true, "  /goal とは？", "「  /goal とは？」"),
             (true, "通常の質問", "通常の質問"),
             (false, "/fast とは何ですか？", "/fast とは何ですか？"),
             (false, "/compact", "/compact"),

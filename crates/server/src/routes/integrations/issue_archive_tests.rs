@@ -240,105 +240,53 @@ fn archive_refuses_committed_symlink_ancestors() -> anyhow::Result<()> {
 fn archive_multiple_issues_once_and_skip_unchanged() -> anyhow::Result<()> {
     let (dir, mut run) = fixture()?;
     let root = dir.path();
-    let mut second = run.payload.sources[0].clone();
-    second.selection.card_id = Uuid::new_v4();
-    let snapshot = second.issue_snapshot.as_mut().unwrap();
-    snapshot.issue_id = second.selection.card_id;
-    snapshot.simple_id = "LOCAL-400".into();
-    // The UTC day, not the local offset or the retry wall clock, names the file.
-    snapshot.frozen_at = "2026-11-17T00:30:00+01:00".into();
-    run.payload.sources.push(second);
+    let git = git::GitService::new();
+    // Same body, including two distinct Issues with the same display number.
+    for number in ["LOCAL-400", "LOCAL-399"] {
+        let mut source = run.payload.sources[0].clone();
+        source.selection.card_id = Uuid::new_v4();
+        let snapshot = source.issue_snapshot.as_mut().unwrap();
+        snapshot.issue_id = source.selection.card_id;
+        snapshot.simple_id = number.into();
+        snapshot.frozen_at = "2026-11-17T00:30:00+01:00".into();
+        run.payload.sources.push(source);
+    }
     let parent = run.payload.observed_target.clone();
-    let commit = project(
-        &git::GitService::new(),
-        &mut run,
-        root,
-        Uuid::new_v4(),
-        &parent,
-    )?;
-    let files = planned_documents(&run, &git2::Repository::open(root)?, &parent)?;
-    assert_eq!(files.len(), 2);
-    assert!(
-        files
-            .keys()
-            .all(|p| p.starts_with("docs/changes/2026-11-16-"))
-    );
+    let commit = project(&git, &mut run, root, Uuid::new_v4(), &parent)?;
+    let files = archives(root, &commit)?;
+    assert_eq!(files.len(), 3);
     let trailers = support::git(root, &["log", "-1", "--format=%B", &commit])?;
-    assert!(trailers.contains("LVK-Issue: LOCAL-399"));
-    assert!(trailers.contains("LVK-Issue: LOCAL-400"));
+    assert_eq!(trailers.matches("LVK-Issue: LOCAL-399").count(), 2);
+    assert_eq!(trailers.matches("LVK-Issue: LOCAL-400").count(), 1);
+    assert_eq!(trailers.matches("LVK-Issue-UUID:").count(), 3);
     assert_eq!(support::git(root, &["rev-list", "--count", &commit])?, "2");
-    // A new Integration/day with unchanged bodies reuses the existing archives.
-    run.payload.archive_publication = None;
     for source in &mut run.payload.sources {
-        source.issue_snapshot.as_mut().unwrap().frozen_at = "2026-11-18T00:00:00Z".into();
+        let snapshot = source.issue_snapshot.as_mut().unwrap();
+        let short = &snapshot.issue_id.simple().to_string()[..8];
+        let path = format!("2026-11-16-{}-{short}.md", snapshot.simple_id);
+        assert!(files.contains_key(&path), "missing UTC archive {path}");
+        assert!(trailers.contains(&format!("LVK-Issue-UUID: {}", snapshot.issue_id)));
+        snapshot.frozen_at = "2026-11-18T00:00:00Z".into();
     }
-    assert!(
-        project(
-            &git::GitService::new(),
-            &mut run,
-            root,
-            Uuid::new_v4(),
-            &commit
-        )? == commit
-    );
-    assert_eq!(archives(root, &commit)?.len(), 2);
-    assert_eq!(support::git(root, &["rev-parse", "HEAD"])?, parent);
-    // One unchanged Issue and one changed Issue share a single projection.
-    run.payload.archive_publication = None;
-    run.payload.sources[1]
-        .issue_snapshot
-        .as_mut()
-        .unwrap()
-        .body
-        .push_str("updated");
-    let updated = project(
-        &git::GitService::new(),
-        &mut run,
-        root,
-        Uuid::new_v4(),
-        &commit,
-    )?;
-    assert_ne!(updated, commit);
-    assert_eq!(archives(root, &updated)?.len(), 3);
-    Ok(())
-}
 
-#[test]
-fn archive_multiple_issues_and_one_archive_per_issue() -> anyhow::Result<()> {
-    let (dir, mut run) = fixture()?;
-    let mut second = run.payload.sources[0].clone();
-    second.selection.card_id = Uuid::new_v4();
-    second.issue_snapshot.as_mut().unwrap().issue_id = second.selection.card_id;
-    // Same instance-local display number, different UUID: no filename collision.
-    run.payload.sources.push(second);
-    let parent = run.payload.observed_target.clone();
-    let commit = project(
-        &git::GitService::new(),
-        &mut run,
-        dir.path(),
-        Uuid::new_v4(),
-        &parent,
-    )?;
-    assert_eq!(archives(dir.path(), &commit)?.len(), 2);
-    let log = support::git(dir.path(), &["log", "-1", "--format=%B", &commit])?;
-    assert_eq!(log.matches("LVK-Issue: LOCAL-399").count(), 2);
-    assert_eq!(log.matches("LVK-Issue-UUID:").count(), 2);
-    // A separate admission of unchanged bodies needs no new commit.
+    // A new admission on a later day reuses every unchanged archive.
     run.payload.archive_publication = None;
-    for source in &mut run.payload.sources {
-        source.issue_snapshot.as_mut().unwrap().frozen_at = "2026-11-17T00:00:01Z".into();
-    }
-    assert!(
-        project(
-            &git::GitService::new(),
-            &mut run,
-            dir.path(),
-            Uuid::new_v4(),
-            &commit
-        )? == commit
+    assert_eq!(
+        project(&git, &mut run, root, Uuid::new_v4(), &commit)?,
+        commit
     );
-    assert_eq!(archives(dir.path(), &commit)?.len(), 2);
-    assert_eq!(support::git(dir.path(), &["rev-parse", "HEAD"])?, parent);
+    assert_eq!(support::git(root, &["rev-parse", "HEAD"])?, parent);
+
+    // Only the second LOCAL-399 changed. Preserve all three original blobs.
+    run.payload.archive_publication = None;
+    let changed = run.payload.sources[2].issue_snapshot.as_mut().unwrap();
+    changed.body.push_str("updated");
+    let short = &changed.issue_id.simple().to_string()[..8];
+    let revision = format!("2026-11-18-LOCAL-399-{short}-{}.md", run.id);
+    let updated = project(&git, &mut run, root, Uuid::new_v4(), &commit)?;
+    let mut after = archives(root, &updated)?;
+    assert!(after.remove(&revision).is_some(), "missing {revision}");
+    assert_eq!(after, files);
     Ok(())
 }
 

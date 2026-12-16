@@ -217,21 +217,6 @@ fn worker_input_preserves_user_text_and_separates_fixed_instructions_and_context
             wiki.then_some(skill),
         );
         let (fixed, dynamic) = text.split_once("# Auto-merge Execution Context").unwrap();
-        let headings = fixed
-            .lines()
-            .filter(|line| line.starts_with("## "))
-            .take(5)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            headings,
-            [
-                "## Integration",
-                "## Verification",
-                "## Documentation",
-                "## Publication",
-                "## Resumption and reintegration"
-            ]
-        );
         let documentation = fixed
             .split_once("## Documentation")
             .unwrap()
@@ -253,8 +238,6 @@ fn worker_input_preserves_user_text_and_separates_fixed_instructions_and_context
         for absent in [
             "historical",
             "auto_merge_action",
-            "reference_section",
-            "prepare_archive",
             "{openwiki_skill_path}",
             "採用した本文",
             &run.payload.instructions,

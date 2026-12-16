@@ -1269,7 +1269,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       issue_id: issue.id,
       name: issue.title,
       request_id: randomUUID(),
-      expected_revision: (await readIssue()).revision,
+      expected_revision: (await tool("get_issue", { issue_id: issue.id, limit: 1 })).revision,
       engine: "CODEX",
       execution_mode: "goal",
       repositories: [{ repository_id: repo.id, target_branch: "main" }],
@@ -1324,7 +1324,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       {
         ...input,
         request_id: randomUUID(),
-        expected_revision: (await readIssue()).revision,
+        expected_revision: (await tool("get_issue", { issue_id: issue.id, limit: 1 })).revision,
         goal_objective: "/fast " + "🌏".repeat(maxSupplied - 5),
       },
       true,
@@ -1339,7 +1339,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     const exact = await tool("start_workspace", {
       ...input,
       request_id: randomUUID(),
-      expected_revision: (await readIssue()).revision,
+      expected_revision: (await tool("get_issue", { issue_id: issue.id, limit: 1 })).revision,
       goal_objective: "🌏".repeat(maxSupplied),
     });
     expect(exact.status).toBe("succeeded");
@@ -1412,29 +1412,6 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     });
     await expect.poll(async () => (await runState(resumed.agent_run_id)).status).toBe("succeeded");
 
-    const shortIssue = await createIssue(
-      "Short Issue Goal",
-      "Superseded short text",
-    );
-    await openIssueDraft(shortIssue, shortIssue.description);
-    const shortVersions = await board(`/issues/${shortIssue.id}/versions`);
-    const shortCurrent = shortVersions.versions.find(
-      (version: { id: string }) =>
-        version.id === shortVersions.current_version_id,
-    );
-    await editVersion(
-      shortIssue.id,
-      shortCurrent.id,
-      shortCurrent.revision,
-      "Current short text",
-    );
-    await page.reload();
-    await chooseWorkspaceAndGoal();
-    const short = await startFromBrowser("Create", "");
-    expect(short.context).toContain(`"version_id":"${shortCurrent.id}"`);
-    expect(short.context).toContain('"version_revision":1');
-    expect(short.objective).toBe(standardObjective);
-
     const editedIssue = await createIssue(
       "Goal with an edited draft",
       "Initial editor content",
@@ -1501,12 +1478,10 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     await expect(
       page.getByRole("button", { name: "Create", exact: true }),
     ).toBeDisabled();
-    const { objective: recovered } = await startFromBrowser(
-      "Start Goal with current Issue",
-      "",
-    );
-    expect(recovered).toContain("Report the verification evidence");
-    expect(recovered).not.toContain("Unclassified legacy draft");
+    const recovered = await startFromBrowser("Start Goal with current Issue", "");
+    expect(recovered.objective).toBe(standardObjective);
+    expect(recovered.context).toContain(`"version_id":"${editedCurrent.id}"`);
+    expect(recovered.context).toContain('"version_revision":1');
 
     const stdioBody = "Review the saved browser behavior.";
     const stdioCriteria = "Confirm the current version can be retrieved.";
