@@ -77,6 +77,15 @@ pub struct AgentRunCommandReconciliationReport {
     pub failed: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct AgentHostStatus {
+    pub run_attempt_id: Uuid,
+    pub connection_failed: bool,
+    pub cancelling_since: Option<DateTime<Utc>>,
+    pub cancellation_stalled: bool,
+    pub force_allowed: bool,
+}
+
 pub struct AgentRunCommandService<'a, P> {
     pool: &'a SqlitePool,
     port: &'a P,
@@ -94,13 +103,28 @@ where
         &self,
         command: AgentRunPortCommandEnvelope,
     ) -> Result<(), AgentRunCommandError> {
+        self.dispatch_checked(command, None).await
+    }
+
+    pub async fn dispatch_for_attempt(
+        &self,
+        command: AgentRunPortCommandEnvelope,
+        expected_attempt: Uuid,
+    ) -> Result<(), AgentRunCommandError> {
+        self.dispatch_checked(command, Some(expected_attempt)).await
+    }
+
+    async fn dispatch_checked(
+        &self,
+        command: AgentRunPortCommandEnvelope,
+        expected: Option<Uuid>,
+    ) -> Result<(), AgentRunCommandError> {
         let (record, admitted_attempt) =
-            AgentRunCommandRecord::enqueue(self.pool, &command).await?;
+            AgentRunCommandRecord::enqueue_for_attempt(self.pool, &command, expected).await?;
         if record.delivery_status == "delivered" {
             return Ok(());
         }
-        self.deliver(record.command_id, Some(admitted_attempt))
-            .await
+        self.deliver(record.command_id, admitted_attempt).await
     }
 
     pub async fn reconcile_startup(
@@ -110,14 +134,13 @@ where
             recovered_inflight: AgentRunCommandRecord::reconcile_inflight(self.pool).await?,
             ..AgentRunCommandReconciliationReport::default()
         };
-        for command in AgentRunCommandRecord::pending(self.pool).await? {
-            match self.deliver(command.command_id, None).await {
+        for (command_id, attempt) in AgentRunCommandRecord::startup_deliveries(self.pool).await? {
+            match self.deliver(command_id, attempt).await {
                 Ok(()) => report.delivered += 1,
                 Err(error) => {
                     report.failed += 1;
                     tracing::warn!(
-                        command_id = %command.command_id,
-                        agent_run_id = %command.agent_run_id,
+                        %command_id, %attempt,
                         %error,
                         "durable AgentRun command remains pending after startup reconciliation"
                     );
@@ -130,7 +153,7 @@ where
     async fn deliver(
         &self,
         command_id: Uuid,
-        admitted_attempt: Option<Uuid>,
+        admitted_attempt: Uuid,
     ) -> Result<(), AgentRunCommandError> {
         let Some(command) = AgentRunCommandRecord::claim(self.pool, command_id).await? else {
             return Err(AgentRunCommandError::DeliveryInProgress(command_id));

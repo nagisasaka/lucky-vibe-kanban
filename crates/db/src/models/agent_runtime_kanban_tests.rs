@@ -1457,23 +1457,11 @@ async fn kanban_late_start_keeps_cancellation_until_terminal_sync() {
     lifecycle(&pool, &run, &attempt, 1, AgentRunStatus::Starting, true).await;
     lifecycle(&pool, &run, &attempt, 2, AgentRunStatus::Cancelling, false).await;
     assert_eq!(board_status(&pool, issue).await, "Ready");
-    let started_at = Utc::now();
-    record_start(&pool, &attempt, started_at).await;
-    let mut started = event(&run, &attempt, 3);
-    started.timestamp = started_at;
-    AgentEventRecord::append_and_project_host_batch(
-        &pool,
-        &[started],
-        &[],
-        &[],
-        attempt.run_attempt_id,
-        3,
-        None,
-    )
-    .await
-    .unwrap();
+    // A late Started registers the process. The Server suppresses Running
+    // during cancellation and supplies the final lifecycle after confirmed exit.
+    record_start(&pool, &attempt, Utc::now()).await;
     assert_eq!(board_status(&pool, issue).await, "Ready");
-    lifecycle(&pool, &run, &attempt, 4, AgentRunStatus::Succeeded, true).await;
+    lifecycle(&pool, &run, &attempt, 3, AgentRunStatus::Cancelled, true).await;
     assert_eq!(board_status(&pool, issue).await, "In Review");
     let status: AgentRunStatus =
         sqlx::query_scalar("SELECT status FROM agent_run_attempts WHERE id=?")

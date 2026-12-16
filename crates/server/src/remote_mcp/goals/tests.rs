@@ -1,6 +1,6 @@
 use super::*;
 use crate::remote_mcp::{
-    runtime_write_tests::{fixture, insert_run},
+    runtime_write_tests::{fixture, insert_question_attempt, insert_run},
     tests::settled_operation,
 };
 
@@ -9,7 +9,7 @@ async fn seed(pool: &SqlitePool, target: &Target, status: &str) {
         .bind(target.agent_run_id).bind(json!({"goal":{"status":status,"objective":"fixture only","tokens_used":20,"time_used_seconds":9,"token_budget":100}}).to_string()).execute(pool).await.unwrap();
 }
 async fn args(remote: &Remote, target: &Target) -> Value {
-    let state = observation(&remote.pool, target, None).await.unwrap();
+    let state = observation(&remote.pool, target).await.unwrap();
     json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id,"request_id":Uuid::new_v4(),"expected_revision":state["revision"]})
 }
 fn action(mut input: Value, name: &str) -> Value {
@@ -78,13 +78,16 @@ async fn goal_receipts_wait_for_the_projection_and_are_idempotent() {
 async fn cancel_run_reports_the_observed_natural_exit_and_keeps_the_goal() {
     let (remote, runtime, principal, target, _) = fixture().await;
     seed(&remote.pool, &target, "active").await;
+    let (_, attempt) = insert_question_attempt(&remote.pool, &target).await;
     let input = cancellation(args(&remote, &target).await);
     let exit = async {
         while runtime.calls.lock().await.is_empty() {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
-        sqlx::query("UPDATE agent_runs SET status='succeeded' WHERE id=?")
-            .bind(target.agent_run_id)
+        // Keep the Run active to model a subsequent retry. Only the
+        // original Attempt's outcome can satisfy this receipt.
+        sqlx::query("UPDATE agent_run_attempts SET status='succeeded' WHERE id=?")
+            .bind(attempt)
             .execute(&remote.pool)
             .await
             .unwrap();
@@ -98,8 +101,11 @@ async fn cancel_run_reports_the_observed_natural_exit_and_keeps_the_goal() {
     assert_eq!(result["status"], "succeeded");
     assert_eq!(result["result"]["run_status"], "succeeded");
     assert_eq!(result["result"]["termination_confirmed"], true);
+    assert_eq!(result["result"]["run_attempt_id"], json!(attempt));
+    assert_eq!(result["result"]["force"], false);
+    assert_eq!(result["result"]["instruction_accepted"], false);
     assert_eq!(
-        observation(&remote.pool, &target, None).await.unwrap()["goal_status"],
+        observation(&remote.pool, &target).await.unwrap()["goal_status"],
         "active"
     );
 
@@ -108,7 +114,7 @@ async fn cancel_run_reports_the_observed_natural_exit_and_keeps_the_goal() {
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(150);
     let mut observed = false;
     let late_observation = async {
-        let state = run_end(&remote.pool, &target, command).await;
+        let state = run_end(&remote.pool, &target, attempt, Some(command)).await;
         assert!(matches!(state, Observation::Reached(_)));
         observed = true;
         std::thread::sleep(deadline.saturating_duration_since(tokio::time::Instant::now()));
@@ -154,10 +160,10 @@ async fn goal_actions_reject_stale_parent_revision_projection_and_permission() {
     );
     let mut wrong = target.clone();
     wrong.session_id = Uuid::new_v4();
-    assert!(observation(&remote.pool, &wrong, None).await.is_err());
+    assert!(observation(&remote.pool, &wrong).await.is_err());
     wrong = target.clone();
     wrong.workspace_id = Uuid::new_v4();
-    assert!(observation(&remote.pool, &wrong, None).await.is_err());
+    assert!(observation(&remote.pool, &wrong).await.is_err());
     let input = args(&remote, &target).await;
     insert_run(
         &remote.pool,
@@ -179,7 +185,7 @@ async fn goal_actions_reject_stale_parent_revision_projection_and_permission() {
         "failed"
     );
     assert_eq!(
-        observation(&remote.pool, &target, None).await.unwrap()["is_current_run"],
+        observation(&remote.pool, &target).await.unwrap()["is_current_run"],
         false
     );
     assert!(runtime.calls.lock().await.is_empty());
@@ -197,7 +203,7 @@ async fn goal_transition_matrix_preserves_objective_budget_and_accounts() {
         "complete",
     ] {
         seed(&remote.pool, &target, status).await;
-        let state = observation(&remote.pool, &target, None).await.unwrap();
+        let state = observation(&remote.pool, &target).await.unwrap();
         let revision = state["revision"].as_str().unwrap();
         assert_eq!(
             validate(&remote.pool, &target, Action::Pause, revision)
@@ -225,10 +231,6 @@ async fn goal_transition_matrix_preserves_objective_budget_and_accounts() {
         };
         assert!(objective.is_none() && token_budget.is_none());
     }
-    assert!(matches!(
-        Action::Cancel.command(),
-        AgentRunPortCommand::Cancel { .. }
-    ));
     assert!(matches!(
         Action::Clear.command(),
         AgentRunPortCommand::GoalClear
@@ -281,8 +283,9 @@ async fn goal_saved_resume_does_not_double_start() {
 }
 
 #[tokio::test]
-async fn goal_uncertain_delivery_is_never_replayed() {
+async fn uncertain_cancellation_is_never_replayed() {
     let (remote, runtime, principal, target, _) = fixture().await;
+    insert_question_attempt(&remote.pool, &target).await;
     seed(&remote.pool, &target, "active").await;
     runtime
         .fail_after_delivery
@@ -338,7 +341,7 @@ async fn goal_missing_degraded_archived_and_wrong_project_are_rejected() {
             .is_err()
     );
     seed(&remote.pool, &target, "blocked").await;
-    let revision = observation(&remote.pool, &target, None).await.unwrap()["revision"]
+    let revision = observation(&remote.pool, &target).await.unwrap()["revision"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -470,7 +473,7 @@ async fn goal_real_dispatch_releases_lock_and_rejects_missing_provider_binding()
     let shutdown = tokio_util::sync::CancellationToken::new();
     let deployment = DeploymentImpl::new(shutdown.clone()).await?;
     let pool = &deployment.db().pool;
-    let (_, _, _, target, _) = fixture_with_pool(pool.clone()).await;
+    let (mut remote, _, principal, target, _) = fixture_with_pool(pool.clone()).await;
     // A real saved launch configuration, but deliberately no provider binding.
     emit_questions(pool, &target).await;
     seed(pool, &target, "blocked").await;
@@ -492,7 +495,7 @@ async fn goal_real_dispatch_releases_lock_and_rejects_missing_provider_binding()
         .bind(target.workspace_id)
         .execute(pool)
         .await?;
-    let before = observation(pool, &target, None).await?;
+    let before = observation(pool, &target).await?;
     let result = tokio::time::timeout(
         Duration::from_secs(10),
         dispatch(
@@ -649,10 +652,76 @@ async fn goal_real_dispatch_releases_lock_and_rejects_missing_provider_binding()
                 .await?;
         assert_eq!(count, expected, "unexpected side effect in {table}");
     }
-    let after = observation(pool, &target, None).await?;
+    let after = observation(pool, &target).await?;
     assert_eq!(after["run_status"], "cancelled");
     assert_eq!(after["goal_status"], "blocked");
     assert_eq!(after["revision"], before["revision"]);
+    // Exercise real MCP read/force admission under the lock an in-flight
+    // approval holds. No live Host or real subscription is needed.
+    remote.runtime = Some(std::sync::Arc::new(runtime));
+    let _guard = deployment
+        .queued_message_service()
+        .lock_session(target.session_id)
+        .await;
+    sqlx::query("INSERT INTO agent_process_registry(id,run_attempt_id) SELECT ?,id FROM agent_run_attempts WHERE agent_run_id=?")
+        .bind(Uuid::new_v4()).bind(target.agent_run_id).execute(pool).await?;
+    let attempt: Uuid =
+        sqlx::query_scalar("SELECT id FROM agent_run_attempts WHERE agent_run_id=?")
+            .bind(target.agent_run_id)
+            .fetch_one(pool)
+            .await?;
+    for status in ["running", "cancelling"] {
+        sqlx::query("UPDATE agent_runs SET status=? WHERE id=?")
+            .bind(status)
+            .bind(target.agent_run_id)
+            .execute(pool)
+            .await?;
+        sqlx::query("UPDATE agent_run_attempts SET status=? WHERE id=?")
+            .bind(status)
+            .bind(attempt)
+            .execute(pool)
+            .await?;
+        if status == "cancelling" {
+            sqlx::query(
+                "UPDATE agent_events SET created_at=datetime('now','-1 minute'), event_envelope=? WHERE run_attempt_id=? AND sequence=3",
+            )
+            .bind(
+                json!({"payload":{"type":"lifecycle_changed","data":{"status":"cancelling"}}})
+                .to_string(),
+            )
+            .bind(attempt)
+            .execute(pool)
+            .await?;
+        }
+        let detail = crate::remote_mcp::runtime_read::call(&remote, "get_run", json!({
+            "project_id":target.project_id,"workspace_id":target.workspace_id,"agent_run_id":target.agent_run_id
+        })).await?;
+        assert_eq!(detail["host"]["run_attempt_id"], json!(attempt));
+        assert_eq!(
+            detail["host"]["cancellation_stalled"],
+            status == "cancelling"
+        );
+        assert_eq!(detail["host"]["force_allowed"], false);
+        let mut input = cancellation(args(&remote, &target).await);
+        input["force"] = json!(true);
+        let response = tokio::time::timeout(
+            Duration::from_secs(3),
+            call(&remote, &principal, "cancel_run", input),
+        )
+        .await??;
+        assert_eq!(response["status"], "failed", "{response}");
+        assert_eq!(response["result"]["code"], "force_stop_rejected");
+        assert!(matches!(
+            run_end(pool, &target, attempt, None).await,
+            Observation::Pending(_)
+        ));
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_run_commands")
+            .fetch_one(pool)
+            .await?,
+        0
+    );
     shutdown.cancel();
     Ok(())
 }
@@ -736,7 +805,7 @@ async fn isolated_codex_goal_survives_run_cancel_and_can_resume_and_clear() -> a
     async fn active_goal(pool: &SqlitePool, target: &Target) -> anyhow::Result<()> {
         tokio::time::timeout(Duration::from_secs(60), async {
             loop {
-                let state = observation(pool, target, None).await?;
+                let state = observation(pool, target).await?;
                 ensure!(
                     state["run_terminal"] == false,
                     "Codex exited before an active Goal was observed: {state}"
@@ -772,7 +841,7 @@ async fn isolated_codex_goal_survives_run_cancel_and_can_resume_and_clear() -> a
             "{result}"
         );
         println!("real Codex Run cancellation: {:?}", stop_at.elapsed());
-        ensure!(observation(pool, &target, None).await?["goal_present"] == true);
+        ensure!(observation(pool, &target).await?["goal_present"] == true);
         let resume_at = tokio::time::Instant::now();
         let result = call(
             &remote,
@@ -811,7 +880,7 @@ async fn isolated_codex_goal_survives_run_cancel_and_can_resume_and_clear() -> a
     }
     .await;
     // Leave no provider Run active in the test instance, including on failure.
-    if let Ok(state) = observation(pool, &target, None).await
+    if let Ok(state) = observation(pool, &target).await
         && state["run_terminal"] == false
     {
         let _ = call(

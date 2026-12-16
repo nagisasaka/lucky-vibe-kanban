@@ -4,25 +4,24 @@ use std::path::Path;
 use anyhow::{Context, ensure};
 use db::models::agent_runtime::{
     AgentProcessRegistryRecord, AgentRunAttemptRecord, AgentRunRecord, NativeAuditStreamRecord,
+    is_released_reservation,
 };
 use executors::runtime::{AgentRunStatus, NativeAuditReader};
 use services::services::openwiki::completion::{CompletionPolicy, WikiCompletionProof};
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
-/// Terminal projection may precede process-exit registration. Completion
-/// may wait briefly for the host handoff.
 #[derive(Debug, thiserror::Error)]
-#[error("Waiting for OpenWiki process-exit registration")]
+#[error("Waiting for the OpenWiki Run to finish")]
 pub(crate) struct CompletionPending;
 
 #[derive(Debug, thiserror::Error)]
 #[error("OpenWiki cleanup is unconfirmed; maintenance remains fenced: {0}")]
 pub(crate) struct MaintenanceFenced(pub String);
 
-/// Terminal projection is not evidence of exit. This also protects restoration
-/// after cancellation/failure, when there is no successful operation proof.
-pub(crate) async fn ensure_processes_exited(
+/// Require a settled writer for each attempt before maintenance cleanup.
+/// Execution and audit proof for publication are checked separately.
+pub(crate) async fn ensure_writers_settled(
     pool: &SqlitePool,
     run: &AgentRunRecord,
 ) -> anyhow::Result<Vec<(AgentRunAttemptRecord, AgentProcessRegistryRecord)>> {
@@ -35,41 +34,30 @@ pub(crate) async fn ensure_processes_exited(
     if attempts.is_empty() || !run.status.is_terminal() {
         return Err(MaintenanceFenced("Missing attempts or active AgentRun".into()).into());
     }
-    let count = attempts.len();
-    let mut exited = Vec::with_capacity(count);
-    for (index, attempt) in attempts.into_iter().enumerate() {
+    let mut settled = Vec::with_capacity(attempts.len());
+    for attempt in attempts {
         let process: Option<AgentProcessRegistryRecord> =
             sqlx::query_as("SELECT * FROM agent_process_registry WHERE run_attempt_id = ?")
                 .bind(attempt.id)
                 .fetch_optional(pool)
                 .await?;
         if let Some(process) = process {
-            // A host endpoint is durably reserved before spawning. No endpoint
-            // on a failed terminal attempt means no spawn, or confirmed startup
-            // cleanup. This is cleanup evidence only, never successful proof.
+            // Historical unstarted reservations predate not_started. They
+            // support cleanup only and cannot supply a writer audit.
             let unspawned = attempt.status != AgentRunStatus::Succeeded
                 && matches!(process.registry_status.as_str(), "reserved" | "not_started")
                 && process.host_endpoint.is_none()
                 && process.host_token.is_none()
                 && process.host_pid.is_none()
                 && process.pid.is_none();
-            if attempt.status.is_terminal()
-                && (unspawned
-                    || (process.registry_status == "exited"
-                        && process.observed_exited_at.is_some()))
+            if is_released_reservation(attempt.status, &process.registry_status)
+                || (attempt.status.is_terminal()
+                    && (unspawned
+                        || (process.registry_status == "exited"
+                            && process.observed_exited_at.is_some())))
             {
-                exited.push((attempt, process));
+                settled.push((attempt, process));
                 continue;
-            }
-            if index + 1 == count
-                && matches!(process.registry_status.as_str(), "spawned" | "running")
-                && process.observed_exited_at.is_none()
-                && chrono::Utc::now()
-                    .signed_duration_since(run.updated_at)
-                    .num_seconds()
-                    < 10
-            {
-                return Err(CompletionPending.into());
             }
         }
         // A reserved endpoint may already have a live host: never infer exit
@@ -80,7 +68,7 @@ pub(crate) async fn ensure_processes_exited(
         ))
         .into());
     }
-    Ok(exited)
+    Ok(settled)
 }
 
 /// A maintenance writer can resume the same audited OpenWiki operation
@@ -96,7 +84,8 @@ pub(crate) async fn resumable_writer_completion_proof(
     policy: CompletionPolicy,
 ) -> anyhow::Result<WikiCompletionProof> {
     ensure!(
-        run.status == AgentRunStatus::Succeeded
+        run.workspace_id == workspace_id
+            && run.status == AgentRunStatus::Succeeded
             && attempts
                 .last()
                 .is_some_and(|(attempt, _)| attempt.status == AgentRunStatus::Succeeded),
@@ -107,7 +96,7 @@ pub(crate) async fn resumable_writer_completion_proof(
         pool,
         run,
         attempts,
-        workspace_id,
+        &mut None,
         workspace_path,
         root,
         &mut proof,
@@ -149,36 +138,23 @@ pub(crate) async fn conversation_completion_proof(
                 && run.request_envelope.0.session_id == latest.session_id,
             "OpenWiki conversation ownership mismatch"
         );
-        let attempts = ensure_processes_exited(pool, run).await?;
+        let attempts = ensure_writers_settled(pool, run).await?;
         if run.id == latest.id {
             ensure!(
                 attempts.last().unwrap().0.status == AgentRunStatus::Succeeded,
                 "Latest OpenWiki attempt did not succeed"
             );
         }
-        if let Some(previous) = previous_exit {
-            let started = attempts[0]
-                .1
-                .process_started_at
-                .context("Writer start missing")?;
-            ensure!(
-                previous <= started,
-                "OpenWiki conversation writers overlapped"
-            );
-        }
         replay_writer_run(
             pool,
             run,
             &attempts,
-            latest.workspace_id,
+            &mut previous_exit,
             Path::new(&latest.workspace_path),
             root,
             &mut proof,
         )
         .await?;
-        previous_exit = attempts
-            .last()
-            .and_then(|(_, process)| process.observed_exited_at);
     }
     proof.validate()?;
     Ok(())
@@ -188,18 +164,13 @@ async fn replay_writer_run(
     pool: &SqlitePool,
     run: &AgentRunRecord,
     attempts: &[(AgentRunAttemptRecord, AgentProcessRegistryRecord)],
-    workspace_id: Uuid,
+    previous_exit: &mut Option<chrono::DateTime<chrono::Utc>>,
     workspace_path: &Path,
     root: &Path,
     proof: &mut WikiCompletionProof,
 ) -> anyhow::Result<()> {
-    ensure!(
-        run.workspace_id == workspace_id,
-        "OpenWiki AgentRun outside the assigned workspace"
-    );
     ensure!(!attempts.is_empty(), "OpenWiki has no RunAttempts");
 
-    let mut previous_exit = None;
     for (index, (attempt, process)) in attempts.iter().enumerate() {
         let request = &attempt.request_envelope.0;
         request.validate_for_run(&run.request_envelope.0)?;
@@ -212,7 +183,7 @@ async fn replay_writer_run(
                 && request.session_id == run.session_id
                 && request.turn_id == attempt.turn_id
                 && i64::from(request.attempt_number) == attempt.attempt_number
-                && request.workspace.workspace_id == workspace_id
+                && request.workspace.workspace_id == run.workspace_id
                 && Path::new(&run.workspace_path).canonicalize()?
                     == workspace_path.canonicalize()?,
             "OpenWiki attempt identity/sequence mismatch"
@@ -221,6 +192,11 @@ async fn replay_writer_run(
             attempt.status.is_terminal(),
             "Earlier OpenWiki attempt is still active"
         );
+        // A released attempt cannot have executed a writer. Keep the last
+        // actual exit across these gaps, including across AgentRun boundaries.
+        if is_released_reservation(attempt.status, &process.registry_status) {
+            continue;
+        }
         ensure!(
             process.registry_status == "exited" && process.observed_exited_at.is_some(),
             "OpenWiki attempt {} process exit is unconfirmed",
@@ -229,10 +205,10 @@ async fn replay_writer_run(
         let started = process
             .process_started_at
             .context("OpenWiki writer start missing")?;
-        if let Some(previous) = previous_exit {
+        if let Some(previous) = *previous_exit {
             ensure!(previous <= started, "OpenWiki attempts overlapped");
         }
-        previous_exit = process.observed_exited_at;
+        *previous_exit = process.observed_exited_at;
         let stream: NativeAuditStreamRecord =
             sqlx::query_as("SELECT * FROM native_audit_streams WHERE run_attempt_id = ?")
                 .bind(attempt.id)
@@ -457,7 +433,7 @@ mod tests {
             let run = AgentRunRecord::find(&self.pool, self.request.agent_run_id)
                 .await?
                 .unwrap();
-            let attempts = ensure_processes_exited(&self.pool, &run).await?;
+            let attempts = ensure_writers_settled(&self.pool, &run).await?;
             resumable_writer_completion_proof(
                 &self.pool,
                 &run,
@@ -701,28 +677,50 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn writer_exit_registration_race_is_pending_but_not_indefinite() {
+    async fn released_reservation_excludes_a_writer_but_never_supplies_proof() -> anyhow::Result<()>
+    {
+        use services::services::{integration_admission::verify_wiki_order, workspace_lifecycle};
+
         let mut f = Fixture::new().await;
-        f.attempt(Some(f.operations(&["init"], true))).await;
-        sqlx::query("UPDATE agent_process_registry SET registry_status = 'running', observed_exited_at = NULL")
-            .execute(&f.pool).await.unwrap();
-        let error = f.proof(CompletionPolicy::Initialize).await.unwrap_err();
-        assert!(error.downcast_ref::<CompletionPending>().is_some());
-        sqlx::query("UPDATE agent_runs SET updated_at = ?")
-            .bind(chrono::Utc::now() - chrono::Duration::seconds(20))
-            .execute(&f.pool)
-            .await
+        f.attempt(None).await;
+        let session = Some(f.request.session_id);
+        let run = AgentRunRecord::find(&f.pool, f.request.agent_run_id)
+            .await?
             .unwrap();
-        let error = f.proof(CompletionPolicy::Initialize).await.unwrap_err();
-        assert!(error.downcast_ref::<CompletionPending>().is_none());
         sqlx::query(
-            "UPDATE agent_process_registry SET registry_status = 'exited', observed_exited_at = ?",
+            "UPDATE agent_process_registry SET registry_status='released',launch_requested=0,
+            host_endpoint='fixture',host_token='fixture',host_instance_id='fixture',host_pid=12,
+            pid=NULL,process_started_at=NULL,observed_exited_at=NULL",
         )
-        .bind(chrono::Utc::now())
         .execute(&f.pool)
-        .await
-        .unwrap();
-        f.proof(CompletionPolicy::Initialize).await.unwrap();
+        .await?;
+        assert!(ensure_writers_settled(&f.pool, &run).await.is_err());
+        assert!(verify_wiki_order(&f.pool, session, None).await.is_err());
+
+        sqlx::raw_sql("UPDATE agent_runs SET status='crashed'; UPDATE agent_run_attempts SET status='crashed';")
+            .execute(&f.pool).await?;
+        let run = AgentRunRecord::find(&f.pool, run.id).await?.unwrap();
+        ensure_writers_settled(&f.pool, &run).await?;
+        assert!(
+            !workspace_lifecycle::has_active_writers(
+                &mut *f.pool.acquire().await?,
+                run.workspace_id
+            )
+            .await?
+        );
+        verify_wiki_order(&f.pool, session, None).await?;
+        let preparation = json!({"prepared_at":chrono::Utc::now()});
+        assert!(
+            verify_wiki_order(&f.pool, session, Some(&preparation))
+                .await
+                .is_err()
+        );
+        assert!(f.proof(CompletionPolicy::Initialize).await.is_err());
+
+        f.attempt(Some(f.operations(&["init"], true))).await;
+        verify_wiki_order(&f.pool, session, Some(&preparation)).await?;
+        f.proof(CompletionPolicy::Initialize).await?;
+        Ok(())
     }
 
     #[tokio::test]
@@ -776,7 +774,7 @@ mod tests {
                         .unwrap()
                         .unwrap();
                     // Safe to clean up, insufficient to publish Wiki.
-                    ensure_processes_exited(&f.pool, &run).await.unwrap();
+                    ensure_writers_settled(&f.pool, &run).await.unwrap();
                 }
                 "not_started" => {
                     sqlx::query("UPDATE agent_run_attempts SET status='cancelled' WHERE id=?")
@@ -791,7 +789,7 @@ mod tests {
                         .unwrap()
                         .unwrap();
                     // Cleanup may proceed, but unstarted is never successful Wiki proof.
-                    ensure_processes_exited(&f.pool, &run).await.unwrap();
+                    ensure_writers_settled(&f.pool, &run).await.unwrap();
                 }
                 "overlap" => {
                     sqlx::query("UPDATE agent_process_registry SET observed_exited_at = ? WHERE run_attempt_id = ?")
@@ -833,18 +831,10 @@ mod tests {
             .unwrap()
             .unwrap();
         run.status = AgentRunStatus::Cancelled;
-        ensure_processes_exited(&f.pool, &run).await.unwrap();
+        ensure_writers_settled(&f.pool, &run).await.unwrap();
         sqlx::query("UPDATE agent_process_registry SET registry_status = 'running', observed_exited_at = NULL").execute(&f.pool).await.unwrap();
         assert!(
-            ensure_processes_exited(&f.pool, &run)
-                .await
-                .unwrap_err()
-                .downcast_ref::<CompletionPending>()
-                .is_some()
-        );
-        run.updated_at -= chrono::Duration::seconds(20);
-        assert!(
-            ensure_processes_exited(&f.pool, &run)
+            ensure_writers_settled(&f.pool, &run)
                 .await
                 .unwrap_err()
                 .downcast_ref::<MaintenanceFenced>()

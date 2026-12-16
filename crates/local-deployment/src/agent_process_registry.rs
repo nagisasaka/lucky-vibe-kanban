@@ -126,10 +126,6 @@ impl AgentProcessCleanupReport {
     pub(crate) fn is_empty(self) -> bool {
         self.attempted == 0 && self.removed == 0 && self.survivors == 0
     }
-
-    pub(crate) fn confirms_runtime_absent(self) -> bool {
-        self.attempted > 0 && self.removed == self.attempted && self.survivors == 0
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -139,6 +135,18 @@ pub(crate) struct AgentProcessRegistry {
 }
 
 impl AgentProcessRegistry {
+    pub(crate) async fn stop_provider(&self, pid: u32, group: Option<u32>) -> io::Result<()> {
+        if pid <= 1 || pid == std::process::id() {
+            return Err(io::Error::other("invalid provider identity"));
+        }
+        let descendants = utils::process::CancelledDescendants::capture(Some(pid))?;
+        let process = RegisteredAgentProcess::new(Uuid::nil(), None, None, None, pid, group, None);
+        let (stopped, children) =
+            tokio::join!(terminate_os_process_tree(&process), descendants.terminate());
+        stopped?;
+        children
+    }
+
     pub(crate) async fn observe_provider(
         &self,
         pid: u32,
@@ -234,17 +242,6 @@ impl AgentProcessRegistry {
             self.write_registry_locked(&registry.processes).await?;
         }
         Ok(registry.processes)
-    }
-
-    pub(crate) async fn query_runtime(
-        &self,
-        runtime_id: Uuid,
-    ) -> io::Result<Option<RegisteredAgentProcess>> {
-        Ok(self
-            .entries()
-            .await?
-            .into_iter()
-            .find(|entry| entry.runtime_id == runtime_id))
     }
 
     /// Strict read-only lookup for status and cleanup verification. Damaged or
@@ -887,7 +884,7 @@ mod tests {
             Some(RegisteredProcessPresence::Alive)
         );
         assert_eq!(
-            registry.query_runtime(process.runtime_id).await.unwrap(),
+            registry.peek_runtime(process.runtime_id).await.unwrap(),
             Some(process)
         );
     }
@@ -943,7 +940,7 @@ mod tests {
         ));
         assert_eq!(
             registry
-                .query_runtime(process.runtime_id)
+                .peek_runtime(process.runtime_id)
                 .await
                 .expect("query"),
             Some(process)
@@ -1100,27 +1097,6 @@ mod tests {
             .await
             .expect("load registry");
         assert_eq!(loaded.processes, vec![untouched]);
-    }
-
-    #[test]
-    fn cleanup_report_only_confirms_absence_after_owned_process_removal() {
-        assert!(
-            AgentProcessCleanupReport {
-                attempted: 1,
-                removed: 1,
-                survivors: 0,
-            }
-            .confirms_runtime_absent()
-        );
-        assert!(!AgentProcessCleanupReport::default().confirms_runtime_absent());
-        assert!(
-            !AgentProcessCleanupReport {
-                attempted: 1,
-                removed: 0,
-                survivors: 1,
-            }
-            .confirms_runtime_absent()
-        );
     }
 
     #[cfg(windows)]

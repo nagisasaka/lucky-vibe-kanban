@@ -827,7 +827,7 @@ pub(crate) async fn confirm_interrupted(
             }
             return Ok(());
         }
-        completion::ensure_processes_exited(pool, &run).await?;
+        completion::ensure_writers_settled(pool, &run).await?;
         run.status
     } else {
         AgentRunStatus::Failed
@@ -972,18 +972,9 @@ pub(crate) async fn finish_run(
     {
         return Err(completion::MaintenanceFenced("Sync ownership mismatch".into()).into());
     }
-    let attempts = completion::ensure_processes_exited(&deployment.db().pool, run)
+    let attempts = completion::ensure_writers_settled(&deployment.db().pool, run)
         .await
-        .map_err(|error| {
-            if error
-                .downcast_ref::<completion::CompletionPending>()
-                .is_some()
-            {
-                error
-            } else {
-                completion::MaintenanceFenced(format!("{error:#}")).into()
-            }
-        })?;
+        .map_err(|error| completion::MaintenanceFenced(format!("{error:#}")))?;
     let placed =
         WorkspaceRepo::find_repo_for_workspace(&deployment.db().pool, run.workspace_id, repo.id)
             .await

@@ -53,11 +53,27 @@ impl OwnedProcessGroup {
     }
 
     pub async fn terminate(&mut self, child: &mut AsyncGroupChild) -> io::Result<()> {
+        match self.terminate_with_descendants(child).await {
+            (Ok(()), Ok(())) => Ok(()),
+            (Err(group), Err(descendants)) => Err(io::Error::other(format!(
+                "group cleanup failed: {group}; descendant cleanup failed: {descendants}"
+            ))),
+            (Err(error), _) | (_, Err(error)) => Err(error),
+        }
+    }
+
+    /// Return the group/leader and pinned descendant outcomes separately.
+    /// A future observer can recheck the PGID but cannot reconstruct pidfds
+    /// for escaped descendants after the leader has gone.
+    pub async fn terminate_with_descendants(
+        &mut self,
+        child: &mut AsyncGroupChild,
+    ) -> (io::Result<()>, io::Result<()>) {
         #[cfg(target_os = "linux")]
         let result = self.terminate_linux(child).await;
         #[cfg(not(target_os = "linux"))]
-        let result = super::kill_process_group(child).await;
-        self.settled = result.is_ok();
+        let result = (super::kill_process_group(child).await, Ok(()));
+        self.settled = result.0.is_ok() && result.1.is_ok();
         #[cfg(target_os = "linux")]
         tracing::info!(
             purpose = self.purpose,
@@ -67,19 +83,28 @@ impl OwnedProcessGroup {
             success = self.settled,
             "owned provider cleanup settled"
         );
-        match &result {
-            Ok(()) => tracing::info!(purpose = self.purpose, "owned provider cleanup complete"),
-            Err(error) => {
-                tracing::error!(purpose = self.purpose, %error, "owned provider cleanup failed")
-            }
+        if !self.settled {
+            tracing::error!(
+                purpose = self.purpose,
+                ?result,
+                "owned provider cleanup failed"
+            );
         }
         result
     }
 
     #[cfg(target_os = "linux")]
-    async fn terminate_linux(&self, child: &mut AsyncGroupChild) -> io::Result<()> {
+    async fn terminate_linux(
+        &self,
+        child: &mut AsyncGroupChild,
+    ) -> (io::Result<()>, io::Result<()>) {
         // Capture session-escaping descendants before sending any signals.
-        self.root.verify_anchor()?;
+        if let Err(error) = self.root.verify_anchor() {
+            return (
+                Err(error),
+                Err(io::Error::other("descendant identity unavailable")),
+            );
+        }
         let descendants = super::CancelledDescendants::capture(Some(self.root.pid));
         let group_cleanup = async {
             for signal in [nix::libc::SIGINT, nix::libc::SIGTERM] {
@@ -137,27 +162,22 @@ impl OwnedProcessGroup {
             .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "owned group did not exit"))?
         };
         // Both outcomes are observed, even when one cleanup fails.
-        let (group, descendants) = tokio::join!(group_cleanup, async {
-            match descendants {
-                Ok(descendants) => descendants.terminate().await,
-                Err(error) => Err(error),
-            }
-        });
-        match (group, descendants) {
-            (Ok(()), Ok(())) => {}
-            (Err(group), Err(descendants)) => {
-                return Err(io::Error::other(format!(
-                    "group cleanup failed: {group}; descendant cleanup failed: {descendants}"
-                )));
-            }
-            (Err(error), _) | (_, Err(error)) => return Err(error),
+        let (mut group, descendants) =
+            tokio::join!(group_cleanup, async { descendants?.terminate().await });
+        if group.is_ok() {
+            // Only now release the PID/PGID anchor. Do not call group wait again:
+            // waitpid(ECHILD) alone is not proof that orphaned members have exited.
+            group = tokio::time::timeout(Duration::from_secs(5), child.inner().wait())
+                .await
+                .unwrap_or_else(|_| {
+                    Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "leader reap timed out",
+                    ))
+                })
+                .map(|_| ());
         }
-        // Only now release the PID/PGID anchor. Do not call group wait again:
-        // waitpid(ECHILD) alone is not proof that orphaned members have exited.
-        tokio::time::timeout(Duration::from_secs(5), child.inner().wait())
-            .await
-            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "leader reap timed out"))??;
-        Ok(())
+        (group, descendants)
     }
 }
 

@@ -453,6 +453,7 @@ fn generate_types_content() -> String {
         executors::runtime::AgentRunPortSnapshot::decl(),
         services::services::agent_runtime::AgentEventCursor::decl(),
         services::services::agent_runtime::AgentRunSummary::decl(),
+        services::services::agent_runtime::AgentHostStatus::decl(),
         services::services::agent_runtime::AgentRunHistoryPage::decl(),
         server::routes::agent_runs::AgentRunControlIdentity::decl(),
         server::routes::agent_runs::CancelAgentRunRequest::decl(),

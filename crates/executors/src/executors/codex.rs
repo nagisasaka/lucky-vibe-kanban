@@ -124,6 +124,7 @@ use crate::{
     executors::{
         AppendPrompt, AvailabilityInfo, BaseCodingAgent, ExecutorControl, ExecutorError,
         ExecutorExitResult, SpawnedChild, StandardCodingAgentExecutor,
+        provider_adapter::PreparedProvider,
     },
     logs::utils::patch,
     model_selector::{ModelInfo, ModelSelectorConfig, PermissionPolicy, ReasoningOption},
@@ -368,6 +369,7 @@ impl StandardCodingAgentExecutor for Codex {
     ) -> Result<SpawnedChild, ExecutorError> {
         self.spawn_slash_command(current_dir, prompt, None, vec![], env)
             .await
+            .map(PreparedProvider::start)
     }
 
     async fn spawn_with_selected_skills(
@@ -379,6 +381,7 @@ impl StandardCodingAgentExecutor for Codex {
     ) -> Result<SpawnedChild, ExecutorError> {
         self.spawn_slash_command(current_dir, prompt, None, selected_skills.to_vec(), env)
             .await
+            .map(PreparedProvider::start)
     }
 
     async fn spawn_follow_up(
@@ -391,6 +394,7 @@ impl StandardCodingAgentExecutor for Codex {
     ) -> Result<SpawnedChild, ExecutorError> {
         self.spawn_slash_command(current_dir, prompt, Some(session_id), vec![], env)
             .await
+            .map(PreparedProvider::start)
     }
 
     async fn spawn_follow_up_with_selected_skills(
@@ -410,6 +414,7 @@ impl StandardCodingAgentExecutor for Codex {
             env,
         )
         .await
+        .map(PreparedProvider::start)
     }
 
     fn default_mcp_config_path(&self) -> Option<PathBuf> {
@@ -655,7 +660,7 @@ impl Codex {
         review_target: ReviewTarget,
         session_id: Option<&str>,
         env: &ExecutionEnv,
-    ) -> Result<SpawnedChild, ExecutorError> {
+    ) -> Result<PreparedProvider, ExecutorError> {
         let command_parts = self.build_command_builder()?.build_initial()?;
         let action = CodexSessionAction::Review {
             target: review_target,
@@ -1245,7 +1250,7 @@ impl Codex {
         resume_session: Option<&str>,
         env: &ExecutionEnv,
         activates_goal: bool,
-    ) -> Result<SpawnedChild, ExecutorError> {
+    ) -> Result<PreparedProvider, ExecutorError> {
         let extra_roots =
             crate::repo_skills::codex_roots(&env.repository_roots(), env.ordinary_workspace());
         let (mut params, client_mode) = self.thread_launch(current_dir, env, activates_goal);
@@ -1355,7 +1360,7 @@ impl Codex {
         env: &ExecutionEnv,
         execution_mode: ExecutionMode,
         task: F,
-    ) -> Result<SpawnedChild, ExecutorError>
+    ) -> Result<PreparedProvider, ExecutorError>
     where
         F: FnOnce(Arc<AppServerClient>, ExitSignalSender) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = Result<(), ExecutorError>> + Send + 'static,
@@ -1414,7 +1419,7 @@ impl Codex {
             client: client_slot.clone(),
         });
 
-        tokio::spawn(async move {
+        let startup = async move {
             let exit_signal_tx = ExitSignalSender::new(exit_signal_tx);
             let log_writer = LogWriter::new(new_stdout);
 
@@ -1478,14 +1483,17 @@ impl Codex {
                 }
                 rpc_peer.request_exit(ExecutorExitResult::Failure);
             }
-        });
+        };
 
-        Ok(SpawnedChild {
-            child,
-            exit_signal: Some(exit_signal_rx),
-            cancel: Some(cancel),
-            control: Some(control),
-        })
+        Ok(PreparedProvider::new(
+            SpawnedChild {
+                child,
+                exit_signal: Some(exit_signal_rx),
+                cancel: Some(cancel),
+                control: Some(control),
+            },
+            startup,
+        ))
     }
 }
 

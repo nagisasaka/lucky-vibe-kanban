@@ -183,12 +183,23 @@ async fn initialize_deployment_with_address(
     let (deployment, access, push) = deployment_with_web_push(shutdown, address).await?;
     migrate_legacy_attachment_directories().await?;
 
-    // Runtime recovery is ordered from the real process owner outward.
-    // Deployment construction has already re-attached durable provider hosts,
-    // so replay direct control commands next and only then advance
-    // orchestration. The old execution-process orphan cleanup is intentionally
-    // excluded: it cannot distinguish a live managed AgentRun from a stale
-    // legacy row and would violate restart reconciliation semantics.
+    reconcile_agent_runs(&deployment).await?;
+    deployment
+        .container()
+        .backfill_repo_names()
+        .await
+        .map_err(DeploymentError::from)?;
+    // Preload global executor options cache for all executors with DEFAULT presets
+    tokio::spawn(async move {
+        executors::executors::utils::preload_global_executor_options_cache().await;
+    });
+
+    Ok((deployment, access, push))
+}
+
+/// Common to standalone and embedded startup. The deployment has already
+/// registered the Attempt observers before replay and setup gate recovery.
+pub async fn reconcile_agent_runs(deployment: &DeploymentImpl) -> Result<(), DeploymentError> {
     let command_reconciliation =
         AgentRunCommandService::new(&deployment.db().pool, deployment.agent_run_port())
             .reconcile_startup()
@@ -201,24 +212,14 @@ async fn initialize_deployment_with_address(
         "Reconciled durable direct AgentRun commands"
     );
     spawn_setup_launch_gate_watcher(deployment.clone());
-    let setup_gate_count = reconcile_setup_launch_gates(&deployment)
+    let setup_gate_count = reconcile_setup_launch_gates(deployment)
         .await
         .map_err(|err| DeploymentError::Other(anyhow::anyhow!(err.to_string())))?;
     tracing::info!(setup_gate_count, "Reconciled durable setup launch gates");
-    crate::routes::openwiki::confirm_startup(&deployment)
+    crate::routes::openwiki::confirm_startup(deployment)
         .await
         .map_err(DeploymentError::Other)?;
-    deployment
-        .container()
-        .backfill_repo_names()
-        .await
-        .map_err(DeploymentError::from)?;
-    // Preload global executor options cache for all executors with DEFAULT presets
-    tokio::spawn(async move {
-        executors::executors::utils::preload_global_executor_options_cache().await;
-    });
-
-    Ok((deployment, access, push))
+    Ok(())
 }
 
 /// Gracefully shut down running execution processes.

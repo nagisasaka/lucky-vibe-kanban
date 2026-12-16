@@ -105,6 +105,7 @@ import {
 } from '@/features/agent-runtime';
 import { canonicalAgentControls } from '../model/canonicalAgentControls';
 import { GoalProgressCard } from './GoalProgressCard';
+import { AgentHostPanel } from './AgentHostPanel';
 import { useWorkspaceRecord } from '@/shared/hooks/useWorkspaceRecord';
 import { ExecutionInspectionPanel } from './ExecutionInspectionPanel';
 
@@ -472,14 +473,18 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     denyError,
     answerError,
   } = useApprovalMutation();
-  const { mutate: cancelAgentRun, isPending: isCancelAgentRunPending } =
-    useMutation({
-      mutationFn: (agentRunId: string) =>
-        canonicalAgentControls.cancel(agentRunId, 'Cancelled by user.'),
-      onError: (err) => {
-        console.error('Failed to cancel AgentRun:', err);
-      },
-    });
+  const {
+    mutate: cancelAgentRun,
+    isPending: isCancelAgentRunPending,
+    error: cancelError,
+    variables: cancelRequest,
+  } = useMutation({
+    mutationFn: ({ run, attempt }: { run: string; attempt?: string }) =>
+      canonicalAgentControls.cancel(run, 'Cancelled by user.', {
+        run_attempt_id: attempt,
+        force: false,
+      }),
+  });
   const goalControlMutation = useMutation({
     mutationFn: async (
       control:
@@ -1349,7 +1354,10 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       ) {
         return;
       }
-      cancelAgentRun(activeAgentRun.summary.agent_run_id);
+      cancelAgentRun({
+        run: activeAgentRun.summary.agent_run_id,
+        attempt: activeAgentRunState?.last_run_attempt_id ?? undefined,
+      });
       return;
     }
 
@@ -1358,6 +1366,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     }
   }, [
     activeAgentRun,
+    activeAgentRunState?.last_run_attempt_id,
     cancelAgentRun,
     canonicalAgentActionPolicy.cancel.allowed,
     isCancelAgentRunPending,
@@ -1433,7 +1442,8 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     isInFeedbackMode,
     isInEditMode,
     isStopping,
-    isQueueLoading: isQueueLoading || steerMutation.isPending,
+    // Keep Stop reachable while a steer request awaits the CLI.
+    isQueueLoading,
     isSendingFollowUp: isSending,
     isQueued: false,
     isAgentRunActive: isAgentRunActive || isStandaloneScriptActive,
@@ -1689,6 +1699,15 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         onEdit={editQueue}
         onResume={resumeQueue}
       />
+      <AgentHostPanel />
+      {cancelError &&
+        cancelRequest.run === activeAgentRunState?.agent_run_id &&
+        cancelRequest.attempt ===
+          (activeAgentRunState?.last_run_attempt_id ?? undefined) && (
+          <p role="alert" className="text-error">
+            {errorDiagnostic(cancelError)}
+          </p>
+        )}
       {steerMutation.error && (
         <p role="alert" className="text-error">
           {t('tasks:sessionRuntime.steerUnconfirmed')}{' '}

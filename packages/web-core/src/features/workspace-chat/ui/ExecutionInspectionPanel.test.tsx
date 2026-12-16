@@ -2,12 +2,18 @@ import i18n from '@/i18n/config';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Session, Workspace, WorkspaceExecutionView } from 'shared/types';
+import type {
+  Session,
+  Workspace,
+  WorkspaceExecutionView,
+  AgentHostStatus,
+} from 'shared/types';
 import { ExecutionInspectionPanel } from './ExecutionInspectionPanel';
 
 const fixture = vi.hoisted(() => ({
   data: undefined as WorkspaceExecutionView | undefined,
   pending: null as unknown,
+  host: undefined as AgentHostStatus | undefined,
   stop: vi.fn(),
   response: vi.fn(),
 }));
@@ -23,13 +29,26 @@ vi.mock(
 );
 vi.mock('../model/contexts/EntriesContext', () => ({
   useCanonicalAgentSession: () => ({
-    timeline: { activeRun: { summary: { agent_run_id: 'run' } } },
+    timeline: {
+      activeRun: { summary: { agent_run_id: 'run' } },
+      latestRun: {
+        summary: {
+          state: {
+            agent_run_id: 'run',
+            last_run_attempt_id: 'attempt',
+            status: 'cancelling',
+          },
+        },
+      },
+    },
   }),
 }));
 vi.mock('@/features/workspace-chat/model/canonicalAgentControls', () => ({
   canonicalAgentControls: {},
 }));
+vi.mock('@/shared/lib/agentRunApi', () => ({ agentRunsApi: {} }));
 vi.mock('@tanstack/react-query', () => ({
+  useQuery: () => ({ data: fixture.host }),
   useMutation: () => ({ mutate: fixture.response, isPending: false }),
 }));
 vi.mock('@vibe/ui/components/PrimaryButton', () => ({
@@ -63,6 +82,7 @@ describe('active execution controls', () => {
     await i18n.changeLanguage('en');
     fixture.data = undefined;
     fixture.pending = null;
+    fixture.host = undefined;
     vi.clearAllMocks();
   });
   it('fails closed while ownership loads and offers existing sessions only', () => {
@@ -104,6 +124,32 @@ describe('active execution controls', () => {
     fixture.data = { ...fixture.data, can_stop: false, stop_requested: true };
     expect(render()).toContain('Stopping');
     expect(render()).not.toContain('<textarea');
+  });
+  it('shows connection failures independently and only offers explicit force for the matching Attempt', () => {
+    fixture.host = {
+      run_attempt_id: 'attempt',
+      connection_failed: true,
+      cancelling_since: null,
+      cancellation_stalled: false,
+      force_allowed: false,
+    };
+    expect(render()).toContain('Unable to reconnect');
+    expect(render()).not.toContain('Force stop host');
+    fixture.host = {
+      ...fixture.host,
+      connection_failed: false,
+      cancelling_since: '2026-12-16T12:34:56Z',
+      cancellation_stalled: true,
+    };
+    expect(render()).toContain('Cancellation accepted');
+    expect(render()).toContain('taking longer');
+    expect(render()).not.toContain('Force stop host');
+    fixture.host.force_allowed = true;
+    expect(render()).toContain('Force stop host');
+    fixture.host.run_attempt_id = 'replaced';
+    expect(render()).not.toContain('Force stop host');
+    expect(fixture.response).not.toHaveBeenCalled();
+    fixture.host = undefined;
   });
   it('offers Wiki instructions only while its owner can accept controls', () => {
     workspace.execution_owner = {

@@ -6,7 +6,10 @@ use anyhow::ensure;
 use async_trait::async_trait;
 use db::models::{session::Session, workspace::Workspace};
 use deployment::Deployment;
-use executors::{profile::NextRunOverrides, runtime::AgentRunPortCommand};
+use executors::{
+    profile::NextRunOverrides,
+    runtime::{AgentRunPortCommand, AgentRunStatus},
+};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -131,6 +134,12 @@ pub(super) trait RuntimeActions: Send + Sync {
     async fn archive_scripts_settled(&self, _workspace: Uuid) -> Result<bool, ApiError> {
         Err(ApiError::Conflict("Archive runtime unavailable".into()))
     }
+
+    async fn cancel(
+        &self,
+        run: Uuid,
+        request: agent_runs::CancelAgentRunRequest,
+    ) -> Result<(), ApiError>;
 
     async fn goal(
         &self,
@@ -260,6 +269,16 @@ impl RuntimeActions for ExistingRuntime {
     async fn archive_scripts_settled(&self, workspace: Uuid) -> Result<bool, ApiError> {
         use services::services::container::ContainerService;
         Ok(self.0.container().scripts_settled(workspace).await?)
+    }
+
+    async fn cancel(
+        &self,
+        run: Uuid,
+        request: agent_runs::CancelAgentRunRequest,
+    ) -> Result<(), ApiError> {
+        // Cancellation has its own Attempt fence and must not wait behind
+        // pending approvals, answers or instructions on the Session lock.
+        agent_runs::dispatch_cancel(&self.0, run, request).await
     }
 
     async fn goal(
@@ -465,7 +484,16 @@ pub(super) async fn validate_live_goal_resume(
     validate_target(pool, target, false, ControlTarget::ResumeGoal).await
 }
 
+pub(super) async fn validate_cancel(
+    pool: &SqlitePool,
+    target: &Target,
+    force: bool,
+) -> Result<(), ApiError> {
+    validate_target(pool, target, false, ControlTarget::Cancel { force }).await
+}
+
 enum ControlTarget {
+    Cancel { force: bool },
     Interactive,
     Approval,
     ResumeGoal,
@@ -492,19 +520,11 @@ async fn validate_target(
             "Run selection is stale or does not belong to this Session and Workspace".into(),
         ));
     }
-    let status: String = row.try_get("status")?;
-    let valid = if terminal {
-        matches!(
-            status.as_str(),
-            "succeeded" | "failed" | "cancelled" | "crashed" | "audit_failed"
-        )
-    } else {
-        matches!(
-            status.as_str(),
-            "pending" | "starting" | "running" | "awaiting_input" | "awaiting_approval"
-        )
-    };
-    if !valid {
+    let status: AgentRunStatus = row.try_get("status")?;
+    if status.is_terminal() != terminal
+        || (status == AgentRunStatus::Cancelling
+            && !matches!(control, ControlTarget::Cancel { .. }))
+    {
         return Err(ApiError::Conflict(
             "Run lifecycle changed; refresh before choosing steering or continuation".into(),
         ));
@@ -513,7 +533,9 @@ async fn validate_target(
         .await?
         .ok_or_else(|| ApiError::Conflict("Workspace missing".into()))?;
     match control {
-        ControlTarget::Approval => {}
+        // Execution owners retain ordinary stop admission. Force only acts on
+        // a Host after its exact Attempt's cancellation was already accepted.
+        ControlTarget::Approval | ControlTarget::Cancel { force: true } => {}
         ControlTarget::ResumeGoal if workspace.is_execution_only() => {
             let run = db::models::agent_runtime::AgentRunRecord::find(pool, target.agent_run_id)
                 .await?

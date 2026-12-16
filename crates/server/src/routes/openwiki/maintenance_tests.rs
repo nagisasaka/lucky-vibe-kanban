@@ -568,7 +568,7 @@ async fn resumed_sync_preserves_repository_instructions() -> anyhow::Result<()> 
         .await?
         .unwrap();
     // Missing retry audit must never count as a successful resumed Sync.
-    let attempts = super::completion::ensure_processes_exited(&f.pool, &incomplete).await?;
+    let attempts = super::completion::ensure_writers_settled(&f.pool, &incomplete).await?;
     assert!(
         super::completion::resumable_writer_completion_proof(
             &f.pool,

@@ -147,6 +147,29 @@ impl RuntimeActions for FixtureRuntime {
         )
     }
 
+    async fn cancel(
+        &self,
+        run: Uuid,
+        request: agent_runs::CancelAgentRunRequest,
+    ) -> Result<(), ApiError> {
+        if request.force {
+            return Err(ApiError::BadRequest("Host is not stalled".into()));
+        }
+        self.record(
+            run,
+            request.identity.command_id,
+            json!({"type":"cancel","data":{"reason":request.reason}}),
+        )
+        .await?;
+        if self
+            .fail_after_delivery
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            return Err(ApiError::Conflict("fixture failed after dispatch".into()));
+        }
+        Ok(())
+    }
+
     async fn goal(
         &self,
         target: Target,
@@ -336,7 +359,7 @@ async fn settle(remote: &Remote, principal: &Principal, target: &Target, args: &
     )
     .await
 }
-async fn insert_question_attempt(pool: &SqlitePool, target: &Target) -> (Uuid, Uuid) {
+pub(super) async fn insert_question_attempt(pool: &SqlitePool, target: &Target) -> (Uuid, Uuid) {
     let turn = Uuid::new_v4();
     let attempt = Uuid::new_v4();
     sqlx::query(
@@ -556,7 +579,7 @@ impl executors::runtime::AgentRunPort for CodexFixturePort {
     async fn control(
         &self,
         command: executors::runtime::AgentRunPortCommandEnvelope,
-        _: Option<Uuid>,
+        _: Uuid,
     ) -> Result<(), executors::runtime::AgentRunPortError> {
         assert_eq!(command.agent_run_id, self.run);
         let AgentRunPortCommand::Steer { content } = command.command else {
@@ -762,7 +785,7 @@ impl executors::runtime::AgentRunPort for QuestionDeliveryPort {
     async fn control(
         &self,
         command: executors::runtime::AgentRunPortCommandEnvelope,
-        _: Option<Uuid>,
+        _: Uuid,
     ) -> Result<(), executors::runtime::AgentRunPortError> {
         self.runs.lock().await.push(command.agent_run_id);
         if self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
@@ -781,6 +804,8 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
     use services::services::agent_runtime::AgentRunCommandService;
     let (remote, fixture, _, target, _) = fixture().await;
     let question = emit_questions(&remote.pool, &target).await;
+    sqlx::query("INSERT INTO agent_process_registry(id,run_attempt_id) SELECT randomblob(16),id FROM agent_run_attempts WHERE agent_run_id=?")
+        .bind(target.agent_run_id).execute(&remote.pool).await.unwrap();
     let session = Session::find_by_id(&remote.pool, target.session_id)
         .await
         .unwrap()
@@ -876,11 +901,11 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
     )
     .await
     .unwrap();
-    let queued = db::models::agent_runtime::AgentRunCommandRecord::pending(&remote.pool)
+    let queued = db::models::agent_runtime::AgentRunCommandRecord::startup_deliveries(&remote.pool)
         .await
         .unwrap();
-    assert!(queued.iter().any(|command| command.command_id == other));
-    assert!(!queued.iter().any(|command| command.command_id == original));
+    assert!(queued.iter().any(|(id, _)| *id == other));
+    assert!(!queued.iter().any(|(id, _)| *id == original));
     assert!(
         service::answer_with_dispatch(
             &remote.pool,

@@ -1,5 +1,6 @@
 import type {
   AgentEventCursor,
+  AgentHostStatus,
   AgentRunHistoryPage,
   AgentRunSummary,
   AgentGoalStatus,
@@ -98,9 +99,20 @@ export const agentRunsApi = {
     );
   },
 
-  async cancel(agentRunId: string, reason: string): Promise<RunState> {
+  async hostStatus(agentRunId: string): Promise<AgentHostStatus> {
+    return handleApiResponse<AgentHostStatus>(
+      await makeLocalApiRequest(`/api/agent-runs/${agentRunId}/host`)
+    );
+  },
+
+  async cancel(
+    agentRunId: string,
+    reason: string,
+    target: Pick<CancelAgentRunRequest, 'run_attempt_id' | 'force'>
+  ): Promise<RunState> {
     const request: CancelAgentRunRequest = {
       ...controlIdentity('cancel', agentRunId),
+      ...target,
       reason,
     };
     return postControl(agentRunId, 'cancel', request);

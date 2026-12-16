@@ -11,6 +11,7 @@ import { useWorkspaceOwnerView } from '@/shared/hooks/useWorkspaceOwner';
 import { useWorkspacePendingApproval } from '../model/hooks/useWorkspacePendingApproval';
 import { useCanonicalAgentSession } from '../model/contexts/EntriesContext';
 import { canonicalAgentControls } from '../model/canonicalAgentControls';
+import { AgentHostPanel } from './AgentHostPanel';
 
 /** Active execution controls. Completed reservations return to the normal composer. */
 export function ExecutionInspectionPanel({
@@ -161,6 +162,7 @@ export function ExecutionInspectionPanel({
           </p>
         ))}
       {sessionSelector}
+      {selectedSessionId && <AgentHostPanel />}
       {wiki && activeRun && run?.can_stop && !run.stop_requested && (
         <div className="flex flex-col gap-half">
           <textarea

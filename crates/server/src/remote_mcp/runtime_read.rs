@@ -1,5 +1,5 @@
 use anyhow::ensure;
-use executors::runtime::{AgentLiveEvent, AgentLiveEventPayload};
+use executors::runtime::{AgentLiveEvent, AgentLiveEventPayload, AgentRunStatus};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -174,7 +174,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<ExecutionArgs>(
             "get_run",
-            "Read a Run’s status, saved usage, observed subagents and error details. Select input, goal, wiki_result or evidence for the initial instruction, Goal objective, Wiki publication evidence or saved event and host logs. GOAL usage is cumulative. Use get_run_result for the plan or final response.",
+            "Read a Run’s status, Host connection and cancellation progress, saved usage, observed subagents and error details. Select input, goal, wiki_result or evidence for the initial instruction, Goal objective, Wiki publication evidence or saved event and host logs. GOAL usage is cumulative. Use get_run_result for the plan or final response.",
         ),
         definition::<RunResultArgs>(
             "get_run_result",
@@ -519,7 +519,6 @@ impl Remote {
                         session_id: session,
                         agent_run_id: args.agent_run_id,
                     },
-                    None,
                 )
                 .await?,
             )
@@ -547,14 +546,28 @@ impl Remote {
             }
             None => Value::Null,
         };
+        let status: AgentRunStatus = row.try_get("status")?;
+        let host = if !status.is_terminal()
+            && let Some(deployment) = self.runtime.as_ref().and_then(|r| r.deployment())
+        {
+            Some(
+                deployment
+                    .agent_run_port()
+                    .host_status(args.agent_run_id)
+                    .await?,
+            )
+        } else {
+            None
+        };
         Ok(json!({
             "run_id":args.agent_run_id, "session_id":session, "workspace_id":args.workspace_id,
+            "host":host,
             "provider":row.try_get::<String,_>("provider_id")?,
             "created_at":row.try_get::<String,_>("created_at")?,
             "updated_at":row.try_get::<String,_>("updated_at")?,
             "started_at":row.try_get::<Option<String>,_>("started_at")?,
             "requested_settings":row.try_get::<Option<Json<Value>>,_>("settings")?,
-            "status":row.try_get::<String,_>("status")?,
+            "status":status,
             "projection_status":row.try_get::<String,_>("projection_status")?,
             "is_current_run":row.try_get::<bool,_>("is_current_run")?,
             "projection_available":sequence.is_some(),

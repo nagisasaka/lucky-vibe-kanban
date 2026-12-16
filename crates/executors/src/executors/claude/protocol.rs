@@ -775,7 +775,8 @@ while True:
             let mut child = agent
                 .spawn_internal(dir.path(), prompt, parts, &env)
                 .await
-                .unwrap();
+                .unwrap()
+                .start();
             let mut lines = BufReader::new(child.child.inner().stdout.take().unwrap()).lines();
             let events = tokio::time::timeout(std::time::Duration::from_secs(10), async {
                 let mut events = Vec::new();
@@ -856,7 +857,8 @@ while True:
         let mut spawned = agent
             .spawn_internal(dir.path(), "must not be sent", parts, &env)
             .await
-            .unwrap();
+            .unwrap()
+            .start();
         let mut lines = BufReader::new(spawned.child.inner().stdout.take().unwrap()).lines();
         let event: serde_json::Value = serde_json::from_str(
             &tokio::time::timeout(std::time::Duration::from_secs(10), lines.next_line())

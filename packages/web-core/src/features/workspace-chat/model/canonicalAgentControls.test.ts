@@ -19,7 +19,11 @@ describe('canonical AgentRun controls', () => {
     };
     const controls = createCanonicalAgentControls(client);
 
-    await controls.cancel('run-1', 'user request');
+    await controls.cancel('run-1', 'user request', { force: false });
+    await controls.cancel('run-1', 'stalled', {
+      force: true,
+      run_attempt_id: 'attempt-1',
+    });
     await controls.submitInput('run-1', 'input-1', 'continue');
     await controls.approve('run-1', 'approval-1');
     await controls.deny('run-1', 'approval-2', '  needs changes  ');
@@ -32,7 +36,13 @@ describe('canonical AgentRun controls', () => {
     await controls.interruptTurn('run-1');
     await controls.clearGoal('run-1');
 
-    expect(client.cancel).toHaveBeenCalledWith('run-1', 'user request');
+    expect(client.cancel).toHaveBeenCalledWith('run-1', 'user request', {
+      force: false,
+    });
+    expect(client.cancel).toHaveBeenCalledWith('run-1', 'stalled', {
+      force: true,
+      run_attempt_id: 'attempt-1',
+    });
     expect(client.submitInput).toHaveBeenCalledWith(
       'run-1',
       'input-1',

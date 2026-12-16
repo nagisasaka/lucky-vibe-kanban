@@ -552,7 +552,7 @@ pub(super) async fn advance(
             )
             .await;
         }
-        crate::routes::openwiki::completion::ensure_processes_exited(pool, &agent).await?;
+        crate::routes::openwiki::completion::ensure_writers_settled(pool, &agent).await?;
         if run.payload.wiki_enabled {
             let (_, _, _, root) = runtime::context(deployment, &run).await?;
             if let Err(error) = crate::routes::openwiki::completion::conversation_completion_proof(

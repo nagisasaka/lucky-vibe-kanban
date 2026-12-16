@@ -1353,11 +1353,13 @@ execution_mode?: ExecutionMode,
  */
 completed_at?: string, created_at: string, updated_at: string, };
 
+export type AgentHostStatus = { run_attempt_id: string, connection_failed: boolean, cancelling_since: string | null, cancellation_stalled: boolean, force_allowed: boolean, };
+
 export type AgentRunHistoryPage = { agent_run_id: string, state: RunState, events: Array<AgentEventEnvelope>, next_cursor: AgentEventCursor | null, has_more: boolean, };
 
 export type AgentRunControlIdentity = { command_id: string, idempotency_key: string, correlation_id: string, created_at: string, };
 
-export type CancelAgentRunRequest = { reason: string, command_id: string, idempotency_key: string, correlation_id: string, created_at: string, };
+export type CancelAgentRunRequest = { reason: string, force: boolean, run_attempt_id?: string, command_id: string, idempotency_key: string, correlation_id: string, created_at: string, };
 
 export type SubmitAgentRunInputRequest = { input_id: string, content: string, command_id: string, idempotency_key: string, correlation_id: string, created_at: string, };
 

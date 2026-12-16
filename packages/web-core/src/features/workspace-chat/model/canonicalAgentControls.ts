@@ -2,7 +2,7 @@ import { agentRunsApi } from '@/shared/lib/agentRunApi';
 import type { AgentGoalStatus, QuestionAnswer } from 'shared/types';
 
 export interface CanonicalAgentControlClient {
-  cancel(agentRunId: string, reason: string): Promise<unknown>;
+  cancel(...args: Parameters<typeof agentRunsApi.cancel>): Promise<unknown>;
   interruptTurn(agentRunId: string): Promise<unknown>;
   steer(agentRunId: string, content: string): Promise<unknown>;
   updateGoal(
@@ -27,8 +27,8 @@ export function createCanonicalAgentControls(
   client: CanonicalAgentControlClient
 ) {
   return {
-    cancel: (agentRunId: string, reason: string) =>
-      client.cancel(agentRunId, reason),
+    cancel: (...args: Parameters<typeof client.cancel>) =>
+      client.cancel(...args),
     interruptTurn: (agentRunId: string) => client.interruptTurn(agentRunId),
     steer: (agentRunId: string, content: string) =>
       client.steer(agentRunId, content),

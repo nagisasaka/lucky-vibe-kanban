@@ -45,12 +45,38 @@ pub struct DirectProviderLaunchRequest<'a> {
     pub env: &'a ExecutionEnv,
 }
 
+/// The process exists, but the first protocol exchange is still an unpolled
+/// future. The process host persists its Started record before calling start.
+/// Dropping this value can never deliver the work request.
+#[must_use]
+pub struct PreparedProvider {
+    pub spawned: SpawnedChild,
+    startup: futures::future::BoxFuture<'static, ()>,
+}
+
+impl PreparedProvider {
+    pub(super) fn new(
+        spawned: SpawnedChild,
+        startup: impl Future<Output = ()> + Send + 'static,
+    ) -> Self {
+        Self {
+            spawned,
+            startup: Box::pin(startup),
+        }
+    }
+
+    pub fn start(self) -> SpawnedChild {
+        tokio::spawn(self.startup);
+        self.spawned
+    }
+}
+
 /// Resolve the requested profile and launch the provider through its concrete
 /// adapter. Profile overrides, approvals, reviews, and Codex selected skills
 /// retain the same behavior as the existing product launch path.
 pub async fn launch_direct_provider(
     request: DirectProviderLaunchRequest<'_>,
-) -> Result<SpawnedChild, ExecutorError> {
+) -> Result<PreparedProvider, ExecutorError> {
     validate_direct_launch(&request)?;
 
     let profile_id = request.executor_config.profile_id();

@@ -127,7 +127,8 @@ mod tests {
             let mut spawned = agent
                 .spawn_internal(fixture.path(), human, parts, &env)
                 .await
-                .unwrap();
+                .unwrap()
+                .start();
             let stdout = spawned.child.inner().stdout.take().unwrap();
             let mut stderr = spawned.child.inner().stderr.take().unwrap();
             let stderr_task = tokio::spawn(async move {

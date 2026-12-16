@@ -14,8 +14,8 @@ use executors::runtime::{
 };
 use serde::{Deserialize, Serialize};
 use services::services::agent_runtime::{
-    AgentEventCursor, AgentRunCommandError, AgentRunCommandService, AgentRunHistoryPage,
-    AgentRunSummary, AgentRuntimeReadError, AgentRuntimeReadService,
+    AgentEventCursor, AgentHostStatus, AgentRunCommandError, AgentRunCommandService,
+    AgentRunHistoryPage, AgentRunSummary, AgentRuntimeReadError, AgentRuntimeReadService,
 };
 use ts_rs::TS;
 use utils::response::ApiResponse;
@@ -45,6 +45,10 @@ pub struct CancelAgentRunRequest {
     #[ts(flatten)]
     pub identity: AgentRunControlIdentity,
     pub reason: String,
+    #[serde(default)]
+    pub force: bool,
+    #[ts(optional)]
+    pub run_attempt_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]
@@ -183,18 +187,53 @@ async fn get_agent_run_events(
     Ok(ResponseJson(ApiResponse::success(page)))
 }
 
+async fn get_host_status(
+    State(deployment): State<DeploymentImpl>,
+    Path(run): Path<Uuid>,
+) -> Result<ResponseJson<ApiResponse<AgentHostStatus>>, ApiError> {
+    let status = deployment
+        .agent_run_port()
+        .host_status(run)
+        .await
+        .map_err(|e| command_api_error(e.into()))?;
+    Ok(ResponseJson(ApiResponse::success(status)))
+}
+
 async fn cancel_agent_run(
     State(deployment): State<DeploymentImpl>,
     Path(agent_run_id): Path<Uuid>,
     axum::Json(request): axum::Json<CancelAgentRunRequest>,
 ) -> Result<ResponseJson<ApiResponse<RunState>>, ApiError> {
-    dispatch_control(
-        &deployment,
+    dispatch_cancel(&deployment, agent_run_id, request).await?;
+    get_agent_run(State(deployment), Path(agent_run_id)).await
+}
+
+pub(crate) async fn dispatch_cancel(
+    deployment: &DeploymentImpl,
+    agent_run_id: Uuid,
+    request: CancelAgentRunRequest,
+) -> Result<(), ApiError> {
+    if request.force {
+        // A force request is never queued or replayed as a normal cancellation.
+        let attempt = request
+            .run_attempt_id
+            .ok_or_else(|| ApiError::BadRequest("Force stop requires a Run Attempt".into()))?;
+        deployment
+            .agent_run_port()
+            .force_stop(agent_run_id, attempt)
+            .await
+            .map_err(|e| command_api_error(e.into()))?;
+        return Ok(());
+    }
+    dispatch_control_inner(
+        deployment,
         agent_run_id,
         request.identity,
         AgentRunPortCommand::Cancel {
             reason: request.reason,
         },
+        None,
+        request.run_attempt_id,
     )
     .await
 }
@@ -331,6 +370,26 @@ pub(crate) async fn dispatch_control_for_input(
     command: AgentRunPortCommand,
     expected_input_event: Option<Uuid>,
 ) -> Result<ResponseJson<ApiResponse<RunState>>, ApiError> {
+    dispatch_control_inner(
+        deployment,
+        agent_run_id,
+        identity,
+        command,
+        expected_input_event,
+        None,
+    )
+    .await?;
+    get_agent_run(State(deployment.clone()), Path(agent_run_id)).await
+}
+
+async fn dispatch_control_inner(
+    deployment: &DeploymentImpl,
+    agent_run_id: Uuid,
+    identity: AgentRunControlIdentity,
+    command: AgentRunPortCommand,
+    expected_input_event: Option<Uuid>,
+    expected_attempt: Option<Uuid>,
+) -> Result<(), ApiError> {
     let run = db::models::agent_runtime::AgentRunRecord::find(&deployment.db().pool, agent_run_id)
         .await?
         .ok_or_else(|| ApiError::BadRequest("AgentRun not found".into()))?;
@@ -414,12 +473,7 @@ pub(crate) async fn dispatch_control_for_input(
     if workspace.is_execution_only() {
         match &command {
             AgentRunPortCommand::Cancel { .. } => {
-                super::workspaces::usage::stop(deployment, &workspace).await?;
-                let state = AgentRuntimeReadService::new(&deployment.db().pool)
-                    .state(agent_run_id)
-                    .await
-                    .map_err(read_api_error)?;
-                return Ok(ResponseJson(ApiResponse::success(state)));
+                return super::workspaces::usage::stop(deployment, &workspace).await;
             }
             AgentRunPortCommand::Steer { .. }
                 if db::models::integration::IntegrationRun::allows_instruction(
@@ -470,15 +524,12 @@ pub(crate) async fn dispatch_control_for_input(
         created_at: identity.created_at,
         command,
     };
-    AgentRunCommandService::new(&deployment.db().pool, deployment.agent_run_port())
-        .dispatch(envelope)
-        .await
-        .map_err(command_api_error)?;
-    let state = AgentRuntimeReadService::new(&deployment.db().pool)
-        .state(agent_run_id)
-        .await
-        .map_err(read_api_error)?;
-    Ok(ResponseJson(ApiResponse::success(state)))
+    let service = AgentRunCommandService::new(&deployment.db().pool, deployment.agent_run_port());
+    match expected_attempt {
+        Some(attempt) => service.dispatch_for_attempt(envelope, attempt).await,
+        None => service.dispatch(envelope).await,
+    }
+    .map_err(command_api_error)
 }
 
 /// UI and MCP decisions reserve the same exact unresolved approval under the
@@ -827,6 +878,7 @@ pub(super) fn router(_: &DeploymentImpl) -> Router<DeploymentImpl> {
             get(list_agent_runs_for_session),
         )
         .route("/agent-runs/{agent_run_id}", get(get_agent_run))
+        .route("/agent-runs/{agent_run_id}/host", get(get_host_status))
         .route("/agent-runs/{agent_run_id}/cancel", post(cancel_agent_run))
         .route(
             "/agent-runs/{agent_run_id}/interrupt",

@@ -118,6 +118,12 @@ pub struct AgentProcessRegistryRecord {
     pub updated_at: DateTime<Utc>,
 }
 
+/// A released reservation excludes a writer only for its own unsuccessful
+/// terminal attempt. It carries no evidence of process exit or audit integrity.
+pub fn is_released_reservation(status: AgentRunStatus, registry_status: &str) -> bool {
+    registry_status == "released" && status.is_terminal() && status != AgentRunStatus::Succeeded
+}
+
 #[derive(Debug, Clone, FromRow)]
 pub struct AgentEventRecord {
     pub event_id: Uuid,
@@ -806,17 +812,31 @@ impl AgentRunCommandRecord {
         pool: &SqlitePool,
         command: &AgentRunPortCommandEnvelope,
     ) -> Result<(Self, Uuid), AgentRuntimePersistenceError> {
+        Self::enqueue_for_attempt(pool, command, None).await
+    }
+
+    pub async fn enqueue_for_attempt(
+        pool: &SqlitePool,
+        command: &AgentRunPortCommandEnvelope,
+        expected: Option<Uuid>,
+    ) -> Result<(Self, Uuid), AgentRuntimePersistenceError> {
         command.validate_current()?;
         if matches!(command.command, AgentRunPortCommand::Create { .. }) {
             return Err(AgentRuntimePersistenceError::InvalidDirectCommand);
         }
         let command_json = serde_json::to_string(command)?;
         // Bind this invocation to the attempt at admission, including the interval
-        // before claim. A later explicit invocation gets its own snapshot.
+        // before claim. An old outbox row carries no durable Attempt identity.
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-        let attempt = sqlx::query_scalar("SELECT id FROM agent_run_attempts WHERE agent_run_id=? ORDER BY attempt_number DESC LIMIT 1")
+        let (attempt, number): (Uuid, i64) = sqlx::query_as("SELECT id, attempt_number FROM agent_run_attempts WHERE agent_run_id=? ORDER BY attempt_number DESC LIMIT 1")
             .bind(command.agent_run_id).fetch_one(&mut *tx).await?;
-        sqlx::query(
+        if expected.is_some_and(|id| id != attempt) {
+            return Err(AgentRuntimePersistenceError::IdentityConflict {
+                entity: "command attempt",
+                key: command.agent_run_id.to_string(),
+            });
+        }
+        let inserted = sqlx::query(
             r#"
             INSERT INTO agent_run_commands (
                 command_id, agent_run_id, idempotency_key,
@@ -837,7 +857,14 @@ impl AgentRunCommandRecord {
                 .bind(&command.idempotency_key)
                 .fetch_one(&mut *tx)
                 .await?;
-        if record.command_envelope.0 != *command {
+        // A repeated HTTP request must not turn an undelivered Cancel
+        // from a previous Attempt into a fresh stop after Retry.
+        if record.command_envelope.0 != *command
+            || (number > 1
+                && inserted.rows_affected() == 0
+                && matches!(command.command, AgentRunPortCommand::Cancel { .. })
+                && record.delivery_status != "delivered")
+        {
             return Err(AgentRuntimePersistenceError::IdempotencyConflict {
                 entity: "AgentRun command",
                 key: command.idempotency_key.clone(),
@@ -907,12 +934,26 @@ impl AgentRunCommandRecord {
         Ok(recovered)
     }
 
-    pub async fn pending(pool: &SqlitePool) -> Result<Vec<Self>, AgentRuntimePersistenceError> {
-        Ok(sqlx::query_as::<_, Self>(
-            "SELECT * FROM agent_run_commands WHERE delivery_status IN ('pending', 'failed') AND idempotency_key NOT LIKE 'question:%' ORDER BY created_at, command_id",
-        )
-        .fetch_all(pool)
-        .await?)
+    /// The outbox has no Attempt binding. A command is attributable only
+    /// while the Run has a single Attempt, or when reconciling the receipt
+    /// of the Retry that created the current Attempt. Pin the result even
+    /// across other deliveries in this startup pass. Cancelling already has
+    /// its own durable, Attempt-scoped receipt.
+    pub async fn startup_deliveries(
+        pool: &SqlitePool,
+    ) -> Result<Vec<(Uuid, Uuid)>, AgentRuntimePersistenceError> {
+        Ok(sqlx::query_as(
+            "SELECT c.command_id, a.id FROM agent_run_commands c
+             JOIN agent_run_attempts a ON a.agent_run_id=c.agent_run_id
+             JOIN agent_process_registry p ON p.run_attempt_id=a.id AND p.registry_status!='released'
+             WHERE c.delivery_status IN ('pending','failed') AND c.idempotency_key NOT LIKE 'question:%'
+               AND json_extract(c.command_envelope,'$.command.type') != 'cancel'
+               AND (a.attempt_number=1 OR (json_extract(c.command_envelope,'$.command.type')='retry'
+                    AND a.request_id=c.command_id))
+               AND NOT EXISTS (SELECT 1 FROM agent_run_attempts newer
+                    WHERE newer.agent_run_id=a.agent_run_id AND newer.attempt_number>a.attempt_number)
+             ORDER BY c.created_at,c.command_id",
+        ).fetch_all(pool).await?)
     }
 
     pub async fn mark_delivered(
@@ -1037,11 +1078,11 @@ impl AgentRunRecord {
         protocol_version: u16,
         start_identity: Option<&str>,
     ) -> Result<(), AgentRuntimePersistenceError> {
-        sqlx::query(
+        let updated = sqlx::query(
             r#"
             UPDATE agent_process_registry
             SET host_pid = ?, host_protocol_version = ?, host_start_identity = ?, updated_at = ?
-            WHERE run_attempt_id = ? AND registry_status != 'exited'
+            WHERE run_attempt_id = ? AND registry_status IN ('reserved', 'spawned', 'running', 'unreachable')
             "#,
         )
         .bind(i64::from(host_pid))
@@ -1051,51 +1092,12 @@ impl AgentRunRecord {
         .bind(run_attempt_id)
         .execute(pool)
         .await?;
-        Ok(())
-    }
-
-    /// Release a process-host reservation when host startup fails before the
-    /// provider process is durably running. Clearing the endpoint/token keeps
-    /// startup reconciliation from attempting to attach to a dead reservation.
-    pub async fn clear_process_host_reservation(
-        pool: &SqlitePool,
-        run_attempt_id: Uuid,
-    ) -> Result<(), AgentRuntimePersistenceError> {
-        sqlx::query(
-            r#"
-            UPDATE agent_process_registry
-            SET host_endpoint = NULL,
-                host_token = NULL,
-                host_instance_id = NULL,
-                host_pid = NULL,
-                host_protocol_version = NULL,
-                host_start_identity = NULL,
-                updated_at = ?
-            WHERE run_attempt_id = ? AND registry_status = 'reserved'
-            "#,
-        )
-        .bind(Utc::now())
-        .bind(run_attempt_id)
-        .execute(pool)
-        .await?;
-        Ok(())
-    }
-
-    pub async fn mark_process_host_unreachable(
-        pool: &SqlitePool,
-        run_attempt_id: Uuid,
-    ) -> Result<(), AgentRuntimePersistenceError> {
-        sqlx::query(
-            r#"
-            UPDATE agent_process_registry
-            SET registry_status = 'unreachable', updated_at = ?
-            WHERE run_attempt_id = ? AND registry_status IN ('spawned', 'running', 'unreachable')
-            "#,
-        )
-        .bind(Utc::now())
-        .bind(run_attempt_id)
-        .execute(pool)
-        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(AgentRuntimePersistenceError::IdentityConflict {
+                entity: "agent process host attachment",
+                key: run_attempt_id.to_string(),
+            });
+        }
         Ok(())
     }
 
@@ -1723,10 +1725,17 @@ mod kanban;
 use kanban::sync_kanban_lifecycle;
 pub use kanban::{unlink_workspace_from_issue, unlink_workspace_from_issue_in};
 
-/// Evidence received from a terminal Host frame or verified process absence.
-pub struct ProcessExit {
-    pub code: Option<i64>,
-    pub observed_at: DateTime<Utc>,
+/// Registry change to commit with the Server's terminal decision.
+pub enum ProcessSettlement {
+    Exited {
+        code: Option<i64>,
+        observed_at: DateTime<Utc>,
+    },
+    Released,
+}
+
+pub struct HostSettlement {
+    pub process: ProcessSettlement,
     pub manifest: Option<executors::runtime::NativeAuditManifest>,
 }
 
@@ -1742,7 +1751,7 @@ impl AgentEventRecord {
         provider_sessions: &[ProviderSessionReference],
         run_attempt_id: Uuid,
         through_host_sequence: u64,
-        exit: Option<&ProcessExit>,
+        exit: Option<&HostSettlement>,
     ) -> Result<Committed<Vec<AgentEventEnvelope>>, AgentRuntimePersistenceError> {
         for event in events {
             event.validate_for_projection()?;
@@ -1825,13 +1834,29 @@ impl AgentEventRecord {
                 }
                 NativeAuditStreamRecord::save(&mut *transaction, manifest).await?;
             }
-            AgentRunRecord::mark_process_exited(
-                &mut *transaction,
-                run_attempt_id,
-                exit.code,
-                exit.observed_at,
-            )
-            .await?;
+            match exit.process {
+                ProcessSettlement::Exited { code, observed_at } => {
+                    AgentRunRecord::mark_process_exited(
+                        &mut *transaction,
+                        run_attempt_id,
+                        code,
+                        observed_at,
+                    )
+                    .await?;
+                }
+                ProcessSettlement::Released => {
+                    let release = sqlx::query(
+                        "UPDATE agent_process_registry SET registry_status='released', launch_requested=0, updated_at=?
+                         WHERE run_attempt_id=? AND registry_status='reserved' AND pid IS NULL AND host_instance_id IS NOT NULL"
+                    ).bind(Utc::now()).bind(run_attempt_id).execute(&mut *transaction).await?;
+                    if release.rows_affected() != 1 {
+                        return Err(AgentRuntimePersistenceError::IdentityConflict {
+                            entity: "unsent host reservation",
+                            key: run_attempt_id.to_string(),
+                        });
+                    }
+                }
+            }
         }
         // Persist host receipt evidence before terminal projection can release
         // a provably unstarted reservation. Keep this in the same
@@ -1911,22 +1936,6 @@ impl AgentEventRecord {
                 });
             }
             let mut event = incoming.clone();
-            // Only the committed admission and this attempt's stop evidence
-            // decide the outcome. Normalize before history, Board and notices.
-            if state.last_run_attempt_id == Some(run_attempt_id)
-                && let executors::runtime::AgentEventPayload::LifecycleChanged { status } =
-                    &mut event.payload
-            {
-                if state.status.is_terminal() {
-                    continue;
-                }
-                if state.status == AgentRunStatus::Cancelling {
-                    if !status.is_terminal() {
-                        continue;
-                    }
-                    *status = AgentRunStatus::Cancelled;
-                }
-            }
             event.sequence = if state.last_run_attempt_id == Some(run_attempt_id) {
                 state.last_event_sequence.saturating_add(1)
             } else {

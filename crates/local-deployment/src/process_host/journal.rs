@@ -137,6 +137,11 @@ impl HostJournal {
         })
     }
 
+    #[cfg(test)]
+    pub(super) async fn deny_writes(&mut self, path: &Path) {
+        self.file = File::open(path).await.unwrap();
+    }
+
     fn healthy(&self) -> Result<(), ProcessHostError> {
         self.failure
             .as_ref()
@@ -340,22 +345,7 @@ impl HostJournalReplay {
                         Some(canonical_input_ref)
                     }
                     HostEventPayload::Projected { native_ref, .. } => Some(native_ref),
-                    HostEventPayload::Terminal {
-                        audit_manifest,
-                        status,
-                        ..
-                    } => {
-                        if status == executors::runtime::AgentRunStatus::Succeeded
-                            && !matches!(
-                                audit_manifest.integrity_status,
-                                executors::runtime::NativeAuditIntegrityStatus::Complete
-                                    | executors::runtime::NativeAuditIntegrityStatus::Recovered
-                            )
-                        {
-                            return Err(protocol(
-                                "successful terminal requires complete Native Audit",
-                            ));
-                        }
+                    HostEventPayload::Terminal { audit_manifest, .. } => {
                         terminal_manifest = Some(audit_manifest);
                         None
                     }
