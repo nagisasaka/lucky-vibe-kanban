@@ -544,6 +544,11 @@ async fn retry_keeps_captured_descendants_after_leader_exit() {
         let mut settled = port.subscribe_terminal_events();
         let mut cleanup = ProviderCleanup::default();
         cleanup.deny_descendant_stop = true;
+        let run_state = async || port.query(request.agent_run_id).await.unwrap().state;
+        let sequence = run_state().await.last_event_sequence;
+        if !restart {
+            reject_diagnostic_writes(&port, true).await;
+        }
         let mut recover = async || {
             port.recover_dead_process_host(&request, &attempt, &host, &assets, &mut cleanup)
                 .await
@@ -553,22 +558,29 @@ async fn retry_keeps_captured_descendants_after_leader_exit() {
         })
         .await
         .unwrap();
-        assert!(first.is_err());
+        let failure = first.unwrap_err();
         assert!(
             port.provider_is_confirmed_absent(leader, Some(leader))
                 .await
         );
-        // Only the detached child survives. A fresh scan of the leader
-        // would now be empty, even though its original pidfd is still live.
-        assert!(recover().await.is_err());
+        // Only the write failure needs a retry before checking the recorded identities.
+        if !restart {
+            assert!(failure.to_string().contains("fixture diagnostic failure"));
+            assert_eq!(run_state().await.last_event_sequence, sequence);
+            reject_diagnostic_writes(&port, false).await;
+            assert!(recover().await.is_err());
+        }
         assert!(
             tokio::time::timeout(Duration::from_millis(50), lines.next_line())
                 .await
                 .is_err()
         );
-        let state = port.query(request.agent_run_id).await.unwrap().state;
+        let state = run_state().await;
         assert_eq!(state.status, initial);
-        let error = state.last_error.unwrap();
+        let error = state
+            .last_error
+            .expect("stop failure before recovery backoff");
+        assert_eq!(state.last_event_sequence, sequence + 1);
         assert!(error.message.starts_with(ProviderCleanup::FAILURE));
         assert!(
             error
@@ -587,6 +599,7 @@ async fn retry_keeps_captured_descendants_after_leader_exit() {
 
         let history;
         if restart {
+            // Lose the original pidfds before a second recovery can run.
             drop(cleanup);
             let mut restarted = LocalAgentRunPort::new(port.db.clone());
             restarted.process_registry = port.process_registry.clone();
@@ -613,6 +626,9 @@ async fn retry_keeps_captured_descendants_after_leader_exit() {
             drop(release);
             restarted.reconcile_process_hosts().await;
         } else {
+            // Another failed stop must not append the same diagnostic again.
+            assert!(recover().await.is_err());
+            assert_eq!(run_state().await.last_event_sequence, sequence + 1);
             cleanup.deny_descendant_stop = false;
             history = recovery_history(&port, "");
             assert!(

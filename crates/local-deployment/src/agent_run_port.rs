@@ -1314,20 +1314,12 @@ impl LocalAgentRunPort {
         Ok(recorded)
     }
 
-    async fn recover_dead_process_host(
+    async fn persist_pending_stop_failure(
         &self,
         request: &AgentRunRequestEnvelope,
         attempt: &RunAttemptRequest,
-        host: &HostObservation,
-        asset_root: &Path,
         cleanup: &mut ProviderCleanup,
-    ) -> Result<bool, AgentRunPortError> {
-        if !self.host_is_confirmed_absent(host).await {
-            return Ok(false);
-        }
-        require_host_protocol(host.host_protocol_version)?;
-        // Even an absent leader or an empty journal cannot discharge a
-        // previous stop failure. Keep the diagnostic through DB contention.
+    ) -> Result<(), AgentRunPortError> {
         if let Some(reason) = &cleanup.diagnostic {
             let mut error = AgentRuntimeError::new(AgentRuntimeErrorKind::ProcessCrashed, reason)
                 .with_provider(Some(request.provider_id.as_str()));
@@ -1347,6 +1339,24 @@ impl LocalAgentRunPort {
             .await?;
             cleanup.diagnostic = None;
         }
+        Ok(())
+    }
+
+    async fn recover_dead_process_host(
+        &self,
+        request: &AgentRunRequestEnvelope,
+        attempt: &RunAttemptRequest,
+        host: &HostObservation,
+        asset_root: &Path,
+        cleanup: &mut ProviderCleanup,
+    ) -> Result<bool, AgentRunPortError> {
+        if !self.host_is_confirmed_absent(host).await {
+            return Ok(false);
+        }
+        require_host_protocol(host.host_protocol_version)?;
+        // Retry a failed write before confirm_pending can release the identities.
+        self.persist_pending_stop_failure(request, attempt, cleanup)
+            .await?;
         cleanup
             .confirm_pending()
             .await
@@ -1445,10 +1455,11 @@ impl LocalAgentRunPort {
                     "conflicting process identity".into(),
                 ));
             }
-            cleanup
-                .stop_provider(pid, group)
-                .await
-                .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
+            if let Err(error) = cleanup.stop_provider(pid, group).await {
+                self.persist_pending_stop_failure(request, attempt, cleanup)
+                    .await?;
+                return Err(AgentRunPortError::Unavailable(error.to_string()));
+            }
             if !self.provider_is_confirmed_absent(pid, group).await {
                 return Err(AgentRunPortError::Unavailable(
                     "provider exit is unconfirmed".into(),
@@ -4904,6 +4915,17 @@ mod tests {
         assert_unstarted_reservation_released(&recovered, &attempt).await;
     }
 
+    async fn reject_diagnostic_writes(port: &LocalAgentRunPort, reject: bool) {
+        let sql = if reject {
+            "CREATE TRIGGER reject_diagnostic BEFORE INSERT ON agent_events
+             WHEN json_extract(NEW.event_envelope,'$.payload.type')='error'
+             BEGIN SELECT RAISE(ABORT,'fixture diagnostic failure'); END;"
+        } else {
+            "DROP TRIGGER reject_diagnostic"
+        };
+        sqlx::raw_sql(sql).execute(&port.db.pool).await.unwrap();
+    }
+
     #[tokio::test]
     async fn prelaunch_released_failure_diagnostic_survives_database_reopen() {
         let root = tempfile::tempdir().unwrap();
@@ -4923,8 +4945,7 @@ mod tests {
             .execute(&port.db.pool)
             .await
             .unwrap();
-        sqlx::raw_sql("CREATE TRIGGER reject_diagnostic BEFORE INSERT ON agent_events WHEN json_extract(NEW.event_envelope,'$.payload.type')='error' BEGIN SELECT RAISE(ABORT,'fixture diagnostic failure'); END;")
-            .execute(&port.db.pool).await.unwrap();
+        reject_diagnostic_writes(&port, true).await;
         port.reconcile_prelaunch().await.unwrap();
         assert_unstarted_reservation_released(&port, &attempt).await;
         assert_eq!(
@@ -4935,10 +4956,7 @@ mod tests {
                 .last_event_sequence,
             1
         );
-        sqlx::raw_sql("DROP TRIGGER reject_diagnostic")
-            .execute(&port.db.pool)
-            .await
-            .unwrap();
+        reject_diagnostic_writes(&port, false).await;
         port.db.pool.close().await;
         drop(port);
         let pool = SqlitePoolOptions::new()
