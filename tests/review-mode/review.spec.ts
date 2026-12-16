@@ -1350,16 +1350,12 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     expect(await board(versionsPath)).toEqual(before);
     expect((await readIssue()).description).toBe(latestDescription);
 
-    const current = before.versions.find(
-      (v: { id: string }) => v.id === before.current_version_id,
-    );
     const changed = `${latestDescription}\n## 合意済みの追記`;
-    const updated = await tool("update_issue_version", {
+    const updated = await tool("update_issue", {
       project_id: project.id,
       issue_id: issue.id,
       request_id: randomUUID(),
-      version_id: current.id,
-      edit_token: (await tool("get_issue_version", { version_id: current.id })).edit_token,
+      edit_token: (await tool("get_issue", { issue_id: issue.id })).edit_token,
       description: changed,
     });
     expect(updated.status).toBe("succeeded");

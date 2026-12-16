@@ -129,7 +129,17 @@ export async function checkReceiptRecovery(
       ...keys,
       request_id: randomUUID(),
       source_version_id: issueBefore.current_version_id,
+      edit_token: issueBefore.edit_token,
     };
+    const foreign = await call("get_issue", { ...keys, issue_id: other.id });
+    category(
+      await call("create_issue_version", {
+        ...clone,
+        edit_token: foreign.structuredContent.edit_token,
+      }),
+      "conflict",
+    );
+    category(await lookup(clone), "not_found");
     db.exec(
       "CREATE TRIGGER inject BEFORE UPDATE OF status ON remote_mcp_operations WHEN NEW.operation='create_issue_version' AND NEW.status IN ('succeeded','failed','uncertain') BEGIN SELECT RAISE(ABORT,'fixture'); END",
     );
@@ -163,15 +173,20 @@ export async function checkReceiptRecovery(
       await call("create_issue_version", newClone),
       "succeeded",
     );
-    assert.equal(
-      (await current()).version_number,
-      issueBefore.version_number + 1,
+    const issueSnapshot = await current();
+    assert.equal(issueSnapshot.version_number, issueBefore.version_number + 1);
+    // Only the original token belongs to this successful request.
+    category(
+      await call("create_issue_version", {
+        ...newClone,
+        edit_token: issueSnapshot.edit_token,
+      }),
+      "conflict",
     );
 
     const readVersion = async () =>
       (await call("get_issue_version", { ...keys, version_id: 1 }))
         .structuredContent;
-    const issueSnapshot = await current();
     const versionSnapshot = await readVersion();
     for (const [name, fields] of [
       [
@@ -183,18 +198,11 @@ export async function checkReceiptRecovery(
         },
       ],
       [
-        "update_issue_version",
+        "set_issue_acceptance_result",
         {
-          edit_token: versionSnapshot.edit_token,
+          edit_token: issueSnapshot.edit_token,
           version_id: versionSnapshot.version.id,
-        },
-      ],
-      [
-        "update_issue_version",
-        {
-          edit_token: versionSnapshot.edit_token,
-          version_id: versionSnapshot.version.id,
-          description: null,
+          acceptance_result: "must not be applied",
         },
       ],
     ]) {
@@ -204,19 +212,7 @@ export async function checkReceiptRecovery(
     }
     assert.deepEqual(await current(), issueSnapshot);
     assert.deepEqual(await readVersion(), versionSnapshot);
-    const write = {
-      ...keys,
-      request_id: randomUUID(),
-      version_id: versionSnapshot.version.id,
-      edit_token: versionSnapshot.edit_token,
-      description: "",
-    };
-    await triplet(
-      "update_issue_version",
-      write,
-      await call("update_issue_version", write),
-      "succeeded",
-    );
+    assert.ok(!Object.hasOwn(versionSnapshot, "edit_token"));
 
     const comment = {
       ...keys,

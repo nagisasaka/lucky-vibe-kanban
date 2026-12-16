@@ -396,7 +396,7 @@ pub(super) async fn read_issue(
                 "edit_token":super::issue_versions::EditObservation {
                     project: row.try_get("project_id")?, issue, version: version_id,
                     spec_revision: version_revision, result_time: result_timestamp.clone(),
-                    issue_revision: Some(revision.clone()),
+                    issue_revision: revision.clone(),
                 }.encode(),
                 "parent_issue_id":row.try_get::<Option<Uuid>,_>("parent_issue_id")?,
                 "review_target":{"issue_id":issue,"revision":revision},

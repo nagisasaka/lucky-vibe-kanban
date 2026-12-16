@@ -296,6 +296,14 @@ try {
   assert.equal(updated.status, "succeeded");
   const conflict = await native("get_issue", continuation);
   assert.equal(conflict.error.category, "conflict");
+  const description = "Check the approval workflow.";
+  const body = await native("update_issue", {
+    ...issueInput,
+    request_id: crypto.randomUUID(),
+    edit_token: spec.edit_token,
+    description,
+  });
+  assert.equal(body.status, "succeeded");
   await page.reload();
   await expect(section(page, "Acceptance result")).toContainText(
     "MCP review evidence",
@@ -388,10 +396,62 @@ try {
   await expect(older).toBeEnabled();
   await older.click();
   await expect(older).toHaveAttribute("aria-selected", "true");
+  await expect(draftRegion).toContainText("Verify a second criterion");
+  await draftRegion.click();
+  await expect(draftRegion.getByRole("textbox")).toHaveCount(0);
+  await expect(draftRegion.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await expect(section(page, "Acceptance result")).toContainText("MCP review evidence");
   await current.click();
   await expect(draftRegion).toContainText(unfinished);
   assert.equal((await version(withCriteria.id)).acceptance_criteria, unfinished);
   console.log("PASS: Board protects a conversion-failed draft across version tabs, blur and Escape; Undo restores switching");
+
+  // Let an independent clone commit between sending and delivering a real result PATCH.
+  const uri = `/api/local/v1/issues/${withCriteria.id}/versions`;
+  const previous = await version(withCriteria.id);
+  const destination = `${uri}/${previous.id}`;
+  const evidence = section(page, "Acceptance result");
+  await evidence.click();
+  await evidence.getByRole("textbox").fill("Unsaved evidence");
+  await page.route(`**${destination}`, async (route) => {
+    if (route.request().method() === "PATCH") {
+      await api(uri, "POST", { request_id: crypto.randomUUID(), source_version_id: old.id });
+    }
+    await route.continue();
+  });
+  const rejected = page.waitForResponse((response) =>
+    response.url().endsWith(destination) && response.request().method() === "PATCH");
+  await evidence.getByRole("textbox").evaluate((editor) => editor.blur());
+  assert.equal((await rejected).status(), 409);
+  await expect(page.getByText(/changes to v2 could not be saved/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reapply my changes" })).toHaveCount(0);
+  await expect(evidence.locator("textarea[readonly]")).toHaveValue("Unsaved evidence");
+  await page.screenshot({ path: "test-results/issue-versions/board-conflict.png" });
+  await page.getByRole("button", { name: "Use saved version" }).click();
+  await expect(page.getByRole("button", { name: "Copy the saved version" })).toBeEnabled();
+  await older.click();
+  await expect(page.getByRole("tab", { name: /^v3/ })).toContainText("Current");
+  const versionPanel = draftRegion.locator("..");
+  await expect(versionPanel.getByText(description, { exact: true })).toBeVisible();
+  await expect(draftRegion).toContainText("Verify a second criterion");
+  await expect(evidence).toContainText("MCP review evidence");
+  await expect(versionPanel.getByRole("textbox")).toHaveCount(0);
+  await expect(versionPanel.getByRole("button")).toHaveCount(1);
+  await page.screenshot({ path: "test-results/issue-versions/board-history.png" });
+  assert.deepEqual(await api(destination), previous);
+  const latest = await version(withCriteria.id);
+  assert.equal(latest.version_number, 3);
+  assert.equal(latest.acceptance_result, null);
+  assert.equal(latest.acceptance_criteria, old.acceptance_criteria);
+  const stale = await fetch(base + uri + "/" + old.id, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", "x-lvk-csrf": "local" },
+    body: JSON.stringify({ expected_revision: old.revision, description: null, acceptance_criteria: "" }),
+  });
+  assert.equal(stale.status, 409);
+  assert.deepEqual(await api(uri + "/" + old.id), old);
+  assert.deepEqual(await version(withCriteria.id), latest);
+  console.log("PASS: real Board rejects historical edits and retains late evidence until explicit discard");
 } catch (error) {
   console.error(stderr);
   if (page && !page.isClosed()) {

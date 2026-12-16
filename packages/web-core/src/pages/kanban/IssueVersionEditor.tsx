@@ -143,13 +143,13 @@ export function IssueVersionEditor({
     draftsRef.current = { ...draftsRef.current, [id]: draft };
     setDrafts(draftsRef.current);
   }, []);
-  function saveError(id: string, failure?: SaveFailure) {
+  const saveError = useCallback((id: string, failure?: SaveFailure) => {
     const next = { ...failures.current };
     if (failure) next[id] = failure;
     else delete next[id];
     failures.current = next;
     setSaveErrors(next);
-  }
+  }, []);
   const base = `/v1/issues/${issueId}/versions`;
   const request = useCallback(
     async function request<T>(
@@ -200,11 +200,31 @@ export function IssueVersionEditor({
       );
       if (before?.id !== after?.id || before?.revision !== after?.revision)
         onCurrentDescription(undefined);
+      if (before && before.id !== next.current_version_id) {
+        const id = before.id;
+        queued.current.delete(id);
+        const local = draftsRef.current[id];
+        const failure = failures.current[id];
+        const fields = local
+          ? changedVersionFields(local, failure?.fields)
+          : [];
+        if (
+          local &&
+          (failure || fields.length || conversionErrors.current.size)
+        ) {
+          saveError(id, {
+            message: t('issueVersions.frozenDraft', {
+              number: before.version_number,
+            }),
+            fields,
+          });
+        }
+      }
       observedState.current = next;
       setState(next);
       setSelected((previous) => previous ?? next.current_version_id);
     },
-    [onCurrentDescription]
+    [onCurrentDescription, saveError, t]
   );
   const listVersions = useCallback(
     () => request<VersionState>('?metadata_only=true'),
@@ -361,6 +381,7 @@ export function IssueVersionEditor({
   ]);
 
   function edit(id: string, field: VersionField, value: string) {
+    if (observedState.current?.current_version_id !== id) return;
     const draft = draftsRef.current[id];
     if (draft && draft.values[field] !== value) {
       setNavigationBlocked(false);
@@ -370,7 +391,12 @@ export function IssueVersionEditor({
 
   function enqueue(id: string, fields: readonly VersionField[]) {
     const draft = draftsRef.current[id];
-    if (!draft || failures.current[id]) return;
+    if (
+      !draft ||
+      failures.current[id] ||
+      observedState.current?.current_version_id !== id
+    )
+      return;
     const entry = queued.current.get(id);
     const values = { ...entry?.values };
     const reapply = entry?.reapply;
@@ -443,6 +469,14 @@ export function IssueVersionEditor({
                 : t('issueVersions.unknownSave'),
             fields: submitted,
           });
+          if (error instanceof VersionRequestError && error.status === 409) {
+            // A peer may have cloned while the PATCH was in flight.
+            await listVersions()
+              .then(accept)
+              .catch(() => {
+                // Review will retry the read. Never retry the write automatically.
+              });
+          }
         } finally {
           activeSave.current = null;
         }
@@ -462,10 +496,16 @@ export function IssueVersionEditor({
 
   function hasPending() {
     return (
-      conversionErrors.current.size > 0 ||
-      !!saving.current ||
       cloneInFlight.current ||
       (!!cloneRequest.current && !cloneRecoverable.current) ||
+      hasPendingEdits()
+    );
+  }
+
+  function hasPendingEdits() {
+    return (
+      conversionErrors.current.size > 0 ||
+      !!saving.current ||
       Object.keys(failures.current).length > 0 ||
       Object.values(draftsRef.current).some(
         (draft) => changedVersionFields(draft).length > 0
@@ -474,7 +514,8 @@ export function IssueVersionEditor({
   }
 
   function flush(background = false) {
-    for (const id of Object.keys(draftsRef.current)) enqueue(id, versionFields);
+    const id = observedState.current?.current_version_id;
+    if (id) enqueue(id, versionFields);
     return saveQueued(background);
   }
 
@@ -498,6 +539,8 @@ export function IssueVersionEditor({
   async function reviewSaved(id: string, failure: SaveFailure) {
     try {
       const reviewed = await request<VersionDetail>(`/${id}`);
+      // A detail read alone cannot tell whether reapplying is still allowed.
+      accept(await listVersions());
       if (failures.current[id] === failure)
         saveError(id, { ...failure, reviewed });
     } catch (error) {
@@ -506,11 +549,27 @@ export function IssueVersionEditor({
     }
   }
 
+  function discardFrozenDraft(id: string) {
+    // Only this explicit action may drop text that never reached the server.
+    const next = { ...draftsRef.current };
+    delete next[id];
+    draftsRef.current = next;
+    setDrafts(next);
+    saveError(id);
+    conversionErrors.current.clear();
+    setConversionFailed(false);
+    editorProps.onConversionErrorChange?.(false);
+    setNavigationBlocked(false);
+    setDetailRetry((count) => count + 1);
+  }
+
   function resolveDraft(
     id: string,
     reviewed: VersionDetail,
     fields: VersionField[]
   ) {
+    if (fields.length && observedState.current?.current_version_id !== id)
+      return;
     const local = draftsRef.current[id];
     // Let a just-edited field appear in the review before applying it.
     if (
@@ -552,26 +611,11 @@ export function IssueVersionEditor({
     setCloning(true);
     setCloneError(null);
     try {
-      if (!cloneRequest.current) {
-        enqueue(id, ['description', 'acceptance_criteria']);
-        await saveQueued();
-        const draft = draftsRef.current[id];
-        if (
-          !draft ||
-          conversionErrors.current.size ||
-          failures.current[id] ||
-          changedVersionFields(draft).some(
-            (field) => field !== 'acceptance_result'
-          )
-        )
-          return;
-      }
-      if (cloneRequest.current && cloneRequest.current.source !== id) {
-        setSelected(cloneRequest.current.source);
-        setCloneError({
-          versionId: cloneRequest.current.source,
-          message: t('issueVersions.retryDuplicate'),
-        });
+      // A copy freezes the current version even when the source is historical.
+      // Wait for all three fields, including edits queued during another save.
+      await flush();
+      if (hasPendingEdits()) {
+        setNavigationBlocked(true);
         return;
       }
       if (!cloneRequest.current)
@@ -613,10 +657,11 @@ export function IssueVersionEditor({
 
   const hasChanges = draft ? changedVersionFields(draft).length > 0 : false;
   const failure = selected ? saveErrors[selected] : undefined;
-  const savedForReview = failure?.reviewed;
+  const savedForReview = selectedIsCurrent ? failure?.reviewed : undefined;
   const reviewFields =
     draft && failure ? changedVersionFields(draft, failure.fields) : [];
   const blockedVersion = state.versions.find((item) => saveErrors[item.id]);
+  const readOnly = !selectedIsCurrent || cloning;
 
   return (
     <div className="space-y-base">
@@ -632,15 +677,18 @@ export function IssueVersionEditor({
           }}
         />
       )}
-      {navigationBlocked && hasPending() && (
+      {((navigationBlocked && hasPending()) ||
+        (blockedVersion && blockedVersion.id !== selected)) && (
         <div
           className="flex items-center gap-half px-base text-error"
           role="alert"
         >
           {blockedVersion
-            ? t('issueVersions.navigationSaveFailed', {
-                number: blockedVersion.version_number,
-              })
+            ? navigationBlocked
+              ? t('issueVersions.navigationSaveFailed', {
+                  number: blockedVersion.version_number,
+                })
+              : saveErrors[blockedVersion.id].message
             : t('issueVersions.navigationPending')}
           {blockedVersion && blockedVersion.id !== selected && (
             <PrimaryButton
@@ -676,7 +724,7 @@ export function IssueVersionEditor({
             type="button"
             role="tab"
             aria-selected={selected === item.id}
-            disabled={conversionFailed && selected !== item.id}
+            disabled={(conversionFailed || cloning) && selected !== item.id}
             className={`rounded-sm border px-base py-half focus-visible:ring-2 ${selected === item.id ? 'bg-secondary text-high' : 'text-low'}`}
             onClick={() => {
               if (selected === item.id || conversionErrors.current.size) return;
@@ -704,7 +752,7 @@ export function IssueVersionEditor({
           <PrimaryButton
             variant="tertiary"
             type="button"
-            disabled={cloning || conversionFailed}
+            disabled={cloning || conversionFailed || !!blockedVersion}
             onClick={() => void duplicate(pendingClone?.source ?? selected)}
           >
             {t(
@@ -733,15 +781,23 @@ export function IssueVersionEditor({
             <PrimaryButton
               variant="tertiary"
               type="button"
-              disabled={busyVersion === selected || conversionFailed}
+              disabled={
+                busyVersion === selected ||
+                (selectedIsCurrent && conversionFailed)
+              }
               onClick={() => {
                 if (!selected) return;
-                if (failure) void reviewSaved(selected, failure);
-                else setDetailRetry((count) => count + 1);
+                if (!failure) setDetailRetry((count) => count + 1);
+                else if (selectedIsCurrent) void reviewSaved(selected, failure);
+                else discardFrozenDraft(selected);
               }}
             >
               {t(
-                failure ? 'issueVersions.reviewSaved' : 'issueVersions.reload'
+                failure
+                  ? selectedIsCurrent
+                    ? 'issueVersions.reviewSaved'
+                    : 'issueVersions.useSaved'
+                  : 'issueVersions.reload'
               )}
             </PrimaryButton>
           )}
@@ -818,36 +874,58 @@ export function IssueVersionEditor({
               {!isBody && (
                 <h3 className="text-sm font-medium text-high">{label}</h3>
               )}
-              <ProjectIssueEditor
-                projectId={projectId}
-                {...(isBody
-                  ? editorProps
-                  : {
-                      disabled: editorProps.disabled,
-                      plainText: editorProps.plainText,
-                      onRequestEdit: editorProps.onRequestEdit,
-                      showStaticToolbar:
-                        editorProps.disabled && !!editorProps.onRequestEdit,
-                      placeholder: t('issueVersions.optionalMarkdown'),
-                      className: 'min-h-[2rem]',
-                      readingStyle: 'compact' as const,
-                      hideActions: editorProps.hideActions,
-                    })}
-                renderMermaid
-                contentKey={`${id}:${field}`}
-                value={draft.values[field]}
-                onChange={(value) => edit(id, field, value)}
-                onConversionErrorChange={(failed) => {
-                  if (failed) conversionErrors.current.add(field);
-                  else conversionErrors.current.delete(field);
-                  const hasErrors = conversionErrors.current.size > 0;
-                  setConversionFailed(hasErrors);
-                  editorProps.onConversionErrorChange?.(hasErrors);
-                }}
-                saveStatus={
-                  busyVersion === id || hasChanges || failure ? 'idle' : 'saved'
-                }
-              />
+              {!selectedIsCurrent &&
+              reviewFields.includes(field) &&
+              !conversionErrors.current.has(field) ? (
+                <textarea
+                  readOnly
+                  aria-label={isBody ? t('issueVersions.description') : label}
+                  className="block w-full resize-y rounded-sm border bg-primary p-base text-normal"
+                  rows={5}
+                  value={draft.values[field]}
+                />
+              ) : (
+                <ProjectIssueEditor
+                  projectId={projectId}
+                  {...(isBody
+                    ? editorProps
+                    : {
+                        disabled: editorProps.disabled,
+                        plainText: editorProps.plainText,
+                        onRequestEdit: editorProps.onRequestEdit,
+                        showStaticToolbar:
+                          editorProps.disabled && !!editorProps.onRequestEdit,
+                        placeholder: t('issueVersions.optionalMarkdown'),
+                        className: 'min-h-[2rem]',
+                        readingStyle: 'compact' as const,
+                        hideActions: editorProps.hideActions,
+                      })}
+                  {...(readOnly && {
+                    disabled: true,
+                    inputLocked: conversionErrors.current.has(field),
+                    onRequestEdit: undefined,
+                    showStaticToolbar: false,
+                    staticToolbarActions: undefined,
+                    placeholder: '',
+                  })}
+                  renderMermaid
+                  contentKey={`${id}:${field}`}
+                  value={draft.values[field]}
+                  onChange={(value) => edit(id, field, value)}
+                  onConversionErrorChange={(failed) => {
+                    if (failed) conversionErrors.current.add(field);
+                    else conversionErrors.current.delete(field);
+                    const hasErrors = conversionErrors.current.size > 0;
+                    setConversionFailed(hasErrors);
+                    editorProps.onConversionErrorChange?.(hasErrors);
+                  }}
+                  saveStatus={
+                    busyVersion === id || hasChanges || failure
+                      ? 'idle'
+                      : 'saved'
+                  }
+                />
+              )}
             </section>
           );
         })
