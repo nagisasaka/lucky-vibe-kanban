@@ -17,7 +17,7 @@ use db::models::{
 };
 use deployment::Deployment;
 use executors::{
-    profile::{ExecutorConfig, ExecutorConfigs},
+    profile::{ExecutionMode, ExecutorConfig, ExecutorConfigs},
     runtime::{AgentRunRequestEnvelope, RunAttemptRequest},
 };
 use git::{GitCliError, GitRemote, GitServiceError};
@@ -115,7 +115,14 @@ fn resolve_canonical_executor_config(
         ))
     })?;
 
-    Ok(attempt.executor_config)
+    // A PR description is an ordinary follow-up, never a new or resumed Goal.
+    let mut config = attempt.executor_config;
+    if crate::routes::issue_goal::is_goal(&config) {
+        config.execution_mode = Some(ExecutionMode::Code);
+        config.goal_token_budget = None;
+        config.goal_max_concurrent_agents = None;
+    }
+    Ok(config)
 }
 
 async fn latest_canonical_executor_config(
@@ -854,6 +861,7 @@ mod tests {
         let request = AgentRunRequestEnvelope {
             schema_version: AGENT_REQUEST_SCHEMA_VERSION,
             literal_goal: false,
+            graph_snapshot_id: None,
             payload_version: AGENT_REQUEST_PAYLOAD_VERSION,
             request_id,
             idempotency_key: format!("session:{session_id}:pr-description"),
@@ -915,6 +923,27 @@ mod tests {
         .unwrap();
 
         assert_eq!(resolved, expected);
+    }
+
+    #[test]
+    fn pr_description_follow_up_leaves_goal_mode_and_drops_only_goal_options() {
+        use executors::profile::ExecutionMode;
+
+        let mut expected = ExecutorConfig::new(BaseCodingAgent::Codex);
+        expected.model_id = Some("gpt-5.4".into());
+        expected.execution_mode = Some(ExecutionMode::Code);
+        let mut previous = expected.clone();
+        previous.execution_mode = Some(ExecutionMode::Goal);
+        previous.goal_token_budget = Some(1000);
+        previous.goal_max_concurrent_agents = Some(2);
+
+        let resolved = resolve_canonical_executor_config(
+            canonical_profile_context(previous),
+            &ExecutorConfigs::from_defaults(),
+        )
+        .unwrap();
+        assert_eq!(resolved, expected);
+        assert!(crate::routes::issue_goal::preflight(&resolved, "/goal resume").is_err());
     }
 
     #[test]

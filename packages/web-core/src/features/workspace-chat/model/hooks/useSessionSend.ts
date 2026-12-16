@@ -15,9 +15,8 @@ import {
 import { useHostId } from '@/shared/providers/HostIdProvider';
 
 export type PrepareSessionMessage = (
-  prompt: string,
   workspaceId?: string
-) => Promise<{ prompt: string; workspaceId: string }>;
+) => Promise<{ graphSnapshotId: string; workspaceId: string }>;
 
 interface UseSessionSendOptions {
   prepareMessage?: PrepareSessionMessage;
@@ -112,9 +111,9 @@ export function useSessionSend({
         executorConfig?: ExecutorConfig;
       } = {}
     ): Promise<{ createdSessionId?: string; workspaceId?: string } | null> => {
-      let prompt = message.trim();
+      const prompt = prepareMessage ? message : message.trim();
       const effectiveConfig = options.executorConfig ?? executorConfig;
-      if (!prompt) return null;
+      if (!prompt.trim()) return null;
       if (!effectiveConfig) {
         setError('no_executor');
         return null;
@@ -132,11 +131,12 @@ export function useSessionSend({
       inFlight.current.add(scope);
       try {
         let targetWorkspace = workspaceId;
+        let graphSnapshotId: string | undefined;
         if (prepareMessage) {
           setIsPreparing(true);
           try {
-            const prepared = await prepareMessage(prompt, workspaceId);
-            prompt = prepared.prompt;
+            const prepared = await prepareMessage(workspaceId);
+            graphSnapshotId = prepared.graphSnapshotId;
             targetWorkspace = prepared.workspaceId;
           } catch (error) {
             if (currentScope.current === scope) {
@@ -173,6 +173,7 @@ export function useSessionSend({
               hostId,
               workspaceId: targetWorkspace,
               prompt,
+              graphSnapshotId,
               selectedSkills,
               executorConfig: effectiveConfig,
               resumeSessionId: options.resumeSessionId,
@@ -212,6 +213,7 @@ export function useSessionSend({
               sessionId,
               {
                 prompt,
+                graph_snapshot_id: graphSnapshotId,
                 selected_skills: selectedSkills,
                 executor_config: effectiveConfig,
                 resume_session_id: options.resumeSessionId || undefined,

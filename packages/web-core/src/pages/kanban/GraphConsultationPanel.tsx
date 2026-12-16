@@ -1,6 +1,7 @@
 import { ApiError } from '@/shared/lib/api';
 import { SettingsDialog } from '@/shared/dialogs/settings/SettingsDialog';
-import { useCallback, useState, type MouseEvent } from 'react';
+import { useCallback, useState } from 'react';
+import { MarkdownReferenceContext } from '@/shared/providers/MarkdownReferenceContext';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -60,7 +61,7 @@ export function GraphConsultationPanel({
     [preferenceKey]
   );
   const prepareMessage = useCallback(
-    async (prompt: string, workspaceId?: string) => {
+    async (workspaceId?: string) => {
       // Close over the immutable render snapshot before making any async request.
       if (!capture)
         throw new Error(t('kanbanGraph.canvas.consultation.graphPending'));
@@ -84,40 +85,23 @@ export function GraphConsultationPanel({
         throw error;
       });
       return {
-        prompt: `Question:\n${prompt}\n\n${prepared.context}`,
+        graphSnapshotId: prepared.graph_snapshot_id,
         workspaceId: prepared.workspace_id,
       };
     },
     [capture, projectId, t]
   );
 
-  function revealReference(event: MouseEvent<HTMLDivElement>) {
-    if (
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    )
-      return;
-    const link = (event.target as HTMLElement)?.closest('a[href]');
-    if (!link) return;
-    const id = localIssueReference(
-      link.getAttribute('href') ?? '',
-      window.location.origin,
-      projectId
-    );
-    if (!id || !capture?.issue_ids.includes(id)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    onReference(id);
-  }
+  const resolveReference = useCallback(
+    (href: string) => {
+      const id = localIssueReference(href, window.location.origin, projectId);
+      if (id && capture?.issue_ids.includes(id)) return () => onReference(id);
+    },
+    [capture, onReference, projectId]
+  );
 
   return (
-    <div
-      className="flex min-h-0 flex-1 flex-col"
-      onClickCapture={revealReference}
-    >
+    <div className="flex min-h-0 flex-1 flex-col">
       <div
         className="flex flex-wrap items-baseline gap-x-base gap-y-0.5 border-b border-border px-base py-half text-xs text-low"
         aria-live="polite"
@@ -157,41 +141,43 @@ export function GraphConsultationPanel({
           </button>
         </div>
       ) : (
-        <WorkspaceSessionPanel
-          workspaceId={workspaceId}
-          consultationToolbar={toolbar}
-          consultationNotice={
-            needsWorkingLocation && (
-              <div className="border-t border-border px-base py-half">
-                <button
-                  type="button"
-                  className="rounded-sm text-sm font-medium text-brand underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
-                  onClick={() =>
-                    void SettingsDialog.show({
-                      initialSection: 'remote-projects',
-                      initialState: { projectId },
-                      initialHostId: 'local',
-                    })
-                  }
-                >
-                  {t('projectWorkspaceDefault.configure')}
-                </button>
-              </div>
-            )
-          }
-          preferredSessionId={lastSession}
-          onSessionSelected={selectSession}
-          onClose={onClose}
-          consultation={{
-            prepareMessage,
-            hasGraphTarget: Boolean(capture),
-            draftScopeId: projectId,
-            onStarted: (id, sessionId) => {
-              selectSession(sessionId);
-              queryClient.setQueryData(queryKey, { workspace_id: id });
-            },
-          }}
-        />
+        <MarkdownReferenceContext.Provider value={resolveReference}>
+          <WorkspaceSessionPanel
+            workspaceId={workspaceId}
+            consultationToolbar={toolbar}
+            consultationNotice={
+              needsWorkingLocation && (
+                <div className="border-t border-border px-base py-half">
+                  <button
+                    type="button"
+                    className="rounded-sm text-sm font-medium text-brand underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
+                    onClick={() =>
+                      void SettingsDialog.show({
+                        initialSection: 'remote-projects',
+                        initialState: { projectId },
+                        initialHostId: 'local',
+                      })
+                    }
+                  >
+                    {t('projectWorkspaceDefault.configure')}
+                  </button>
+                </div>
+              )
+            }
+            preferredSessionId={lastSession}
+            onSessionSelected={selectSession}
+            onClose={onClose}
+            consultation={{
+              prepareMessage,
+              hasGraphTarget: Boolean(capture),
+              draftScopeId: projectId,
+              onStarted: (id, sessionId) => {
+                selectSession(sessionId);
+                queryClient.setQueryData(queryKey, { workspace_id: id });
+              },
+            }}
+          />
+        </MarkdownReferenceContext.Provider>
       )}
     </div>
   );

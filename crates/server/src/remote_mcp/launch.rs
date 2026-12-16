@@ -547,7 +547,7 @@ async fn prepare_start(
                 i.description.as_ref().is_some_and(|d| !d.trim().is_empty()),
                 "Issue needs agreed requirements"
             );
-            i.saved_prompt(&executor)
+            i.saved_prompt()
         }
         Some(i) => i.workspace_prompt(
             &executor,

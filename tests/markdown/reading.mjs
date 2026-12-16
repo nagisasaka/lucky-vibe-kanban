@@ -532,6 +532,7 @@ try {
 
     const securitySource = [
       'https://example.test/bare [HTTPS](https://example.test/ok) [HTTP](http://example.test/no)',
+      '[Issue](/projects/p/issues/i) [Unknown](/projects/p/issues/j)',
       '[Local](<src/example path.ts#L2>) [Missing](not-resolved.md) [unsafe](javascript:alert(1))',
       '',
       '![External image](https://example.test/external.png) <img src="https://example.test/raw.png">',
@@ -551,6 +552,9 @@ try {
     await expect(view.getByRole('link', { name: 'https://example.test/bare' })).toHaveAttribute('href', 'https://example.test/bare');
     await expect(view.locator('img')).toHaveCount(0);
     await expect(view.getByText('External image', { exact: true })).toBeVisible();
+    await expect(view.getByRole('link', { name: 'Unknown' })).toHaveAttribute('aria-disabled', 'true');
+    await view.getByRole('link', { name: 'Issue', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.reference), '/projects/p/issues/i');
     await view.getByRole('link', { name: 'Local', exact: true }).press('Enter');
     assert.equal(await page.evaluate(() => window.localLink), 'src/example path.ts#L2');
     await expect(view.locator('strong')).toHaveText('日本語。');

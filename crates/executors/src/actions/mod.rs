@@ -11,11 +11,9 @@ use crate::{
     env::ExecutionEnv,
     executors::{ExecutorError, SpawnedChild},
 };
-pub mod review;
 pub mod script;
 
 pub use api_types::SelectedSkill;
-pub use review::RepoReviewContext;
 
 #[enum_dispatch]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]

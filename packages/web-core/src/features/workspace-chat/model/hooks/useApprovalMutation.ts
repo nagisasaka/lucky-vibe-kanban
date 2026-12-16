@@ -31,11 +31,7 @@ export function useApprovalMutation() {
 
   const denyMutation = useMutation({
     mutationFn: ({ approvalId, agentRunId, reason }: DenyParams) =>
-      canonicalAgentControls.deny(
-        agentRunId,
-        approvalId,
-        reason || 'User denied this request.'
-      ),
+      canonicalAgentControls.deny(agentRunId, approvalId, reason),
     onError: (err) => {
       console.error('Failed to deny:', err);
     },

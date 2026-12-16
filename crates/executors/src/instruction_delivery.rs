@@ -60,6 +60,7 @@ mod tests {
                 text.contains(REVIEW_INSTRUCTIONS.trim_end()),
                 mode == ExecutionMode::Review
             );
+            assert!(!text.contains(".lvk/local/"));
             if mode != ExecutionMode::Review {
                 assert!(text.ends_with("permissions remain unchanged."));
             }

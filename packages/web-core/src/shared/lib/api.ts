@@ -70,8 +70,6 @@ import {
   ContinueRebaseRequest,
   Session,
   Workspace,
-  StartReviewRequest,
-  ReviewError,
   GitRemote,
   ListPrsError,
   PullRequestDetail,
@@ -392,17 +390,6 @@ export const sessionsApi = {
       `/api/sessions/native-preview?${query.toString()}`
     );
     return handleApiResponse<NativeAgentSessionPreview | null>(response);
-  },
-
-  startReview: async (
-    sessionId: string,
-    data: StartReviewRequest
-  ): Promise<ExecutionProcess> => {
-    const response = await makeRequest(`/api/sessions/${sessionId}/review`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-    return handleApiResponse<ExecutionProcess, ReviewError>(response);
   },
 
   runSetupScript: async (

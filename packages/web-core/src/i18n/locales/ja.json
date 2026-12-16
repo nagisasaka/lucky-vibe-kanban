@@ -3438,20 +3438,6 @@
           "action": "ブランチ名を変更"
         }
       },
-      "startReviewDialog": {
-        "title": "レビューを開始",
-        "description": "コーディングエージェントに変更のレビューとフィードバックを依頼します。",
-        "additionalInstructions": "追加の指示（オプション）",
-        "reviewComments": "レビューコメント（{{count}}）",
-        "includeGitContext": "Gitコンテキストを含める",
-        "includeGitContextDescription": "このブランチで行われたすべての変更を確認する方法をエージェントに伝えます",
-        "newSession": "新しいセッション",
-        "sessionName": "レビュー"
-      },
-      "actionsMenu": {
-        "startReview": "レビューを開始",
-        "startingReview": "レビューを開始中..."
-      },
       "attempt": {
         "actions": {}
       },
@@ -4008,8 +3994,6 @@
         "unarchive": "アーカイブを解除",
         "archive": "アーカイブ",
         "delete": "削除",
-        "start_review": "レビューを開始",
-        "review_changes_with_agent": "エージェントと変更をレビュー",
         "spin_off_workspace": "派生ワークスペースを作成",
         "new_workspace": "新しいワークスペース",
         "create_workspace_from_pr": "PRからワークスペースを作成",
@@ -4254,9 +4238,7 @@
         "branchEmpty": "ブランチ名を入力してください。",
         "branchSpaces": "ブランチ名にスペースは使用できません。",
         "sessionUnconfirmed": "セッションを確認できません。ワークスペースのセッション一覧を確認してから再操作してください。",
-        "reviewUnconfirmed": "レビューの開始結果を確認できません。セッションを確認してから再操作してください。",
-        "conflictUnconfirmed": "競合解消の開始結果を確認できません。セッションとリポジトリを確認してから再操作してください。",
-        "reviewPlaceholder": "レビューに関する追加の指示を入力…"
+        "conflictUnconfirmed": "競合解消の開始結果を確認できません。セッションとリポジトリを確認してから再操作してください。"
       },
       "githubCliNotice": {
         "setupUnconfirmed": "GitHub CLIのセットアップ結果を確認できません。現在の状態を確認してから再操作してください。",

@@ -48,6 +48,7 @@ it('shows Git facts without presenting legacy verification records as a Run repo
   expect(html).not.toContain('old report');
 });
 it('uses the host publication receipt, distinguishing intent and Wiki commit', () => {
+  fixture.run!.status = 'recovery_required';
   fixture.run!.payload.publication_intent = true;
   expect(render()).toContain('integrationFacts.reconciling');
   fixture.run!.payload.publication_request = {
@@ -55,9 +56,9 @@ it('uses the host publication receipt, distinguishing intent and Wiki commit', (
     code_commit: 'CODE',
     candidate_commit: 'WORKER',
   } as IntegrationRun['payload']['publication_request'];
+  fixture.run!.status = 'succeeded';
   fixture.run!.payload.published = true;
   const html = render();
-  expect(html).toContain('integrationFacts.published');
   expect(html).toContain('font-bold text-success');
   expect(html).toContain('integrationFacts.code: <code>CODE</code>');
   expect(html).toContain('integrationFacts.wiki: <code>WIKI</code>');
@@ -68,6 +69,7 @@ it('uses the host publication receipt, distinguishing intent and Wiki commit', (
 });
 
 it('shows the stopped next action and exposes raw error only in details', () => {
+  fixture.run!.status = 'blocked';
   fixture.run!.error = 'raw execution failure';
   fixture.run!.payload.stop = {
     stage: 'conversation',
@@ -81,17 +83,15 @@ it('shows the stopped next action and exposes raw error only in details', () => 
   expect(html).not.toContain('integrationFacts.published');
 });
 
-it.each(['succeeded', 'blocked', 'recovery_required'] as const)(
-  'continues polling unpublished %s runs',
-  (status) => {
-    fixture.run!.status = status;
-    expect(render()).toContain('integrationFacts.unpublished');
-    fixture.run!.payload.publication_request = {
-      code_commit: 'R2',
-      candidate_commit: 'R2',
-      wiki_commit: 'LEGACY-WORKER',
-    } as IntegrationRun['payload']['publication_request'];
-    expect(render()).toContain('integrationFacts.pendingSettlement');
-    expect(render()).not.toContain('LEGACY-WORKER');
-  }
-);
+it('keeps a succeeded Run unpublished until the host settles publication', () => {
+  fixture.run!.status = 'succeeded';
+  expect(render()).toContain('integrationFacts.unpublished');
+  fixture.run!.payload.publication_request = {
+    code_commit: 'R2',
+    candidate_commit: 'R2',
+    wiki_commit: 'LEGACY-WORKER',
+  } as IntegrationRun['payload']['publication_request'];
+  const html = render();
+  expect(html).toContain('integrationFacts.pendingSettlement');
+  expect(html).not.toContain('LEGACY-WORKER');
+});

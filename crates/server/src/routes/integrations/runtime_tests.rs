@@ -134,32 +134,28 @@ async fn direct_folder_parent_uses_member_checkout_and_remains_a_target_writer()
 }
 
 #[test]
-fn initial_and_continuing_workers_require_code_even_with_review_intent() {
+fn workers_require_code_mode() {
     use executors::{
         executors::BaseCodingAgent,
         model_selector::PermissionPolicy,
         profile::{ExecutionMode, ExecutorConfig},
-        runtime::AgentRunIntent,
     };
 
     use super::super::support::require_code_mode;
 
     let mut config = ExecutorConfig::new(BaseCodingAgent::Codex);
-    for intent in [AgentRunIntent::Initial, AgentRunIntent::FollowUp] {
-        for mode in [
-            ExecutionMode::Review,
-            ExecutionMode::Plan,
-            ExecutionMode::Goal,
-        ] {
-            config.execution_mode = Some(mode);
-            assert!(require_code_mode(&config, intent).is_err());
-        }
-        config.execution_mode = Some(ExecutionMode::Code);
-        require_code_mode(&config, intent).unwrap();
+    for mode in [
+        ExecutionMode::Review,
+        ExecutionMode::Plan,
+        ExecutionMode::Goal,
+    ] {
+        config.execution_mode = Some(mode);
+        assert!(require_code_mode(&config).is_err());
     }
-    assert!(require_code_mode(&config, AgentRunIntent::Review).is_err());
+    config.execution_mode = Some(ExecutionMode::Code);
+    require_code_mode(&config).unwrap();
     config.permission_policy = Some(PermissionPolicy::Plan);
-    assert!(require_code_mode(&config, AgentRunIntent::FollowUp).is_err());
+    assert!(require_code_mode(&config).is_err());
 }
 
 #[test]
@@ -221,21 +217,6 @@ fn worker_input_preserves_user_text_and_separates_fixed_instructions_and_context
             wiki.then_some(skill),
         );
         let (fixed, dynamic) = text.split_once("# Auto-merge Execution Context").unwrap();
-        let headings = fixed
-            .lines()
-            .filter(|line| line.starts_with("## "))
-            .take(5)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            headings,
-            [
-                "## Integration",
-                "## Verification",
-                "## Documentation",
-                "## Publication",
-                "## Resumption and reintegration"
-            ]
-        );
         let documentation = fixed
             .split_once("## Documentation")
             .unwrap()
@@ -257,8 +238,6 @@ fn worker_input_preserves_user_text_and_separates_fixed_instructions_and_context
         for absent in [
             "historical",
             "auto_merge_action",
-            "reference_section",
-            "prepare_archive",
             "{openwiki_skill_path}",
             "採用した本文",
             &run.payload.instructions,

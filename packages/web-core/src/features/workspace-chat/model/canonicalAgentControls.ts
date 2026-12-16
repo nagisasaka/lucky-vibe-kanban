@@ -42,7 +42,12 @@ export function createCanonicalAgentControls(
     approve: (agentRunId: string, approvalId: string) =>
       client.resolveApproval(agentRunId, approvalId, true),
     deny: (agentRunId: string, approvalId: string, reason?: string) =>
-      client.resolveApproval(agentRunId, approvalId, false, reason),
+      client.resolveApproval(
+        agentRunId,
+        approvalId,
+        false,
+        reason?.trim() || undefined
+      ),
   };
 }
 

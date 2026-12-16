@@ -48,7 +48,6 @@ import {
   DesktopIcon,
   PencilSimpleIcon,
   ArrowUpIcon,
-  HighlighterIcon,
   ListIcon,
   QuestionIcon,
   ArrowsLeftRightIcon,
@@ -81,7 +80,6 @@ import { InteractiveHelp } from '@/shared/components/InteractiveHelp';
 import { ProjectsGuideDialog } from '@vibe/ui/components/ProjectsGuideDialog';
 import { CreatePRDialog } from '@/shared/dialogs/command-bar/CreatePRDialog';
 import { EditorSelectionDialog } from '@/shared/dialogs/command-bar/EditorSelectionDialog';
-import { StartReviewDialog } from '@/shared/dialogs/command-bar/StartReviewDialog';
 import { WorkspacesGuideDialog } from '@/shared/dialogs/shared/WorkspacesGuideDialog';
 import { SettingsDialog } from '@/shared/dialogs/settings/SettingsDialog';
 import { CreateWorkspaceFromPrDialog } from '@/shared/dialogs/command-bar/CreateWorkspaceFromPrDialog';
@@ -373,22 +371,6 @@ export const Actions = {
           }
         }
       }
-    },
-  },
-
-  StartReview: {
-    id: 'start-review',
-    label: (_workspace, t = i18n.getFixedT(null, 'tasks')) =>
-      t('tasks:actionLabels.start_review'),
-    icon: HighlighterIcon,
-    requiresTarget: ActionTargetType.WORKSPACE,
-    isVisible: (ctx) => ctx.hasWorkspace,
-    getTooltip: (_ctx, t = i18n.getFixedT(null, 'tasks')) =>
-      t('tasks:actionLabels.review_changes_with_agent'),
-    execute: async (_ctx, workspaceId) => {
-      await StartReviewDialog.show({
-        workspaceId,
-      });
     },
   },
 

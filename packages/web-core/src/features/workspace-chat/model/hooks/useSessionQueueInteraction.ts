@@ -35,6 +35,7 @@ export function useSessionQueueInteraction({
             message: string;
             executorConfig: ExecutorConfig;
             selectedSkills?: SelectedSkill[];
+            graphSnapshotId?: string;
           }
         | { type: 'resume' }
         | { type: 'cancel' }
@@ -45,6 +46,7 @@ export function useSessionQueueInteraction({
           sessionId,
           {
             message: action.message,
+            graph_snapshot_id: action.graphSnapshotId,
             executor_config: action.executorConfig,
             selected_skills: action.selectedSkills,
           },
@@ -81,8 +83,16 @@ export function useSessionQueueInteraction({
     queueMessage: (
       message: string,
       executorConfig: ExecutorConfig,
-      selectedSkills?: SelectedSkill[]
-    ) => perform({ type: 'append', message, executorConfig, selectedSkills }),
+      selectedSkills?: SelectedSkill[],
+      graphSnapshotId?: string
+    ) =>
+      perform({
+        type: 'append',
+        message,
+        executorConfig,
+        selectedSkills,
+        graphSnapshotId,
+      }),
     cancelQueue: () => perform({ type: 'cancel' }),
     editQueue: (operation: QueueOperation) => perform(operation),
     resumeQueue: () => perform({ type: 'resume' }),

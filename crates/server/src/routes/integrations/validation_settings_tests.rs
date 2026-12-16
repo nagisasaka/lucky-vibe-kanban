@@ -79,7 +79,8 @@ async fn isolated_validation_settings_http_and_worker_context() -> anyhow::Resul
         let revision = initial["data"]["revision"].as_str().context("revision")?;
         let marker = root.join("executed-marker");
         let command = "test -f feature && printf executed > executed-marker";
-        let content = serde_json::to_string(&json!({"commands": [command]}))?;
+        let commands = [command, "git status --short"];
+        let content = serde_json::to_string(&json!({"commands": commands}))?;
         let request = json!({"expected_revision": revision, "content": content});
         ensure!(
             client.put(&url).json(&request).send().await?.status()
@@ -131,12 +132,17 @@ async fn isolated_validation_settings_http_and_worker_context() -> anyhow::Resul
         let plan = support::validation_suggestions(&deployment.db().pool, repo.id)
             .await?
             .1;
-        ensure!(plan.len() == 1 && plan[0].command == command);
-        ensure!(
-            plan[0]
-                .evidence
-                .contains(saved["data"]["revision"].as_str().unwrap())
+        let evidence = format!(
+            "repository:{}:validation-settings:{}",
+            repo.id,
+            saved["data"]["revision"].as_str().unwrap()
         );
+        let expected = commands.map(|command| {
+            json!({
+                "command": command, "cwd": ".", "evidence": evidence
+            })
+        });
+        ensure!(json!(plan) == json!(expected));
         let mut run = super::conversation::context_tests::frozen_run();
         run.payload.validation_suggestions = plan;
         let clear = json!({"expected_revision": saved["data"]["revision"], "content": null});
@@ -157,7 +163,7 @@ async fn isolated_validation_settings_http_and_worker_context() -> anyhow::Resul
             services::services::integration_admission::worker_context(&run, "worker", &root, None);
         let context: Value =
             serde_json::from_str(instructions.lines().last().context("worker context")?)?;
-        ensure!(context["validation_suggestions"][0]["command"] == command);
+        ensure!(context["validation_suggestions"] == json!(expected));
         ensure!(
             !marker.exists()
                 && git(&["rev-parse", "HEAD"])? == base

@@ -156,7 +156,21 @@ pub(super) struct Delivered<T> {
 }
 
 pub(super) async fn add_post(pool: &SqlitePool, name: &str, value: &mut Value) {
-    if name == "get_run_result" && value["offset"].as_u64() != Some(0) {
+    // Only these tools use a positive top-level offset exclusively for
+    // continuation of one text. Lists, byte ranges and logs keep their Post.
+    if matches!(
+        name,
+        "get_issue"
+            | "get_issue_version"
+            | "diff_issue_versions"
+            | "get_issue_comment"
+            | "get_design_note"
+            | "get_run"
+            | "get_run_result"
+            | "get_question"
+            | "get_run_command"
+    ) && value["offset"].as_u64().is_some_and(|offset| offset > 0)
+    {
         return;
     }
     // The authenticated dispatcher has already resolved the catalog name.

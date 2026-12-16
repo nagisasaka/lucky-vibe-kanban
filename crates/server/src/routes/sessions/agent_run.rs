@@ -28,6 +28,7 @@ use uuid::Uuid;
 use crate::{DeploymentImpl, error::ApiError};
 
 pub(super) struct AgentRunLaunch {
+    pub graph_snapshot_id: Option<String>,
     pub literal_goal: bool,
     pub intent: AgentRunIntent,
     pub mode: RunAttemptMode,
@@ -61,7 +62,7 @@ pub(super) async fn has_active_agent_run_for_session(
     .await
 }
 
-pub(super) async fn has_active_agent_run_for_workspace(
+pub(crate) async fn has_active_agent_run_for_workspace(
     pool: &SqlitePool,
     workspace_id: Uuid,
 ) -> Result<bool, sqlx::Error> {
@@ -433,14 +434,6 @@ pub(super) async fn create_agent_run(
     let capability_snapshot =
         direct_provider_capability_snapshot(provider, runtime_profile_id.clone());
     validate_execution_config(&launch.executor_config, &capability_snapshot)?;
-    if launch.intent != AgentRunIntent::Review {
-        executors::executors::provider_adapter::validate_goal_prompt(
-            &launch.executor_config,
-            &launch.prompt,
-            launch.literal_goal.then_some(launch.prompt.as_str()),
-        )
-        .map_err(|error| ApiError::BadRequest(error.to_string()))?;
-    }
     validate_required_capabilities(
         launch.intent,
         launch.provider_session.is_some(),
@@ -457,11 +450,8 @@ pub(super) async fn create_agent_run(
             .fetch_optional(&deployment.db().pool)
             .await?;
     let correlation_id = if let Some(mut product) = product {
-        super::super::integrations::support::require_code_mode(
-            &launch.executor_config,
-            launch.intent,
-        )
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        super::super::integrations::support::require_code_mode(&launch.executor_config)
+            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
         db::models::integration::guard_agent_dispatch(
             &deployment.db().pool,
             workspace.id,
@@ -489,6 +479,7 @@ pub(super) async fn create_agent_run(
     let request = AgentRunRequestEnvelope {
         schema_version: AGENT_REQUEST_SCHEMA_VERSION,
         literal_goal: launch.literal_goal,
+        graph_snapshot_id: launch.graph_snapshot_id,
         payload_version: AGENT_REQUEST_PAYLOAD_VERSION,
         request_id,
         idempotency_key: idempotency_key.clone(),
@@ -584,9 +575,6 @@ fn validate_required_capabilities(
             ));
         }
         require_native_capability(snapshot, AgentCapability::SessionResume)?;
-    }
-    if matches!(intent, AgentRunIntent::Review) {
-        require_native_capability(snapshot, AgentCapability::Review)?;
     }
     Ok(())
 }

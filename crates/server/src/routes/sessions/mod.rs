@@ -1,10 +1,9 @@
 mod agent_run;
-pub(crate) use agent_run::AgentRunDispatch;
+pub(crate) use agent_run::{AgentRunDispatch, has_active_agent_run_for_workspace};
 pub(crate) mod executor_config;
 mod native_history;
 pub mod questions;
 pub mod queue;
-pub mod review;
 pub mod setup_gate;
 
 use std::path::{Path, PathBuf};
@@ -196,6 +195,9 @@ pub async fn update_session(
 
 #[derive(Debug, Deserialize, TS)]
 pub struct CreateFollowUpAttempt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub graph_snapshot_id: Option<String>,
     pub prompt: String,
     #[serde(default)]
     #[ts(optional)]
@@ -356,6 +358,7 @@ pub async fn start_coding_agent_execution_for_session(
         deployment,
         session,
         CreateFollowUpAttempt {
+            graph_snapshot_id: None,
             prompt,
             selected_skills,
             executor_config,
@@ -382,6 +385,7 @@ pub(crate) async fn reserve_coding_agent_execution_for_session(
         deployment,
         session,
         CreateFollowUpAttempt {
+            graph_snapshot_id: None,
             prompt,
             selected_skills,
             executor_config,
@@ -404,15 +408,31 @@ pub(crate) async fn prepare_coding_agent_execution_for_session(
     literal_goal: bool,
 ) -> Result<AgentRunPortSnapshot, ApiError> {
     let CreateFollowUpAttempt {
+        graph_snapshot_id,
         prompt,
         selected_skills,
         executor_config,
         resume_session_id,
         resume_scope_path,
     } = payload;
-    if !literal_goal {
-        crate::routes::issue_goal::preflight(&executor_config, &prompt)?;
+    if let Some(id) = &graph_snapshot_id {
+        services::services::graph_consultation::snapshot_path(
+            &deployment.db().pool,
+            session.workspace_id,
+            &executor_config,
+            id,
+        )
+        .await
+        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
     }
+    let literal_input =
+        executors::env::is_literal_input(literal_goal, graph_snapshot_id.as_deref(), None);
+    executors::executors::provider_adapter::validate_goal_prompt(
+        &executor_config,
+        &prompt,
+        literal_input.then_some(prompt.as_str()),
+    )
+    .map_err(|error| ApiError::BadRequest(error.to_string()))?;
     let pool = &deployment.db().pool;
 
     let workspace = Workspace::find_by_id(pool, session.workspace_id)
@@ -499,7 +519,7 @@ pub(crate) async fn prepare_coding_agent_execution_for_session(
 
     // The saved-Goal UI action and MCP adapter both use this exact command.
     // Never silently start a fresh provider thread when its binding is missing.
-    if !literal_goal && prompt.trim() == "/goal resume" && provider_session.is_none() {
+    if !literal_input && prompt.trim() == "/goal resume" && provider_session.is_none() {
         return Err(ApiError::Conflict(
             "Saved Goal resume requires an existing provider session binding".into(),
         ));
@@ -530,6 +550,7 @@ pub(crate) async fn prepare_coding_agent_execution_for_session(
         &workspace,
         workspace_path,
         agent_run::AgentRunLaunch {
+            graph_snapshot_id,
             literal_goal,
             intent,
             mode,
@@ -632,7 +653,6 @@ pub fn router(deployment: &DeploymentImpl) -> Router<DeploymentImpl> {
         .route("/questions", get(questions::list))
         .route("/questions/answer", post(questions::submit))
         .route("/setup", post(run_setup_script))
-        .route("/review", post(review::start_review))
         .layer(from_fn_with_state(
             deployment.clone(),
             load_session_middleware,

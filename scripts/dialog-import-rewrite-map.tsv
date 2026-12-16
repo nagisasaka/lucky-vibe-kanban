@@ -47,7 +47,6 @@
 @/components/dialogs/tasks/EditBranchNameDialog	@/dialogs/command-bar/EditBranchNameDialog
 @/components/dialogs/tasks/EditorSelectionDialog	@/dialogs/command-bar/EditorSelectionDialog
 @/components/dialogs/tasks/GitActionsDialog	@/dialogs/command-bar/GitActionsDialog
-@/components/dialogs/tasks/StartReviewDialog	@/dialogs/command-bar/StartReviewDialog
 @/components/dialogs/tasks/ViewProcessesDialog	@/dialogs/command-bar/ViewProcessesDialog
 @/components/dialogs/tasks/RebaseDialog	@/dialogs/command-bar/BranchRebaseDialog
 @/components/dialogs/tasks/PrCommentsDialog	@/dialogs/tasks/PrCommentsDialog

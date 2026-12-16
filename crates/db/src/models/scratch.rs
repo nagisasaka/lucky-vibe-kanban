@@ -20,6 +20,9 @@ pub enum ScratchError {
 /// Data for a draft follow-up scratch
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct DraftFollowUpData {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub graph_snapshot_id: Option<String>,
     pub message: String,
     #[serde(alias = "executor_profile_id", alias = "config")]
     pub executor_config: ExecutorConfig,
@@ -380,6 +383,7 @@ mod acknowledgement_tests {
         let other = Uuid::new_v4();
         let payload = |text: &str| {
             ScratchPayload::DraftFollowUp(DraftFollowUpData {
+                graph_snapshot_id: None,
                 message: text.into(),
                 executor_config: ExecutorConfig::new(executors::executors::BaseCodingAgent::Codex),
                 selected_skills: None,

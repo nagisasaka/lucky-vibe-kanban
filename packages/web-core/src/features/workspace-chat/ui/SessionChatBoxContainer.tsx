@@ -38,7 +38,6 @@ import {
 } from '../model/contexts/EntriesContext';
 import { useSessionExecutorConfig } from '@/shared/hooks/useSessionExecutorConfig';
 import { useReviewOptional } from '@/shared/hooks/useReview';
-import { useActions } from '@/shared/hooks/useActions';
 import { useTodos } from '../model/hooks/useTodos';
 import { useExecutorConfig } from '@/shared/hooks/useExecutorConfig';
 import { useSessionMessageEditor } from '../model/hooks/useSessionMessageEditor';
@@ -88,15 +87,6 @@ import {
   useMobileActiveTab,
   RIGHT_MAIN_PANEL_MODES,
 } from '@/shared/stores/useUiPreferencesStore';
-import { Actions } from '@/shared/actions';
-import {
-  isSpecialIcon,
-  getActionTooltip,
-  resolveLabel,
-  isActionEnabled,
-  isActionVisible,
-  type ActionDefinition,
-} from '@/shared/types/actions';
 import { SettingsDialog } from '@/shared/dialogs/settings/SettingsDialog';
 import { useActionVisibilityContext } from '@/shared/hooks/useActionVisibilityContext';
 import { PrCommentsDialog } from '@/shared/dialogs/tasks/PrCommentsDialog';
@@ -285,7 +275,6 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   );
   const appNavigation = useAppNavigation();
 
-  const { executeAction } = useActions();
   const actionCtx = useActionVisibilityContext();
   const { rightMainPanelMode, setRightMainPanelMode } =
     useWorkspacePanelState(workspaceId);
@@ -831,7 +820,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     // persistence. Newer edits enqueue after this snapshot and are retained.
     void saveToScratch(localMessage, executorConfig);
     const { prompt, isSlashCommand } = consultation
-      ? { prompt: localMessage.trim(), isSlashCommand: false }
+      ? { prompt: localMessage, isSlashCommand: false }
       : buildAgentPrompt(localMessage, [reviewMarkdown]);
 
     onScrollToBottom('auto');
@@ -935,7 +924,9 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         revision: getDraftRevision(),
       };
 
-      const { prompt } = buildAgentPrompt(localMessage, [reviewMarkdown]);
+      const prompt = consultation
+        ? localMessage
+        : buildAgentPrompt(localMessage, [reviewMarkdown]).prompt;
       cancelDebouncedSave();
       void saveToScratch(localMessage, executorConfig);
 
@@ -975,14 +966,13 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         return;
       }
 
-      let queuedPrompt = prompt;
+      let graphSnapshotId: string | undefined;
       if (consultation) {
         consultationQueuePending.current = true;
         setConsultationQueueError(undefined);
         try {
-          queuedPrompt = (
-            await consultation.prepareMessage(prompt, workspaceId)
-          ).prompt;
+          graphSnapshotId = (await consultation.prepareMessage(workspaceId))
+            .graphSnapshotId;
         } catch (error) {
           setConsultationQueueError(
             `${tasksT('sessionRuntime.preparationFailed')} ${errorDiagnostic(error)}`
@@ -992,7 +982,12 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         }
       }
       try {
-        await queueMessage(queuedPrompt, submissionConfig, selectedSkills);
+        await queueMessage(
+          prompt,
+          submissionConfig,
+          selectedSkills,
+          graphSnapshotId
+        );
       } catch (error) {
         if (consultation)
           setConsultationQueueError(
@@ -1210,50 +1205,6 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     }
   }, [workspaceId, repos, handleInsertMarkdown]);
 
-  // Toolbar actions handler
-  const handleToolbarAction = useCallback(
-    (action: ActionDefinition) => {
-      if (action.requiresTarget && workspaceId) {
-        executeAction(action, workspaceId);
-      } else {
-        executeAction(action);
-      }
-    },
-    [executeAction, workspaceId]
-  );
-
-  // Define which actions appear in the toolbar
-  const toolbarActionsList = useMemo(
-    () =>
-      [Actions.StartReview].filter((action) =>
-        isActionVisible(action, actionCtx)
-      ),
-    [actionCtx]
-  );
-
-  const toolbarActionItems = useMemo(
-    () =>
-      toolbarActionsList.flatMap((action) => {
-        if (isSpecialIcon(action.icon)) {
-          return [];
-        }
-
-        const label = resolveLabel(action, undefined, t);
-
-        return [
-          {
-            id: action.id,
-            icon: action.icon,
-            label,
-            tooltip: getActionTooltip(action, actionCtx, t),
-            disabled: !isActionEnabled(action, actionCtx),
-            onClick: () => handleToolbarAction(action),
-          },
-        ];
-      }),
-    [toolbarActionsList, actionCtx, handleToolbarAction, t]
-  );
-
   // Handle approve action
   const handleApprove = useCallback(async () => {
     if (pendingApproval?.kind !== 'approval') return;
@@ -1336,7 +1287,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       await denyAsync({
         approvalId: pendingApproval.approvalId,
         agentRunId: pendingApproval.agentRunId,
-        reason: localMessage.trim() || 'User denied this tool use request.',
+        reason: localMessage,
       });
       if (!isCurrentSubmission(submission)) return;
       if (localMessage.trim()) {
@@ -1857,9 +1808,6 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
           isNewSessionMode: needsExecutorSelection,
           onNewSession: onStartNewSession,
           onRenameSession: handleRenameSession,
-        }}
-        toolbarActions={{
-          items: toolbarActionItems,
         }}
         onPrCommentClick={
           actionCtx.hasOpenPR ? handleInsertPrComments : undefined

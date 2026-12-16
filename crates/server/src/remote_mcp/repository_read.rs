@@ -9,7 +9,7 @@ use super::{
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![definition::<QueryRequest>(
         "query_repository",
-        "RepositoryまたはWorkspaceのソースコード、ファイル構成、変更履歴、差分を調査する。ファイル一覧、glob、grep、ファイル読み取り、Git log、diff、変更行数の集計に対応する。\n\nlogは第一親のみの走査（first_parent）、コミッター日時の半開区間 [since, until)、author、committer、メッセージ全文、ファイルパスで絞り込める。日次の境界SHAは同じ固定headでfirst_parent=true、until、limit=1を使う。正式公開日時はAuto-merge履歴を参照。diffの集計はprivate pathを除く。\n\nイメージに同梱された公開版LVKのソースコードを調査する場合は `source:\"lvk\"` を指定する。",
+        "Inspect source code, file structure, history and changes in a Repository or Workspace. Supports file listings, glob, grep, file reads, Git log, diffs and line change counts.\n\nFilter log by first-parent traversal (first_parent), committer time in the half-open interval [since, until), author, committer, full commit message and file path. To find daily boundary SHAs, use the same fixed head with first_parent=true, until and limit=1. See Auto-merge history for publication times. Diff statistics exclude private paths.\n\nSet `source:\"lvk\"` to inspect the public LVK source bundled in the image.",
     )]
 }
 pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> {

@@ -11,7 +11,10 @@ use db::models::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use utils::mcp_error::Category;
+use utils::{
+    mcp_error::Category,
+    repository_memory::{RepositoryMemoryState, RepositoryWikiStatus},
+};
 use uuid::Uuid;
 
 use super::{
@@ -186,16 +189,23 @@ pub(super) async fn call(
 
 pub(super) async fn status(deployment: &DeploymentImpl, repository: Uuid) -> anyhow::Result<Value> {
     let (state, head) = openwiki::status_snapshot(deployment, repository).await?;
-    Ok(
-        json!({"repository_id":repository,"enabled":state.openwiki_enabled(),"status":state.status,
+    Ok(status_value(repository, &state, head))
+}
+
+fn status_value(repository: Uuid, state: &RepositoryMemoryState, head: Option<String>) -> Value {
+    let mut value = json!({"repository_id":repository,"enabled":state.openwiki_enabled(),"status":state.status,
         "target_branch":state.target_branch,"current_source_commit":head,"wiki_exists":state.wiki_exists,
         "active_run_id":state.active_run_id,"maintenance_workspace_id":state.maintenance_workspace_id,
         "maintenance_session_id":state.maintenance_session_id,"operation":state.active_source_commit.as_ref().map(|_| state.active_operation),
         "active_source_commit":state.active_source_commit,"active_sync_scope":state.active_sync_scope,
         "unverified_before":state.unverified_before,"error_code":state.error.as_deref().map(failure_code),
-        "next_action":if state.status == utils::repository_memory::RepositoryWikiStatus::Unconfirmed {"Inspect the existing execution; the next explicit Wiki operation checks the previous result"} else if state.active_run_id.is_some() {"Inspect the maintenance execution"} else if !state.openwiki_enabled() {"Select OpenWiki in Repository settings"} else if !state.wiki_exists {"Initialize explicitly through Repository settings"} else {"For an authorized sync/retry, confirm current branch/source and submit a new request_id"},
-        "consistency":"live; admission rechecks branch and source under the existing writer lock"}),
-    )
+        "consistency":"live; admission rechecks branch and source under the existing writer lock"});
+    if state.status == RepositoryWikiStatus::Unconfirmed {
+        value["next_action"] = json!(
+            "Inspect the existing execution; the next explicit Wiki operation checks the previous result"
+        );
+    }
+    value
 }
 
 pub(super) async fn sync(deployment: &DeploymentImpl, args: SyncArgs) -> anyhow::Result<Value> {
@@ -296,22 +306,62 @@ async fn execution_evidence(
         && publication.is_some()
         && result
             .is_some_and(|result| result.status == WorkspaceExecutionTerminalStatus::Succeeded);
-    Ok(json!({"agent_run_id":run_id,"agent_status":agent_status,
+    let mut value = json!({"agent_run_id":run_id,"agent_status":agent_status,
         "wiki_complete":complete,"host_finalizing":finalizing,"publication_checkpoint":publication,
         "wiki_commit":result.and_then(|result| result.wiki_commit.as_ref()),
         "no_op":result.map(|result| result.no_op),
         "reconciliation_status":result.map(|result| result.status),
-        "error_code":result.and_then(|result| result.error.as_deref()).map(failure_code),
-        "next_action":if complete {"This execution completed against its recorded source; check repository status separately"} else if finalizing || result.is_none() {"Inspect the existing execution. If its writer stopped, an explicit Sync checks its outcome before accepting a retry"} else {"Inspect the retained failure, refresh get_wiki_status, then request an authorized sync with the current source"}}))
+        "error_code":result.and_then(|result| result.error.as_deref()).map(failure_code)});
+    if !complete {
+        value["next_action"] = json!(if finalizing || result.is_none() {
+            "Inspect the existing execution. If its writer stopped, an explicit Sync checks its outcome before accepting a retry"
+        } else {
+            "Inspect the retained failure and refresh get_wiki_status."
+        });
+    }
+    Ok(value)
 }
 
 #[cfg(test)]
 mod tests {
     use db::models::workspace_usage::WorkspaceExecutionResult;
     use executors::runtime::AgentRunStatus;
-    use utils::repository_memory::{RepositoryMemoryState, WikiPublication};
+    use utils::repository_memory::{DocumentationMode, WikiPublication};
 
     use super::*;
+
+    #[test]
+    fn only_unconfirmed_wiki_status_includes_recovery_guidance() {
+        use RepositoryWikiStatus::*;
+        for status in [
+            Unconfirmed,
+            Initializing,
+            Disabled,
+            Uninitialized,
+            Available,
+        ] {
+            let state = RepositoryMemoryState {
+                status,
+                documentation_mode: if status == Disabled {
+                    DocumentationMode::Disabled
+                } else {
+                    DocumentationMode::OpenWiki
+                },
+                active_run_id: (status == Initializing).then(Uuid::new_v4),
+                wiki_exists: status == Available,
+                ..RepositoryMemoryState::defaults_for_branch(Some("main".into()))
+            };
+            let value = status_value(Uuid::new_v4(), &state, None);
+            if status == Unconfirmed {
+                assert_eq!(
+                    value["next_action"],
+                    "Inspect the existing execution; the next explicit Wiki operation checks the previous result"
+                );
+            } else {
+                assert!(value.get("next_action").is_none(), "{status:?}");
+            }
+        }
+    }
 
     #[tokio::test]
     async fn wiki_result_requires_publication_and_settled_reconciliation_not_agent_success() {
@@ -332,7 +382,12 @@ mod tests {
                     .unwrap()
             }
         };
-        assert_eq!(read(None).await["wiki_complete"], false);
+        let pending = read(None).await;
+        assert_eq!(pending["wiki_complete"], false);
+        assert_eq!(
+            pending["next_action"],
+            "Inspect the existing execution. If its writer stopped, an explicit Sync checks its outcome before accepting a retry"
+        );
         // A publication journal is intent, not proof that the target was committed.
         store
             .save_publication(&WikiPublication {
@@ -366,6 +421,10 @@ mod tests {
         let failed_result = result.clone();
         let failed = read(Some(result.clone())).await;
         assert_eq!(failed["wiki_complete"], false);
+        assert_eq!(
+            failed["next_action"],
+            "Inspect the retained failure and refresh get_wiki_status."
+        );
         assert_eq!(failed["error_code"], "source_validation_failed");
         assert!(!failed.to_string().contains("/private/secret"));
         // A later legitimate retry gets a new run; the old run remains failed.
@@ -401,20 +460,14 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(
-            execution_evidence(&store, retry, AgentRunStatus::Succeeded, Some(&result))
-                .await
-                .unwrap()["wiki_complete"],
-            true
-        );
-        assert_eq!(
-            read(Some(failed_result.clone())).await["wiki_complete"],
-            false
-        );
-        assert_eq!(
-            read(Some(failed_result.clone())).await["reconciliation_status"],
-            "failed"
-        );
+        let complete = execution_evidence(&store, retry, AgentRunStatus::Succeeded, Some(&result))
+            .await
+            .unwrap();
+        assert_eq!(complete["wiki_complete"], true);
+        assert!(complete.get("next_action").is_none());
+        let original = read(Some(failed_result)).await;
+        assert_eq!(original["wiki_complete"], false);
+        assert_eq!(original["reconciliation_status"], "failed");
         assert_eq!(
             execution_evidence(&store, retry, AgentRunStatus::Failed, Some(&result))
                 .await

@@ -4,7 +4,6 @@ import {
 } from '../lib/sessionRuntimeLabels';
 import { type ChangeEvent, type ReactNode, useRef } from 'react';
 import {
-  type Icon,
   PaperclipIcon,
   CheckIcon,
   ClockIcon,
@@ -147,19 +146,6 @@ interface SessionProps<TExecutor extends string = string> {
   onRenameSession?: (sessionId: string, currentName: string) => void;
 }
 
-export interface SessionToolbarActionItem {
-  id: string;
-  icon: Icon;
-  label: string;
-  tooltip?: string;
-  onClick: () => void;
-  disabled?: boolean;
-}
-
-interface ToolbarActionsProps {
-  items: SessionToolbarActionItem[];
-}
-
 export interface SessionWorkspaceDiffStats {
   filesChanged?: number;
   linesAdded?: number;
@@ -249,7 +235,6 @@ interface SessionChatBoxProps<TExecutor extends string = string> {
   approvalMode?: ApprovalModeProps;
   askQuestionMode?: AskQuestionModeProps;
   reviewComments?: ReviewCommentsProps;
-  toolbarActions?: ToolbarActionsProps;
   modelSelector?: ReactNode;
   resumeSelector?: ReactNode;
   error?: string | null;
@@ -332,7 +317,6 @@ export function SessionChatBox<TExecutor extends string = string>({
   approvalMode,
   askQuestionMode,
   reviewComments,
-  toolbarActions,
   modelSelector,
   resumeSelector,
   error,
@@ -470,8 +454,6 @@ export function SessionChatBox<TExecutor extends string = string>({
     !INLINE_BLOCKED_HINT_EXCLUDED_REASONS.has(normalSendDecision.reason ?? '')
       ? getSessionRuntimeActionBlockedReasonLabel(normalSendDecision.reason, t)
       : null;
-  const hasInputTools =
-    Boolean(onPrCommentClick) || Boolean(toolbarActions?.items.length);
   const showRunningAnimation =
     (status === 'running' || status === 'queued' || status === 'sending') &&
     !isInApprovalMode &&
@@ -1153,7 +1135,7 @@ export function SessionChatBox<TExecutor extends string = string>({
               />
             </>
           )}
-          {hasInputTools && (
+          {onPrCommentClick && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
@@ -1169,28 +1151,13 @@ export function SessionChatBox<TExecutor extends string = string>({
                 <DropdownMenuLabel>
                   {t('sessionRuntime.inputTools')}
                 </DropdownMenuLabel>
-                {onPrCommentClick && (
-                  <DropdownMenuItem
-                    icon={GithubLogoIcon}
-                    onClick={onPrCommentClick}
-                    disabled={areContentInsertActionsDisabled}
-                  >
-                    {t('sessionRuntime.addPrComments')}
-                  </DropdownMenuItem>
-                )}
-                {onPrCommentClick && Boolean(toolbarActions?.items.length) && (
-                  <DropdownMenuSeparator />
-                )}
-                {toolbarActions?.items.map((item) => (
-                  <DropdownMenuItem
-                    key={item.id}
-                    icon={item.icon}
-                    onClick={item.onClick}
-                    disabled={isDisabled || isRunning || Boolean(item.disabled)}
-                  >
-                    {item.label}
-                  </DropdownMenuItem>
-                ))}
+                <DropdownMenuItem
+                  icon={GithubLogoIcon}
+                  onClick={onPrCommentClick}
+                  disabled={areContentInsertActionsDisabled}
+                >
+                  {t('sessionRuntime.addPrComments')}
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           )}

@@ -1,3 +1,4 @@
+import { MarkdownReferenceContext } from '@/shared/providers/MarkdownReferenceContext';
 import { isScopedExternalMarkdownUrl } from '@vibe/ui/lib/markdownLinks';
 import { getMarkdownAlert } from '@vibe/ui/lib/markdownAlert';
 import { createContext, memo, useContext, useId, useMemo } from 'react';
@@ -184,6 +185,7 @@ const components: Components = {
   },
   a: function MarkdownLink({ children, node, href = '', title, ...props }) {
     const { scoped, resolveLocalLink } = useContext(PreviewContext);
+    const resolveReference = useContext(MarkdownReferenceContext);
     if (
       href.startsWith('#') &&
       (!scoped ||
@@ -221,14 +223,27 @@ const components: Components = {
         />
       );
     }
-    if (isScopedExternalMarkdownUrl(href)) {
+    const openReference = resolveReference?.(href);
+    if (openReference || isScopedExternalMarkdownUrl(href)) {
       return (
         <a
           href={href}
           title={href}
           target="_blank"
           rel="noopener noreferrer"
-          onClick={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (
+              openReference &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.altKey &&
+              !event.shiftKey
+            ) {
+              event.preventDefault();
+              openReference();
+            }
+          }}
         >
           {children}
         </a>

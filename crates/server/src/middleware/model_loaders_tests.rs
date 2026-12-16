@@ -95,7 +95,7 @@ async fn public_workspace_and_session_routes_reject_before_handler_side_effects(
             workspace_routes.route(&format!("/workspaces/{{id}}{suffix}"), any(handler.clone()));
     }
     let mut session_routes = Router::new();
-    for suffix in ["", "/follow-up", "/queue", "/setup", "/review"] {
+    for suffix in ["", "/follow-up", "/queue", "/setup"] {
         session_routes =
             session_routes.route(&format!("/sessions/{{id}}{suffix}"), any(handler.clone()));
     }
@@ -120,7 +120,7 @@ async fn public_workspace_and_session_routes_reject_before_handler_side_effects(
             assert_eq!(response.status(), StatusCode::CONFLICT, "{suffix}");
         }
     }
-    for suffix in ["", "/follow-up", "/queue", "/setup", "/review"] {
+    for suffix in ["", "/follow-up", "/queue", "/setup"] {
         let response = client
             .post(format!(
                 "http://{address}/api/sessions/{}{suffix}",

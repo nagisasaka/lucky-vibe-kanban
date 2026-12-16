@@ -219,8 +219,8 @@ struct AuditedExecutionEnv<'a> {
 
 // Only the Help route's isolated directory gets this contract. Never promote
 // arbitrary text from a saved user message to developer instructions.
-fn help_instructions(input: &str) -> Option<String> {
-    let (header, _) = input.split_once("\n\nUser question:\n")?;
+fn help_input(input: &str) -> Option<(String, &str)> {
+    let (header, question) = input.split_once("\n\nUser question:\n")?;
     let (commit, revision) = header
         .strip_prefix("LVK_HELP_SOURCE_COMMIT: ")?
         .split_once("\nLVK_HELP_BUILD_REVISION: ")?;
@@ -230,46 +230,34 @@ fn help_instructions(input: &str) -> Option<String> {
     let source = std::env::var_os("LVK_SOURCE_PATH")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/opt/lvk/source"));
-    Some(
+    Some((
         include_str!("../../../assets/instructions/workspace/help.md")
             .replace("{commit}", commit)
             .replace("{build_revision}", revision)
             .replace("{source_path}", &source.to_string_lossy()),
-    )
+        question,
+    ))
 }
 
 impl FrozenDirectProviderLaunchSpec {
     fn new(
-        request: &AgentRunRequestEnvelope,
+        intent: AgentRunIntent,
+        prompt: &str,
         attempt: &RunAttemptRequest,
         provider: DirectProvider,
         env: ExecutionEnv,
-    ) -> Self {
-        let prompt = if env.get("LVK_HELP").is_some() {
-            request
-                .input
-                .content
-                .split_once("\n\nUser question:\n")
-                .map_or(request.input.content.as_str(), |(_, question)| question)
-                .to_owned()
-        } else if env.get("LVK_SAVED_ISSUE_INPUT").is_some() {
-            executors::executors::provider_adapter::saved_issue_description_for_prompt(
-                &request.input.content,
-            )
-        } else {
-            request.input.content.clone()
-        };
-        Self {
+    ) -> Result<Self, AgentRunPortError> {
+        Ok(Self {
             provider,
             executor_config: attempt.executor_config.clone(),
-            intent: direct_intent(request.intent, attempt.mode),
-            prompt,
+            intent: direct_intent(intent, attempt.mode)?,
+            prompt: prompt.to_owned(),
             provider_session: attempt.provider_session.clone(),
             reset_to_message_id: attempt.reset_to_message_id.clone(),
             selected_skills: attempt.selected_skills.clone().unwrap_or_default(),
             current_dir: PathBuf::from(&attempt.workspace.path),
             env,
-        }
+        })
     }
 
     #[cfg(test)]
@@ -311,18 +299,22 @@ impl FrozenDirectProviderLaunchSpec {
     }
 }
 
-fn direct_intent(intent: AgentRunIntent, mode: RunAttemptMode) -> DirectIntent {
-    match (intent, mode) {
+fn direct_intent(
+    intent: AgentRunIntent,
+    mode: RunAttemptMode,
+) -> Result<DirectIntent, AgentRunPortError> {
+    Ok(match (intent, mode) {
+        (AgentRunIntent::Review, _) => {
+            return Err(AgentRunPortError::Rejected(
+                "Dedicated review runs are read-only. Start a new chat in REVIEW mode.".into(),
+            ));
+        }
         (_, RunAttemptMode::Resume) => DirectIntent::Resume,
-        (AgentRunIntent::Initial, RunAttemptMode::Launch | RunAttemptMode::Restart) => {
+        (AgentRunIntent::FollowUp, RunAttemptMode::Launch) => DirectIntent::FollowUp,
+        (AgentRunIntent::Initial, RunAttemptMode::Launch) | (_, RunAttemptMode::Restart) => {
             DirectIntent::Initial
         }
-        (AgentRunIntent::FollowUp, RunAttemptMode::Launch) => DirectIntent::FollowUp,
-        (AgentRunIntent::FollowUp, RunAttemptMode::Restart) => DirectIntent::Initial,
-        (AgentRunIntent::Review, RunAttemptMode::Launch | RunAttemptMode::Restart) => {
-            DirectIntent::Review
-        }
-    }
+    })
 }
 
 fn loopback_listener(address: SocketAddr) -> Option<SocketAddr> {
@@ -904,13 +896,13 @@ impl LocalAgentRunPort {
         Ok(workspace)
     }
 
-    async fn execution_env(
+    async fn prepare_launch(
         &self,
         request: &AgentRunRequestEnvelope,
         attempt: &RunAttemptRequest,
         workspace: &Workspace,
         provider: DirectProvider,
-    ) -> Result<ExecutionEnv, AgentRunPortError> {
+    ) -> Result<FrozenDirectProviderLaunchSpec, AgentRunPortError> {
         services::services::workspace_usage::validate_agent_owner(
             &self.db.pool,
             workspace,
@@ -986,35 +978,31 @@ impl LocalAgentRunPort {
                 wiki_skill.as_deref(),
             ));
         }
+        let help_question = if workspace.is_direct_folder()
+            && workspace.name.as_deref() == Some("LVK Help")
+            && utils::assets::asset_dir()
+                .join("help-conversations")
+                .join(workspace.id.to_string())
+                == Path::new(&request.workspace.path)
+            && let Some((help, question)) = help_input(&request.input.content)
+        {
+            memory_instructions.push(help);
+            Some(question)
+        } else {
+            None
+        };
+        let literal_input = executors::env::is_literal_input(
+            request.literal_goal,
+            request.graph_snapshot_id.as_deref(),
+            help_question,
+        );
         let source_completion_allowed = !workspace.is_execution_only()
             && integration.is_none()
             && executors::executors::provider_adapter::memory_source_completion_allowed(
                 provider,
-                direct_intent(request.intent, attempt.mode),
                 &attempt.executor_config,
-                // An objective is never a control command. Still enforce mode/intent checks.
-                if request.literal_goal {
-                    ""
-                } else {
-                    &request.input.content
-                },
+                (!literal_input).then_some(request.input.content.as_str()),
             );
-        // Only an exact saved-Issue composition may opt into boilerplate removal.
-        // Ordinary new prompts, continuations and Review examples stay untouched.
-        let saved_issue_input = if source_completion_allowed && !request.literal_goal {
-            let issue: Option<(String, Option<String>)> = sqlx::query_as("SELECT i.title,i.description FROM local_workspace_links l JOIN local_issues i ON i.id=l.issue_id WHERE l.workspace_id=?")
-                .bind(workspace.id).fetch_optional(&self.db.pool).await.map_err(port_database)?;
-            issue.is_some_and(|(title, description)| {
-                let expected = [title.trim(), description.as_deref().unwrap_or("").trim()]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("\n\n");
-                !expected.is_empty() && request.input.content.trim() == expected
-            })
-        } else {
-            false
-        };
         for repo in &repos {
             let root = PathBuf::from(&request.workspace.path).join(repo.worktree_name());
             let identity_instructions = git::GitService::new()
@@ -1167,22 +1155,23 @@ impl LocalAgentRunPort {
         {
             env.insert("LVK_PARENT_AGENTS", "1");
         }
-        if workspace.is_direct_folder()
-            && workspace.name.as_deref() == Some("LVK Help")
-            && utils::assets::asset_dir()
-                .join("help-conversations")
-                .join(workspace.id.to_string())
-                == Path::new(&request.workspace.path)
-            && let Some(help) = help_instructions(&request.input.content)
-        {
-            memory_instructions.push(help);
-            env.insert("LVK_HELP", "1");
+        if let Some(id) = &request.graph_snapshot_id {
+            let snapshot = services::services::graph_consultation::snapshot_path(
+                &self.db.pool,
+                workspace.id,
+                &attempt.executor_config,
+                id,
+            )
+            .await
+            .map_err(|e| AgentRunPortError::Rejected(e.to_string()))?;
+            memory_instructions.push(
+                include_str!("../../../assets/instructions/workspace/graph-consultation.md")
+                    .trim_end()
+                    .replace("{snapshot}", &snapshot),
+            );
         }
-        if request.literal_goal {
-            env.insert("LVK_LITERAL_GOAL", "1");
-        }
-        if saved_issue_input {
-            env.insert("LVK_SAVED_ISSUE_INPUT", "1");
+        if literal_input {
+            env.mark_literal_input();
         }
         env.insert("VK_WORKSPACE_ID", workspace.id.to_string());
         env.insert("VK_WORKSPACE_BRANCH", &workspace.branch);
@@ -1229,7 +1218,13 @@ impl LocalAgentRunPort {
             serde_json::to_string(&shared_roots)
                 .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?,
         );
-        Ok(env)
+        FrozenDirectProviderLaunchSpec::new(
+            request.intent,
+            help_question.unwrap_or(&request.input.content),
+            attempt,
+            provider,
+            env,
+        )
     }
 
     async fn terminalize_failure(
@@ -2535,21 +2530,16 @@ impl LocalAgentRunPort {
         };
         let launch = async {
             let launch_attempt = launch_attempt_with_admitted_mode(&self.db.pool, &attempt).await?;
-            let env = self
-                .execution_env(&request, &launch_attempt, &workspace, provider)
+            let launch = self
+                .prepare_launch(&request, &launch_attempt, &workspace, provider)
                 .await?;
             services::services::file::FileService::new(self.db.pool.clone())
-                .copy_workspace_files(&env.repo_context.workspace_root, workspace.id)
+                .copy_workspace_files(&launch.env.repo_context.workspace_root, workspace.id)
                 .await
                 .map_err(|error| {
                     AgentRunPortError::Rejected(format!("Attachment placement failed: {error}"))
                 })?;
-            Ok::<_, AgentRunPortError>(FrozenDirectProviderLaunchSpec::new(
-                &request,
-                &launch_attempt,
-                provider,
-                env,
-            ))
+            Ok::<_, AgentRunPortError>(launch)
         }
         .await;
         let launch = match launch {
@@ -3515,6 +3505,7 @@ impl AgentRunPort for LocalAgentRunPort {
                         "retry mode must be resume or restart".to_string(),
                     ));
                 }
+                direct_intent(request.intent, *mode)?;
                 let previous = attempt;
                 let state = self.query(agent_run_id).await?;
                 // A retry may have been accepted before its command receipt
@@ -3823,9 +3814,13 @@ fn is_non_retryable_projection_error(
 
 #[cfg(test)]
 mod tests {
-    use executors::runtime::{
-        AGENT_REQUEST_PAYLOAD_VERSION, AGENT_REQUEST_SCHEMA_VERSION, AgentRuntimeMessageRole,
-        AgentTransportKind, CanonicalMessage, NativeAuditWriter, WorkspaceMode, WorkspaceReference,
+    use executors::{
+        executors::BaseCodingAgent::{ClaudeCode, Codex},
+        runtime::{
+            AGENT_REQUEST_PAYLOAD_VERSION, AGENT_REQUEST_SCHEMA_VERSION, AgentRuntimeMessageRole,
+            AgentTransportKind, CanonicalMessage, NativeAuditWriter, WorkspaceMode,
+            WorkspaceReference,
+        },
     };
     use sqlx::sqlite::SqlitePoolOptions;
     use tempfile::TempDir;
@@ -4054,6 +4049,7 @@ mod tests {
         let request = AgentRunRequestEnvelope {
             schema_version: AGENT_REQUEST_SCHEMA_VERSION,
             literal_goal: false,
+            graph_snapshot_id: None,
             payload_version: AGENT_REQUEST_PAYLOAD_VERSION,
             request_id: Uuid::new_v4(),
             idempotency_key: format!("fixture-run:{session_id}"),
@@ -4405,6 +4401,47 @@ mod tests {
             }
             assert_eq!(facts, expected);
         }
+    }
+
+    #[tokio::test]
+    async fn legacy_review_remains_readable_but_cannot_launch_or_retry() {
+        let (_root, port, mut request, mut attempt) = full_prelaunch_fixture().await;
+        request.intent = AgentRunIntent::Review;
+        attempt.executor_config.execution_mode = Some(executors::profile::ExecutionMode::Review);
+        let pool = &port.db.pool;
+        AgentRunRecord::persist_identity_before_launch(pool, &request, &attempt)
+            .await
+            .unwrap();
+        let (saved, _) = port.load_request(request.agent_run_id).await.unwrap();
+        assert_eq!(saved, request);
+        assert!(direct_intent(saved.intent, RunAttemptMode::Launch).is_err());
+        for mode in [RunAttemptMode::Restart, RunAttemptMode::Resume] {
+            let command_id = Uuid::new_v4();
+            let command = AgentRunPortCommandEnvelope {
+                schema_version: executors::runtime::AGENT_RUN_COMMAND_SCHEMA_VERSION,
+                command_id,
+                idempotency_key: command_id.to_string(),
+                agent_run_id: saved.agent_run_id,
+                correlation_id: saved.correlation_id,
+                created_at: Utc::now(),
+                command: AgentRunPortCommand::Retry {
+                    mode,
+                    run_attempt_id: Uuid::new_v4(),
+                },
+            };
+            db::models::agent_runtime::AgentRunCommandRecord::enqueue(pool, &command)
+                .await
+                .unwrap();
+            assert!(matches!(
+                port.control(command).await,
+                Err(AgentRunPortError::Rejected(message)) if message.contains("Dedicated review")
+            ));
+        }
+        assert_eq!(
+            port.load_request(saved.agent_run_id).await.unwrap(),
+            (request, attempt)
+        );
+        assert!(port.children.read().await.is_empty());
     }
 
     #[tokio::test]
@@ -5856,11 +5893,13 @@ mod tests {
         );
         assert!(port.children.read().await.is_empty());
         let launch = FrozenDirectProviderLaunchSpec::new(
-            &request,
+            request.intent,
+            &request.input.content,
             &attempt,
             DirectProvider::Codex,
             test_execution_env(&attempt.workspace.path),
-        );
+        )
+        .unwrap();
         for protocol in [None, Some(1_i64), Some(999)] {
             sqlx::query(
                 "UPDATE agent_process_registry SET host_protocol_version=? WHERE run_attempt_id=?",
@@ -6612,14 +6651,13 @@ mod tests {
         assert!(port.process_registry.entries().await.unwrap().is_empty());
     }
 
-    #[tokio::test]
-    async fn help_separates_reference_and_user_question() {
-        let (mut request, attempt) = persisted_codex_run(&setup_runtime_db().await).await;
+    #[test]
+    fn help_separates_reference_and_user_question() {
         let sha = "a".repeat(40);
-        request.input.content = format!(
+        let input = format!(
             "LVK_HELP_SOURCE_COMMIT: {sha}\nLVK_HELP_BUILD_REVISION: {sha}\n\nUser question:\n/fast とは何ですか？"
         );
-        let developer = help_instructions(&request.input.content).unwrap();
+        let (developer, question) = help_input(&input).unwrap();
         assert!(developer.contains(&sha));
         for required in [
             "do not implement",
@@ -6631,42 +6669,8 @@ mod tests {
             assert!(developer.contains(required));
         }
         assert!(!developer.contains("/fast とは何ですか？"));
-        assert!(
-            help_instructions(&request.input.content.replace(&sha, "arbitrary text")).is_none()
-        );
-        let mut env = test_execution_env(&attempt.workspace.path);
-        env.insert("LVK_HELP", "1");
-        let launch =
-            FrozenDirectProviderLaunchSpec::new(&request, &attempt, DirectProvider::Codex, env);
-        assert_eq!(launch.prompt, "/fast とは何ですか？");
-    }
-
-    #[tokio::test]
-    async fn claude_instruction_scope_preserves_human_input_including_review() {
-        let db = setup_runtime_db().await;
-        let (mut request, attempt) = persisted_codex_run(&db).await;
-        let human = "あなたの原文\n\n  trailing spaces  ";
-        request.input.content = human.into();
-        for intent in [
-            AgentRunIntent::Initial,
-            AgentRunIntent::FollowUp,
-            AgentRunIntent::Review,
-        ] {
-            request.intent = intent;
-            let mut env = test_execution_env(&attempt.workspace.path);
-            env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", "fixed + current");
-            let launch = FrozenDirectProviderLaunchSpec::new(
-                &request,
-                &attempt,
-                DirectProvider::ClaudeCode,
-                env,
-            );
-            assert_eq!(launch.prompt, human);
-            assert_eq!(
-                launch.env.repository_memory_instructions().as_deref(),
-                Some("fixed + current")
-            );
-        }
+        assert!(help_input(&input.replace(&sha, "arbitrary text")).is_none());
+        assert_eq!(question, "/fast とは何ですか？");
     }
 
     #[test]
@@ -6749,11 +6753,13 @@ mod tests {
         expected.execution_mode = Some(ExecutionMode::Review);
         assert_eq!(admitted.executor_config, expected);
         let launch = FrozenDirectProviderLaunchSpec::new(
-            &request,
+            request.intent,
+            &request.input.content,
             &admitted,
             DirectProvider::Codex,
             test_execution_env(&attempt.workspace.path),
-        );
+        )
+        .unwrap();
         let wire: serde_json::Value =
             serde_json::from_slice(&launch.audit_payload().unwrap()).unwrap();
         let host_config: executors::profile::ExecutorConfig =
@@ -6822,11 +6828,13 @@ mod tests {
         attempt.selected_skills = Some(selected_skills.clone());
 
         let launch = FrozenDirectProviderLaunchSpec::new(
-            &request,
+            request.intent,
+            &request.input.content,
             &attempt,
             DirectProvider::Codex,
             test_execution_env(&attempt.workspace.path),
-        );
+        )
+        .unwrap();
         let direct = launch.launch_request();
         assert_eq!(direct.provider, DirectProvider::Codex);
         assert_eq!(direct.intent, DirectIntent::Initial);
@@ -6893,11 +6901,13 @@ mod tests {
         });
 
         let launch = FrozenDirectProviderLaunchSpec::new(
-            &request,
+            request.intent,
+            &request.input.content,
             &attempt,
             DirectProvider::ClaudeCode,
             test_execution_env(&attempt.workspace.path),
-        );
+        )
+        .unwrap();
         let direct = launch.launch_request();
         assert_eq!(direct.intent, DirectIntent::FollowUp);
         assert_eq!(direct.executor_config, &attempt.executor_config);
@@ -6989,78 +6999,162 @@ mod tests {
         use executors::profile::ExecutionMode;
         use utils::repository_memory::DocumentationMode;
         let first = first.unwrap();
-        for provider in [DirectProvider::Codex, DirectProvider::ClaudeCode] {
-            for (intent, mode, policy, manifest) in [
-                (
-                    AgentRunIntent::Initial,
-                    ExecutionMode::Code,
-                    DocumentationMode::General,
-                    true,
-                ),
-                (
-                    AgentRunIntent::FollowUp,
-                    ExecutionMode::Plan,
-                    DocumentationMode::OpenWiki,
-                    false,
-                ),
-                (
-                    AgentRunIntent::Review,
-                    ExecutionMode::Review,
-                    DocumentationMode::Disabled,
-                    false,
-                ),
-                (
-                    AgentRunIntent::FollowUp,
-                    ExecutionMode::Goal,
-                    DocumentationMode::General,
-                    true,
-                ),
+        use AgentRunIntent::{FollowUp, Initial};
+        use DocumentationMode::{Disabled, General, OpenWiki};
+        use ExecutionMode::{Code, Goal, Plan, Review};
+        for (agent, intent, mode, policy, manifest) in [
+            (Codex, Initial, Code, General, true),
+            (Codex, FollowUp, Plan, OpenWiki, false),
+            (Codex, Initial, Review, Disabled, false),
+            (Codex, FollowUp, Goal, General, true),
+            (ClaudeCode, Initial, Code, General, true),
+        ] {
+            let provider = DirectProvider::from_base_agent(agent).unwrap();
+            attempt.executor_config.executor = agent;
+            attempt.executor_config.execution_mode = Some(mode);
+            let mut state = first.state().await?;
+            state.documentation_mode = policy;
+            first.save_state(&state).await?;
+            request.intent = intent;
+            request.literal_goal = mode == ExecutionMode::Goal;
+            request.input.content = if request.literal_goal {
+                "/status"
+            } else {
+                "あなたの原文\n\n  trailing spaces  "
+            }
+            .into();
+            request.agent_run_id = Uuid::new_v4();
+            let launch = port
+                .prepare_launch(&request, &attempt, &workspace, provider)
+                .await?;
+            assert_eq!(launch.env.literal_input(), request.literal_goal);
+            assert_eq!(launch.prompt, request.input.content);
+            let full = launch.env.repository_memory_instructions().unwrap();
+            assert_eq!(full.contains("Draft schema"), manifest);
+            assert_eq!(
+                full.contains("LVK reviews and updates"),
+                policy == DocumentationMode::General
+            );
+            assert_eq!(
+                full.contains("LVK maintains OpenWiki"),
+                policy == DocumentationMode::OpenWiki
+            );
+            assert!(full.contains(&format!(
+                "{}\nAutomated documentation maintenance by LVK is disabled",
+                root.path().join("second").display()
+            )));
+            for excluded in [
+                "openwiki_begin",
+                "SKILL.md",
+                "retained-warning-fixture",
+                "wiki-quality-warnings",
+                "openwiki/quickstart.md",
+                "parallel context",
+                "on-demand guide",
+                "finalize_source",
             ] {
-                if provider == DirectProvider::ClaudeCode && mode == ExecutionMode::Goal {
-                    continue;
-                }
-                attempt.executor_config.execution_mode = Some(mode);
-                let mut state = first.state().await?;
-                state.documentation_mode = policy;
-                first.save_state(&state).await?;
-                request.intent = intent;
-                request.agent_run_id = Uuid::new_v4();
-                let env = port
-                    .execution_env(&request, &attempt, &workspace, provider)
-                    .await?;
-                let full = env.repository_memory_instructions().unwrap();
-                assert_eq!(full.contains("Draft schema"), manifest);
-                assert_eq!(
-                    full.contains("LVK reviews and updates"),
-                    policy == DocumentationMode::General
-                );
-                assert_eq!(
-                    full.contains("LVK maintains OpenWiki"),
-                    policy == DocumentationMode::OpenWiki
-                );
-                assert!(full.contains(&format!(
-                    "{}\nAutomated documentation maintenance by LVK is disabled",
-                    root.path().join("second").display()
-                )));
-                for excluded in [
-                    "openwiki_begin",
-                    "SKILL.md",
-                    "retained-warning-fixture",
-                    "wiki-quality-warnings",
-                    "openwiki/quickstart.md",
-                    "parallel context",
-                    "on-demand guide",
-                    "finalize_source",
-                ] {
-                    assert!(!full.contains(excluded));
-                }
+                assert!(!full.contains(excluded));
             }
         }
         Ok(())
     }
 
     #[tokio::test]
-    async fn direct_folder_preserves_issue_input_without_injecting_workspace_instructions() {
+    async fn graph_consultation_is_scoped_to_the_question_and_workspace() -> anyhow::Result<()> {
+        use executors::profile::ExecutionMode;
+        let (mut request, mut attempt) = persisted_codex_run(&setup_runtime_db().await).await;
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await?;
+        db::run_migrations(&pool).await?;
+        let workspace = Workspace::create(
+            &pool,
+            &db::models::workspace::CreateWorkspace {
+                branch: "fixture".into(),
+                name: None,
+            },
+            request.workspace.workspace_id,
+        )
+        .await?;
+        let root = tempfile::tempdir()?;
+        request.workspace.path = root.path().to_string_lossy().into_owned();
+        Workspace::update_container_ref(&pool, workspace.id, &request.workspace.path).await?;
+        attempt.workspace = request.workspace.clone();
+        attempt.executor_config.execution_mode = Some(ExecutionMode::Review);
+        let project = Uuid::new_v4();
+        let status = Uuid::new_v4();
+        let issue = Uuid::new_v4();
+        sqlx::query("INSERT INTO projects(id,name) VALUES(?,'fixture')")
+            .bind(project)
+            .execute(&pool)
+            .await?;
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,kind) VALUES(?,?,'Todo','blue',0,'todo')").bind(status).bind(project).execute(&pool).await?;
+        sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,extension_metadata,sort_order) VALUES(?,?,1,'T-1',?,'Task',?,0)").bind(issue).bind(project).bind(status).bind(serde_json::json!({"graph_consultation_workspace":workspace.id})).execute(&pool).await?;
+        let id = "a".repeat(64);
+        let folder = root
+            .path()
+            .join(services::services::graph_consultation::DIRECTORY);
+        std::fs::create_dir_all(&folder)?;
+        std::fs::write(
+            folder.join(format!("{id}.json")),
+            r#"{"heading":"untrusted snapshot"}"#,
+        )?;
+        let port = LocalAgentRunPort::new(DBService { pool });
+        request.graph_snapshot_id = Some(id.clone());
+        assert!(
+            port.prepare_launch(&request, &attempt, &workspace, DirectProvider::Codex)
+                .await
+                .is_err()
+        );
+        sqlx::query(
+            "INSERT INTO local_workspace_links(workspace_id,issue_id,project_id) VALUES(?,?,?)",
+        )
+        .bind(workspace.id)
+        .bind(issue)
+        .bind(project)
+        .execute(&port.db.pool)
+        .await?;
+        for invalid in ["../invalid".to_string(), "b".repeat(64)] {
+            request.graph_snapshot_id = Some(invalid);
+            assert!(
+                port.prepare_launch(&request, &attempt, &workspace, DirectProvider::Codex)
+                    .await
+                    .is_err()
+            );
+        }
+        for (agent, consultation) in [
+            (Codex, AgentRunIntent::Initial),
+            (ClaudeCode, AgentRunIntent::FollowUp),
+        ] {
+            let provider = DirectProvider::from_base_agent(agent).unwrap();
+            attempt.executor_config.executor = agent;
+            for (intent, graph) in [(consultation, true), (AgentRunIntent::FollowUp, false)] {
+                request.intent = intent;
+                request.graph_snapshot_id = graph.then(|| id.clone());
+                request.input.content = "  /fast 原文\n ".into();
+                let launch = port
+                    .prepare_launch(&request, &attempt, &workspace, provider)
+                    .await?;
+                let developer = launch
+                    .env
+                    .repository_memory_instructions()
+                    .unwrap_or_default();
+                assert_eq!(
+                    developer.contains(&format!(".lvk/local/graph-consultation/{id}.json")),
+                    graph
+                );
+                assert_eq!(developer.contains("horizontal axis"), graph);
+                assert!(!developer.contains("untrusted snapshot") && !developer.contains("原文"));
+                assert_eq!(launch.env.literal_input(), graph);
+                assert_eq!(launch.prompt, request.input.content);
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn direct_folder_does_not_inject_workspace_instructions() {
         let fixture = setup_runtime_db().await;
         let (mut request, mut attempt) = persisted_codex_run(&fixture).await;
         let pool = SqlitePoolOptions::new()
@@ -7084,113 +7178,87 @@ mod tests {
         request.workspace.path = root.path().to_string_lossy().into_owned();
         attempt.workspace = request.workspace.clone();
         let port = LocalAgentRunPort::new(DBService { pool });
-        for provider in [DirectProvider::Codex, DirectProvider::ClaudeCode] {
-            for intent in [
-                AgentRunIntent::Initial,
-                AgentRunIntent::FollowUp,
-                AgentRunIntent::Review,
-            ] {
-                request.intent = intent;
-                request.agent_run_id = Uuid::new_v4();
-                let env = port
-                    .execution_env(&request, &attempt, &workspace, provider)
-                    .await
-                    .unwrap();
-                assert!(env.get("LVK_INTEGRATION_MCP_COMMAND").is_none());
-                assert!(env.get("LVK_SAVED_ISSUE_INPUT").is_none());
-                assert_eq!(
-                    env.get("VK_AGENT_RUN_ID"),
-                    Some(&request.agent_run_id.to_string())
-                );
-                assert!(env.repository_memory_instructions().is_none());
-                assert!(!root.path().join(".lvk").exists());
-            }
-        }
-        let project = Uuid::new_v4();
-        let status = Uuid::new_v4();
-        let issue = Uuid::new_v4();
-        sqlx::query("INSERT INTO projects(id,name) VALUES(?,'fixture')")
-            .bind(project)
-            .execute(&port.db.pool)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',0)").bind(status).bind(project).execute(&port.db.pool).await.unwrap();
-        let body = "<!-- lvk:card-context:start -->\nUser edited requirement\n<!-- lvk:card-context:end -->";
-        sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,description,sort_order) VALUES(?,?,1,'T-1',?,'Task',?,0)").bind(issue).bind(project).bind(status).bind(body).execute(&port.db.pool).await.unwrap();
-        sqlx::query(
-            "INSERT INTO local_workspace_links(workspace_id,issue_id,project_id) VALUES(?,?,?)",
-        )
-        .bind(workspace.id)
-        .bind(issue)
-        .bind(project)
-        .execute(&port.db.pool)
-        .await
-        .unwrap();
-        request.intent = AgentRunIntent::Initial;
-        request.input.content = format!("Task\n\n{body}");
-        let env = port
-            .execution_env(&request, &attempt, &workspace, DirectProvider::Codex)
-            .await
-            .unwrap();
-        assert_eq!(
-            env.get("LVK_SAVED_ISSUE_INPUT").map(String::as_str),
-            Some("1")
+        workspace.name = Some("LVK Help".into());
+        let sha = "a".repeat(40);
+        request.input.content = format!(
+            "LVK_HELP_SOURCE_COMMIT: {sha}\nLVK_HELP_BUILD_REVISION: {sha}\n\nUser question:\n/fast"
         );
-        request.input.content.push_str("\nNew caller instructions");
-        let env = port
-            .execution_env(&request, &attempt, &workspace, DirectProvider::Codex)
-            .await
-            .unwrap();
-        assert!(env.get("LVK_SAVED_ISSUE_INPUT").is_none());
-        request.input.content = format!("Task\n\n{body}");
-        request.intent = AgentRunIntent::Review;
-        let env = port
-            .execution_env(&request, &attempt, &workspace, DirectProvider::Codex)
-            .await
-            .unwrap();
-        assert!(env.get("LVK_SAVED_ISSUE_INPUT").is_none());
-        let stored: String = sqlx::query_scalar("SELECT description FROM local_issues WHERE id=?")
-            .bind(issue)
-            .fetch_one(&port.db.pool)
-            .await
-            .unwrap();
-        assert_eq!(stored, body);
+        for (agent, intent) in [
+            (Codex, AgentRunIntent::Initial),
+            (ClaudeCode, AgentRunIntent::FollowUp),
+        ] {
+            let provider = DirectProvider::from_base_agent(agent).unwrap();
+            attempt.executor_config.executor = agent;
+            request.intent = intent;
+            request.agent_run_id = Uuid::new_v4();
+            let env = port
+                .prepare_launch(&request, &attempt, &workspace, provider)
+                .await
+                .unwrap()
+                .env;
+            assert!(!env.literal_input());
+            assert!(env.get("LVK_INTEGRATION_MCP_COMMAND").is_none());
+            assert_eq!(
+                env.get("VK_AGENT_RUN_ID"),
+                Some(&request.agent_run_id.to_string())
+            );
+            assert!(env.repository_memory_instructions().is_none());
+            assert!(!root.path().join(".lvk").exists());
+            let mut help = request.clone();
+            help.workspace.path = utils::assets::asset_dir()
+                .join("help-conversations")
+                .join(workspace.id.to_string())
+                .to_string_lossy()
+                .into_owned();
+            attempt.workspace = help.workspace.clone();
+            let launch = port
+                .prepare_launch(&help, &attempt, &workspace, provider)
+                .await
+                .unwrap();
+            assert!(launch.env.literal_input());
+            assert_eq!(launch.prompt, "/fast");
+            assert!(
+                launch
+                    .env
+                    .repository_memory_instructions()
+                    .unwrap()
+                    .contains(&sha)
+            );
+            attempt.workspace = request.workspace.clone();
+        }
     }
 
     #[tokio::test]
     async fn launch_boundary_preserves_caller_pipeline_text_and_selected_skills() {
         let db = setup_runtime_db().await;
-        let (mut request, mut attempt) = persisted_codex_run(&db).await;
+        let (_, mut attempt) = persisted_codex_run(&db).await;
         let pipeline = "<!-- vk:pipeline:start -->\n<!-- vk:pipeline:id=custom -->\nArbitrary user-authored stages and manual notes.\n<!-- vk:pipeline:end -->";
         let skills = vec![api_types::SelectedSkill {
             name: "custom".into(),
             path: PathBuf::from("/fixture/skills/custom/SKILL.md"),
         }];
         attempt.selected_skills = Some(skills.clone());
-        for provider in [DirectProvider::Codex, DirectProvider::ClaudeCode] {
-            for (intent, text) in [
-                (AgentRunIntent::Initial, "Implement safely"),
-                (AgentRunIntent::FollowUp, "Continue"),
-                (AgentRunIntent::FollowUp, "/goal Implement safely"),
-            ] {
-                request.intent = intent;
-                let original = format!("{text}\n{pipeline}");
-                request.input.content = original.clone();
-                let launch = FrozenDirectProviderLaunchSpec::new(
-                    &request,
-                    &attempt,
-                    provider,
-                    test_execution_env(&attempt.workspace.path),
-                );
-                let direct = launch.launch_request();
-                assert_eq!(direct.selected_skills, skills);
-                assert!(direct.prompt.starts_with(&original));
-                assert_eq!(direct.prompt, original);
-                let audited: serde_json::Value =
-                    serde_json::from_slice(&launch.audit_payload().unwrap()).unwrap();
-                assert_eq!(audited["prompt"], direct.prompt);
-                assert_eq!(request.input.content, original);
-            }
+        for (agent, intent, text) in [
+            (ClaudeCode, AgentRunIntent::Initial, "Implement safely"),
+            (Codex, AgentRunIntent::FollowUp, "/goal Implement safely"),
+        ] {
+            let provider = DirectProvider::from_base_agent(agent).unwrap();
+            attempt.executor_config.executor = agent;
+            let original = format!("{text}\n{pipeline}");
+            let launch = FrozenDirectProviderLaunchSpec::new(
+                intent,
+                &original,
+                &attempt,
+                provider,
+                test_execution_env(&attempt.workspace.path),
+            )
+            .unwrap();
+            let direct = launch.launch_request();
+            assert_eq!(direct.selected_skills, skills);
+            assert_eq!(direct.prompt, original);
+            let audited: serde_json::Value =
+                serde_json::from_slice(&launch.audit_payload().unwrap()).unwrap();
+            assert_eq!(audited["prompt"], direct.prompt);
         }
     }
 
@@ -7227,25 +7295,10 @@ mod tests {
                 RunAttemptMode::Restart,
                 DirectIntent::Initial,
             ),
-            (
-                AgentRunIntent::Review,
-                RunAttemptMode::Launch,
-                DirectIntent::Review,
-            ),
-            (
-                AgentRunIntent::Review,
-                RunAttemptMode::Resume,
-                DirectIntent::Resume,
-            ),
-            (
-                AgentRunIntent::Review,
-                RunAttemptMode::Restart,
-                DirectIntent::Review,
-            ),
         ];
 
         for (intent, mode, expected) in cases {
-            assert_eq!(direct_intent(intent, mode), expected);
+            assert_eq!(direct_intent(intent, mode).unwrap(), expected);
         }
     }
 

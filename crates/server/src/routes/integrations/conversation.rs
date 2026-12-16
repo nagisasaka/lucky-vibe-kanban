@@ -220,7 +220,7 @@ pub(super) async fn latest_steer(
     .await?)
 }
 
-// The persisted mode includes provider defaults and the dedicated review intent.
+// The persisted mode includes provider defaults.
 pub(super) async fn require_code_worker(
     pool: &sqlx::SqlitePool,
     agent: Uuid,
@@ -497,9 +497,6 @@ pub(super) async fn advance(
             .reference_materials
             .get_or_insert_with(|| json!({}));
         references["public_manifests"] = memory;
-        references["provenance"] = json!(
-            "Public records selected by admission event_ids; historical reference data, not current authorization"
-        );
         let content = support::worker_content(&run);
         let dispatch = support::worker_request(&run, container, content)?;
         let AgentRunPortCommand::Create { request, .. } = &dispatch else {

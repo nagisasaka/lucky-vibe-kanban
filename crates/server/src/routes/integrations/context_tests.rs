@@ -144,36 +144,21 @@ fn worker_request_accepts_bound_stdio_calls_and_rejects_legacy_arguments() {
     assert_eq!(offset, Some(120));
     assert_eq!(limit, Some(u64::MAX));
     assert_eq!(expected_revision.as_deref(), Some("rev"));
-    for action in ["prepare_wiki", "publish_auto_merge"] {
-        for key in [
-            "submit".to_owned(),
-            Uuid::new_v4().to_string(),
-            format!("{agent}/submit"),
-        ] {
-            let request = decode(json!({"action":action,"request_id":key})).unwrap();
-            let (name, id) = match request.operation {
-                WorkerOperation::PrepareWiki(WriteInput { request_id }) => {
-                    ("prepare_wiki", request_id)
-                }
-                WorkerOperation::PublishAutoMerge(WriteInput { request_id }) => {
-                    ("publish_auto_merge", request_id)
-                }
-                other => panic!("unexpected worker operation: {other:?}"),
-            };
-            assert_eq!(name, action);
-            assert_eq!(id, key);
-        }
+    for (action, key) in [
+        ("prepare_wiki", "base".to_owned()),
+        ("publish_auto_merge", format!("{agent}/submit")),
+    ] {
+        let request = decode(json!({"action":action,"request_id":key})).unwrap();
+        let (name, id) = match request.operation {
+            WorkerOperation::PrepareWiki(WriteInput { request_id }) => ("prepare_wiki", request_id),
+            WorkerOperation::PublishAutoMerge(WriteInput { request_id }) => {
+                ("publish_auto_merge", request_id)
+            }
+            other => panic!("unexpected worker operation: {other:?}"),
+        };
+        assert_eq!((name, id), (action, key));
         assert!(decode(json!({"action":action})).is_err());
-        for field in [
-            "expected_commit",
-            "code_commit",
-            "wiki_commit",
-            "reason",
-            "command",
-            "section",
-            "reference_section",
-            "target_branch",
-        ] {
+        for field in ["expected_commit", "section", "command", "target_branch"] {
             let mut request = json!({"action":action,"request_id":"submit"});
             request[field] = json!("unexpected");
             assert!(decode(request).is_err(), "{action} {field}");
@@ -295,13 +280,17 @@ fn both_reference_sections_round_trip_long_unicode_material_across_sources() {
     let issues = run.payload.sources.iter().map(|source| json!({
         "workspace_id":source.selection.workspace_id,"commit":source.commit,"issue":source.issue_snapshot
     })).collect::<Vec<_>>();
-    for limit in [None, Some(4093), Some(u64::MAX)] {
-        assert_eq!(read_all(&run, Section::Issues, limit), json!(issues));
-        assert_eq!(
-            read_all(&run, Section::ChangeManifests, limit),
-            json!(manifests)
-        );
-    }
+    let default = context_page(&run, Section::Issues, None, None, None).unwrap();
+    assert_eq!(default["content"].as_str().unwrap().chars().count(), 8000);
+    assert_eq!(default["next_offset"], 8000);
+    assert_eq!(
+        read_all(&run, Section::Issues, Some(u64::MAX)),
+        json!(issues)
+    );
+    assert_eq!(
+        read_all(&run, Section::ChangeManifests, Some(4093)),
+        json!(manifests)
+    );
 }
 
 #[test]

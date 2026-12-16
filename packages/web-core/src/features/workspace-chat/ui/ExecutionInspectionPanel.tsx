@@ -58,7 +58,7 @@ export function ExecutionInspectionPanel({
           await canonicalAgentControls.deny(
             pending.agentRunId,
             pending.approvalId,
-            answer || undefined
+            answer
           );
       } else {
         await canonicalAgentControls.submitInput(

@@ -263,6 +263,14 @@ pub(super) async fn resolve(
             ));
         }
     }
+    if name == "get_workspace"
+        && input.get("workspace_id").is_none()
+        && let Some(b) = binding
+    {
+        // Validate the current Run and attempt even when the Workspace has no Issue.
+        b.linked_issue(conn).await?;
+        input["workspace_id"] = json!(b.workspace());
+    }
     if name == "get_issue" {
         let link = match binding {
             Some(b) => b.linked_issue(conn).await?,
@@ -391,10 +399,11 @@ mod tests {
         runtime_write_tests::{emit_questions, fixture},
     };
 
-    #[tokio::test]
-    async fn short_request_is_stable_across_continuations_and_never_proves_authority() {
-        let (remote, _, _, target, _) = fixture().await;
-        let q = emit_questions(&remote.pool, &target).await;
+    async fn binding(
+        remote: &Remote,
+        target: &crate::remote_mcp::runtime_write::Target,
+    ) -> Option<Binding> {
+        let q = emit_questions(&remote.pool, target).await;
         let attempt: Uuid = q.split(':').next().unwrap().parse().unwrap();
         sqlx::query("UPDATE agent_run_state SET last_run_attempt_id=? WHERE agent_run_id=?")
             .bind(attempt)
@@ -410,7 +419,89 @@ mod tests {
         ] {
             headers.insert(name, id.to_string().parse().unwrap());
         }
-        let binding = Native::from_headers(&headers).unwrap().0;
+        Native::from_headers(&headers).unwrap().0
+    }
+
+    #[tokio::test]
+    async fn current_workspace_uses_the_live_run_without_requiring_an_issue() -> anyhow::Result<()>
+    {
+        use db::models::{
+            repo::Repo,
+            workspace_repo::{CreateWorkspaceRepo, WorkspaceRepo},
+        };
+
+        use crate::remote_mcp::{native_issue, runtime_read};
+        let (remote, _, _, target, issue) = fixture().await;
+        let bound = binding(&remote, &target).await;
+        assert_eq!(
+            native_issue::get(&remote, bound, json!({})).await?["id"],
+            json!(issue)
+        );
+        sqlx::query("DELETE FROM local_workspace_links WHERE workspace_id=?")
+            .bind(target.workspace_id)
+            .execute(&remote.pool)
+            .await?;
+        assert!(native_issue::get(&remote, bound, json!({})).await.is_err());
+        for branch in ["develop", "release"] {
+            let repo =
+                Repo::find_or_create(&remote.pool, std::path::Path::new(branch), branch).await?;
+            WorkspaceRepo::create_many(
+                &remote.pool,
+                target.workspace_id,
+                &[CreateWorkspaceRepo {
+                    repo_id: repo.id,
+                    target_branch: branch.into(),
+                }],
+            )
+            .await?;
+        }
+        let read = |mut args: Value, binding| {
+            let remote = &remote;
+            async move {
+                resolve(
+                    remote,
+                    &mut *remote.pool.acquire().await?,
+                    "get_workspace",
+                    &mut args,
+                    binding,
+                )
+                .await?;
+                runtime_read::call(remote, "get_workspace", args).await
+            }
+        };
+        let current = read(json!({}), bound).await?;
+        assert_eq!(current["branch"], "fixture");
+        for branch in ["develop", "release"] {
+            assert!(
+                current["repositories"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r["target_branch"] == branch)
+            );
+        }
+        assert_eq!(
+            current,
+            read(json!({"workspace_id":target.workspace_id}), None).await?
+        );
+        assert!(read(json!({}), None).await.is_err());
+        assert!(
+            read(json!({"workspace_id":Uuid::new_v4()}), bound)
+                .await
+                .is_err()
+        );
+        assert!(
+            read(json!({"project_id":target.project_id}), bound)
+                .await
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn short_request_is_stable_across_continuations_and_never_proves_authority() {
+        let (remote, _, _, target, _) = fixture().await;
+        let binding = binding(&remote, &target).await;
         let mut short = json!({"request_id":"create.1"});
         assert!(
             request_key(&remote, "create_issue", &mut short, None)

@@ -102,7 +102,6 @@ fixtureはリポジトリ未接続のWorkspaceで、Git status/diffの検証は�
 ローカル証拠は`.build/local27/`、serverログは`.build/reasoning-override-server.log`、
 画面画像は`test-results/server/reasoning-override-manual--81251-load-and-workspace-switches/`に保持。
 通常の`target/`（約12GB）とfrontend出力・依存は再利用のため保持する。
-中断時checkpointの`.task-7079/`（約52KB）は中断履歴として保持し、改変していない。
 
 ## P2レビュー修正（2026-10-20）
 

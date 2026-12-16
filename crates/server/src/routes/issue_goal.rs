@@ -1,15 +1,10 @@
 //! Keep the native Goal objective independent of the linked Issue context.
-use std::borrow::Cow;
-
 use db::models::requests::{CreateAndStartWorkspaceRequest, LinkedIssueInfo};
 use executors::{
     executors::{
         BaseCodingAgent,
         codex::slash_commands::CodexSlashCommand,
-        provider_adapter::{
-            DirectIntent, DirectProvider, memory_source_completion_allowed, resolve_execution_mode,
-            saved_issue_description_for_prompt, validate_goal_prompt,
-        },
+        provider_adapter::{resolve_execution_mode, validate_goal_prompt},
     },
     profile::{ExecutionMode, ExecutorConfig},
 };
@@ -53,15 +48,8 @@ impl IssueLaunchSpec {
         Ok(())
     }
 
-    pub(crate) fn saved_prompt(&self, config: &ExecutorConfig) -> String {
+    pub(crate) fn saved_prompt(&self) -> String {
         let body = self.description.as_deref().unwrap_or_default();
-        let body = if DirectProvider::from_base_agent(config.executor).is_some_and(|provider| {
-            memory_source_completion_allowed(provider, DirectIntent::Initial, config, body)
-        }) {
-            Cow::Owned(saved_issue_description_for_prompt(body))
-        } else {
-            Cow::Borrowed(body)
-        };
         let mut prompt = String::new();
         let title = self.title.trim();
         // The saved title is Issue text, even when it starts with a slash command.
@@ -71,7 +59,7 @@ impl IssueLaunchSpec {
         prompt.push_str(title);
         if !body.trim().is_empty() {
             prompt.push_str("\n\n");
-            prompt.push_str(&body);
+            prompt.push_str(body);
         }
         if let Some(criteria) = self
             .acceptance_criteria
@@ -94,7 +82,7 @@ impl IssueLaunchSpec {
             return if is_goal(config) {
                 Self::objective(config, None)
             } else {
-                Ok(self.saved_prompt(config))
+                Ok(self.saved_prompt())
             };
         }
         let is_command = if config.executor == BaseCodingAgent::Codex {
@@ -186,7 +174,10 @@ mod tests {
             project_id: Uuid::new_v4(),
             issue_id: Uuid::new_v4(),
             title: "/status".into(),
-            description: Some("仕様書".repeat(4_000)),
+            description: Some(format!(
+                "{}\n<!-- lvk:card-context:start -->\n本文\n<!-- lvk:card-context:end -->",
+                "仕様書".repeat(4_000)
+            )),
             acceptance_criteria: Some("独立した受入条件".repeat(4_000)),
             revision: "test revision".into(),
         };
@@ -198,8 +189,6 @@ mod tests {
         let manual = "  Investigate the browser flow first.  ";
         let explicit = issue.workspace_prompt(&config, manual, false).unwrap();
         assert_eq!(explicit, manual);
-        assert!(!explicit.contains("仕様書"));
-        assert!(!explicit.contains("独立した受入条件"));
         assert_eq!(
             issue
                 .workspace_prompt(&config, "/goal status", false)
@@ -213,12 +202,16 @@ mod tests {
         ] {
             config.execution_mode = Some(mode);
             let saved = issue.workspace_prompt(&config, "", true).unwrap();
-            assert!(saved.starts_with("# /status\n\n仕様書"));
-            assert!(saved.contains("## Acceptance Criteria\n\n独立した受入条件"));
+            assert_eq!(
+                saved,
+                format!(
+                    "# /status\n\n{}\n\n## Acceptance Criteria\n\n{}",
+                    issue.description.as_deref().unwrap(),
+                    issue.acceptance_criteria.as_deref().unwrap()
+                )
+            );
             let explicit = issue.workspace_prompt(&config, manual, false).unwrap();
             assert_eq!(explicit, manual);
-            assert!(!explicit.contains("仕様書"));
-            assert!(!explicit.contains("独立した受入条件"));
             assert_eq!(
                 issue
                     .workspace_prompt(&config, "/review browser flow", false)

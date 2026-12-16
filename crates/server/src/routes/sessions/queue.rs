@@ -26,6 +26,9 @@ use crate::{DeploymentImpl, error::ApiError, middleware::load_session_middleware
 /// Request body for queueing a follow-up message
 #[derive(Debug, Deserialize, TS)]
 struct QueueMessageRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub graph_snapshot_id: Option<String>,
     pub message: String,
     pub executor_config: ExecutorConfig,
     #[serde(default)]
@@ -73,7 +76,18 @@ async fn queue_message(
         payload.selected_skills.as_ref(),
     )
     .await?;
+    if let Some(id) = &payload.graph_snapshot_id {
+        services::services::graph_consultation::snapshot_path(
+            &deployment.db().pool,
+            session.workspace_id,
+            &payload.executor_config,
+            id,
+        )
+        .await
+        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    }
     let data = DraftFollowUpData {
+        graph_snapshot_id: payload.graph_snapshot_id,
         message: payload.message,
         executor_config: payload.executor_config,
         selected_skills: payload.selected_skills,
@@ -185,14 +199,20 @@ async fn resume_queue(
     let message = service
         .take_queued(id)
         .ok_or_else(|| ApiError::BadRequest("Queue is empty".into()))?;
-    let result = super::start_coding_agent_execution_for_session(
+    let result = super::prepare_coding_agent_execution_for_session(
         &deployment,
         session,
-        message.data.message.clone(),
-        message.data.selected_skills.clone(),
-        message.data.executor_config.clone(),
+        super::CreateFollowUpAttempt {
+            graph_snapshot_id: message.data.graph_snapshot_id.clone(),
+            prompt: message.data.message.clone(),
+            selected_skills: message.data.selected_skills.clone(),
+            executor_config: message.data.executor_config.clone(),
+            resume_session_id: None,
+            resume_scope_path: None,
+        },
+        super::AgentRunDispatch::Immediate,
         None,
-        None,
+        false,
     )
     .await;
     let reason = db::models::agent_runtime::TODO_RUN_REJECTION;

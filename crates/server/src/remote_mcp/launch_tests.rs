@@ -904,67 +904,64 @@ async fn integration_validation_choice_survives_retry_and_reconnection() {
     use std::sync::atomic::Ordering;
     let (directory, remote, dispatch, principal, target, issue, repo) = fixture(false).await;
     let head = git(directory.path(), &["rev-parse", "main"]);
-    for default in [false, true] {
-        for choice in [
-            None,
-            Some(Value::Null),
-            Some(json!(false)),
-            Some(json!(true)),
-        ] {
-            dispatch.skip_default.store(default, Ordering::SeqCst);
-            let mut input = json!({"project_id":target.project_id,"request_id":Uuid::new_v4(),"repository_id":repo,"target_branch":"main","expected_target_commit":head,"selections":[{"issue_id":issue,"workspace_id":target.workspace_id,"expected_commit":head}]});
-            if let Some(choice) = &choice {
-                input["skip_validation"] = choice.clone();
-            }
-            let expected = choice.as_ref().and_then(Value::as_bool).unwrap_or(default);
-            let first = launch::call(&remote, &principal, "start_auto_merge", input.clone())
+    // HTTP covers the complete input matrix. Reconnect after flipping each default.
+    for (default, choice, expected) in [
+        (true, None, true),
+        (false, Some(Value::Null), false),
+        (true, Some(json!(false)), false),
+    ] {
+        dispatch.skip_default.store(default, Ordering::SeqCst);
+        let mut input = json!({"project_id":target.project_id,"request_id":Uuid::new_v4(),"repository_id":repo,"target_branch":"main","expected_target_commit":head,"selections":[{"issue_id":issue,"workspace_id":target.workspace_id,"expected_commit":head}]});
+        if let Some(choice) = &choice {
+            input["skip_validation"] = choice.clone();
+        }
+        let first = launch::call(&remote, &principal, "start_auto_merge", input.clone())
+            .await
+            .unwrap();
+        assert_eq!(first["status"], "succeeded");
+        assert_eq!(first["result"]["skip_validation"], expected);
+        assert_eq!(
+            dispatch.integrations.lock().await.last().unwrap()["skip_validation"],
+            choice.clone().unwrap_or(Value::Null)
+        );
+        dispatch.skip_default.store(!default, Ordering::SeqCst);
+        let mut reconnected = remote.clone();
+        reconnected.process_instance = Uuid::new_v4();
+        let replay = launch::call(&reconnected, &principal, "start_auto_merge", input.clone())
+            .await
+            .unwrap();
+        assert_eq!(first, replay);
+        for section in ["summary", "sources"] {
+            let read = super::integration_read::call(
+                &reconnected,
+                "get_auto_merge",
+                json!({"auto_merge_id":first["result"]["auto_merge_id"],"section":section}),
+            )
+            .await
+            .unwrap();
+            assert_eq!(read["skip_validation"], expected);
+            assert!(read.get("validation").is_none());
+            assert!(read.get("pending_validation").is_none());
+            assert!(read["conversation"].get("evidence_count").is_none());
+        }
+        let mut mismatch = input.clone();
+        mismatch["skip_validation"] = json!(!expected);
+        assert!(
+            launch::call(&remote, &principal, "start_auto_merge", mismatch)
                 .await
-                .unwrap();
-            assert_eq!(first["status"], "succeeded");
-            assert_eq!(first["result"]["skip_validation"], expected);
-            assert_eq!(
-                dispatch.integrations.lock().await.last().unwrap()["skip_validation"],
-                choice.clone().unwrap_or(Value::Null)
-            );
-            dispatch.skip_default.store(!default, Ordering::SeqCst);
-            let mut reconnected = remote.clone();
-            reconnected.process_instance = Uuid::new_v4();
-            let replay = launch::call(&reconnected, &principal, "start_auto_merge", input.clone())
-                .await
-                .unwrap();
-            assert_eq!(first, replay);
-            for section in ["summary", "sources"] {
-                let read = super::integration_read::call(
-                    &reconnected,
-                    "get_auto_merge",
-                    json!({"auto_merge_id":first["result"]["auto_merge_id"],"section":section}),
-                )
-                .await
-                .unwrap();
-                assert_eq!(read["skip_validation"], expected);
-                assert!(read.get("validation").is_none());
-                assert!(read.get("pending_validation").is_none());
-                assert!(read["conversation"].get("evidence_count").is_none());
-            }
-            let mut mismatch = input.clone();
-            mismatch["skip_validation"] = json!(!expected);
+                .unwrap_err()
+                .to_string()
+                .contains("different input")
+        );
+        if choice.is_none() {
+            input["skip_validation"] = Value::Null;
             assert!(
-                launch::call(&remote, &principal, "start_auto_merge", mismatch)
+                launch::call(&remote, &principal, "start_auto_merge", input)
                     .await
                     .unwrap_err()
                     .to_string()
                     .contains("different input")
             );
-            if choice.is_none() {
-                input["skip_validation"] = Value::Null;
-                assert!(
-                    launch::call(&remote, &principal, "start_auto_merge", input)
-                        .await
-                        .unwrap_err()
-                        .to_string()
-                        .contains("different input")
-                );
-            }
         }
     }
     for invalid in [json!("true"), json!(0), json!({})] {
@@ -975,7 +972,7 @@ async fn integration_validation_choice_survives_retry_and_reconnection() {
                 .is_err()
         );
     }
-    assert_eq!(dispatch.integrations.lock().await.len(), 8);
+    assert_eq!(dispatch.integrations.lock().await.len(), 3);
 }
 
 #[tokio::test]
@@ -1134,6 +1131,10 @@ async fn wiki_admission_is_scoped_durable_and_never_replayed_after_failure() {
     );
     dispatch.release.notify_one();
     let settled = settled_operation(&remote, &principal, target.project_id, request).await;
+    assert_eq!(
+        settled["result"]["next_action"],
+        "Read get_wiki_status and inspect its maintenance execution before any new request; reuse this request_id for receipt recovery"
+    );
     assert_eq!(settled["status"], "uncertain");
     let replay = call(&remote, &principal, "sync_wiki", input.clone())
         .await

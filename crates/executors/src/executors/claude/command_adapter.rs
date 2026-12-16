@@ -173,7 +173,7 @@ impl<'a> ClaudeCodeCommandAdapter<'a> {
         let builder = self.build_runtime(supports_effort)?;
         match intent {
             DirectIntent::Initial => builder.build_initial(),
-            DirectIntent::FollowUp | DirectIntent::Resume | DirectIntent::Review => {
+            DirectIntent::FollowUp | DirectIntent::Resume => {
                 let Some(session_id) = session_id else {
                     return builder.build_initial();
                 };

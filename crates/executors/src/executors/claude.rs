@@ -716,13 +716,15 @@ impl ClaudeCode {
             );
         }
         // Claude consumes leading slashes even with slash commands disabled.
-        // Quote only the Help question on the wire, before any profile suffix.
-        let combined_prompt =
-            if env.contains_key("LVK_HELP") && prompt.trim_start().starts_with('/') {
-                self.append_prompt.combine_prompt(&format!("「{prompt}」"))
-            } else {
-                self.append_prompt.combine_prompt(prompt)
-            };
+        // Quote literal input only on the wire, before any profile suffix.
+        let combined_prompt = if env.literal_input() && prompt.trim_start().starts_with('/') {
+            // LVK already records the original. Replaying the wire copy would
+            // add a second, quoted user message to the Run history.
+            args.retain(|arg| arg != "--replay-user-messages");
+            self.append_prompt.combine_prompt(&format!("「{prompt}」"))
+        } else {
+            self.append_prompt.combine_prompt(prompt)
+        };
         // The CLI uses only the last value. Retain a profile-supplied append
         // without including that private value in the LVK delivery record.
         if let Some(index) = args.iter().rposition(|arg| {

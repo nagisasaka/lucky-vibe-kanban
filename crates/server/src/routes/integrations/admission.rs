@@ -331,7 +331,7 @@ pub(super) async fn submit_with_expected_target(
         .executor_config
         .clone()
         .unwrap_or_else(|| ExecutorConfig::new(BaseCodingAgent::Codex));
-    super::support::require_code_mode(&config, executors::runtime::AgentRunIntent::Initial)?;
+    super::support::require_code_mode(&config)?;
     let project_repositories = super::project_repository_ids(pool, request.project_id).await?;
     ensure!(
         project_repositories.contains(&repo.id),

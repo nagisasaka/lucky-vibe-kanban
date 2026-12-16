@@ -113,7 +113,12 @@ try {
     assert.equal(count("sessions"), 0);
     assert.equal(count("agent_runs"), 0);
 
-    const snapshotPath = (prepared) => prepared.context.match(/Snapshot for this question: `([^`]+)`/)[1];
+    const root = db.prepare("SELECT container_ref FROM workspaces WHERE id=?").get(uuid(first.workspace_id)).container_ref;
+    const snapshotPath = (prepared) => {
+      assert.deepEqual(Object.keys(prepared).sort(), ["graph_snapshot_id", "workspace_id"]);
+      assert.match(prepared.graph_snapshot_id, /^[a-f0-9]{64}$/);
+      return resolve(root, ".lvk/local/graph-consultation", prepared.graph_snapshot_id + ".json");
+    };
     const path = snapshotPath(first);
     assert.ok(path.startsWith(instance + "/"), "Workspace must stay in the isolated instance");
     const fromFile = JSON.parse(await readFile(path, "utf8"));

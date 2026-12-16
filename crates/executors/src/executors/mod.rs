@@ -18,7 +18,7 @@ use ts_rs::TS;
 #[cfg(feature = "qa-mode")]
 use crate::executors::qa_mock::QaMockExecutor;
 use crate::{
-    actions::{ExecutorAction, SelectedSkill, review::RepoReviewContext},
+    actions::{ExecutorAction, SelectedSkill},
     approvals::ExecutorApprovalService,
     command::CommandBuildError,
     env::ExecutionEnv,
@@ -243,22 +243,6 @@ pub trait StandardCodingAgentExecutor {
             .await
     }
 
-    async fn spawn_review(
-        &self,
-        current_dir: &Path,
-        prompt: &str,
-        session_id: Option<&str>,
-        env: &ExecutionEnv,
-    ) -> Result<SpawnedChild, ExecutorError> {
-        match session_id {
-            Some(id) => {
-                self.spawn_follow_up(current_dir, prompt, id, None, env)
-                    .await
-            }
-            None => self.spawn(current_dir, prompt, env).await,
-        }
-    }
-
     // MCP configuration methods
     fn default_mcp_config_path(&self) -> Option<std::path::PathBuf>;
 
@@ -368,30 +352,6 @@ impl AppendPrompt {
             AppendPrompt(None) => prompt.to_string(),
         }
     }
-}
-
-pub fn build_review_prompt(
-    context: Option<&[RepoReviewContext]>,
-    additional_prompt: Option<&str>,
-) -> String {
-    let mut prompt = String::from(include_str!(
-        "../../../../assets/instructions/workspace/review-request.md"
-    ));
-    prompt.push('\n');
-    for repo in context.unwrap_or_default() {
-        prompt.push_str(
-            &include_str!("../../../../assets/instructions/workspace/review-target.md")
-                .replace("{base_commit}", &repo.base_commit)
-                .replace("{repository}", &repo.repo_name),
-        );
-        prompt.push('\n');
-    }
-
-    if let Some(additional) = additional_prompt {
-        prompt.push_str(additional);
-    }
-
-    prompt
 }
 
 #[cfg(test)]

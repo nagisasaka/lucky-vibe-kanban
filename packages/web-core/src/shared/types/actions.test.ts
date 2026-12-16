@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import i18n from '@/i18n/config';
 import { Actions } from '@/shared/actions';
 import type { Workspace } from 'shared/types';
@@ -38,7 +38,6 @@ describe('execution-only action policy', () => {
     'duplicate-workspace',
     'rename-workspace',
     'delete-workspace',
-    'start-review',
     'spin-off-workspace',
     'run-setup-script',
     'run-cleanup-script',
@@ -90,7 +89,16 @@ describe('execution-only action policy', () => {
 
 // Catalog resolution is independent of DOM layout; browser tests retain search and mutation boundaries.
 describe('localized action catalog', () => {
-  it('resolves all labels/tooltips without changing identity or policy', () => {
+  it('resolves all labels/tooltips without changing identity or policy', ({
+    onTestFinished,
+  }) => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    expect(Object.values(Actions).map(({ id }) => id)).not.toContain(
+      'start-review'
+    );
     const ctx = {
       ...context,
       layoutMode: 'workspaces',

@@ -3724,20 +3724,6 @@
           "action": "Rename Branch"
         }
       },
-      "startReviewDialog": {
-        "title": "Start Review",
-        "description": "Ask the coding agent to review your changes and provide feedback.",
-        "additionalInstructions": "Additional Instructions (optional)",
-        "reviewComments": "Review Comments ({{count}})",
-        "includeGitContext": "Include git context",
-        "includeGitContextDescription": "Tells the agent how to view all changes made on this branch",
-        "newSession": "New Session",
-        "sessionName": "Review"
-      },
-      "actionsMenu": {
-        "startReview": "Start Review",
-        "startingReview": "Starting Review..."
-      },
       "resolveConflicts": {
         "dialog": {
           "title": "Resolve Conflicts",
@@ -4051,8 +4037,6 @@
         "unarchive": "Unarchive",
         "archive": "Archive",
         "delete": "Delete",
-        "start_review": "Start Review",
-        "review_changes_with_agent": "Review changes with agent",
         "spin_off_workspace": "Spin off workspace",
         "new_workspace": "New Workspace",
         "create_workspace_from_pr": "Create Workspace from PR",
@@ -4299,9 +4283,7 @@
         "branchEmpty": "Enter a branch name.",
         "branchSpaces": "The branch name cannot contain spaces.",
         "sessionUnconfirmed": "The session could not be confirmed. Check the workspace sessions before trying again.",
-        "reviewUnconfirmed": "The review start could not be confirmed. Check the session before trying again.",
-        "conflictUnconfirmed": "The conflict-resolution start could not be confirmed. Check the session and repository before trying again.",
-        "reviewPlaceholder": "Add any specific instructions for the review…"
+        "conflictUnconfirmed": "The conflict-resolution start could not be confirmed. Check the session and repository before trying again."
       },
       "githubCliNotice": {
         "setupUnconfirmed": "The GitHub CLI setup result could not be confirmed. Check its status before trying again.",

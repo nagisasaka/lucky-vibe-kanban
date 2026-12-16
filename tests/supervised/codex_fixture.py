@@ -105,7 +105,7 @@ for line in sys.stdin:
         if scenario == 'both' and kind == 'command':
             request_approval('file')
         elif not pending:
-            finish()
+            finish('interrupted' if value['result']['decision'] == 'cancel' else 'completed')
         continue
     elif 'id' not in value:
         continue

@@ -64,11 +64,6 @@ pub(crate) async fn validation_suggestions(
                     "repository:{repository_id}:validation-settings:{}",
                     settings.revision
                 ),
-                environment_requirements: include_str!(
-                    "../../../../../assets/instructions/auto-merge/prerequisites.md"
-                )
-                .trim_end()
-                .into(),
             })
             .collect(),
     ))
@@ -102,17 +97,13 @@ pub(super) fn worker_content(run: &IntegrationRun) -> String {
     content
 }
 
-pub(crate) fn require_code_mode(
-    config: &ExecutorConfig,
-    intent: AgentRunIntent,
-) -> anyhow::Result<()> {
+pub(crate) fn require_code_mode(config: &ExecutorConfig) -> anyhow::Result<()> {
     use executors::{
         executors::provider_adapter::resolve_execution_mode, model_selector::PermissionPolicy,
         profile::ExecutionMode,
     };
     ensure!(
-        intent != AgentRunIntent::Review
-            && resolve_execution_mode(config) == ExecutionMode::Code
+        resolve_execution_mode(config) == ExecutionMode::Code
             && config.permission_policy != Some(PermissionPolicy::Plan),
         "Auto-merge requires Code mode"
     );
@@ -134,7 +125,7 @@ pub(super) fn worker_request(
         config.executor == BaseCodingAgent::Codex,
         "Auto-merge requires Codex"
     );
-    require_code_mode(&config, AgentRunIntent::Initial)?;
+    require_code_mode(&config)?;
     let provider = DirectProvider::Codex;
     let now = chrono::Utc::now();
     let id = Uuid::new_v4();
@@ -148,6 +139,7 @@ pub(super) fn worker_request(
     let request = AgentRunRequestEnvelope {
         schema_version: AGENT_REQUEST_SCHEMA_VERSION,
         literal_goal: false,
+        graph_snapshot_id: None,
         payload_version: AGENT_REQUEST_PAYLOAD_VERSION,
         request_id: id,
         idempotency_key: format!("integration:{}:worker:{id}", run.id),
