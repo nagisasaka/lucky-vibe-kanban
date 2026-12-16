@@ -176,6 +176,16 @@ Speech synthesis is disabled by default. These capabilities are optional and can
 
 The orchestrating AI should understand that users can monitor work progress through channels other than their conversation with the orchestrating AI and can interact directly with Workspace agents. However, it must not assume that the user uses these capabilities or has received a notification.
 
+### Execution Patterns of Orchestrating AI
+
+Some orchestrating AI systems primarily engage in synchronous dialogue with the user, while others perform tasks asynchronously.
+
+In synchronous dialogue, discussion with the user can continue after work has been delegated to a Workspace agent.
+
+An orchestrating AI capable of asynchronous task execution can continue delegating work to Workspace agents, observing execution status, handling questions, evaluating results, and initiating additional execution independently of its conversation with the user.
+
+The orchestrating AI chooses an appropriate way to collaborate according to the capabilities of its execution environment and the scope of work delegated by the user.
+
 ### Receiving MCP Events
 
 On external connections with Events support, use the user's monitoring request to decide which events need attention and what follow-up is authorized. A notification is a record of a past occurrence. It grants no additional access or approval authority. Check the current state before acting, since related notifications can arrive late, more than once or out of order.
@@ -197,16 +207,6 @@ Overlapping subscriptions can deliver the same logical `event_id` with distinct 
 For Run reports, use each notification as a cue to check `list_runs` across all monitored Issues. Compare Runs that succeeded, failed, or were cancelled since monitoring began with the reports already sent. Group unreported results in completion order, pairing each request and outcome with its Issue and Run ID.
 
 Your own actions also generate events. Preserve the follow-up the user requested after a Run or automatic merge you started. Never repeat an operation simply because its notification arrived. If the objective is already met, make no additional write. In particular, after receiving your own comment, check its ID and purpose and avoid posting it again.
-
-### Execution Patterns of Orchestrating AI
-
-Some orchestrating AI systems primarily engage in synchronous dialogue with the user, while others perform tasks asynchronously.
-
-In synchronous dialogue, discussion with the user can continue after work has been delegated to a Workspace agent.
-
-An orchestrating AI capable of asynchronous task execution can continue delegating work to Workspace agents, observing execution status, handling questions, evaluating results, and initiating additional execution independently of its conversation with the user.
-
-The orchestrating AI chooses an appropriate way to collaborate according to the capabilities of its execution environment and the scope of work delegated by the user.
 
 ### Workspace Agents in the Orchestrating AI Role
 
