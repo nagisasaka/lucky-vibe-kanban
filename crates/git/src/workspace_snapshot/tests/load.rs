@@ -70,7 +70,9 @@ fn run<T: Send>(
 }
 
 fn tick(pairs: &[Pair], name: &str) -> Result<()> {
-    let bases = run(pairs, name, "main-offer", |_, pair| applied(&pair.main))?;
+    let bases = run(pairs, name, "main-offer", |_, pair| {
+        applied(&pair.main, false)
+    })?;
     let tips = run(pairs, name, "worker-scan", |_, pair| {
         capture(&pair.worker, None)
     })?;
@@ -229,6 +231,7 @@ fn concurrent_workspaces() -> Result<()> {
     .pop()
     .unwrap();
     run(&pairs, "final", "main", |_, pair| {
+        assert!(applied(&pair.main, true)?.is_some());
         assert!(reuse_tree(&pair.main, request, &tip)?);
         receive_final(&pair.main, &tip, request)
     })?;

@@ -456,6 +456,7 @@ async fn remote_mirror_source_requires_matching_offline_receipt() -> anyhow::Res
             &pool,
             Intent::Relocate {
                 request: Uuid::new_v4(),
+                target: None,
             },
         )
         .await?;

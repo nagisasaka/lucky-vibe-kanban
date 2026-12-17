@@ -32,7 +32,9 @@ struct TestPeer {
     progress: AtomicUsize,
     history: AtomicUsize,
     fail_second: AtomicBool,
+    connected: AtomicBool,
     hold: AtomicBool,
+    hold_bundle: AtomicBool,
     started: Notify,
     release: Notify,
     captures: AtomicUsize,
@@ -40,7 +42,7 @@ struct TestPeer {
 #[async_trait::async_trait]
 impl Peer for TestPeer {
     fn online(&self, id: Uuid) -> bool {
-        self.id == id && self.worker.storage.exists()
+        self.id == id && self.connected.load(SeqCst) && self.worker.storage.exists()
     }
     async fn snapshot(
         &self,
@@ -72,6 +74,10 @@ impl Peer for TestPeer {
             &base.into_iter().collect::<Vec<_>>(),
             &file
         )?);
+        if self.hold_bundle.swap(false, SeqCst) {
+            self.started.notify_one();
+            self.release.notified().await;
+        }
         self.progress
             .fetch_add(file.metadata()?.len() as usize, SeqCst);
         Ok(file)
@@ -197,7 +203,9 @@ async fn place(
         progress: 0.into(),
         history: 0.into(),
         fail_second: true.into(),
+        connected: true.into(),
         hold: false.into(),
+        hold_bundle: false.into(),
         started: Notify::new(),
         release: Notify::new(),
         captures: 0.into(),
@@ -375,7 +383,7 @@ async fn collect_only_at_final_resume_and_review_offline() -> Result<()> {
         .await?;
     assert_eq!(have(), 3);
     assert_eq!(peer.history.load(SeqCst), 3);
-    assert_eq!(published.len(), 4);
+    assert_eq!(published.len(), 3); // baseline, changed mirror, formal receipt
     assert_eq!(published.try_recv()?, ws);
     let receipt = verified_collection(&pool, &a).await?;
     assert_eq!(receipt.heads, wanted);
@@ -548,6 +556,8 @@ async fn periodic_waits_for_completion_finals_queue_and_rescue_blocks_publicatio
             .await
             .is_err()
     );
+    // A rejected request must not postpone a due periodic synchronization.
+    assert!(queue.until_due().is_zero());
     active.send(true)?;
     peer.hold.store(true, SeqCst);
     let periodic = queue.while_active(&pool, &a, &peer, Activity::Run { run, attempt }, rx);
@@ -611,6 +621,223 @@ async fn periodic_waits_for_completion_finals_queue_and_rescue_blocks_publicatio
 }
 
 #[tokio::test]
+async fn queued_run_end_survives_disconnect_without_displacing_progress() -> Result<()> {
+    use tokio::time::{Duration, timeout};
+    let tmp = tempfile::tempdir()?;
+    let pool = database(&tmp.path().join("db")).await?;
+    let ws = Uuid::new_v4();
+    let (placing, peer, _) = place(tmp.path(), &pool, ws).await?;
+    let (tx, mut events) = mpsc::unbounded_channel();
+    let queue = Schedule::for_workspace(ws, tx);
+    queue
+        .synchronize(&pool, &placing, &peer, Trigger::Baseline)
+        .await?;
+    let a = Assignment::find(&pool, ws).await?.unwrap();
+    assert_eq!(events.try_recv()?, ws);
+    let (run, _, attempt) = add_run(&pool, ws).await;
+    let worker = peer.worker.root(&peer.placement).join("alpha");
+    fs::write(worker.join("file"), "final")?;
+    git(
+        &worker,
+        &[
+            "-c",
+            "user.name=user",
+            "-c",
+            "user.email=user@test",
+            "commit",
+            "-am",
+            "manual",
+        ],
+    );
+    let heads = peer.heads(&a).await?;
+
+    peer.hold_bundle.store(true, SeqCst);
+    let explicit = queue.synchronize(&pool, &a, &peer, Trigger::Explicit);
+    tokio::pin!(explicit);
+    tokio::select! { _=peer.started.notified()=>{}, result=&mut explicit=>panic!("{result:?}") }
+    let end = queue.synchronize(&pool, &a, &peer, Trigger::RunFinished { run, attempt });
+    tokio::pin!(end);
+    let pending = async {
+        loop {
+            let current = Assignment::find(&pool, ws).await.unwrap().unwrap();
+            if current.pending.is_some() {
+                break current;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    let saved = tokio::select! {
+        result=timeout(Duration::from_secs(5),pending)=>result?,
+        result=&mut end=>panic!("{result:?}")
+    };
+    assert_eq!(
+        saved.pending,
+        Some(db::models::workspace_assignment::Intent::Run { run, attempt })
+    );
+    assert!(
+        saved
+            .check_next_run(&mut *pool.acquire().await?)
+            .await
+            .is_err()
+    );
+    peer.connected.store(false, SeqCst);
+    peer.release.notify_one();
+    explicit.await?;
+    assert_eq!(events.try_recv()?, ws);
+    assert_eq!(
+        fs::read_to_string(tmp.path().join("mirror/alpha/file"))?,
+        "final"
+    );
+    assert!(end.await.is_err());
+    assert_eq!(queue.status(), Status::Failed);
+    assert_eq!(peer.history.load(SeqCst), 0);
+    let pending = Assignment::find(&pool, ws).await?.unwrap();
+    assert_eq!(pending.pending, saved.pending);
+    let bytes = peer.progress.load(SeqCst);
+    peer.connected.store(true, SeqCst);
+    queue
+        .synchronize(&pool, &pending, &peer, Trigger::Reconnect)
+        .await?;
+    assert_eq!(peer.progress.load(SeqCst), bytes);
+    assert_eq!(peer.history.load(SeqCst), 1);
+    assert_eq!(events.try_recv()?, ws);
+    a.check_next_run(&mut *pool.acquire().await?).await?;
+    assert_eq!(verified_collection(&pool, &a).await?.heads, heads);
+    fs::remove_dir_all(store_path(&a).parent().unwrap())?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn changed_target_cannot_collect_but_rescue_still_works() -> Result<()> {
+    for relocate in [false, true] {
+        let tmp = tempfile::tempdir()?;
+        let pool = database(&tmp.path().join("db")).await?;
+        let ws = Uuid::new_v4();
+        let (placing, peer, _) = place(tmp.path(), &pool, ws).await?;
+        let (tx, _events) = mpsc::unbounded_channel();
+        let queue = Schedule::for_workspace(ws, tx);
+        queue
+            .synchronize(&pool, &placing, &peer, Trigger::Baseline)
+            .await?;
+        let a = Assignment::find(&pool, ws).await?.unwrap();
+        let trigger = if relocate {
+            Trigger::BeforeRelocation {
+                request: Uuid::new_v4(),
+            }
+        } else {
+            let (run, _, attempt) = add_run(&pool, ws).await;
+            Trigger::RunFinished { run, attempt }
+        };
+        peer.hold.store(true, SeqCst);
+        let final_sync = queue.synchronize(&pool, &a, &peer, trigger);
+        tokio::pin!(final_sync);
+        tokio::select! { _=peer.started.notified()=>{}, result=&mut final_sync=>panic!("{result:?}") }
+        let pending = Assignment::find(&pool, ws).await?.unwrap();
+        assert!(
+            pending
+                .check_next_run(&mut *pool.acquire().await?)
+                .await
+                .is_err()
+        );
+        add_run(&pool, ws).await;
+        peer.release.notify_one();
+        assert!(final_sync.await.is_err());
+        assert!(
+            queue
+                .synchronize(&pool, &pending, &peer, Trigger::Reconnect)
+                .await
+                .is_err()
+        );
+        assert_eq!(queue.status(), Status::Failed);
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM workspace_collections")
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(count, 0);
+        revoke(&pool, &pending).await?;
+        assert!(Assignment::find(&pool, ws).await?.unwrap().revoked);
+        assert!(
+            peer.worker
+                .root(&peer.placement)
+                .join("alpha/file")
+                .exists()
+        );
+        assert!(
+            queue
+                .synchronize(&pool, &a, &peer, Trigger::Explicit)
+                .await
+                .is_err()
+        );
+        fs::remove_dir_all(store_path(&a).parent().unwrap())?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn routine_sync_only_notifies_on_change_and_failed_final_is_retryable() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let pool = database(&tmp.path().join("db")).await?;
+    let ws = Uuid::new_v4();
+    let (placing, peer, _) = place(tmp.path(), &pool, ws).await?;
+    let (tx, mut events) = mpsc::unbounded_channel();
+    let queue = Schedule::for_workspace(ws, tx);
+    queue
+        .synchronize(&pool, &placing, &peer, Trigger::Baseline)
+        .await?;
+    assert_eq!(events.try_recv()?, ws);
+    let a = Assignment::find(&pool, ws).await?.unwrap();
+    let (run, _, attempt) = add_run(&pool, ws).await;
+    let end = Trigger::RunFinished { run, attempt };
+    sqlx::query("UPDATE agent_runs SET status='running'")
+        .execute(&pool)
+        .await?;
+    assert!(queue.synchronize(&pool, &a, &peer, end).await.is_err());
+    assert_eq!(peer.captures.load(SeqCst), 1);
+    let worker = peer.worker.root(&peer.placement).join("alpha");
+    for trigger in [
+        Trigger::Explicit,
+        Trigger::Periodic(Activity::Run { run, attempt }),
+    ] {
+        sqlx::query("UPDATE workspace_assignments SET last_synced_at='2000-01-01 00:00:00'")
+            .execute(&pool)
+            .await?;
+        queue.synchronize(&pool, &a, &peer, trigger).await?;
+        assert_eq!(queue.status(), Status::Synced);
+        assert!(Assignment::find(&pool, ws).await?.unwrap().last_synced_at >= a.last_synced_at);
+        assert!(events.is_empty());
+        fs::write(worker.join("file"), format!("{trigger:?}"))?;
+        queue.synchronize(&pool, &a, &peer, trigger).await?;
+        assert_eq!(events.try_recv()?, ws);
+    }
+    sqlx::query("UPDATE agent_runs SET status='succeeded'")
+        .execute(&pool)
+        .await?;
+    git(&worker, &["checkout", "--detach"]);
+    assert!(queue.synchronize(&pool, &a, &peer, end).await.is_err());
+    assert_eq!(queue.status(), Status::Failed);
+    assert!(events.is_empty());
+    let pending = Assignment::find(&pool, ws).await?.unwrap();
+    assert!(
+        pending
+            .check_next_run(&mut *pool.acquire().await?)
+            .await
+            .is_err()
+    );
+    git(&worker, &["checkout", "topic"]);
+    let frozen = fs::read(worker.join("file"))?;
+    fs::write(worker.join("file"), "later write")?;
+    let bytes = peer.progress.load(SeqCst);
+    queue.synchronize(&pool, &a, &peer, end).await?;
+    assert_eq!(queue.status(), Status::Synced);
+    assert_eq!(fs::read(tmp.path().join("mirror/alpha/file"))?, frozen);
+    assert_eq!(peer.progress.load(SeqCst), bytes);
+    assert_eq!(events.try_recv()?, ws);
+    assert!(events.is_empty());
+    a.check_next_run(&mut *pool.acquire().await?).await?;
+    fs::remove_dir_all(store_path(&a).parent().unwrap())?;
+    Ok(())
+}
+
+#[tokio::test]
 #[ignore = "uses the production 60 second interval"]
 async fn active_interval_restarts_after_a_long_transfer() -> Result<()> {
     use tokio::{
@@ -629,6 +856,8 @@ async fn active_interval_restarts_after_a_long_transfer() -> Result<()> {
     assert_eq!(events.recv().await, Some(ws));
     let a = Assignment::find(&pool, ws).await?.unwrap();
     let (active, rx) = watch::channel(true);
+    let worker = peer.worker.root(&peer.placement);
+    fs::write(worker.join("alpha/file"), "explicit")?;
     let periodic = queue.while_active(&pool, &a, &peer, Activity::Setup, rx);
     tokio::pin!(periodic);
     peer.hold.store(true, SeqCst);
@@ -644,7 +873,8 @@ async fn active_interval_restarts_after_a_long_transfer() -> Result<()> {
     peer.release.notify_one();
     explicit.await?;
     let completed = Instant::now();
-    assert_eq!(events.recv().await, Some(ws));
+    assert_eq!(events.try_recv()?, ws);
+    fs::write(worker.join("alpha/file"), "periodic")?;
     tokio::select! {
         result=timeout(Duration::from_secs(75),events.recv())=>assert_eq!(result?,Some(ws)),
         result=&mut periodic=>panic!("{result:?}")

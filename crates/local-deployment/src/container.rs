@@ -929,6 +929,31 @@ impl LocalContainerService {
             .map_err(|e| ContainerError::Other(anyhow!("{e}")))
     }
 
+    async fn prepare_workspace_content(
+        &self,
+        root: &Path,
+        repositories: &[Repo],
+        workspace: &Workspace,
+    ) -> Result<(), ContainerError> {
+        // Copy project files and images to workspace
+        self.copy_workspace_project_files(root, workspace).await?;
+
+        let project = self
+            .prepare_shared_resources(root, repositories, workspace)
+            .await?;
+        if workspace.is_managed_container() {
+            Self::create_workspace_config_files(
+                root,
+                repositories,
+                project,
+                workspace.execution_owner.is_none(),
+            )
+            .await?;
+        }
+
+        Ok(())
+    }
+
     /// Copy repository-configured project files into their worktrees.
     async fn copy_workspace_project_files(
         &self,
@@ -1457,22 +1482,8 @@ impl ContainerService for LocalContainerService {
         .await
         .map_err(Self::map_workspace_manager_error)?;
 
-        // Copy project files and images to workspace
-        self.copy_workspace_project_files(&created_workspace.workspace_dir, workspace)
+        self.prepare_workspace_content(&created_workspace.workspace_dir, &repositories, workspace)
             .await?;
-
-        let project = self
-            .prepare_shared_resources(&created_workspace.workspace_dir, &repositories, workspace)
-            .await?;
-        if workspace.is_managed_container() {
-            Self::create_workspace_config_files(
-                &created_workspace.workspace_dir,
-                &repositories,
-                project,
-                workspace.execution_owner.is_none(),
-            )
-            .await?;
-        }
 
         Workspace::update_container_ref(
             &self.db.pool,
@@ -1485,6 +1496,23 @@ impl ContainerService for LocalContainerService {
             .workspace_dir
             .to_string_lossy()
             .to_string())
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn create_mirror_checkout(
+        &self,
+        preparation: &services::services::remote_workspace::Preparation<'_>,
+    ) -> Result<(), ContainerError> {
+        let workspace = preparation.workspace();
+        let root = preparation.root();
+        let (repositories, inputs) = self.workspace_repo_inputs(workspace.id).await?;
+        // The unpublished root was cleared. Recreate every checkout from
+        // its reserved branch, creating any branches not yet established.
+        WorkspaceManager::ensure_workspace_exists(root, &inputs, &workspace.branch)
+            .await
+            .map_err(Self::map_workspace_manager_error)?;
+        self.prepare_workspace_content(root, &repositories, workspace)
+            .await
     }
 
     async fn delete(&self, workspace: &Workspace) -> Result<(), ContainerError> {
@@ -1560,22 +1588,8 @@ impl ContainerService for LocalContainerService {
             Workspace::clear_worktree_deleted(&self.db.pool, workspace.id).await?;
         }
 
-        // Copy project files and images (fast no-op if already exist)
-        self.copy_workspace_project_files(&workspace_dir, workspace)
+        self.prepare_workspace_content(&workspace_dir, &repositories, workspace)
             .await?;
-
-        let project = self
-            .prepare_shared_resources(&workspace_dir, &repositories, workspace)
-            .await?;
-        if workspace.is_managed_container() {
-            Self::create_workspace_config_files(
-                &workspace_dir,
-                &repositories,
-                project,
-                workspace.execution_owner.is_none(),
-            )
-            .await?;
-        }
 
         Ok(workspace_dir.to_string_lossy().to_string())
     }
@@ -2162,10 +2176,48 @@ mod tests {
         .await
         .unwrap();
 
-        let preparing = remote_workspace::prepare(&service, id, Uuid::new_v4(), Uuid::new_v4())
+        let worker = Uuid::new_v4();
+        let request = Uuid::new_v4();
+        let prepare = || remote_workspace::prepare(&service, id, worker, request);
+        let root = WorkspaceManager::get_workspace_base_dir()
+            .join(format!("{}-remote-{id}-{request}", short_uuid(&id)));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("foreign"), "keep").unwrap();
+        assert!(prepare().await.is_err());
+        assert!(root.join("foreign").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+        // Fail just before Main publishes the prepared location, after
+        // creating the branch, worktree and initial copies.
+        sqlx::query("CREATE TRIGGER cut BEFORE UPDATE OF container_ref ON workspaces BEGIN SELECT RAISE(ABORT, 'placement interrupted'); END")
+            .execute(&pool).await.unwrap();
+        assert!(prepare().await.is_err());
+        sqlx::query("DROP TRIGGER cut")
+            .execute(&pool)
             .await
             .unwrap();
+        assert!(repo.worktree_dir(&root).join(".env.server").exists());
+        std::fs::write(root.join("partial"), "stale").unwrap();
+        assert!(
+            remote_workspace::prepare(&service, id, Uuid::new_v4(), request)
+                .await
+                .is_err()
+        );
+        assert!(
+            remote_workspace::prepare(&service, id, worker, Uuid::new_v4())
+                .await
+                .is_err()
+        );
+        assert!(root.join("partial").exists());
+        let preparing = prepare().await.unwrap();
+        assert!(!root.join("partial").exists());
+        // Interruption immediately after publishing the path. The placement
+        // can be retried, with exactly the same initial checkout and copies.
+        std::fs::write(root.join("published"), "keep").unwrap();
+        assert_eq!(prepare().await.unwrap(), preparing);
+        assert!(root.join("published").exists());
         preparing.synced(&pool).await.unwrap();
+        assert!(prepare().await.is_err());
+        assert!(root.join("published").exists());
         let ws = Workspace::find_by_id(&pool, id).await.unwrap().unwrap();
         let root = PathBuf::from(ws.container_ref.as_ref().unwrap());
         let checkout = repo.worktree_dir(&root);

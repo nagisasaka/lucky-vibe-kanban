@@ -1,5 +1,6 @@
 //! Snapshot identity is the Git mode and hash of raw bytes (or readlink
-//! bytes). Ignore and staging state are consulted only on the Worker.
+//! bytes). Worker membership determines the expected paths. Main also
+//! enumerates during full checks to detect unexpected worktree files.
 use std::{
     ffi::OsStr,
     fs::{self, File, Permissions},
@@ -168,7 +169,6 @@ pub(super) fn walk(
 pub(super) fn snapshot(layout: &Layout, repo: &Repository) -> Result<Oid> {
     let mut index = Index::new()?;
     let mut add = |path: &Path| -> Result<()> {
-        ensure!(allowed(layout, path), "Invalid snapshot path");
         if let Some(Entry { id, mode }) = inspect(layout, repo, path, true)? {
             let time = IndexTime::new(0, 0);
             index.add(&IndexEntry {
@@ -188,6 +188,11 @@ pub(super) fn snapshot(layout: &Layout, repo: &Repository) -> Result<Oid> {
         }
         Ok(())
     };
+    visit(layout, &mut add)?;
+    Ok(index.write_tree_to(repo)?)
+}
+
+pub(super) fn visit(layout: &Layout, add: &mut impl FnMut(&Path) -> Result<()>) -> Result<()> {
     for name in &layout.repos {
         let dir = open_dir(&layout.root, Path::new(name), false)?;
         let pointer = fs::symlink_metadata(anchor(&dir).join(".git"))?;
@@ -215,11 +220,12 @@ pub(super) fn snapshot(layout: &Layout, repo: &Repository) -> Result<Oid> {
             }
             let relative = Path::new(OsStr::from_bytes(bytes));
             ensure!(relative.is_relative(), "Invalid Git path");
-            add(&Path::new(name).join(relative))?;
+            let path = Path::new(name).join(relative);
+            ensure!(allowed(layout, &path), "Invalid snapshot path");
+            add(&path)?;
         }
     }
-    walk(layout, Path::new(LOCAL), &mut add)?;
-    Ok(index.write_tree_to(repo)?)
+    walk(layout, Path::new(LOCAL), add)
 }
 
 fn stream_blob(repo: &Repository, id: Oid, file: &mut File) -> Result<()> {

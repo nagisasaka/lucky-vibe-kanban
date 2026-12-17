@@ -64,14 +64,46 @@ pub(super) fn validate(layout: &Layout, repo: &Repository, tree: &Tree<'_>) -> R
     Ok(map)
 }
 
-pub(super) fn verify_tree(layout: &Layout, repo: &Repository, tree: &Tree<'_>) -> Result<()> {
-    for (path, expected) in validate(layout, repo, tree)? {
+pub(super) fn verify_tree(
+    layout: &Layout,
+    repo: &Repository,
+    tree: &Tree<'_>,
+    full: bool,
+) -> Result<()> {
+    let expected = validate(layout, repo, tree)?;
+    ensure!(
+        !full || !has_extra(layout, repo, &expected, None)?,
+        "Unexpected mirror files"
+    );
+    for (path, expected) in expected {
         ensure!(
             files::inspect(layout, repo, &path, false)? == Some(expected),
             "Mirror differs from snapshot"
         );
     }
     Ok(())
+}
+
+/// The Main index may still list deleted files, and it need not list
+/// Worker-only forced additions. Inspect only existing paths outside the
+/// expected tree (or either tree during an interrupted application).
+pub(super) fn has_extra(
+    layout: &Layout,
+    repo: &Repository,
+    expected: &Entries,
+    pending: Option<&Entries>,
+) -> Result<bool> {
+    let mut extra = false;
+    files::visit(layout, &mut |path| {
+        if !expected.contains_key(path)
+            && !pending.is_some_and(|other| other.contains_key(path))
+            && files::inspect(layout, repo, path, false)?.is_some()
+        {
+            extra = true;
+        }
+        Ok(())
+    })?;
+    Ok(extra)
 }
 
 fn differences(
@@ -164,11 +196,12 @@ impl Plan {
         Ok(Self { expected, changes })
     }
 
-    pub(super) fn apply(self, layout: &Layout, repo: &Repository, full: bool) -> Result<()> {
+    pub(super) fn apply(self, layout: &Layout, repo: &Repository, full: bool) -> Result<bool> {
         let Self {
             expected,
             mut changes,
         } = self;
+        let mut changed = !changes.is_empty();
         if full {
             changes.extend(expected.keys().cloned());
         }
@@ -185,6 +218,7 @@ impl Plan {
                 && files::inspect(layout, repo, path, false)? != Some(entry)
             {
                 files::replace(layout, repo, path, entry)?;
+                changed = true;
                 #[cfg(test)]
                 super::tests::after_edit()?;
             }
@@ -195,6 +229,10 @@ impl Plan {
                 "Mirror change verification failed"
             );
         }
-        Ok(())
+        ensure!(
+            !full || !has_extra(layout, repo, &expected, None)?,
+            "Unexpected mirror files"
+        );
+        Ok(changed)
     }
 }

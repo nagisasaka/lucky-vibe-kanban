@@ -87,6 +87,24 @@ fn missing(path: &Path) -> Result<bool> {
     }
 }
 
+/// Only for an unpublished directory reserved by this placement. Its files
+/// may include incomplete Git pointers. Removing them before re-adding the
+/// worktrees lets Git registrations be cleaned by exact path, without pruning
+/// registrations or deleting branches in other Workspaces.
+pub async fn restart_placement(root: &Path) -> Result<()> {
+    let parent = root
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Missing placement parent"))?;
+    fs::create_dir_all(parent)?;
+    let relative = root.strip_prefix(parent)?;
+    if !missing(root)? {
+        open_dir(parent, relative, false)?;
+        tokio::fs::remove_dir_all(root).await?;
+    }
+    open_dir(parent, relative, true)?;
+    Ok(())
+}
+
 impl Worker {
     fn assignment(&self, p: &Placement) -> PathBuf {
         self.storage
@@ -185,12 +203,11 @@ impl Worker {
         bundle::offer(&bare, &refs, &repo.start)
     }
 
-    /// Linux flock on the bare directory also covers initial creation.
-    async fn lock_repo(&self, repo: Uuid, create: bool) -> Result<File> {
+    /// Directory locks cover initial creation as well as repeated requests.
+    async fn lock_directory(&self, path: PathBuf, create: bool) -> Result<File> {
         let storage = self.storage.clone();
-        let bare = self.bare(repo);
         tokio::task::spawn_blocking(move || {
-            let directory = open_dir(&storage, bare.strip_prefix(&storage)?, create)?;
+            let directory = open_dir(&storage, path.strip_prefix(&storage)?, create)?;
             directory.lock()?;
             Ok(directory)
         })
@@ -207,16 +224,35 @@ impl Worker {
         );
         fs::create_dir_all(&self.storage)?;
         let root = self.root(p);
-        let ready = self.assignment(p).join("placed");
+        let assignment = self.assignment(p);
+        let _placement = self.lock_directory(assignment.clone(), true).await?;
+        let ready = assignment.join("placed");
         if !missing(&ready)? {
             // A lost reply must never cause automatic redistribution of copies.
             self.layout(p)?;
             return Ok(());
         }
-        open_dir(&self.storage, root.strip_prefix(&self.storage)?, true)?;
+        // Reserve the entire staging area before creating any directories
+        // inside it. A directory alone does not prove that LVK owns its data.
+        let placing = assignment.join("placing");
+        if missing(&placing)? {
+            ensure!(missing(&root)?, "Unowned Worker placement directory");
+            // Never adopt a branch left by a different Workspace, even if
+            // its worktree happens to have a detached HEAD.
+            for repo in &p.repos {
+                let bare = self.bare(repo.id);
+                let _lock = self.lock_directory(bare.clone(), true).await?;
+                ensure!(
+                    missing(&bare.join("HEAD"))? || !has_branch(&bare, &repo.branch)?,
+                    "Workspace branch already exists"
+                );
+            }
+            File::create_new(&placing)?;
+        }
+        restart_placement(&root).await?;
         for repo in &p.repos {
-            let lock = self.lock_repo(repo.id, true).await?;
             let bare = self.bare(repo.id);
+            let lock = self.lock_directory(bare.clone(), true).await?;
             let path = root.join(&repo.worktree_name);
             let file = bundles.join(repo.id.to_string());
             let repo = repo.clone();
@@ -249,7 +285,7 @@ impl Worker {
                 }
             }
         }
-        File::create_new(ready)?;
+        fs::rename(placing, ready)?;
         Ok(())
     }
 
@@ -262,10 +298,9 @@ impl Worker {
             open_dir(&root, Path::new(""), false)?;
         }
         for repo in &p.repos {
-            let _lock = self.lock_repo(repo.id, false).await?;
             let cli = GitCli::new();
             let bare = self.bare(repo.id);
-            open_dir(&bare, Path::new(""), false)?;
+            let _lock = self.lock_directory(bare.clone(), false).await?;
             let path = root.join(&repo.worktree_name);
             if WorktreeManager::owned_worktree_or_absent(&bare, &path)? {
                 bundle::head(&path, &repo.branch)?;
@@ -328,27 +363,23 @@ fn checkout(bare: &Path, path: &Path, repo: &Repository, file: &Path) -> Result<
     if !bundle::healthy(bare, &repo.start) {
         bundle::import(bare, &repo.start, file)?;
     }
-    if !WorktreeManager::owned_worktree_or_absent(bare, path)? {
-        ensure!(
-            !has_branch(bare, &repo.branch)?,
-            "Workspace branch already exists"
-        );
-        // Git itself accepts an existing empty directory. Reserve it first
-        // so an intervening creator cannot silently lose ownership.
-        fs::create_dir(path)?;
-        cli.git(
-            bare,
-            [
-                "worktree".as_ref(),
-                "add".as_ref(),
-                "--no-checkout".as_ref(),
-                "-b".as_ref(),
-                repo.branch.as_ref(),
-                path.as_os_str(),
-                repo.start.as_ref(),
-            ],
-        )?;
+    fs::create_dir(path)?;
+    WorktreeManager::force_cleanup_worktree_metadata(bare, path)?;
+    // Reuse only the original start if an earlier add already created
+    // the branch. Git rejects a branch checked out in another Workspace.
+    if !has_branch(bare, &repo.branch)? {
+        cli.git(bare, ["branch", &repo.branch, &repo.start])?;
     }
+    cli.git(
+        bare,
+        [
+            "worktree".as_ref(),
+            "add".as_ref(),
+            "--no-checkout".as_ref(),
+            path.as_os_str(),
+            repo.branch.as_ref(),
+        ],
+    )?;
     ensure!(
         bundle::head(path, &repo.branch)? == repo.start,
         "Unexpected initial branch"

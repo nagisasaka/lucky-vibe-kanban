@@ -784,6 +784,7 @@ pub(crate) mod tests {
                 &pool,
                 Intent::Relocate {
                     request: Uuid::new_v4(),
+                    target: None,
                 },
             )
             .await

@@ -3,14 +3,16 @@
 //! The bare store belongs to exactly one side of one Workspace, never a developer
 //! repository. No user index, staging information or protected-file list is saved.
 use std::{
+    collections::HashSet,
     fs,
     io::Write,
-    path::{Component, PathBuf},
+    path::{Component, Path, PathBuf},
     process::{Command, Stdio},
 };
 
 use anyhow::{Context, Result, ensure};
-use git2::{Commit, Oid, Repository, Signature, Time};
+use git2::{Commit, ErrorClass, ErrorCode, ObjectType, Oid, Repository, Signature, Time};
+use rustix::fs::{CWD, RenameFlags, renameat_with};
 use uuid::Uuid;
 
 use crate::bundle;
@@ -66,13 +68,126 @@ impl Layout {
             );
             Repository::open_bare(&self.store)?
         } else {
-            let repo = Repository::init_bare(&self.store)?;
-            repo.config()?.set_i32("gc.auto", 0)?;
-            repo
+            init_store(&self.store)?
         };
         ensure!(repo.is_bare(), "Expected a dedicated bare snapshot store");
         Ok(repo)
     }
+
+    /// Only the offer/capture boundary may discard untrustworthy state.
+    /// Publication, bundle I/O and mirror writes propagate errors directly.
+    fn resume(&self, name: &str, full: bool) -> Result<(Repository, Option<Oid>)> {
+        self.validate()?;
+        if !self.store.try_exists()? {
+            return Ok((self.open()?, None));
+        }
+        match self.position(name, full) {
+            Ok(Some((repo, base))) => return Ok((repo, Some(base))),
+            Ok(None) => {}
+            Err(e) if e.downcast_ref::<git2::Error>().is_some_and(damaged) => {}
+            Err(e) => return Err(e),
+        }
+        // A denied object lookup can also surface as NotFound. Make sure
+        // the original store is accessible before replacing it.
+        check_access(&self.store)?;
+        // Prepare the replacement before exchanging it so a failed init
+        // (e.g. ENOSPC) leaves the original store in place.
+        let fresh = tempfile::tempdir_in(self.store.parent().context("Missing snapshot parent")?)?;
+        init_store(fresh.path())?;
+        renameat_with(CWD, fresh.path(), CWD, &self.store, RenameFlags::EXCHANGE)?;
+        fresh.close()?;
+        Ok((self.open()?, None))
+    }
+
+    fn position(&self, name: &str, full: bool) -> Result<Option<(Repository, Oid)>> {
+        let repo = self.open()?;
+        let Some(base) = read_ref(&repo, name)? else {
+            return Ok(None);
+        };
+        let pending = if name == APPLIED {
+            let Some(received) = read_ref(&repo, RECEIVED)? else {
+                return Ok(None);
+            };
+            (received != base).then_some(received)
+        } else {
+            None
+        };
+        check_objects(&repo, base, pending)?;
+        if name == APPLIED && (full || pending.is_some()) {
+            let entries = |id| mirror::validate(self, &repo, &repo.find_commit(id)?.tree()?);
+            if mirror::has_extra(
+                self,
+                &repo,
+                &entries(base)?,
+                pending.map(entries).transpose()?.as_ref(),
+            )? {
+                return Ok(None);
+            }
+        }
+        Ok(Some((repo, base)))
+    }
+}
+
+fn check_access(dir: &Path) -> std::io::Result<()> {
+    for item in fs::read_dir(dir)? {
+        let item = item?;
+        let kind = item.file_type()?;
+        if kind.is_dir() {
+            check_access(&item.path())?;
+        } else if kind.is_file() {
+            fs::File::open(item.path())?;
+        }
+    }
+    Ok(())
+}
+
+fn init_store(path: &Path) -> Result<Repository> {
+    let repo = Repository::init_bare(path)?;
+    repo.config()?.set_i32("gc.auto", 0)?;
+    Ok(repo)
+}
+
+fn damaged(error: &git2::Error) -> bool {
+    matches!(
+        error.code(),
+        ErrorCode::NotFound | ErrorCode::Eof | ErrorCode::HashsumMismatch
+    ) || matches!(
+        error.class(),
+        ErrorClass::Zlib
+            | ErrorClass::Config
+            | ErrorClass::Reference
+            | ErrorClass::Tree
+            | ErrorClass::Object
+    )
+}
+
+// Keep typed read errors here. A failed subprocess alone cannot tell us
+// whether we lost Git objects or hit a transient I/O error.
+fn check_objects(repo: &Repository, base: Oid, pending: Option<Oid>) -> Result<()> {
+    let mut commits = repo.revwalk()?;
+    commits.push(base)?;
+    if let Some(id) = pending {
+        commits.push(id)?;
+    }
+    let odb = repo.odb()?;
+    let mut checked = HashSet::new();
+    let mut trees = Vec::new();
+    for id in commits {
+        trees.push(repo.find_commit(id?)?.tree_id());
+        while let Some(tree) = trees.pop() {
+            if !checked.insert(tree) {
+                continue;
+            }
+            for item in &repo.find_tree(tree)? {
+                if item.kind() == Some(ObjectType::Tree) {
+                    trees.push(item.id());
+                } else if checked.insert(item.id()) {
+                    odb.read_header(item.id())?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 // A host or an invoking Git process may have a repository in its
@@ -101,7 +216,13 @@ fn parse(sha: &str) -> Result<Oid> {
 
 fn read_ref(repo: &Repository, name: &str) -> Result<Option<Oid>> {
     match repo.find_reference(name) {
-        Ok(r) => Ok(Some(r.target().context("Expected a direct snapshot ref")?)),
+        Ok(r) => Ok(Some(r.target().ok_or_else(|| {
+            git2::Error::new(
+                ErrorCode::Invalid,
+                ErrorClass::Reference,
+                "Expected a direct snapshot ref",
+            )
+        })?)),
         Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
@@ -145,20 +266,19 @@ fn write_commit(
 /// Main can try this before requesting the initial bundle. Worker membership
 /// is authoritative if the hosts use different local exclusion rules.
 pub fn candidate(layout: &Layout, tip: &str) -> Result<bool> {
-    use rustix::fs::{CWD, RenameFlags, renameat_with};
-
     layout.validate()?;
     let id = parse(tip)?;
     if layout.store.try_exists()? {
-        return Ok(valid(&layout.open()?, id));
+        // An interrupted handoff may already have a store. Always offer
+        // existing state through applied(), including its rebuild path.
+        return Ok(false);
     }
     let parent = layout.store.parent().context("Missing snapshot parent")?;
     fs::create_dir_all(parent)?;
     // On mismatched host-local ignore rules no Main-only file can survive
     // in the long-lived object store, even as an unreachable blob.
     let staging = tempfile::tempdir_in(parent)?;
-    let repo = Repository::init_bare(staging.path())?;
-    repo.config()?.set_i32("gc.auto", 0)?;
+    let repo = init_store(staging.path())?;
     let tree = files::snapshot(layout, &repo)?;
     let same = write_commit(&repo, tree, None, None)? == id;
     drop(repo);
@@ -179,12 +299,8 @@ pub fn candidate(layout: &Layout, tip: &str) -> Result<bool> {
 /// Worker. Call once immediately after restoring the initial Archive, before
 /// Setup. A repeated final request freezes the same tree despite later writes.
 pub fn capture(layout: &Layout, final_request: Option<Uuid>) -> Result<String> {
-    let repo = layout.open()?;
-    let old = read_ref(&repo, TIP)?;
-    let parent = old
-        .filter(|id| valid(&repo, *id))
-        .map(|id| repo.find_commit(id))
-        .transpose()?;
+    let (repo, old) = layout.resume(TIP, false)?;
+    let parent = old.map(|id| repo.find_commit(id)).transpose()?;
     if let (Some(request), Some(parent)) = (final_request, parent.as_ref())
         && parent.message() == Some(marker(request).as_str())
     {
@@ -205,29 +321,22 @@ pub fn capture(layout: &Layout, final_request: Option<Uuid>) -> Result<String> {
 
 /// Main. Read actual positions before every transfer, even when no changes
 /// are expected. A lost ref or missing object forces full transfer.
-pub fn applied(layout: &Layout) -> Result<Option<String>> {
-    let repo = layout.open()?;
-    let (Some(base), Some(pending)) = (read_ref(&repo, APPLIED)?, read_ref(&repo, RECEIVED)?)
-    else {
-        return Ok(None);
-    };
-    Ok(
-        (valid(&repo, base) && (base == pending || valid(&repo, pending)))
-            .then(|| base.to_string()),
-    )
+pub fn applied(layout: &Layout, full: bool) -> Result<Option<String>> {
+    let (_, base) = layout.resume(APPLIED, full)?;
+    Ok(base.map(|id| id.to_string()))
 }
 
 /// Main. Test whether a final operation reuses the current tree. On a match
 /// the caller can immediately receive the announced commit with no Bundle.
 pub fn reuse_tree(layout: &Layout, request: Uuid, tip: &str) -> Result<bool> {
     let repo = layout.open()?;
-    let Some(base) = applied(layout)? else {
+    let Some(base) = read_ref(&repo, APPLIED)? else {
         return Ok(false);
     };
-    if base == tip {
+    if base == parse(tip)? {
         return Ok(true);
     }
-    let parent = repo.find_commit(parse(&base)?)?;
+    let parent = repo.find_commit(base)?;
     Ok(write_commit(&repo, parent.tree_id(), Some(&parent), Some(request))? == parse(tip)?)
 }
 
@@ -249,7 +358,7 @@ pub fn baseline(layout: &Layout, tip: &str) -> Result<String> {
         "Expected initial snapshot"
     );
     let tree = commit.tree()?;
-    mirror::verify_tree(layout, &repo, &tree)?;
+    mirror::verify_tree(layout, &repo, &tree, false)?;
     advance(&repo, RECEIVED, received, id)?;
     advance(&repo, APPLIED, applied, id)?;
     Ok(tree.id().to_string())
@@ -257,24 +366,33 @@ pub fn baseline(layout: &Layout, tip: &str) -> Result<String> {
 
 /// Main. Import the Bundle first, when one is needed. Resume interrupted work
 /// before accepting a new position. Full verification is mandatory on final
-/// sync, after reconnect and after a failed apply.
-pub fn receive(layout: &Layout, tip: &str, full_check: bool) -> Result<String> {
+/// sync, after reconnect and after a failed apply. Returns the tree ID and
+/// whether the mirror changed, including replay or full reconstruction.
+pub fn receive(layout: &Layout, tip: &str, full_check: bool) -> Result<(String, bool)> {
     let repo = layout.open()?;
     let id = parse(tip)?;
     let received = read_ref(&repo, RECEIVED)?;
     let applied = read_ref(&repo, APPLIED)?;
     ensure!(valid(&repo, id), "Incomplete received snapshot");
-    let mut base = applied.filter(|v| *v == id || valid(&repo, *v));
+    let mut changed = false;
+    let mut prior = applied;
     if let Some(pending) = received
         && Some(pending) != applied
         && pending != id
-        && valid(&repo, pending)
     {
+        ensure!(valid(&repo, pending), "Incomplete pending snapshot");
         let tree = repo.find_commit(pending)?.tree()?;
-        mirror::Plan::prepare(layout, &repo, base, &tree)?.apply(layout, &repo, true)?;
+        changed =
+            mirror::Plan::prepare(layout, &repo, applied, &tree)?.apply(layout, &repo, true)?;
         advance(&repo, APPLIED, applied, pending)?;
-        base = Some(pending);
+        prior = Some(pending);
     }
+    // A rebuilt Worker may no longer share a base with Main. In that case
+    // use the same full projection as after loss of the receiver's refs.
+    let base = match received.and(prior) {
+        Some(old) if old == id || repo.graph_descendant_of(id, old)? => Some(old),
+        _ => None,
+    };
     let commit = repo.find_commit(id)?;
     let tree = commit.tree()?;
     let full = full_check
@@ -282,17 +400,17 @@ pub fn receive(layout: &Layout, tip: &str, full_check: bool) -> Result<String> {
         || base.is_none()
         || (received != Some(id) && commit.message().is_some_and(|m| m.starts_with("final ")));
     if !full && received == Some(id) {
-        return Ok(tree.id().to_string());
+        return Ok((tree.id().to_string(), false));
     }
     let plan = mirror::Plan::prepare(layout, &repo, base, &tree)?;
     advance(&repo, RECEIVED, received, id)?;
-    plan.apply(layout, &repo, full)?;
+    changed |= plan.apply(layout, &repo, full)?;
     ensure!(
         read_ref(&repo, RECEIVED)? == Some(id),
         "Received position changed"
     );
-    advance(&repo, APPLIED, base.or(applied), id)?;
-    Ok(tree.id().to_string())
+    advance(&repo, APPLIED, prior, id)?;
+    Ok((tree.id().to_string(), changed))
 }
 
 /// Reject an out-of-order final response before moving either ref or changing
@@ -303,7 +421,7 @@ pub fn receive_final(layout: &Layout, tip: &str, request: Uuid) -> Result<String
         repo.find_commit(parse(tip)?)?.message() == Some(marker(request).as_str()),
         "Unexpected final snapshot request"
     );
-    receive(layout, tip, true)
+    Ok(receive(layout, tip, true)?.0)
 }
 
 fn finalized(repo: &Repository, name: &str, request: Uuid) -> Result<Oid> {
@@ -321,7 +439,7 @@ pub fn verify_final(layout: &Layout, request: Uuid) -> Result<String> {
     let id = finalized(&repo, APPLIED, request)?;
     ensure!(read_ref(&repo, RECEIVED)? == Some(id), "Pending snapshot");
     let tree = repo.find_commit(id)?.tree()?;
-    mirror::verify_tree(layout, &repo, &tree)?;
+    mirror::verify_tree(layout, &repo, &tree, true)?;
     Ok(tree.id().to_string())
 }
 

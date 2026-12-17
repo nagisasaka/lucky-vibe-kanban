@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
+use executors::runtime::AgentRunStatus;
 use serde::{Deserialize, Serialize};
 use sqlx::{Error, SqliteConnection, SqliteExecutor, SqlitePool, types::Json};
 use uuid::Uuid;
@@ -11,18 +12,36 @@ use uuid::Uuid;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Intent {
-    Place { request: Uuid },
-    Archive { request: Uuid },
-    Run { run: Uuid, attempt: Uuid },
-    Relocate { request: Uuid },
+    Place {
+        request: Uuid,
+    },
+    Archive {
+        request: Uuid,
+    },
+    Run {
+        run: Uuid,
+        attempt: Uuid,
+    },
+    Relocate {
+        request: Uuid,
+        target: Option<(Uuid, Uuid)>,
+    },
 }
 
 impl Intent {
+    fn collection_target(self) -> Option<(Uuid, Uuid)> {
+        match self {
+            Self::Run { run, attempt } => Some((run, attempt)),
+            Self::Relocate { target, .. } => target,
+            Self::Place { .. } | Self::Archive { .. } => unreachable!("not a collection"),
+        }
+    }
+
     pub fn id(self) -> Uuid {
         match self {
-            Self::Place { request } | Self::Archive { request } | Self::Relocate { request } => {
-                request
-            }
+            Self::Place { request }
+            | Self::Archive { request }
+            | Self::Relocate { request, .. } => request,
             Self::Run { attempt, .. } => attempt,
         }
     }
@@ -106,32 +125,60 @@ impl Assignment {
         .await
     }
 
-    async fn latest(&self, conn: &mut SqliteConnection) -> Result<Option<(Uuid, Uuid)>, Error> {
-        // A newly reserved Run or Attempt must invalidate the previous receipt
-        // even when its first state projection has not yet been written.
-        let current: Option<(Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
-            "SELECT r.id, s.last_run_attempt_id,
-                    (SELECT a.id FROM agent_run_attempts a WHERE a.agent_run_id=r.id ORDER BY a.attempt_number DESC LIMIT 1)
-             FROM agent_runs r LEFT JOIN agent_run_state s ON s.agent_run_id=r.id
-             WHERE r.workspace_id=? ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1",
+    async fn latest(
+        &self,
+        conn: &mut SqliteConnection,
+        finished: bool,
+    ) -> Result<Option<(Uuid, Uuid)>, Error> {
+        // Do not filter out a newer reservation with an incomplete projection.
+        // Only the latest attempt, confirmed by its state, may be collected.
+        let current: Option<(Uuid, Option<Uuid>, AgentRunStatus, bool)> = sqlx::query_as(
+            "SELECT r.id, s.last_run_attempt_id, r.status,
+                    COALESCE(r.status=a.status AND r.status=s.status, 0)
+             FROM agent_runs r
+             LEFT JOIN agent_run_attempts a ON a.agent_run_id=r.id
+             LEFT JOIN agent_run_state s ON s.agent_run_id=r.id AND s.last_run_attempt_id=a.id
+                  AND s.last_run_attempt_number=a.attempt_number
+             WHERE r.workspace_id=? ORDER BY r.created_at DESC,r.rowid DESC,a.attempt_number DESC LIMIT 1",
         )
         .bind(self.workspace_id)
         .fetch_optional(conn)
         .await?;
         match current {
             None => Ok(None),
-            Some((run, Some(attempt), Some(last))) if attempt == last => Ok(Some((run, attempt))),
+            Some((run, Some(attempt), status, consistent)) => {
+                require(
+                    !finished || (consistent && status.is_terminal()),
+                    "Run/Attempt has not finished",
+                )?;
+                Ok(Some((run, attempt)))
+            }
             _ => Err(Error::Protocol(
                 "Latest Run/Attempt is not confirmed".into(),
             )),
         }
     }
 
-    async fn require_current(
-        &self,
-        conn: &mut SqliteConnection,
-        active: bool,
-    ) -> Result<(), Error> {
+    /// Capture even the absence of a Run. begin() rechecks this selection
+    /// when the serialized relocation actually starts.
+    pub async fn relocation(&self, pool: &SqlitePool, request: Uuid) -> Result<Intent, Error> {
+        let target = self.latest(&mut *pool.acquire().await?, true).await?;
+        Ok(Intent::Relocate { request, target })
+    }
+
+    /// Use inside the transaction that reserves the next remote Run.
+    /// A terminal Run without a receipt is still outstanding, even before
+    /// its end notification has reached the synchronization queue.
+    pub async fn check_next_run(&self, conn: &mut SqliteConnection) -> Result<(), Error> {
+        self.require_current(conn, true).await?;
+        require(self.pending.is_none(), "Workspace operation incomplete")?;
+        if self.latest(conn, true).await?.is_some() {
+            self.collection_on(conn).await?;
+        }
+        Ok(())
+    }
+
+    async fn current(&self, conn: &mut SqliteConnection, active: bool) -> Result<Self, Error> {
         // An archived assignment still identifies the receipt for offline review,
         // but can no longer authorize a new command.
         let current: Self = sqlx::query_as(
@@ -145,17 +192,28 @@ impl Assignment {
         require(
             !current.revoked
                 && self.worker_id == current.worker_id
-                && self.generation == current.generation
-                && self.pending == current.pending,
-            "Stale Workspace assignment or operation",
+                && self.generation == current.generation,
+            "Stale Workspace assignment",
+        )?;
+        Ok(current)
+    }
+
+    async fn require_current(
+        &self,
+        conn: &mut SqliteConnection,
+        active: bool,
+    ) -> Result<(), Error> {
+        require(
+            self.current(conn, active).await?.pending == self.pending,
+            "Stale Workspace operation",
         )
     }
 
     async fn check_on(&self, conn: &mut SqliteConnection) -> Result<(), Error> {
         self.require_current(conn, true).await?;
-        if let Some(Intent::Run { run, attempt }) = self.pending {
+        if let Some(intent @ (Intent::Run { .. } | Intent::Relocate { .. })) = self.pending {
             require(
-                self.latest(conn).await? == Some((run, attempt)),
+                self.latest(conn, true).await? == intent.collection_target(),
                 "Wrong Run/Attempt",
             )?;
         }
@@ -178,16 +236,24 @@ impl Assignment {
         let mut tx = pool.begin().await?;
         self.check_on(&mut tx).await?;
         require(
-            self.pending.is_none() && self.latest(&mut tx).await? == Some((run, attempt)),
+            self.pending
+                .is_none_or(|i| i == Intent::Run { run, attempt })
+                && self.latest(&mut tx, false).await? == Some((run, attempt)),
             "Wrong Run/Attempt",
         )?;
         tx.commit().await
     }
 
     pub async fn begin(&self, pool: &SqlitePool, intent: Intent) -> Result<Self, Error> {
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let current = self.current(&mut tx, true).await?;
+        // A retry may hold the original assignment from before begin().
+        // Only the very same operation can resume from that handle.
         require(
             !matches!(intent, Intent::Place { .. })
-                && self.pending.is_none_or(|i| {
+                && (self.pending == current.pending
+                    || (self.pending.is_none() && current.pending == Some(intent)))
+                && current.pending.is_none_or(|i| {
                     i == intent
                         || matches!(
                             (i, intent),
@@ -196,8 +262,6 @@ impl Assignment {
                 }),
             "A different Workspace operation is pending",
         )?;
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-        self.check_on(&mut tx).await?;
         let updated: Self = sqlx::query_as(
             "UPDATE workspace_assignments SET pending=? WHERE workspace_id=?
              AND NOT EXISTS(SELECT 1 FROM workspace_collections c WHERE c.workspace_id=workspace_assignments.workspace_id
@@ -231,7 +295,8 @@ impl Assignment {
     pub async fn revoke(&self, pool: &SqlitePool) -> Result<(), Error> {
         let changed = sqlx::query(
             "UPDATE workspace_assignments SET revoked=1,pending=NULL
-            WHERE workspace_id=? AND worker_id=? AND generation=? AND revoked=0",
+            WHERE workspace_id=? AND worker_id=? AND generation=? AND revoked=0
+              AND EXISTS (SELECT 1 FROM workspaces WHERE id=workspace_id AND archived=0 AND worktree_deleted=0)",
         )
         .bind(self.workspace_id)
         .bind(self.worker_id)
@@ -306,7 +371,7 @@ impl Assignment {
         } else {
             self.check_on(&mut tx).await?;
             self.check_repos(&mut tx, heads).await?;
-            let (run, attempt) = self.latest(&mut tx).await?.unzip();
+            let (run, attempt) = intent.collection_target().unzip();
             sqlx::query(
                 "INSERT INTO workspace_collections(workspace_id,generation,request_id,intent,
                          run_id,attempt_id,tree,heads) VALUES(?,?,?,?,?,?,?,?)",
@@ -340,7 +405,7 @@ impl Assignment {
         .fetch_one(&mut *conn)
         .await?;
         require(
-            self.latest(conn).await?.unzip() == (result.run_id, result.attempt_id),
+            self.latest(conn, true).await?.unzip() == (result.run_id, result.attempt_id),
             "Latest Run/Attempt has not been collected",
         )?;
         self.check_repos(conn, &result.heads).await?;
@@ -472,6 +537,79 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_a_confirmed_end_can_be_collected_or_release_the_next_run() -> Result<(), Error> {
+        let (pool, a, repo) = fixture().await;
+        let allowed = async || a.check_next_run(&mut *pool.acquire().await?).await;
+        allowed().await?;
+        let (run, _, attempt) = add_run(&pool, a.workspace_id).await;
+        let intent = Intent::Run { run, attempt };
+        let heads = BTreeMap::from([(repo, "head".to_string())]);
+        assert!(allowed().await.is_err());
+        let updates = [
+            "UPDATE agent_runs SET status=?",
+            "UPDATE agent_run_attempts SET status=?",
+            "UPDATE agent_run_state SET status=?",
+        ];
+        for update in updates {
+            sqlx::query(update).bind("running").execute(&pool).await?;
+            a.check_run(&pool, run, attempt).await?;
+            assert!(a.begin(&pool, intent).await.is_err());
+            assert!(a.relocation(&pool, Uuid::new_v4()).await.is_err());
+            assert!(allowed().await.is_err());
+        }
+        for update in updates {
+            assert!(a.begin(&pool, intent).await.is_err());
+            sqlx::query(update).bind("failed").execute(&pool).await?;
+        }
+        let pending = a.begin(&pool, intent).await?;
+        assert!(allowed().await.is_err());
+        sqlx::query("UPDATE agent_run_state SET status='running'")
+            .execute(&pool)
+            .await?;
+        assert!(pending.complete(&pool, "tree", &heads).await.is_err());
+        sqlx::query("UPDATE agent_run_state SET status='failed'")
+            .execute(&pool)
+            .await?;
+        pending.complete(&pool, "tree", &heads).await?;
+        allowed().await?;
+        sqlx::query("UPDATE agent_run_attempts SET status='running'")
+            .execute(&pool)
+            .await?;
+        assert!(a.current_collection(&pool).await.is_err());
+        assert!(allowed().await.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn relocation_never_adopts_a_later_attempt() -> Result<(), Error> {
+        let (pool, a, repo) = fixture().await;
+        let (run, turn, attempt) = add_run(&pool, a.workspace_id).await;
+        let heads = BTreeMap::from([(repo, "head".to_string())]);
+        a.begin(&pool, Intent::Run { run, attempt })
+            .await?
+            .complete(&pool, "tree", &heads)
+            .await?;
+        let intent = a.relocation(&pool, Uuid::new_v4()).await?;
+        let moving = a.begin(&pool, intent).await?;
+        assert!(
+            moving
+                .check_next_run(&mut *pool.acquire().await?)
+                .await
+                .is_err()
+        );
+        let retry = Uuid::new_v4();
+        new_attempt(&pool, run, turn, retry, 2).await;
+        sqlx::query("UPDATE agent_run_state SET last_run_attempt_id=?,last_run_attempt_number=2")
+            .bind(retry)
+            .execute(&pool)
+            .await?;
+        assert!(moving.complete(&pool, "other", &heads).await.is_err());
+        assert!(moving.check(&pool).await.is_err());
+        assert!(a.current_collection(&pool).await.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn receipts_require_all_members_and_cannot_cover_later_attempts() {
         let (pool, a, repo) = fixture().await;
         let (run, turn, attempt) = add_run(&pool, a.workspace_id).await;
@@ -504,9 +642,7 @@ mod tests {
         assert_eq!(a.current_collection(&pool).await.unwrap(), first);
         assert!(a.begin(&pool, first.intent).await.is_err());
 
-        let relocation = Intent::Relocate {
-            request: Uuid::new_v4(),
-        };
+        let relocation = a.relocation(&pool, Uuid::new_v4()).await.unwrap();
         let moving = a.begin(&pool, relocation).await.unwrap();
         assert!(a.current_collection(&pool).await.is_err());
         moving.complete(&pool, "moved", &heads).await.unwrap();
@@ -545,6 +681,7 @@ mod tests {
         assert!(a.check(&pool).await.is_err());
         assert!(a.synced(&pool).await.is_err());
         assert!(a.current_collection(&pool).await.is_ok());
+        assert!(a.revoke(&pool).await.is_err());
         add_run(&pool, a.workspace_id).await;
         assert!(a.current_collection(&pool).await.is_err());
     }

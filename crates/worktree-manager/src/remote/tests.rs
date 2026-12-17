@@ -336,10 +336,57 @@ async fn concurrent_first_install_and_interrupted_archive_do_not_reset_a_peer() 
     two.unwrap();
     let other = worker.root(&q).join("repo/file");
     fs::write(&other, "keep").unwrap();
-    worker.place(&p, tmp.path(), &archive).await.unwrap();
+    let leftover = worker.root(&p).join("repo/partial");
+    fs::write(&leftover, "partial archive").unwrap();
+    let (first, concurrent) = tokio::join!(
+        worker.place(&p, tmp.path(), &archive),
+        worker.place(&p, tmp.path(), &archive)
+    );
+    first.unwrap();
+    concurrent.unwrap();
+    assert!(!leftover.exists());
     assert_eq!(fs::read_to_string(other).unwrap(), "keep");
     let (one, two) = tokio::join!(worker.remove(&p), worker.remove(&q));
     one.unwrap();
     two.unwrap();
     assert!(worker.absent(&p).unwrap() && worker.absent(&q).unwrap());
+}
+
+#[tokio::test]
+async fn interrupted_checkout_restarts_only_in_the_reserved_root() {
+    let tmp = tempfile::tempdir().unwrap();
+    let main = tmp.path().join("main");
+    let worker = Worker {
+        storage: tmp.path().join("worker"),
+    };
+    let p = placement(vec![source(&main, "repo")]);
+    let archive = tmp.path().join("initial.tar");
+    prepare(&main, &p, &worker, tmp.path(), &archive);
+    let path = worker.root(&p).join("repo");
+    fs::create_dir_all(&path).unwrap();
+    let foreign = path.join("foreign");
+    fs::write(&foreign, "keep").unwrap();
+    assert!(worker.place(&p, tmp.path(), &archive).await.is_err());
+    assert!(foreign.exists());
+    fs::remove_dir_all(worker.root(&p)).unwrap();
+
+    // Withhold the bundle until the Worker has reserved the area. Simulate
+    // interruption after mkdir and before Git writes reciprocal links.
+    assert!(
+        worker
+            .place(&p, &tmp.path().join("missing"), &archive)
+            .await
+            .is_err()
+    );
+    fs::create_dir(&path).unwrap();
+    let worker = Worker {
+        storage: worker.storage.clone(),
+    };
+    worker.place(&p, tmp.path(), &archive).await.unwrap();
+    assert_eq!(fs::read_to_string(path.join("file")).unwrap(), "repo");
+    assert_eq!(bundle::head(&path, "vk/one").unwrap(), p.repos[0].start);
+    git(&path, &["checkout", "--detach"]);
+    let other = placement(p.repos.clone());
+    assert!(worker.place(&other, tmp.path(), &archive).await.is_err());
+    assert_eq!(git(&path, &["rev-parse", "HEAD"]), p.repos[0].start);
 }

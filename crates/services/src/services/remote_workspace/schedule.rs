@@ -105,6 +105,7 @@ impl Schedule {
             if self.clock.lock().unwrap().next > Instant::now() {
                 continue;
             }
+            target.check(pool).await?;
             self.perform(pool, target, peer, Trigger::Periodic(activity))
                 .await?;
         }
@@ -121,8 +122,27 @@ impl Schedule {
             target.workspace_id == self.workspace && peer.online(target.worker_id),
             "Worker offline or wrong Workspace"
         );
+        // Persist the confirmed end before waiting behind a transfer. No
+        // network or lane wait may hold the Workspace lifecycle guard.
+        let mut admitted = target.clone();
+        let relocation = match trigger {
+            Trigger::RunFinished { run, attempt } => {
+                let _guard = workspace_lifecycle::lock(self.workspace).await;
+                admitted = target.begin(pool, Intent::Run { run, attempt }).await?;
+                None
+            }
+            Trigger::BeforeRelocation { request } => Some(target.relocation(pool, request).await?),
+            _ => {
+                target.check(pool).await?;
+                None
+            }
+        };
         let _lane = self.lane.lock().await;
-        self.perform(pool, target, peer, trigger).await
+        if let Some(intent) = relocation {
+            let _guard = workspace_lifecycle::lock(self.workspace).await;
+            admitted = target.begin(pool, intent).await?;
+        }
+        self.perform(pool, &admitted, peer, trigger).await
     }
 
     async fn perform(
@@ -132,41 +152,23 @@ impl Schedule {
         peer: &impl Peer,
         trigger: Trigger,
     ) -> Result<()> {
-        ensure!(
-            target.workspace_id == self.workspace && peer.online(target.worker_id),
-            "Worker offline or wrong Workspace"
-        );
-        let current = {
-            let _lifecycle = workspace_lifecycle::lock(self.workspace).await;
-            target.check(pool).await?;
-            match trigger {
-                Trigger::RunFinished { run, attempt } => {
-                    target.begin(pool, Intent::Run { run, attempt }).await?
+        {
+            let _guard = workspace_lifecycle::lock(self.workspace).await;
+            let authority = super::publication::authority(pool, target).await?;
+            authority.check(pool).await?;
+            match (trigger, target.pending) {
+                (Trigger::Periodic(Activity::Run { run, attempt }), None) => {
+                    authority.check_run(pool, run, attempt).await?;
                 }
-                Trigger::BeforeRelocation { request } => {
-                    target.begin(pool, Intent::Relocate { request }).await?
-                }
-                Trigger::Periodic(Activity::Run { run, attempt }) => {
-                    target.check_run(pool, run, attempt).await?;
-                    target.clone()
-                }
-                Trigger::Explicit | Trigger::Periodic(_) if target.pending.is_none() => {
-                    target.clone()
-                }
-                Trigger::Baseline if matches!(target.pending, Some(Intent::Place { .. })) => {
-                    target.clone()
-                }
-                Trigger::Reconnect
-                    if !matches!(
-                        target.pending,
-                        Some(Intent::Archive { .. } | Intent::Place { .. })
-                    ) =>
-                {
-                    target.clone()
-                }
+                (Trigger::Explicit | Trigger::Periodic(_), None)
+                | (Trigger::Baseline, Some(Intent::Place { .. }))
+                | (Trigger::RunFinished { .. }, Some(Intent::Run { .. }))
+                | (Trigger::BeforeRelocation { .. }, Some(Intent::Relocate { .. }))
+                | (Trigger::Reconnect, None | Some(Intent::Run { .. } | Intent::Relocate { .. })) =>
+                    {}
                 _ => anyhow::bail!("Unexpected synchronization request"),
             }
-        };
+        }
         let recovery = trigger == Trigger::Reconnect || self.status() == Status::Failed;
         self.clock.lock().unwrap().status = Status::Syncing;
         // Also mark an interrupted future for full reconciliation on retry.
@@ -174,8 +176,12 @@ impl Schedule {
             queue: self,
             success: false,
         };
-        exchange(pool, &current, peer, trigger, recovery).await?;
-        if self.published.send(self.workspace).is_err() {
+        ensure!(
+            target.workspace_id == self.workspace && peer.online(target.worker_id),
+            "Worker offline or wrong Workspace"
+        );
+        let changed = exchange(pool, target, peer, trigger, recovery).await?;
+        if changed && self.published.send(self.workspace).is_err() {
             tracing::warn!(workspace_id=%self.workspace,"Workspace diff sampler stopped");
         }
         completion.success = true;

@@ -497,7 +497,7 @@ impl WorktreeManager {
     }
 
     /// Force cleanup worktree metadata directory
-    fn force_cleanup_worktree_metadata(
+    pub(crate) fn force_cleanup_worktree_metadata(
         git_repo_path: &Path,
         worktree_path: &Path,
     ) -> Result<(), WorktreeError> {

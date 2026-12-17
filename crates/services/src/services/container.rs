@@ -358,6 +358,12 @@ pub trait ContainerService {
 
     async fn create(&self, workspace: &Workspace) -> Result<ContainerRef, ContainerError>;
 
+    #[cfg(target_os = "linux")]
+    async fn create_mirror_checkout(
+        &self,
+        preparation: &crate::services::remote_workspace::Preparation<'_>,
+    ) -> Result<(), ContainerError>;
+
     async fn kill_all_running_processes(&self) -> Result<(), ContainerError>;
 
     async fn delete(&self, workspace: &Workspace) -> Result<(), ContainerError>;

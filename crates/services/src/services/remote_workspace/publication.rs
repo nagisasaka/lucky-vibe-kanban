@@ -29,9 +29,24 @@ use crate::services::{
     container::ContainerService, file::FileService, workspace_lifecycle, workspace_usage,
 };
 
-/// First handoff only. A reconnect always resumes from the assignment and the
-/// existing prepared checkout. In particular a lost snapshot store never runs
-/// the configured copy operation again.
+/// Only an admitted, unpublished placement may use the container's initial
+/// checkout path. Keep construction private to this module.
+pub struct Preparation<'a> {
+    workspace: &'a Workspace,
+    root: &'a Path,
+}
+
+impl Preparation<'_> {
+    pub fn workspace(&self) -> &Workspace {
+        self.workspace
+    }
+    pub fn root(&self) -> &Path {
+        self.root
+    }
+}
+
+/// Reserve the assignment before materializing anything. Publishing the
+/// container path is Main's last step, so a lost reply never triggers a copy.
 pub async fn prepare(
     container: &(impl ContainerService + Sync),
     workspace: Uuid,
@@ -51,8 +66,7 @@ pub async fn prepare(
             && !current.archived
             && !current.is_direct_folder()
             && !current.is_execution_only()
-            && current.container_ref.is_none()
-            && !Assignment::is_mirror(pool, workspace).await?,
+            && !current.worktree_deleted,
         "Expected a new managed Workspace"
     );
     ensure!(
@@ -61,13 +75,52 @@ pub async fn prepare(
                 .await?,
         "Workspace still has a local writer"
     );
-    let root = container.create(&current).await?;
-    FileService::new(pool.clone())
-        .copy_workspace_files(Path::new(&root), workspace)
+    // Retain the managed Workspace prefix used by archive/deletion checks.
+    let root = WorktreeManager::get_worktree_base_dir().join(format!(
+        "{}-remote-{workspace}-{request}",
+        utils::text::short_uuid(&workspace)
+    ));
+    let assignment = if let Some(existing) = Assignment::find(pool, workspace).await? {
+        ensure!(
+            existing.worker_id == worker && existing.pending == Some(Intent::Place { request }),
+            "Different assignment or placement"
+        );
+        existing.check(pool).await?;
+        if current.container_ref.is_some() {
+            ensure!(
+                workspace_usage::inspection_root(&current)? == root,
+                "Unexpected mirror path"
+            );
+            return Ok(existing);
+        }
+        existing
+    } else {
+        ensure!(
+            current.container_ref.is_none() && !root.try_exists()?,
+            "Existing Workspace checkout"
+        );
+        for repo in WorkspaceRepo::find_repos_for_workspace(pool, workspace).await? {
+            ensure!(
+                !container
+                    .git()
+                    .check_branch_exists(&repo.path, &current.branch)?,
+                "Workspace branch already exists"
+            );
+        }
+        Assignment::assign(pool, workspace, worker, request).await?
+    };
+    worktree_manager::remote::restart_placement(&root).await?;
+    container
+        .create_mirror_checkout(&Preparation {
+            workspace: &current,
+            root: &root,
+        })
         .await?;
-    Assignment::assign(pool, workspace, worker, request)
-        .await
-        .map_err(Into::into)
+    FileService::new(pool.clone())
+        .copy_for_placement(&root, workspace, Some(&assignment))
+        .await?;
+    Workspace::update_container_ref(pool, workspace, &root.to_string_lossy()).await?;
+    Ok(assignment)
 }
 
 /// Resolve the same configured scripts and placement names as local execution.
@@ -105,7 +158,8 @@ pub async fn revoke(pool: &SqlitePool, target: &Assignment) -> Result<()> {
         .lock()
         .await;
     let _guard = workspace_lifecycle::lock(target.workspace_id).await;
-    target.check(pool).await?;
+    // Rescue fences the Worker and generation even when the pending
+    // collection can no longer prove its original Run/Attempt.
     target.revoke(pool).await?;
     Ok(())
 }
@@ -234,15 +288,31 @@ pub async fn initial_bundle(
     .await?
 }
 
+/// A queued end can appear during an admitted progress transfer. Validate
+/// against that intent without promoting the transfer to a final request.
+/// Keep the original Worker and generation for every subsequent check.
+pub(super) async fn authority(pool: &SqlitePool, admitted: &Assignment) -> Result<Assignment> {
+    let mut current = admitted.clone();
+    if admitted.pending.is_none()
+        && let Some(intent @ Intent::Run { .. }) = Assignment::find(pool, admitted.workspace_id)
+            .await?
+            .and_then(|a| a.pending)
+    {
+        current.pending = Some(intent);
+    }
+    Ok(current)
+}
+
 /// Only use a candidate SHA after Worker announces an identical initial tree.
 /// Never commit Main-only ignored files in the snapshot store.
 async fn progress_base(
     pool: &SqlitePool,
     assignment: &Assignment,
     tip: String,
+    recovery: bool,
 ) -> Result<Option<String>> {
     let guard = workspace_lifecycle::lock(assignment.workspace_id).await;
-    let mirror = Mirror::load(pool, assignment).await?;
+    let mirror = Mirror::load(pool, &authority(pool, assignment).await?).await?;
     let intent = assignment.pending;
     tokio::task::spawn_blocking(move || {
         let _guard = guard;
@@ -250,7 +320,7 @@ async fn progress_base(
         if matches!(intent, Some(Intent::Place { .. })) && snapshot::candidate(layout, &tip)? {
             return Ok(Some(tip));
         }
-        let base = snapshot::applied(layout)?;
+        let base = snapshot::applied(layout, recovery || intent.is_some())?;
         match intent {
             Some(Intent::Archive { .. }) => anyhow::bail!("Archive pending"),
             Some(Intent::Place { .. }) => Ok(base),
@@ -270,18 +340,19 @@ async fn publish(
     incoming: Option<tempfile::TempPath>,
     trigger: Trigger,
     recovery: bool,
-) -> Result<String> {
+) -> Result<bool> {
     let guard = workspace_lifecycle::lock(assignment.workspace_id).await;
-    let mirror = Mirror::load(pool, assignment).await?;
+    let current = authority(pool, assignment).await?;
+    let mirror = Mirror::load(pool, &current).await?;
     if let Trigger::Periodic(Activity::Run { run, attempt }) = trigger {
-        assignment.check_run(pool, run, attempt).await?;
+        current.check_run(pool, run, attempt).await?;
     }
     let intent = assignment.pending;
     ensure!(
         !matches!(intent, Some(Intent::Archive { .. })),
         "Archive pending"
     );
-    let (_guard, tree) = tokio::task::spawn_blocking(move || -> Result<_> {
+    let (_guard, changed) = tokio::task::spawn_blocking(move || -> Result<_> {
         let layout = &mirror.layout;
         for entry in &mirror.repos {
             mirror.checkout(entry)?;
@@ -289,16 +360,22 @@ async fn publish(
         if let Some(path) = incoming {
             bundle::import(&layout.store, &tip, &path)?;
         }
-        let tree = match intent {
-            Some(Intent::Place { .. }) => snapshot::baseline(layout, &tip)?,
-            Some(i) => snapshot::receive_final(layout, &tip, i.id())?,
-            None => snapshot::receive(layout, &tip, recovery)?,
+        let changed = match intent {
+            Some(Intent::Place { .. }) => {
+                snapshot::baseline(layout, &tip)?;
+                true
+            }
+            Some(i) => {
+                snapshot::receive_final(layout, &tip, i.id())?;
+                true
+            }
+            None => snapshot::receive(layout, &tip, recovery)?.1,
         };
-        Ok((guard, tree))
+        Ok((guard, changed))
     })
     .await??;
-    assignment.synced(pool).await?;
-    Ok(tree)
+    current.synced(pool).await?;
+    Ok(changed)
 }
 
 /// Only final sync may request development history. Inputs are matched by
@@ -462,23 +539,23 @@ pub(super) async fn exchange(
     peer: &impl Peer,
     trigger: Trigger,
     recovery: bool,
-) -> Result<()> {
+) -> Result<bool> {
     let request = match assignment.pending {
         Some(Intent::Archive { .. }) => anyhow::bail!("Archive pending"),
         Some(Intent::Place { .. }) | None => None,
         Some(intent) => Some(intent.id()),
     };
     let tip = peer.snapshot(assignment, trigger, request).await?;
-    let base = progress_base(pool, assignment, tip.clone()).await?;
+    let base = progress_base(pool, assignment, tip.clone(), recovery).await?;
     let recovery = recovery || base.is_none();
     let transfer = if base.as_ref() == Some(&tip) {
         None
     } else {
         Some(peer.progress_bundle(assignment, &tip, base).await?)
     };
-    publish(pool, assignment, tip, transfer, trigger, recovery).await?;
+    let changed = publish(pool, assignment, tip, transfer, trigger, recovery).await?;
     let Some(request) = request else {
-        return Ok(());
+        return Ok(changed);
     };
     let heads = peer.heads(assignment).await?;
     let bases = development_bases(pool, assignment, heads.clone()).await?;
@@ -516,5 +593,6 @@ pub(super) async fn exchange(
         peer.heads(assignment).await? == heads,
         "Worker HEAD changed during collection"
     );
-    record(pool, assignment, heads).await
+    record(pool, assignment, heads).await?;
+    Ok(true) // The formal base can move even with zero progress bytes.
 }

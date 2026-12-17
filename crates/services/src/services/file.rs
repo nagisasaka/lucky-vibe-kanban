@@ -3,7 +3,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use db::models::file::{AttachmentOwner, File};
+use db::models::{
+    file::{AttachmentOwner, File},
+    workspace_assignment::{Assignment, Intent},
+};
 use mime_guess::MimeGuess;
 use sha2::{Digest, Sha256};
 use sqlx::{SqliteConnection, SqlitePool};
@@ -197,7 +200,9 @@ impl FileService {
         workspace: Uuid,
         root: &Path,
     ) -> Result<File, FileError> {
-        let mut tx = self.begin_workspace_placement(workspace, true).await?;
+        let mut tx = self
+            .begin_workspace_placement(workspace, true, None)
+            .await?;
         let archived: bool = sqlx::query_scalar("SELECT archived FROM workspaces WHERE id=?")
             .bind(workspace)
             .fetch_optional(&mut *tx)
@@ -375,9 +380,20 @@ impl FileService {
         root: &Path,
         workspace: Uuid,
     ) -> Result<(), FileError> {
+        self.copy_for_placement(root, workspace, None).await
+    }
+
+    pub(crate) async fn copy_for_placement(
+        &self,
+        root: &Path,
+        workspace: Uuid,
+        initial: Option<&Assignment>,
+    ) -> Result<(), FileError> {
         // Serialize owner resolution, placement and history admission against
         // unlink, relink and deletion.
-        let mut tx = self.begin_workspace_placement(workspace, false).await?;
+        let mut tx = self
+            .begin_workspace_placement(workspace, false, initial)
+            .await?;
         let files = File::find_by_workspace_id(&mut tx, workspace).await?;
         if let Some(last) = files.iter().rev().find(|file| file.issue_id.is_some()) {
             Self::record_issue_history(&mut tx, workspace, last.sequence).await?;
@@ -391,13 +407,19 @@ impl FileService {
         &self,
         workspace: Uuid,
         upload: bool,
+        initial: Option<&Assignment>,
     ) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, FileError> {
         // Commit the Project boundary before publishing a copy. A failed or
         // interrupted placement can leave copies, so rollback must not reopen
         // this Workspace to another Project. A zero watermark grants no reads.
         loop {
             let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-            if db::models::workspace_assignment::Assignment::is_mirror(&mut *tx, workspace).await? {
+            // Normal copies require an unassigned Workspace. Only the
+            // initial handoff may write under its exact pending assignment.
+            if Assignment::find(&mut *tx, workspace).await?.as_ref() != initial
+                || initial
+                    .is_some_and(|a| a.revoked || !matches!(a.pending, Some(Intent::Place { .. })))
+            {
                 return Err(FileError::Placement);
             }
             let needs_boundary: bool = sqlx::query_scalar(
