@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:54c8443fb83385a12c5e3624fa1c309059326f42c4bee13466e6a7ea4b324fbb",
+  "pageVersion": "sha256:9e2e36171cce7088a66643073049e0b8445ab52ecf28ca3b7d2fffb2e9e6809b",
   "claims": [
     {
       "id": "claim_d70e1026e0214311a376328cd279d200",
@@ -56,7 +56,7 @@
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/mod.rs",
-          "version": "repo-file-v1:sha256:6c2b52f4a581770ee74cb6955521dd1bd83aacf926a7b92b599a8b85a4365441"
+          "version": "repo-file-v1:sha256:042e46848f9a2cd3e05925cb5a7149eec0ae8f37011382b45fb7c9c368857e59"
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/self_restart.rs#L15-L34",
@@ -90,7 +90,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/remote_mcp/environment.rs",
-          "version": "repo-file-v1:sha256:58825725938d5dbd0f617392df8b3edf7310d885888c2464f802ed260495833c"
+          "version": "repo-file-v1:sha256:0a299ed57f82851558e85f8ae810f2cd1da491506bd924d47a96617d723722d4"
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/environment_tests.rs",
@@ -113,8 +113,12 @@
       "statement": "run_process は一つの 30 秒期限で起動確定と同期観測を待ち、正の lifetime_seconds は別に一 PID の有効期間を設定する。起動未確認は元の request ID で回収する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/environment.rs#L195-L207",
-          "version": "repo-lines-v1:sha256:c2c84f930aec12a1f74f868a6b922150348daf158a79541f43ec17b181c39d3a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0MzNkMGVhOWVjZjJmMzljOWE1MDQwNzM5NWVlNDExNzJmZTY4MmM5Yzg4NWEzNTA4Zjc1YmRlZTE1MWVmZmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUzMzgyOTA3YmFlYjA0NzFlODgyNmNkMzU5NmI1N2IyNjBkNWVkMzk3MTM3ZDM1NDQ5NGM1ZTFlN2Q0MzVjODMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZlOGUzMWQxYWNjNDE1YmI4MGQzZTliMjM2NWZiMzY5ZjM3ZDE4Mjg3ZmM3ZWY2OTJhODMzMjE0ZDNhZWVmN2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ0ZmZhMDk3ZGFkNGMyOGFiOTJkMDVmYmJkODgyMmQ2MmRkN2Q4NjIzMzI3MjgyZTE2NDk1Y2FhNTFkNzFmZTgifQ"
+          "resource": "repo://crates/server/src/remote_mcp/environment.rs#L195-L208",
+          "version": "repo-lines-v1:sha256:c12ec8df6a492480c64543dec2a5f5259d8d38a6ecb37e7469b7f2861d057678:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0MzNkMGVhOWVjZjJmMzljOWE1MDQwNzM5NWVlNDExNzJmZTY4MmM5Yzg4NWEzNTA4Zjc1YmRlZTE1MWVmZmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3ZjkxZDlkOGE1N2M4ZGFmMTkwNzFmMWRiMTNhOTk2NDNhMzRiMDVlNjM4NWMwMjJmMjQyMzFhNzYzNTg2YWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZlOGUzMWQxYWNjNDE1YmI4MGQzZTliMjM2NWZiMzY5ZjM3ZDE4Mjg3ZmM3ZWY2OTJhODMzMjE0ZDNhZWVmN2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA3Mjg3NDhmMTliZWNlZjM1NTZjNzAwNDJiYzIwM2U5YWVhMDg5ZmVkNTg3ZjI4MmViZDAxNjM2YTJmZjEwMGQifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/environment.rs#L355-L363",
+          "version": "repo-lines-v1:sha256:5ae3b0094711b9c532abc729ba5d3e56ec904a2256413bef3face7bb63af7c4d:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODlhNTdmNDRmYTliMmQ2YmZkZDk0YTQyNjk3MDhlNTRjMzE5OGNlMzU2ZjYwODY3NmE5NDBlNTBjOThiZDVmZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDhmMGQ4NTc4ZTBmMzE4NzM2ZmM2ZjA1MGUwZmIwOTVhMGQ0OGQ0YTliMTE0ODBhMmQyMDg5MmY1ZWUyOGY0NyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTk4MmUwOWZlZWI2MWU1OTk2ZTFhNWFlMzEwYmU0M2E3MDBhYzg4ZGViMGVmOTZhOTlkNzk4YWYwOWM0ZjlmMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDU2YzgyMzM2YTI5YjUxMDIzY2I2MGJiYjc1NzI3MjdjN2NjY2I3NjMyYzE5Yjc4MzNjNjZhOWJmYzFhMDE4ZiJ9"
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/environment.rs#L773-L814",
@@ -197,10 +201,20 @@
           "version": "repo-file-v1:sha256:4f5c62c4551d91f0bbaa9b80decb3f04e15ba69fd974e89d06f22b6bcd75e219"
         }
       ]
+    },
+    {
+      "id": "claim_3e6a45d6c59b435b97304195c902336a",
+      "statement": "実行ホストを提供する MCP ルーターは runtime 操作を無効にしたまま構成できる。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/mod.rs#L102-L139",
+          "version": "repo-lines-v1:sha256:412b124f5299f9a90a285b1adf36a0a2162893c6c9986e93918361b812604bdf:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFhOGVkNmM4MDQ4ODI2YjBlNDc4YjhjZTBlM2I2MWRhN2QwMmU2M2UwYTI2Y2ZhNmZmMzEwYmY5NDVlYzA2MzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI4NGFiYzMxNDRkNDRkYTFjNDM4ZWUzM2VlMmYxMzVhZTQ3NzhhYWY4OTFjZDE3ZTYwOGI5YjMyNmM2ZWZkNDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJmZjRkMTY5YTU2MGYxNzI2NzgzZDE4OTA3NzU0MmExNzY2NjEyMjZjN2Y4YTMzYjIwYjY0Njk3NjgwY2E5ZGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYyN2JiOGE3ODU1ODcxMjFiZjIzNmEzNTljN2ZiOTZkNGYxNWFlNGI1ZmQ0Yzc5ZTViYzdlMzA5MzI1YzYxYzEifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-13T10:51:04.997Z"
+    "at": "2026-12-17T20:46:44.127Z"
   }
 }

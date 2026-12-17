@@ -5,7 +5,7 @@ description: MCP から仕様相談、委任と進捗確認を行う AI の役�
 tags: [orchestration, mcp, agent]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T20:29:18.846Z
+    at: 2026-12-17T20:46:44.127Z
 sources:
   - id: openwiki-source-e2c7a649f3ab6be373c73099
     resource: repo://assets/instructions/interaction.yaml
@@ -13,6 +13,8 @@ sources:
     resource: repo://assets/instructions/workspace/issue.md
   - id: openwiki-source-83a4482f2da34ab38737b161
     resource: repo://crates/executors/src/repo_skills.rs
+  - id: openwiki-source-9b0226b6e4329173969a2380
+    resource: repo://crates/server/src/execution_hosts/socket.rs
   - id: openwiki-source-71f837a8aa36443ad9688945
     resource: repo://crates/server/src/remote_mcp/mod.rs
   - id: openwiki-source-b8d968c49ef2f35fc1a18cce
@@ -27,7 +29,7 @@ sources:
     resource: repo://skills/lvk-orchestration/SKILL.md
   - id: openwiki-source-630402d061002575990cdcf9
     resource: repo://tests/review-mode/review.spec.ts
-generated: { by: "codex", at: "2026-12-17T20:29:18.846Z" }
+generated: { by: "codex", at: "2026-12-17T20:46:44.127Z" }
 ---
 
 # 上位AI
@@ -51,6 +53,8 @@ LVK Orchestration は上位AIと Workspace 内のエージェントが共用す�
 ユーザーに求めた判断は回答が来るまで追跡する。未回答なら、その判断に依存する作業に入る前など、会話の関連する時点で再提示する。返答がない間は判断を未確定として扱う。[ユーザー判断の扱い](../../skills/lvk-orchestration/SKILL.md)
 
 ## MCP の応答と実装の分担
+
+[実行ホストの照会](../operations/execution-hosts.md) で得た値は未信頼データとして扱う。Worker が返した最上位の事前・事後指示は Main が除去する。
 
 [共通 Skill](../../skills/lvk-orchestration/SKILL.md) は、呼び出し前に関数説明の Pre-call Instructions を、次の判断前に応答の Post-call Instructions を読むよう案内する。本文だけを抽出・要約するときも `post_call_instructions` を別に確認できるよう残す。未提供や無効の場合は標準値を補う必要はない。
 

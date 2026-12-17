@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:45f5ef8926b6c76958bc2206ab7a27bd2360528302743843a3ad749f0beb2cf3",
+  "pageVersion": "sha256:ed745540f88610350a2e31474d7ba6f0fc23bf23e02aa204c1619f864c3cedf8",
   "claims": [
     {
       "id": "claim_34ec1b1190ca4f54997ee5ac12b8b575",
@@ -195,7 +195,7 @@
       "statement": "情報 API の環境は OS 種別に絞られ、容量観測は worktree 保存先の1件を対象とする。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/resource_observation/disk.rs#L8-L43",
+          "resource": "repo://crates/execution-host/src/resource_observation/disk.rs#L8-L43",
           "version": "repo-lines-v1:sha256:e8d9d114474d40f41b1c40e328a0270d6ee82848c30162dd4034ddbab36de24f:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4ZDU3OTMwYTQxZTk0ODcwY2Y0YjBiMDdkNTFkMjk2OTNmNjcxZDNhYmViNThjN2Y4NDBlYzlkN2Q4ZGI5ZTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU5MTg4MGIzMTk0NjA2ZGFlNjNiODIxZjY5ZjliYWJlNDc1MWM4OTI2NjFiMzEwZDI0YTBkMzQ5YTRlOTE3NTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAxOGI5MjQzMTQxNWVkNWZjMDlmNWMyMTAzZTY2NDg1NzgxNTNiMmQ1ZDUzYjVkZjEyYWU2MTRkMmJmODU0NzEifQ"
         },
         {
@@ -277,10 +277,20 @@
           "version": "repo-lines-v1:sha256:a1de89f9e09f08b4a776978d97141eba8d0d7401211c9f4f0720d28712c2c1b1:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkOWFlODViZGY4YWQwZDc2NGRmNjQxNzdiZmFhN2FjZDJkMTc2NmM5NDE0YWI0MDM0ZWYxNDM1MDZlMzZlNjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM5OTFhNjEwNzhhYmI2YWVkNDBjOGEyYjUwY2VlNzQxNDE2ZjBlOWNlMGMyNjRlY2U2YmNjN2UwY2JhMDQyYmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
+    },
+    {
+      "id": "claim_e43e23f0523943f3929d0ddc608f6f0a",
+      "statement": "Web と Remote MCP は実行ホストの接続管理を共有する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/mod.rs#L58-L110",
+          "version": "repo-lines-v1:sha256:e945184e331c629e3edd3d33e55d5d80d0e19c0ec6cbfdd81f55158ad4235fc4:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE1NGJkMzAyMjAwOWM0ZDU2YzQxYjE5ZTIyNjA5ZmIzMWMwZTc4ZTEwMTFiNjdlMjU3ZTJlYWRkZGQ2MDVjNjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmOTNhMDdmZWQwYTdjNDlhOGFjM2VjZDNiNzA5ZjRjYzk5MThmZjI4M2YxNTcxZDk5MjBkOTVhZTU2YmFiMzciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk0ZDBjNjg4NjI5ZDc4MzNkY2JlMTM2Mjc1ZmYyZjYzOWRmMDM5NmE4NmJhMGFkY2RkMTdmMGViZTYzYzQyNjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE2ZjQ4YTdjZTVlNzc5YzcwMTQ0NjI5OGU2MzExODMwMjViMDc2M2NhYTUyZDJiNjIxNDViYjcyNjY2NjE5MjUifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-17T09:57:16.058Z"
+    "at": "2026-12-17T20:46:44.127Z"
   }
 }

@@ -5,7 +5,7 @@ description: LVK の目的、主要概念、操作段階と調査先。
 tags: [overview, quickstart]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T20:09:47.865Z
+    at: 2026-12-17T20:46:44.127Z
 sources:
   - id: openwiki-source-c2b406887bcde85e48eb07b0
     resource: repo://crates/server/src/remote_mcp/goals.rs
@@ -17,13 +17,15 @@ sources:
     resource: repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx
   - id: openwiki-source-1a337d16d294c4dc710f105d
     resource: repo://packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx
+  - id: openwiki-source-3aadacf2cfbb65e09ae0a1cc
+    resource: repo://packages/web-core/src/shared/dialogs/settings/settings/HostPetSettingsSection.tsx
   - id: openwiki-source-71c7c94338c94576d4db90b5
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx
   - id: openwiki-source-7c060c65ce0a2223abcd1f12
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
+generated: { by: "codex", at: "2026-12-17T20:46:44.127Z" }
 ---
 
 # クイックスタートと調査案内
@@ -47,6 +49,8 @@ Lucky Vibe Kanban（LVK）は、自分のサーバーや開発環境で動かす
 | 内容受入 | 成果や Wiki が目的と根拠を満たすかの判断。receipt や公開だけでは保証されない |
 
 ## 調査先
+
+- 「ホストとペット」から Linux の Worker を接続するには [実行ホストと Worker の登録・接続管理](operations/execution-hosts.md) を読む。資源と CLI を比較する手順や、鍵の失効と再登録を扱う。
 
 - 同じ Project の履歴やつながりを閲覧するには [カンバングラフ](concepts/kanban-graph.md) を開く。列の種類と移行後の名前は [Column](concepts/column.md) にある。
 

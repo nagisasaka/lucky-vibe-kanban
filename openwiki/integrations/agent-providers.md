@@ -5,7 +5,7 @@ description: provider の認証、利用枠取得、profile、能力と MCP の�
 tags: [providers, codex, claude, mcp]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T12:09:38.765Z
+    at: 2026-12-17T20:46:44.127Z
 sources:
   - id: openwiki-source-70da521f2a76cd78ae162a26
     resource: repo://crates/executors/Cargo.toml
@@ -31,6 +31,8 @@ sources:
     resource: repo://crates/executors/src/executors/codex/client.rs
   - id: openwiki-source-e4a3f8b8eec41f4b34d0f84a
     resource: repo://crates/executors/src/executors/codex/client/openwiki/tests.rs
+  - id: openwiki-source-4bfeffc1453b7074d77728e1
+    resource: repo://crates/executors/src/host_query.rs
   - id: openwiki-source-f07f62eba81c4ffbaf0db9d5
     resource: repo://crates/executors/src/profile.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
@@ -45,7 +47,7 @@ sources:
     resource: repo://scripts/test-codex-app-server.py
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-17T12:09:38.765Z" }
+generated: { by: "codex", at: "2026-12-17T20:46:44.127Z" }
 ---
 
 # Agent provider・設定・MCP・Skill
@@ -83,6 +85,8 @@ Claude の利用枠取得は、通常の Run とは別の passive CLI 経路で�
 - 閉じたゲートは同じプロセス内で再開できない。再起動を伴う復旧は、進行中の仕事と残留プロセスを確認し、[サーバー運用](../operations/server-container.md)の手順と承認に従う別作業である。
 
 ## Discovery と実行
+
+[Worker の照会](../operations/execution-hosts.md) はその環境の既定プロファイルを使う。モデルは一時ディレクトリで調べる。Claude Code の照会用セッションにはアカウント累計を示す情報がないため、累計は `unsupported` とする。
 
 選択 profile と Workspace／Session／Repo scope は discovery に渡される。候補の表示は一時 probe や cache の結果であり、実 launch の全環境や接続成功を保証しない。保存された明示 reasoning override を候補一覧が変わっただけで消さない。Codex の未指定 override と native thread が解決した effort は別に診断する。[discovery](../../crates/services/src/services/container.rs)・[selector](../../packages/web-core/src/shared/lib/modelSelector.ts)・[Codex client](../../crates/executors/src/executors/codex/client.rs)
 

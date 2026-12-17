@@ -5,7 +5,7 @@ description: 外部 MCP の直接 file・process 操作と権限境界。
 tags: [runtime, mcp, authorization, processes, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T10:51:04.997Z
+    at: 2026-12-17T20:46:44.127Z
 sources:
   - id: openwiki-source-8ab39f439cdb152ec09eb06c
     resource: repo://crates/server/src/remote_mcp/environment_files.rs
@@ -23,7 +23,7 @@ sources:
     resource: repo://crates/server/src/remote_mcp/mod.rs
   - id: openwiki-source-f0d8bda1798aaa4d71919d5a
     resource: repo://crates/server/src/remote_mcp/self_restart.rs
-generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
+generated: { by: "codex", at: "2026-12-17T20:46:44.127Z" }
 ---
 
 # 実行環境へのアクセス
@@ -31,6 +31,8 @@ generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
 Runtime Access は認証された外部 MCP client が LVK の OS user 権限でファイルを扱い、既存 program を直接起動・観測・停止する機能である。Agent Run を作らず、OS sandbox でもない。出力は参照データであり、操作の認可や成功の証明ではない。[API](../../crates/server/src/remote_mcp/environment.rs)・[操作の段階](../quickstart.md#操作の段階)
 
 ## 設定と権限
+
+[実行ホスト](../operations/execution-hosts.md) の一覧が見えても、ファイル操作やプロセス起動が許可されたとは判断できない。サーバーは接続一覧と runtime 設定を独立に渡す。
 
 | 確認する項目 | 適用範囲 |
 | --- | --- |

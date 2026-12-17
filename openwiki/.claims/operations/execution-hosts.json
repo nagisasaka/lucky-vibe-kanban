@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:b8357c05e5828edb0326f16746c187871036e2343ee603dd87202f767ffe82fd",
+  "claims": [
+    {
+      "id": "claim_5f1aaeb13d384c3c84a3153bcc525b55",
+      "statement": "Worker は HTTPS と WSS に同じ検証設定で発信し、私設 CA を指定できる。",
+      "evidence": [
+        {
+          "resource": "repo://crates/execution-host/src/worker/client.rs#L30-L109",
+          "version": "repo-lines-v1:sha256:3d3c1da3ee3c9459270131eb1dbdf2f4cd342fca48be7d156ae8b94098ae8e02:eyJzZWxlY3RlZExpbmVDb3VudCI6ODAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmMDNlMDBlMWM1MGNlMWY1YTBjNjI1Yzc1Mzk3ZmYzZWEwOTI2MTIyNTJjZmI3OGU4NTIxMjUzYmI5MThiMDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ0YWU4ZjI0ODdiMGExNDBiODVhNGU2M2Y0NWYxNmNkMTQ0ZmJiYjBmMDc1NWYxODViODJmNjJmZDEwN2E4NmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc2NjBkNGRmNGE2OTYzYWM4YzE2ZDA4ZGQ0ZDA5YmI3MzAxYjZiMTE3ZDQ4YjZjZWI2YjQxYTc0OTlkZWRlZTYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_e15cd60fe2a345ed86f4fc18d7cd8fb7",
+      "statement": "管理者が発行した登録トークンは10分有効で、ハッシュによる消費と登録は一体で行う。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/execution_hosts/mod.rs#L137-L177",
+          "version": "repo-lines-v1:sha256:975109adb9d075aa5a8583100dd08efd9d953aa669cd042c7d6041b5e20f7a0c:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRhMjYxZjJiYjU4MTMwMGRmNjE2MTc2ZjM3M2FjMWEyZTg4ZjZjNzc5ZGRlMmM2ZmJiOTEyZTE4MDVmZGFhM2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFkNTUzM2Y4NWZhYmIzZWUwMTI5OGI4YWQ5MzI5MGU0OTUxMTFhYzkzODgyZDkyNTU4OTUwZjdmNDQ0NjU1OTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZkMjM1MWY3OWNlNzI1OTFhNmFhOTE1M2JiMGE1ZDkxMDI1MWFkMmQ2NWE1ZWU2MDEzZDQ0ZjA4MzZiMzg1YTgifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/execution_hosts/web.rs#L48-L98",
+          "version": "repo-lines-v1:sha256:475703f5796c8def087f845e15bd9fe80a19a054a969ec0b06371b53c812dfb0:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNiZTQwNGYwNzFjODM0MTgyYjcwODg0YzVmMGFlZWQ1YjU3YTk5NjEzYTA5MGUyNzU5NDRhZWNmNTlmOThjMWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc1MGVkMTY5NzM3OTY2ZWU3YTJhYmVlZjBjOWEzYTFjZGU2OTA2YmZmNzg4OTJhNzYxNmU4YjkyNDg4YTJjNTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY3MDdiYjYzYWNlZTJiZmU5ZDk4NzUxOTEzMWMyNzY5N2I3ZDM1NzEwN2YwNjRiNjFjYWNlMjFjYmViZmYzNTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZhZmQ2MDU4MmEwN2NiNGYxMjY1MTFmY2I3MTc1YThmMWE3OTIwYTNmYjBjYzdiYTRlNWMyZWUxM2RkMTY5Y2UifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_cd5f21cc1cd34aca9f8c0a9cea83ed1b",
+      "statement": "Worker は専用ルートで本人所有の0700ディレクトリと0600の鍵ファイルを保護し、登録済みの鍵を上書きしない。",
+      "evidence": [
+        {
+          "resource": "repo://crates/execution-host/src/worker/identity.rs",
+          "version": "repo-file-v1:sha256:1af73db56b1b521070468762ed35bd969bdfa14435de2ae6fb1ed532f58aca93"
+        }
+      ]
+    },
+    {
+      "id": "claim_0ba1abd668584741b70c86a9facb6353",
+      "statement": "Worker は登録後、保存した鍵で再接続する。通信障害時の再試行間隔は最大30秒。",
+      "evidence": [
+        {
+          "resource": "repo://crates/execution-host/src/worker.rs#L29-L103",
+          "version": "repo-lines-v1:sha256:3316aa696f2400e987e0cc047398eb347b9944ec2038d07542345d13de175405:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjMTUxMTM3Y2Y0ZTAzNTYyOGRhNzE4YzMxZTY5YWUxOGIwYTdmMzMxNDVjNTcwOGY1OTVkYTBkYTI5MjFiNzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ0N2I4MjdmNWMzOTJkZThiMWQxMWI5MWRlOWM0MWNmNGQ0MDBlNjJkNzA0NzZhNTczNDA2NGZiN2E1Mjg1MTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyZGU1OTY4MTEwMTY5MjAyZGE4YTEyZTUzYjZlOTc4NzZhMzkyNTM3NWE1N2Q4NzBkMGQ0YTY1YTJmYmU0OWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJhMDY1NTQ4M2I2MTk0ODMwYjRlNDhhMGI2MzFkYmM5OGY4ZDdhNjg3NDBlNDY0ZTRlZDAxNDdkMTEyZTEyOTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_ee1209dde7434feeb7ef87b0cdab0063",
+      "statement": "通信番号と署名と登録状態を確認した接続だけが現接続を置換する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/execution-host/src/lib.rs#L14-L30",
+          "version": "repo-lines-v1:sha256:b888b16df8c1863f12a20a5e8be5992fba014ba7d056047bd4f8cdfed1cc8f47:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlNTFlYzYyZmNhNTc5ODFjN2JmNmNjMmU5NzQ3MDc4OTQyYTc3MzI2YjZmMjdmMmY1MTYwYTkwZGI2YTQzMWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg1MmMxZjBjMzBmYTI3Nzg4YTZiMDE2ZjRjYzgzNDBhM2Q1NjFjNTEzZTdmZWY2OGI0NzIzNWUwZWNiODI5M2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjczZjBiZDVkZmFlMzQ1OGE0MTRhMjc4NGQyMjRjMjVhOGVkZTNhNDkwMmJmOTcyMGEwNjFlZDBlNDcwMWQ0MWQifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/execution_hosts/socket.rs#L46-L160",
+          "version": "repo-lines-v1:sha256:e5e4f5d45ba84a24e389787656ea94be962ea32504ee9810a659be67cbc35fdc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0NjMyYWIxYzU0ODc3MjllYWNhMGMxNjVkOWE4MDU5MWNkOTQ0NmM3MGE2NmZhNjc5NTYzNTY0N2Q1YWYzY2U1IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI2ZDM4MDI3MDQ1OTRmOWNiYmM1ZjlhNjU4NTY0YTE3NjY2NGQ3YWJmZjdiOWZkZGE1OWMxODAwYWEzNTA0YzVmIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJiZmZhYTUyNzAwNDU0MGQ0ODk3YzVjMmM0ZGEzMmJkODYxYzYzMmQwMGUwNmU1MTgyNGZkMjVhNjE0ZTU1NzdkIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhZjhjNDhjNGIxNzI3OWU0NTJlNTNmYWQwZWQ5YTNmYjMxMGEyMDM4NTkyYmJkMzkzNWY2YjczYTk3OTJmY2I0In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_7e229383548046c88dc6b4dbd560e755",
+      "statement": "報告間隔は30秒で、新規報告または ACK の途絶を90秒で検出する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/execution-host/src/lib.rs#L14-L19",
+          "version": "repo-lines-v1:sha256:7c9f6d1affdc2e193cddfbfef05678e2df715a21038a1814fa2866afc7863e27:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZmU1MWVjNjJmY2E1Nzk4MWM3YmY2Y2MyZTk3NDcwNzg5NDJhNzczMjZiNmYyN2YyZjUxNjBhOTBkYjZhNDMxZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWJmZDI4NTM4ODdiYzVkNDI3OGMxYmMxOWFjMjQ0OWRjMjYwZjgzNWNlOGU1Mzc4ODEzMmY5OGI5YThkZjRmNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODUyYzFmMGMzMGZhMjc3ODhhNmIwMTZmNGNjODM0MGEzZDU2MWM1MTNlN2ZlZjY4YjQ3MjM1ZTBlY2I4MjkzZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDM3YTVjODkyNmRlZGU4YzJiZDdiMWNlMTg0NDI5NjllYTEzN2NjNmI4OWZlNjA4ZDVjMjI1NjJmNWY1YjRjNiJ9"
+        },
+        {
+          "resource": "repo://crates/execution-host/src/worker.rs#L190-L246",
+          "version": "repo-lines-v1:sha256:27ec82ab0fcd770782a8517a81f13665a1c01c186daf2377564ecaa580b96736:eyJzZWxlY3RlZExpbmVDb3VudCI6NTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkwZjlkOTIyOGI3MWNhODQ0NGFlNDI0M2NkODVmZWE1YTRkZjVjZjYwZjQxYWIwMGZmNjkyZDA0NDE0MjMzZTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiMzAyYjI3ZDIzYzdjOTBjNzViNjMyMDdiY2JjZWNkNmMxZTE4MTA3NjY1NWNjYWFmYjIxMTczNWRkNTJlNmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJmNjdlODMxMGQ1NjMxNzNiMTZhOTZkYmNkY2RhY2RlODZlMWY5MWQwNzgzZTI0OGQyMmQ2MDRmNzk2NWJhYzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQyM2IxMmI2ZDZmNDQwODFkZmEyMmE5YzVlMGFkNzI5YTIyNWY3MDc0MzU2N2NhNmFiZTM1YWVjNmIwMDA3MWEifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/execution_hosts/mod.rs#L77-L109",
+          "version": "repo-lines-v1:sha256:3cd3a3df7d1f325c0f682bfce23a7beb77cd2b8e9709a1bdb858f4dc6797149d:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1MzFjMjE5MzQ0OGVmNzNmYjM4OTBmYjBhZmNhM2Y4NTNjMDI4ZjU4NTkzYjhlYWYxYWQxNDI4ZjRmOTgxODYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI4ODAyYjBmMDNiNWU5ZDFlNGUwNTAwMmY3ZGEzNGQwMTliMzE2YjAyOWM1ZjFjMDYzYTNhMzY2YTdmN2RjODEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkZDQxMDE1NGRhODg4MTRlNTg1OWFlZjRiNjc0MWNlZGM1ZWVmZjQ3NDc4Y2Q2NjJhZmE5OWQ1NDBmY2I3MWYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_00ecd3385ead4266b72a8909c092773a",
+      "statement": "登録は永続化し、接続と最新観測はメモリで管理して切断後は過去値と区別する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261217134006_execution_hosts.sql",
+          "version": "repo-file-v1:sha256:27f19241ea2022b41b4b39ddb972140e62d94f4c49f834407bcecf25cf3244ec"
+        },
+        {
+          "resource": "repo://crates/server/src/execution_hosts/mod.rs#L39-L109",
+          "version": "repo-lines-v1:sha256:88552c61aef4b9a44b498e23009d5b7c36e4af2e087eb63a16b231e2f15d5e47:eyJzZWxlY3RlZExpbmVDb3VudCI6NzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI5MDZjYWZiZDM3ODM1NmQ2ZTI1NWJiMGE4NWNjYWMyMzMzMDZmMjQwNmViN2QwMzM1MjRhNDc5OGM5MDM0YzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyYmExZWMzY2Y2MGI4ZjhhN2ViYTVjZjllMzdjNWQ2MGNmYjUzYzZlYmFkNGE2NzIwNGI3NjE4YWFiYWMyZjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkZDQxMDE1NGRhODg4MTRlNTg1OWFlZjRiNjc0MWNlZGM1ZWVmZjQ3NDc4Y2Q2NjJhZmE5OWQ1NDBmY2I3MWYifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/execution_hosts/web.rs#L166-L210",
+          "version": "repo-lines-v1:sha256:e8fc50355011aa127a1a8b331007f2aa2e03c91ffac74291478962565e242de3:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjYTExNTE2Y2ZiOTMxN2NjNTgxMTUwYWRjYmViYWJhZGE4MzhlMDZjOGI4MGE2N2FkMGMwYTkyNGZhOWFmOGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhhMWIzNmY4OTVlODc3YTY4NjhkNGUxYWZjYjdjMThhYmUzZGNlMzAyMmQ5OTBjNWEwNDA5NTQ2YmRlNTQ2YjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_e23dc84f8cf04cf8a29d499714e0f1c8",
+      "statement": "Worker は1 MiB超の応答だけを取得不可に置き換える。",
+      "evidence": [
+        {
+          "resource": "repo://crates/execution-host/src/lib.rs#L14-L18",
+          "version": "repo-lines-v1:sha256:2e64dc81fd035c1db78d1c5068a31b2e1e7676f23afd3cd30aecd32e6d903860:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZmU1MWVjNjJmY2E1Nzk4MWM3YmY2Y2MyZTk3NDcwNzg5NDJhNzczMjZiNmYyN2YyZjUxNjBhOTBkYjZhNDMxZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDE5NjkzNDkyNDdiNTk1MDc4YzcxZTNjZTZlMDczNjBhZTU4ZWE5NmI4MjAwMzRmMWM4YTViNDBmMzIzYTYyYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODUyYzFmMGMzMGZhMjc3ODhhNmIwMTZmNGNjODM0MGEzZDU2MWM1MTNlN2ZlZjY4YjQ3MjM1ZTBlY2I4MjkzZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDdmZmVjMTFhNjMyOTMzYmM5MGYzZGVjNTFlYTZkMTcxZDg1NGM1Y2JlOTA0ZDI0MmEyZWNlMjQwM2VlNzkxYSJ9"
+        },
+        {
+          "resource": "repo://crates/execution-host/src/worker.rs#L103-L118",
+          "version": "repo-lines-v1:sha256:b88eb40bdcf702bc6679a0ef6f60db835bf0e04a8148102e6eaafc21cae8505e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ0N2I4MjdmNWMzOTJkZThiMWQxMWI5MWRlOWM0MWNmNGQ0MDBlNjJkNzA0NzZhNTczNDA2NGZiN2E1Mjg1MTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE0YzNmOGYwNDlmZWIyNjc5MzNiN2Q5NDcxN2M3Njk1NWU4MTYzMTJlMGEyZjZmMzdmZmY2Y2FiYjE3NGNkZjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk2NjVlOGViMzk2NWZlZGUwMjMwMjM2MjNlNjczMzQ0NDBiODY2MmU5ZjIwN2IwNWNmNTg3MzE0MDI2NmViZTkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_da8c479850d749fa93620e7cc5c7d414",
+      "statement": "Bearer は有効な報告100件ごとに更新し、現接続の2世代以内と割当権限を受付時に検査する。失効時に接続を破棄する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/execution_hosts/mod.rs#L190-L245",
+          "version": "repo-lines-v1:sha256:a8acbdbb5180b31f9447164e969b4767b4101610bcf2ff2a20a6c2984b0254ef:eyJzZWxlY3RlZExpbmVDb3VudCI6NTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUyYmY1YzdlMGQ2ZjVlNjE0ZWI5NzQ1MjE5NWM0M2VmOWY1YWZiYzViZmNiZTk5ZmI2ZmM0MGVmMzhlYmExOGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhNDlmMjk5MTQ0NmU1MWFjOTA2OGIyOTcwM2JhOGUyNTdkODk3YzBiNWU4NGExZDgwODMyZDNhMzgzZThjNTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUwZTMyYWIwMTY0MjI4YzJmYjNhMGNkZWQ3ZjhlMmMyNGM2OTg1NDg1MDUyMzYwYWE4MTRiZWNjNTM2YjJhNzEifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/execution_hosts/mod.rs#L67-L109",
+          "version": "repo-lines-v1:sha256:e78b1afcd7a8114f5cf6166e687330f7876aa93da0bad16a8d84de838a3f4c42:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyNDFhZTc2Y2NiNjBkMWFkOGY4NjQwMzhkY2RlOWI5YWViMWE5M2I4YjljOTUwNjZhZjc1ZmY0NDM2MTI1MjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkZDQxMDE1NGRhODg4MTRlNTg1OWFlZjRiNjc0MWNlZGM1ZWVmZjQ3NDc4Y2Q2NjJhZmE5OWQ1NDBmY2I3MWYifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-17T20:46:44.127Z"
+  }
+}

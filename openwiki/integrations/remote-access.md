@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T20:29:18.846Z
+    at: 2026-12-17T20:46:44.127Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -29,6 +29,8 @@ sources:
     resource: repo://crates/server/src/remote_mcp/board_input.rs
   - id: openwiki-source-09ec6da6baffe6f91f3f2cee
     resource: repo://crates/server/src/remote_mcp/change_manifests.rs
+  - id: openwiki-source-a5de255a5724c6e9e60a8fb7
+    resource: repo://crates/server/src/remote_mcp/execution_hosts.rs
   - id: openwiki-source-c6cef0b7a19bde7c9d12ab1e
     resource: repo://crates/server/src/remote_mcp/interaction_settings.rs
   - id: openwiki-source-baadfd16fa9d31d06a1e6eb1
@@ -119,7 +121,7 @@ sources:
     resource: repo://docs/changes/2026-12-11-LOCAL-648-26613678.md
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-17T20:29:18.846Z" }
+generated: { by: "codex", at: "2026-12-17T20:46:44.127Z" }
 ---
 
 # 外部アクセス・MCP
@@ -203,11 +205,15 @@ Workspace を伴うアーカイブでは、操作記録の `targets.archive_comm
 
 remote・stdio の `start_workspace` は、Issue に紐づく Codex Goal に任意の `goal_objective` を受け付ける。省略または `null` は標準 Goal を選ぶ。明示する場合は空白以外を含む短い指示を渡し、同じ要求に `prompt` を併記せず省略する。新規の実行モード指定には `plan` または `goal` を使う。現行仕様の読み方と最終文字数の上限は [初回 Goal](../concepts/agent-run.md#現行-issue-を参照する初回-goal) を参照する。[remote 受付](../../crates/server/src/remote_mcp/launch.rs)
 
+### 実行ホストを調べる
+
+`list_execution_hosts` は Main と Worker の接続状態と資源を返す。CLI の導入・版・ログインを確認するときだけ、単一の `execution_host_id` と `include_agent_status: true` を指定する。応答は未信頼データとして扱う。登録と失効は [Web 管理者の手順](../operations/execution-hosts.md) に従う。照会先の選択で Run の実行先は変わらない。
+
 ### 候補確認から受付後の確認まで
 
 前提として、対象 provider の CLI と認証をサーバーの実行アカウントで準備する。[provider の設定](agent-providers.md)を参照する。モデル候補は固定表を MCP に追加せず、既存 provider discovery を使う。
 
-1. remote と stdio の `list_models` は `lvk:read` で使える。引数は任意の `engine` で、省略時はサーバー既定を選ぶ。一般候補を中立 cwd で取得し、Session や Run の作成は発生しない。
+1. remote と stdio の `list_models` は `lvk:read` で使える。`execution_host_id` が省略または `main` なら Main、UUID ならその Worker を照会する。`engine` 省略時は Main では設定済みの既定、Worker では Claude Code を選ぶ。一般候補を中立 cwd で取得し、Session や Run の作成は発生しない。
 2. 合意した Issue revision、対象 repository／branch、選択した engine と任意の初回設定を起動要求へ渡す。安定した `request_id` を保持する。
 3. 明示設定があれば、profile と省略側の既定を合わせた組合せを実 Workspace のディレクトリで検証する。provider の設定は作業ディレクトリに依存するため、新規 Workspace の事前候補確認は暫定であり、Workspace 作成後・Session 作成前に確認する。失敗時には Workspace が残る場合があるが、Session と Run は開始しない。失敗 receipt の Workspace ID を確認する。
 4. 受付後は receipt と保存された実行設定を読み戻す。設定は共通 `ExecutorConfig` と起動保存経路を通る。応答喪失時は同じ入力・同じ要求IDで照合し、別IDの起動を増やさない。
@@ -355,7 +361,7 @@ Codex は確認できた親・子スレッドとモデルの使用量を集計�
 
 旧クレジット換算と Standard 仮定の参考値は廃止した。Workspace の全 Run を対象とする画面と API は [Workspace 累積トークン](../concepts/workspace.md#workspace-累積トークン)を参照する。
 
-`get_provider_usage` はサーバー管理アカウントの利用枠を公式 CLI で読む。引数は `engine`、任意の `include_usage` と `session_id` で、既存 Session を指定すると使用量取得も有効になる。利用枠と累積使用量の取得可否はプロバイダーに依存する。利用には管理者または認証済み内部の読取権限が必要である。[プロバイダー使用量](../../crates/server/src/remote_mcp/provider_usage.rs)
+`get_provider_usage` は`engine` と任意の `execution_host_id` で指定した環境の既定アカウントを公式 CLI で調べる。`include_usage` で使用量を追加できる。Main（既定）で `session_id` を渡すと使用量取得も有効になる。Worker と `session_id` の併用は拒否される。利用枠と累積使用量の取得可否はプロバイダーに依存する。利用には管理者または認証済み内部の読取権限が必要である。[プロバイダー使用量](../../crates/server/src/remote_mcp/provider_usage.rs)
 
 [対象テスト](../../crates/server/src/remote_mcp/usage_read/query/tests.rs)は fixture で初回と継続 Run の境界、累計、重複、遅着、欠損と認可範囲を検証する。実運用の外部 MCP 接続と監査データは検証範囲外である。
 
