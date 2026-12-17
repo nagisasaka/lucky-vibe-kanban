@@ -5,18 +5,22 @@ description: Project の Issue を状態別に表示し、Run 観測をカード
 tags: [kanban, board, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T10:51:04.997Z
+    at: 2026-12-17T09:57:16.058Z
 sources:
+  - id: openwiki-source-d4b59302fe37af3fa1b0f2c4
+    resource: repo://crates/db/src/models/active_question_attempts.sql
   - id: openwiki-source-672c8da0d18c56b60df745a2
     resource: repo://crates/db/src/models/board_tag.rs
+  - id: openwiki-source-5ef57e2a3d9af0fcdc7694e6
+    resource: repo://crates/db/src/models/pending_async_questions.sql
   - id: openwiki-source-3d5de3bbc96079ee456ed0f5
     resource: repo://crates/server/src/routes/board_run_events.rs
   - id: openwiki-source-496a1d78c71cc3e2a3bd24b5
     resource: repo://crates/server/src/routes/board_run_observations.sql
   - id: openwiki-source-1ffb01d1ba3953937e0771bf
     resource: repo://crates/server/src/routes/local_remote.rs
-  - id: openwiki-source-7bfc4f09216ae8ed82449315
-    resource: repo://crates/db/src/models/pending_async_questions.sql
+  - id: openwiki-source-4d617b0e2fa188c6ad63ae56
+    resource: repo://crates/server/src/routes/sessions/questions.rs
   - id: openwiki-source-92cb09ac7279f8310b0dd21e
     resource: repo://packages/local-web/src/routes/_app.projects.%24projectId.tsx
   - id: openwiki-source-5e4c1802d2c1ee81cad7ac45
@@ -63,7 +67,7 @@ sources:
     resource: repo://tests/kanban/run-speech-lifetime.mjs
   - id: openwiki-source-eece9c51da74bcdb3fe07f45
     resource: repo://tests/speech-synthesis/settings.spec.ts
-generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
+generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
 ---
 
 # Kanban board
@@ -81,7 +85,7 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 | 実行や人からの回答待ちを確認する | Card の Workspace 行と Run 観測を見る |
 | 画面を見ずに進捗を受け取る | スピーカーをオンにする |
 
-履歴を広く閲覧するときは同じ Project のカンバングラフへ切り替える。状態や並び順を操作するときはボードを使う。[カンバングラフ](kanban-graph.md)
+状態や並び順はボードで操作する。Project のビュー切替から、Issue 間のつながりには[カンバングラフ](kanban-graph.md)、確定した記録と記録時の Diff には[変更履歴](change-manifest.md#project-の変更履歴)を開く。[ビュー切替](../../packages/web-core/src/features/kanban/ui/KanbanContainer.tsx)
 
 ## Issue 一覧と詳細の取得
 

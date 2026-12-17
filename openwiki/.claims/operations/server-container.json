@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:4278ba98a9fa84bf9c3eb13891beceb01ebda94118d1890fb813f80e6b14b17f",
+  "pageVersion": "sha256:1c990f3800615ee5c6bda05b6aa6180a0956c70193d0cc5dbf9ae225c5b0d050",
   "claims": [
     {
       "id": "claim_e330f3e6b77843228bc2b3a6cdb327c5",
@@ -176,7 +176,7 @@
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/issue_search.rs",
-          "version": "repo-file-v1:sha256:71a42ded3f1f016f3bf4b8b0c8a3e079d9cf705ad9fdd01a00d8472f603f1ebe"
+          "version": "repo-file-v1:sha256:8cff3f850de3c4622861ba8af82f39298e26fcf04643e1af194d1bb6e5a2ca1d"
         },
         {
           "resource": "repo://deploy/SQLITE.md#L39-L47",
@@ -375,10 +375,24 @@
           "version": "repo-lines-v1:sha256:6185bc80508e92ca1d82137611caccbaadc9b8cc2896ca8294c6c8d4971b3c24:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhNzNmY2NkYzk5ZWE4MzU5NjdjN2RlZTdlZmJlZDFmM2NhODcyNjBkOTI5MzE4NTBmZGQ2NmRhOGNiMTJmMWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmYmY5ZjI5N2RmZGU1MWQ4ZjBjMWEwZTk2N2Y4OTQ2NDA4OTY5YTU2NGE3MjUyNTY2ZWY5MDcyNjI3YWVmZjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjoxLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgxNGVjYzA4N2U4MjQ0NWQ2YWFhOGQ4MTczMjhmZDVjZjM1ZDQxNjY5Zjc0MmE4NGI2ZTc0MDFiZTM0NmI0MGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk0MjQ3OWY5Nzk4ZDNjYzRkYzllODUyNTg4ZmMzYWZjOGZkNzBmNzJkMDBhMDhlYjFmMTBiNmY1OGNlYzdiZmIifQ"
         }
       ]
+    },
+    {
+      "id": "claim_1e7973b871d342e98202d85d3b92f52e",
+      "statement": "同じインスタンス DB を管理する稼働 Server は1つ。運用者が旧 Server の終了を確認してから次を起動し、二重起動の検出は保証されない。並行要求、複数 Host、別 DB の独立インスタンスは許容される。",
+      "evidence": [
+        {
+          "resource": "repo://AGENTS.md#L5-L10",
+          "version": "repo-lines-v1:sha256:24d90a3aa8a64b2bd66c5e710859813374994dc6d60c0dab3a4dce7f47ff3aa1:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzU1OWViZTI2ZWExN2YzMjFiZTc5NjJjYmEwNGE4ZmM5NjE2NWM2MWUxNDc4NzVlYzlhN2FiMmFhZjg2ZjUwNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWVmMjE4YTFiMGVjY2ZmNTZiMzY3ZjBhYmM0MGI4YzY1MzIwMDVmN2Q0NzQ3MGUxYTZiZmFmNWRmNjgzNmJmNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjFiMmM0Nzc5MmFiNGM4YjE2NmQzMjJjMTQ2OTg0MGQ3NzM5YmE5NTJhZjc2YWQwNjBmZDljYjI3N2IyMDg2ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTMwNzQ0ZDFhMzQxMzgyOWQwMzcyMThiMDg0MDExMDQ2NjRkMzA5MjM4OTZhM2VmN2MyMzlhODZiNTkxNDFiNiJ9"
+        },
+        {
+          "resource": "repo://crates/local-deployment/src/lib.rs#L96-L101",
+          "version": "repo-lines-v1:sha256:87fdbc9f4f2769e8589042d2469f0a01272be2cc4163de71b28384245f9e8610:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjk5MDA1NWI0ZmRkY2U5NjM3OGFiYzA3YTY4YmRkYTJlNmUyODkxZmY3MjlkYzVkOTA1MWIzYmZjNjlkMzlmNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZmQ4YmZmMzRjOTI3NTM5ODRkNGQzNjU3MjljZjQwZDllZTAxYmVkN2UzZTcwMWIwNTQwOTBjMWRkZTVkM2U0OSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2ExN2RlNjBiMzlmNTQ2YjQxNzVhNjgzYjYzMWYzYmM3NWM0MTljZjlkYjgxNDI0NmM4YmY4ZThjMmZhZDc0MCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDczOTE4YWUzYzVmMWNmYTc0NGZhMzdjMmQ5NGQzZDBkOThjOTcwZGY2YTQ0NjQwNzdkMmUyZDM2YjRmYjczMiJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-17T09:33:27.549Z"
+    "at": "2026-12-17T09:57:16.058Z"
   }
 }

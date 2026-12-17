@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:c36b54d71fa4f1ebef14342214a46fd944101a66cfd73622419e257cf0179da4",
+  "pageVersion": "sha256:5553f95212cb8f2f55f3fe9cff69cf0cfdff49afc07f560998a1177dd8ebf5d2",
   "claims": [
     {
       "id": "claim_f8ce84c922ae44f099065a9e050b4472",
@@ -21,7 +21,7 @@
           "version": "repo-lines-v1:sha256:2da458cc642253955204df42c98d8cc872b4d397e848ecdecc829c030cb7c43e:eyJzZWxlY3RlZExpbmVDb3VudCI6OTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5Y2E4OTFiZmY3YWMxZjdjZWFhZTQwZWYwNTEwNjZiZTllZmU0N2I0ZTQyODFlODZjMzE5YmUyYzU1ZWJjZTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg4ZjNiMDUxNWU1OGI4YWZjMGE0Y2ZhOTNkNDljMTc1Njk1NTRlZDdjMDllMTgyM2RmNDY3MjgwNTkyZGM1YTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU3ZTI5MDU3ZTM2YzM3NDQ4NzE1ODlhNDRhZjMxOTA2Y2VjZTczNzgzOWZmMWU1NmY3ZjU1ZjNlNWE1NWIzNzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhjY2Q0MjA2YWJiZTdlNDY4ZWU5NDkzYWRkNzNhZTk4MzBjMzA2M2EwOWZhOWQ0YzU3N2NkODk5ZTE3NDMzN2IifQ"
         },
         {
-          "resource": "repo://crates/server/src/routes/integrations/runtime.rs#L369-L427",
+          "resource": "repo://crates/server/src/routes/integrations/runtime.rs#L363-L421",
           "version": "repo-lines-v1:sha256:8d3802b3c5ca22715f84a8953b0615a34e4143fe732afa9a559000c671f0e030:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdlM2Q2ZjI1Y2UyMDA1NmM5NTBhNjU2NWUwMGFkMTkxYzNlOTQxYWUzYjY5NDQzYzQyNmFjOTljYWE2NTkwZGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwMzUzODM0MWFlYjRjNzQ4MDZiZDZiY2UyYTI1YjNjNjUxMGFlZjg4YzI0YjRhNWFiNWU1MDI0YjlkNTljZDciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdiNTQ3NzM0ZTU1YzMxNGE2MGU4MTM5ZDUzNTJiZjNiYTM4MTg1ZWRjYjUyMmRlZjcyY2Y1YTE5YjUyNjY4ZjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk3ZmMyZjc1MjU1MjZiYTI0MjMwMDgyZGM5NjAwNGViM2UzYTk3MzQ2NmYwZmMzNTQ4ZWMzNmE0ZmU1ZmVlZGIifQ"
         }
       ]
@@ -223,7 +223,7 @@
           "version": "repo-lines-v1:sha256:58159c6f4663c28a867e8013c7bedd441affc8ef49ecfe1369c6c9ded777b842:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZkNTIzYzhkYzliZDM1ZTg5MjQwOTc5MGRkYjY2NDM4NmZkYmM0Nzg0NmE1MjNjOTQxYzY1NmFhOTgwOGUxYzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU0NTlmMjljZWVjM2MyZTFiN2FiNzk2MDYyMDk0M2E3YmNiOTQxNzgzOGQ1MzI2ODc4N2Q0MTFhY2FlMmVlOWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk5MzZjYWZkZDkxYWYzM2FjMjRlYjFmNmQyOWRkOGE0N2RjNjRjN2UwYTg2MzQ4Yzc5NDU5NzcwMWY2YWNlODgifQ"
         },
         {
-          "resource": "repo://crates/server/src/routes/integrations/runtime.rs#L383-L427",
+          "resource": "repo://crates/server/src/routes/integrations/runtime.rs#L377-L421",
           "version": "repo-lines-v1:sha256:45735af32235596736fd5b9dd7d86107434e20f0d0bf318f517808b1994e6780:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1OTcxMzFjNGFlZDY2ZjhlZmY1ODMyMDZkOTc2MjQ3NWVkYzdlZmI1NjQzNDU1ZWJhNjc2NDZjZWMwNTNlY2MiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwMzUzODM0MWFlYjRjNzQ4MDZiZDZiY2UyYTI1YjNjNjUxMGFlZjg4YzI0YjRhNWFiNWU1MDI0YjlkNTljZDciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFkZWU3YmYyYTc1ZTMyZmQ0OWYyMjhjZTMyYTMxOTgzNjA4NjU2YTg3MTI4NzAzOWUwMDRmN2VlYTNlYTE1OGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk3ZmMyZjc1MjU1MjZiYTI0MjMwMDgyZGM5NjAwNGViM2UzYTk3MzQ2NmYwZmMzNTQ4ZWMzNmE0ZmU1ZmVlZGIifQ"
         }
       ]
@@ -247,14 +247,24 @@
       "statement": "初めて公開 receipt を記録したとき、通常公開と回復の双方が採用 Workspace だけの差分再測定を予約する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/integrations/runtime.rs#L466-L514",
+          "resource": "repo://crates/server/src/routes/integrations/runtime.rs#L460-L508",
           "version": "repo-lines-v1:sha256:54be1e21a0aabbd70d5f198cc22806aedf93add306817885bb6316a389fa29d2:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE3OWI4MzJlN2JjYWNjYjVkMDhkNTY4ZjI4MWZhYjRmNzFmYWY5NzA4ZTU3Zjg0NjZjNjRjOGQ2ZTlmZjE4NGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4MzU2ZjQ3ZmE0NmRkMWEzMDE2ZGNiODkxOWE1NDJlOTYzNmUxNmJjMjQ2MDQ2YzA5MzBhYTg1ZjliYTZlYjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYzNDY5NTQ1MjhmYWY3MDBkYzZlYjZjNjFiY2MzNWI1NjhhNDQ2ZTg2OTgxMDkyYWYxYWU5MTg4NzgxNGQwNjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ2Yjc2ZWNjY2M5ZTAxYTRlNmFmNTExNTI1ZmMxYzZhZmQzZjM1OGY3NTE4M2RiYjNhNTM2YzhhNjUxMzg3OWEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_36adbbfabd0244de96359a98eaec2fd3",
+      "statement": "SQLx の移行を含む Auto-merge は、統合済み候補の全移行番号を公開要求前に重複検査する。重複時は未統合側のみを改番し再検査し、適用済み履歴とチェックサムを維持する。",
+      "evidence": [
+        {
+          "resource": "repo://AGENTS.md#L49-L57",
+          "version": "repo-lines-v1:sha256:3a9d9d8a266771ec5950ac5e30694fe0e5bdf802a7dc1260489f000e33207b62:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmY4Y2EyYjRmNTM4NjYyYWE3ZDIxNTMxOTc2MGE4OGI0MjE5NzUwNjlhNTBmMjkzZmE3NDdiNTY3ODkxMTVmOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTMyZmFhMDc0YWM1OGNmM2Y0NmY3NDdlYjIxNzRlYjlhMjU0YWMxMzllY2MwNzJlYWJjZjc0YWVhYjlkMmZkMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTA1MTNjOGUxYjA3Nzk5NTRkNmRjZDNjNzIxNWNjMTIyOTI2MzQ3ZmUzZjhhZDE0NzE3YjhjMzQwN2NkYzVhZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjhmMDMyMWU0NDVhMTgyYzM5NWM3OGY3NjI2YmViZDdjMzc2YmRkZTA0NmYyYTI0Yjg5MGYxYmE2NzM3N2E4OSJ9"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-17T09:33:27.549Z"
+    "at": "2026-12-17T09:57:16.058Z"
   }
 }

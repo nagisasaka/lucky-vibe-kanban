@@ -5,7 +5,7 @@ description: 仕事の識別、本文版、Board 状態と archive。
 tags: [project, issue, kanban, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T22:03:40.894Z
+    at: 2026-12-17T09:57:16.058Z
 sources:
   - id: openwiki-source-11356f66af906ebb06f3ef2e
     resource: repo://crates/api-types/src/issue.rs
@@ -29,6 +29,8 @@ sources:
     resource: repo://crates/db/src/models/issue_order.rs
   - id: openwiki-source-a6a66833efdc90f958755f54
     resource: repo://crates/server/src/remote_mcp/issue_tags.rs
+  - id: openwiki-source-9e15762bf7a432b7605f8466
+    resource: repo://crates/server/src/remote_mcp/issue_write.rs
   - id: openwiki-source-1ffb01d1ba3953937e0771bf
     resource: repo://crates/server/src/routes/local_remote.rs
   - id: openwiki-source-24838d7108e2888a7fdc2714
@@ -45,7 +47,7 @@ sources:
     resource: repo://packages/web-core/src/shared/hooks/useBoardProjects.ts
   - id: openwiki-source-d7fe437fc18ac571f2423f37
     resource: repo://shared/remote-types.ts
-generated: { by: "codex", at: "2026-12-11T22:03:40.894Z" }
+generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
 ---
 
 # Issue の識別・本文・状態
@@ -74,13 +76,13 @@ MCP からの定義前に確認する事項と再送手順は [MCP で分類タ�
 
 Issue を開いたら、いま閲覧している版と起動や統合に使う現在版を確認する。過去の依頼を調べるときはその時点で固定した入力を読む。
 
-`issue_versions` は Issue ごとに1から始まる連番と不変の版 ID を保存する。複製は選んだ版の本文と条件を最大番号の次へコピーし、結果は空にする。最大番号が現在仕様となる。過去の版も編集でき、閲覧タブの変更では採用仕様を変更しない。`local_issues.description` には現在版の本文を同期する。[版 schema](../../crates/db/migrations/20261204000000_number_issue_versions.sql)・[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)
+`issue_versions` は Issue ごとに1から始まる連番と不変の版 ID を保存する。複製は選んだ版の本文と条件を最大番号の次へコピーし、結果は空にする。最大番号が現在仕様となる。複製時点で旧版の仕様と受入結果は固定され、閲覧タブの変更で採用仕様は変わらない。詳しくは [Issue の仕様と受入記録](issue.md#仕様と受入記録) を参照する。`local_issues.description` には現在版の本文を同期する。[版 schema](../../crates/db/migrations/20261204000000_number_issue_versions.sql)・[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)
 
 版編集は観測した版の revision を照合する。Issue 側からの仕様編集は現行版 ID と版 revision も照合し、読取後に新しい版ができていれば拒否する。コメントの review target や統合 revision は別に管理する。版操作だけで Run は開始せず、既送信 prompt や受付済み統合 snapshot は保存時点の内容を保つ。[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)・[レビュー](issue-collaboration.md)
 
 現在版の本文・受入条件・受入結果が変わると、同じトランザクションでキーワード索引も更新する。選択した版と現在のコメントを扱う意味索引の更新は [Issue 検索](issue-search.md) を参照する。[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)
 
-Issue の更新時刻を使う revision は、手動編集、複製、列の自動遷移、archive などの書込みで単調に進む。SQLite で次の時刻を表せないときは書込みが失敗する。移行前に失われた時刻は復元できないため、現在版の内容編集では Issue revision に加えて現行版 ID と版 revision も照合する。[revision の SQL](../../crates/db/migrations/20261203000002_monotonic_issue_revision.sql)・[版更新](../../crates/server/src/routes/local_remote/issue_versions.rs)
+Issue の更新時刻を使う revision は、手動編集、複製、列の自動遷移、archive などの書込みで単調に進む。SQLite で次の時刻を表せないときは書込みが失敗する。移行前に失われた時刻は復元できないため、現在版の仕様編集は現行版 ID と仕様 revision を照合し、Issue 属性の競合判定には Issue revision を使う。[revision の SQL](../../crates/db/migrations/20261203000002_monotonic_issue_revision.sql)・[版更新](../../crates/server/src/routes/local_remote/issue_versions.rs)
 
 ## Board の状態と実行
 

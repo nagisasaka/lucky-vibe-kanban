@@ -5,16 +5,20 @@ description: HTTPS 配置、永続化、バックアップと復元。
 tags: [server, docker, backup, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:33:27.549Z
+    at: 2026-12-17T09:57:16.058Z
 sources:
   - id: openwiki-source-b28e4ff9d0efb53d7fe91df4
     resource: repo://.github/workflows/publish-server.yml
+  - id: openwiki-source-8037e2358a2c4f9b2c722a11
+    resource: repo://AGENTS.md
   - id: openwiki-source-45b0f52ad2567c2d51cd9271
     resource: repo://assets/issue-embedding.json
   - id: openwiki-source-2a4953612d25c7be2b4903e6
     resource: repo://crates/db/migrations/20261127000000_issue_search_fts.sql
   - id: openwiki-source-facfb5f5d170cc73c12e1e1d
     resource: repo://crates/db/tests/wal_recovery.rs
+  - id: openwiki-source-190ea4aff3773f72dcf4935b
+    resource: repo://crates/local-deployment/src/lib.rs
   - id: openwiki-source-deff5e2ff51a6dd28b3276e6
     resource: repo://crates/server/src/issue_embedding/model.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
@@ -57,7 +61,7 @@ sources:
     resource: repo://Dockerfile
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
+generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
 ---
 
 # サーバーコンテナー運用
@@ -76,6 +80,8 @@ generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
 versioned image、`LVK_HOST`、証明書と鍵を用意し、配置 directory の Compose と secrets を使う。Compose は host 443 を nginx 8443 に公開し、起動前に証明書と設定を検査する。初回はロックされた状態から [server access の初期設定](../concepts/server-access.md) を行う。health が正常でも認証設定や agent 実行成功の証明ではない。[Compose](../../deploy/server/compose.yaml)・[起動](../../deploy/server/server.mjs)
 
 配置 directory で `LVK_IMAGE` に版固定 image、`LVK_HOST` と `LVK_PUBLIC_URL` に公開先を設定し、`secrets` に対応する証明書と鍵を用意する。Compose project と既存 volume を確認し、`docker compose up -d` で起動する。`docker compose ps` と logs、HTTPS を確認してから初回認証へ進む。設定や証明書に問題があれば修正して再確認し、空 volume で代用しない。
+
+同じインスタンス DB につき稼働する LVK Server は1つとする。更新や切替では旧サービスを停止し、対応する Server プロセスの終了を確認してから同じ DB で起動する。終了を確認できない間は起動を待つ。二重起動の自動検出は保証されない。同じ Server の並行要求、複数の Agent Process Host、別 DB の独立インスタンスはこの前提と両立する。[開発規約](../../AGENTS.md#1-development-policy)・[起動時の制御回復](../architecture/agent-runtime.md#再起動時の入口)
 
 標準の公開 Compose と loopback Compose は `LVK_INSTANCE_DIR=/lvk` を設定する。稼働面を切り替える場合は同じ Compose project と volume を指定し、先に旧サービスを停止する。コンテナー実行ユーザーは UID/GID 10001 で、`/lvk` と `/lvk/data` はそのユーザーが最初から書き込めるよう image に用意される。既存 volume や bind mount を使う場合は実際の所有者を確認する。[公開 Compose](../../deploy/server/compose.yaml)・[loopback Compose](../../deploy/server/compose.local.yaml)・[image の所有権](../../Dockerfile)
 

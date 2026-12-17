@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:619c49fd682dbfab0e987f72799fa37dc9b6e0d193d3aa012542afaffd7c39f3",
+  "pageVersion": "sha256:7a6e04278343f7cb8fdc155b722487927de69c56324f088d021855a82574e242",
   "claims": [
     {
       "id": "claim_ee2ff15cc0f34880b267dd2d02823f66",
@@ -11,7 +11,7 @@
           "version": "repo-lines-v1:sha256:240e4999a5a700755665fab9c2f4307df0a20ddcb93d0e4e89049042ecfeb167:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkwNGNkODg0ZTg5ZTc4YmFiYjZiODdlNWZlMDhjNTM1OTVjYTFmYjkwYTZhNmI5OGM0MmI4NWFkYzlhZDY1OTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0NjI0MmE5ZDY5M2VhMTVkZmJiY2RkN2I3NmYxYmNhYzNjNGVlMGVlMWY4MWU5YWM2YmExODE5YTQ2ZDQxOTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU3MDBlZWU4ODRjNTg1ZTQwZGNiN2JiZjE1MzUyMWJjMzkyNDBhMzliYTQ5NWZjYmEzOWRiOTVkY2JjODdlNmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRlYThjNDEzYmRiZjAyM2IxZDZmYjQyNjU4Y2EyMTBkZDNiMGY5NTVkMDJiZGNjZDIxNmEyMjRmYTQ3ZWVmZWIifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L442-L461",
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L452-L471",
           "version": "repo-lines-v1:sha256:466a0af0a2e240e605b25de9daccee95ed4e44e78011b2ca7c150ff031556c1d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRiMjI0Yjk3ZGM5ZmIxMWVlYWU1OTVjZDNmN2Y3Y2E0NzkyMDkwYTJiMmNmYzc3YWI5NmQ3NGE0YjQxZjE3MzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ2ODRhY2FhMTBhZjY0Nzk2N2FjYTkwZGNiM2M0ZjFhOTU3NTQxMzY4Njk2MGZhOTAyODVkZWYyOGNkMDZkZWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJhNTJlMWQ3MjE2OWMwYjBkYTVhYTkxNTA0NGM4ZjZjM2IyMDAyYTUzZTA2ODNkNWY5NzMxYjIzMGM1MmQxMjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYxYmJmNTczZTY0NTc5NmExMWQ2ZGE3ZTNjNDUwMzQ5Mjk2ZTY1N2VlYzBjNjk0NDVlODlhZWEzZDAzNWY1MzcifQ"
         },
         {
@@ -29,7 +29,7 @@
           "version": "repo-lines-v1:sha256:59bb468081c5eb393f30d91506163ef61148273eee7964717ba6cc25096c9aa5:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjY2Q1Y2MwNzQ1OGNlNzcyMzc4NzhlZTRkZjE2MDhjMTY5YzE5NzRmZDY3NGJiNjFlZTQyY2M2MjI4ZGEyM2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyYTJjYjI1YTEyMmI0NDIyMWE2MjM0ZWM2NjBhN2I1ZmI3ZjliZGU3YjNiOWUyYjNjNTU5YTBkOTZmYWM3MzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE2YWUxNzk0MDc2YzA1ZjQ0MWZmNGM1ZjY2ZDA3M2M3ZWFlNmQ4ZThkMGRiMmU4OGRjNjQxNjFhOWE1NTg4OWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L295-L324",
+          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L297-L326",
           "version": "repo-lines-v1:sha256:de5ac297650f2c4066d228d81bb6b918c4ee49f6080cf7d0c3cc73503e2aa787:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNhOWIxZjEyNzg1NWMwOTRhMmIyM2QxOGQ1OTliMzM0NTJjOWYxNDQ2YzUxZDA0NjIyMTIzMzcxNDM2YjFiMjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkMDhlMDJjZTEzZDBiMzY3ZDdjMTAwM2M1ZTBlOTJmZDY5YTU5YWJkYWYwYWI3ZmQ0MjdkNDk4NWEwNzMzNzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlkYmY5ZjE3ZjJkYWRjNGVjNGNlYmZjMWEzOGYwOGNjZjlmMTZmZWQyMWQxYWNjNDliZGU5YjhkYWU0NmQ0OGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ2M2FhMDEzNzQyNTdkM2E1ZjdhZjNkYzJhNTc4MGZhZGZkYjI3YTEzYmNiZTU3Yzc5OTkxYTRiYTg5NmY4ODcifQ"
         }
       ]
@@ -43,7 +43,7 @@
           "version": "repo-lines-v1:sha256:9d316c430aefa5a6a402740b03e4df41b46638b851d207fb1f1981e58970e1a8:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4MmRkNTA0YzdiZWViNWJhZWUyZTg3Zjk5NDkxNzdmYTkwYTFhZDViNzdiM2UxNTRlZWE3MWY0OWZlYmNjYTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg2MDgwMDVjN2M2NGQzNzdiMmMxYzJiMTBiMjhhMTNhZTE0MTY2YmQ0N2Y4ZGE1ZTg4NTUwMzE1ZDVhODI2OGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM4MGMwMjYxYzRiNDY4MGQ2Mzk1OWI3OWUyM2E0YjU4NDk2ZWE3YTlhMjhhYjM5YTFhN2ExYTY1MzU5MjU5OGMifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L224-L294",
+          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L226-L296",
           "version": "repo-lines-v1:sha256:fe71be6a1a8ffb063ca4013011d6746125946b169d8b69c7c050e8f2d286d759:eyJzZWxlY3RlZExpbmVDb3VudCI6NzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhM2Y0ZTE0NzcxMzA4NTZhMWUzOGJjZTI1YjZlMjM3OTk1ZjkxYzFjNzg1Y2Q3MWFmNzQxZGY1Yjc3MzdkNmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmOWRiYzdmMmYyNGI1Mjg0MzU3Zjk4NjMwNmZlZjA0MTdjYzZmODFhODNhMDJiZjgxNTBmNzExMmY4ODNiMDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg2Y2I0MmE2OTcxZWE0MzY0ZTU3MTViNjQwNDU1ZDE0YWRlN2MzNjYzNjQzMWEwMTE2MjVjYmIwMTljMDc0ODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJkZWRkNzNhMWMyYThmOTJkN2Y5OTE4ZmRlZmRmOGY0NzczMzBmM2JjNTBlODUyZTgxYjI5OGI5YmRiMmRjY2IifQ"
         }
       ]
@@ -95,11 +95,11 @@
           "version": "repo-file-v1:sha256:ab7680687cd66851837ba9f6e4c03dc5ac12c28708e908c7dd117ab1f8ec4ad3"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/GraphCanvas.tsx#L640-L738",
-          "version": "repo-lines-v1:sha256:ee7c2a5c12198dbccbbda14982527af5c54e77c70867aa14a03802c341a33dd4:eyJzZWxlY3RlZExpbmVDb3VudCI6OTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwNjBjNmE1NDYwNGYyZjIwZjY1ZmFlNDg5OTliNWVjNWMzNDE2NDU5M2Q5MDZkMjk0NDFkNDQ4ZGI5YjQ1ZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxZTk0YzE3OTdmMDhhMThiZjQyNDMwODUwOWIzZTlkMmU4YWU0ZWFiNThmMTEwNjVmMzFkMDgxMDllM2UyNDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhOWY4ZmMyYTc5Njg0M2E0ZDdlYjgzMmI2ZTNkYzczNDVmNTNlYThiNmJjYWViMGRhZDZiMGFhZjc1Yjg3N2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAyNGQ2YWIyM2IyOGU5NzZhYjcwMzAxZDcwNzY3MGI4N2Q0OWI4NmY5OGFhNzJiMmRlYjAxMDIzMTUyODU3ZjEifQ"
+          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/GraphCanvas.tsx#L641-L742",
+          "version": "repo-lines-v1:sha256:ee8a945cebcbafc65e4d8161faaa492b00baec6b40e3a7dfd2e8903d3ae51c79:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJjMDYwYzZhNTQ2MDRmMmYyMGY2NWZhZTQ4OTk5YjVlYzVjMzQxNjQ1OTNkOTA2ZDI5NDQxZDQ0OGRiOWI0NWRhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmMWU5NGMxNzk3ZjA4YTE4YmY0MjQzMDg1MDliM2U5ZDJlOGFlNGVhYjU4ZjExMDY1ZjMxZDA4MTA5ZTNlMjQzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI5YTlmOGZjMmE3OTY4NDNhNGQ3ZWI4MzJiNmUzZGM3MzQ1ZjUzZWE4YjZiY2FlYjBkYWQ2YjBhYWY3NWI4NzdlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIwMjRkNmFiMjNiMjhlOTc2YWI3MDMwMWQ3MDc2NzBiODdkNDliODZmOThhYTcyYjJkZWIwMTAyMzE1Mjg1N2YxIn0"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L177-L223",
+          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L179-L225",
           "version": "repo-lines-v1:sha256:5b968dc475890f10ed2b106fa420336ca3beabb03a4f066579026b919cb44b43:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4MTcxMzcwZWRiOWZjNGExN2FhMzFkYzc1MWZmZGEzYzJkOWMyNzNhNjI2NWMyZDRhOWE2MmE4OTA0NjI0MzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmOWRiYzdmMmYyNGI1Mjg0MzU3Zjk4NjMwNmZlZjA0MTdjYzZmODFhODNhMDJiZjgxNTBmNzExMmY4ODNiMDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ2NzFlYjIzYWI0NWY0ZTcwZWVkZDNhNjZlMThhMTE0YTI2MDg0ZWQ1N2E0YTFiMjBmNDlkNGU4MjUzZDAxNmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ1MTRmNmVhMDlhYjMxODgzNTQ3NDExY2RiYTI3ZTdhNTFlZDJhMjlhNGI3ZmM4NzNlNTQ3NTc2ZmFiMTg1OTAifQ"
         }
       ]
@@ -118,7 +118,7 @@
         },
         {
           "resource": "repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx",
-          "version": "repo-file-v1:sha256:9d2f2e04ea1293579bdbe5562eeb2323d4884ae17d5cf23c373528e643e92cf0"
+          "version": "repo-file-v1:sha256:bedd7eced7354b230b109528e150a4fa9f6a3542827e4b32d93c6c04f0858201"
         }
       ]
     },
@@ -177,10 +177,28 @@
           "version": "repo-file-v1:sha256:d7e1a834e5320fb7f47edd1bf874cc13ab04b9d6006efe87b33b7dcb4809af19"
         }
       ]
+    },
+    {
+      "id": "claim_a163a819826842ca962c724ac26beda6",
+      "statement": "Project のグラフから着目先または絞り込み集合を変更履歴に渡せる。変更履歴からは該当 Issue 集合をグラフに渡せ、通常のビュー切替では Project・閲覧者ごとの直前の検索と表示を復元する。",
+      "evidence": [
+        {
+          "resource": "repo://packages/local-web/src/app/navigation/AppNavigation.ts#L289-L340",
+          "version": "repo-lines-v1:sha256:e8e6802a4307442d1b0c07cdee9dc7bf370c475ad31d1c3ca4a55122b71fb293:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzNGZkNGE0YTA3YjJmZGIzNjNmNGNkYjEwNjIxZWE2MTk1ZmQ4NTA3YzQ2YTE3NDc3YjA0NzFkY2IyNDdkZTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyYjQwNWJhMWE0ZGQyMmNiZDc3OTBjMDczNzJlNDI3YThhMzk0OTJiZmU3NDIyMGQ4MWFiYTIxOWQ3MTZmNGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwYTI1ZGQ5NDhiY2UyNTY1ZjYzZWFjYTQxN2RiOWJhMDEwNzg3YjU1NDMwYjQ0NjJhYTQxMzFiNjk2ZmEyNzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIwNTA5OThhYTM2ZWEyM2JiZmQ4MWYwMjNjY2EzMDlhMmIxMWEyMDFkY2QzOGVmMWNkYzE2M2E5OGY1ZDI1NGUifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/change-history/ChangeHistory.tsx",
+          "version": "repo-file-v1:sha256:1e8b86fddfbbe7692f0aa1605dd49c7c742972b650222266b3d1da919a7ed599"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L334-L342",
+          "version": "repo-lines-v1:sha256:383b46980cd5c50c25036b1bfa7e38111120e9f1d6408e0a6c31d0b8210eb483:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjEzY2IwZjU4NTU5ZTkzMjk2YTMxNTEyMzVmMzc2ZjBlODk4Y2I5OTM5MTFmMTdhNGVjMzVjN2JkNTJkOGYxNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDFhMmVmMjM3ZjlhNDA0Njk0MjVmNDVhM2Y1NDZlMDJlYzAxNjU4NGExZjRhNDNhYTJmODFmOWFiOTI1MTRjNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2QxNzg1MDJlNjA0MDU0YzMyN2M2YmY1NDJkOTBhNzk2OWM5OGNjMjFlMmQzODRhNmUzNGFkYWVhYmZkMjAzOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDZiNWU2MWYxN2UxZDUzMTE0ZDA0N2ZjOWU3MmMxYTMwNTQyMWE0ZWM0MTgzNWMwZGY1MDFjNTQ5MzZjYzc5YSJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-17T09:33:27.549Z"
+    "at": "2026-12-17T09:57:16.058Z"
   }
 }

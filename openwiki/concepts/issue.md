@@ -5,7 +5,7 @@ description: Project の仕事、本文版と実施の関係。
 tags: [issue, project, kanban]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:33:27.549Z
+    at: 2026-12-17T09:57:16.058Z
 sources:
   - id: openwiki-source-e2c7a649f3ab6be373c73099
     resource: repo://assets/instructions/interaction.yaml
@@ -39,7 +39,7 @@ sources:
     resource: repo://tests/issue-versions/browser.mjs
   - id: openwiki-source-20a2e4fd181cdd35fefda096
     resource: repo://tests/issue-versions/isolated.mjs
-generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
+generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
 ---
 
 # Issue
@@ -56,9 +56,11 @@ Issue の範囲を決めるときは、将来独立して再検討する価値�
 
 連番の Issue 版は本文・受入条件・受入結果を持つ。本文は目的と仕様、受入条件は満たすべき期待、受入結果はその版に対する根拠・判断・残余リスクの記録に使う。条件と結果は任意で、旧版は空欄のまま読める。新版を複製すると本文と条件を引き継ぎ、結果は空欄から始まる。[版の更新](../../crates/server/src/routes/local_remote/issue_versions.rs)
 
-同じ版の本文や条件を編集しても既存の受入結果は保持する。結果だけの編集はその結果の更新時刻で競合を検査し、仕様の版 revision は進めない。現在版の編集や再読込の手順は [MCP で版を読む・更新する](../integrations/remote-access.md#mcp-で版と受入記録を扱う) を参照する。現在版の結果は[検索](issue-search.md)と[採用時の控え](formal-integration.md#任意の-issue-本文アーカイブと回復)にも使われる。[保存と索引](../../crates/server/src/routes/local_remote/issue_versions.rs)
+編集できるのは最大番号の現行版だけである。複製が確定すると直前の現行版の本文・受入条件・受入結果が固定され、空欄も含めて履歴として残る。過去版は閲覧・比較・複製できる。追記が必要なら版番号を記した Issue コメントを使う。保存先が書込み時に過去版ならサーバーは競合を返す。
 
-本文・条件・結果は欄から離れると自動保存される。送信は編集した版 ID を固定し、同じ内容は通常保存のキューから省く。競合を検出したら保存済みの内容を読み直し、下書きと比較した上で明示的に再適用できる。[保存キュー](../../packages/web-core/src/pages/kanban/IssueVersionEditor.tsx)・[版の条件](project-and-issue.md#本文版と現在仕様)
+現行版の本文や条件を編集しても既存の受入結果は保持する。結果だけの編集はその結果の更新時刻で競合を検査し、仕様の版 revision は進めない。現在版の編集や再読込の手順は [MCP で版を読む・更新する](../integrations/remote-access.md#mcp-で版と受入記録を扱う) を参照する。現在版の結果は[検索](issue-search.md)と[採用時の控え](formal-integration.md#任意の-issue-本文アーカイブと回復)にも使われる。[保存と索引](../../crates/server/src/routes/local_remote/issue_versions.rs)
+
+現行版の本文・条件・結果は欄から離れると自動保存される。送信は編集した版 ID を固定し、同じ内容は通常保存のキューから省く。編集中にその版が過去版になった場合は、対象版と理由を表示し、競合した下書きをコピーできる形で保持する。「保存済みを使う」で破棄すると移動や複製を再開できる。明示的な再適用は現行版だけで利用できる。[保存キュー](../../packages/web-core/src/pages/kanban/IssueVersionEditor.tsx)・[版の条件](project-and-issue.md#本文版と現在仕様)
 
 本文の表、段落余白、空段落の書き出しは[Markdown の編集契約](../architecture/web-and-sync.md#markdown-の閲覧と編集)を参照する。
 

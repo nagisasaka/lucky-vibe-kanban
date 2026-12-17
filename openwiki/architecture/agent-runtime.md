@@ -5,7 +5,7 @@ description: Agent Run の監査、投影、プロセス回収と回復の責任
 tags: [agent-runtime, audit, persistence, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:42:07.793Z
+    at: 2026-12-17T09:57:16.058Z
 sources:
   - id: openwiki-source-8c2c8577d3d8514bfb82a583
     resource: repo://assets/instructions/workspace/mode.md
@@ -35,21 +35,33 @@ sources:
     resource: repo://crates/local-deployment/src/agent_run_port/terminal.rs
   - id: openwiki-source-b78d584817b29baaeb046464
     resource: repo://crates/local-deployment/src/agent_runtime_supervisor.rs
+  - id: openwiki-source-190ea4aff3773f72dcf4935b
+    resource: repo://crates/local-deployment/src/lib.rs
   - id: openwiki-source-8fd7f4fe2d73e778cc63c256
     resource: repo://crates/local-deployment/src/process_host.rs
   - id: openwiki-source-5d78398344c565f028fc5984
     resource: repo://crates/local-deployment/src/process_host/journal.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
     resource: repo://crates/server/src/main.rs
+  - id: openwiki-source-235c61e44e26d792cb34ab1d
+    resource: repo://crates/server/src/remote_mcp/execution_approvals.rs
+  - id: openwiki-source-4c140c96da225d4c2b46e7d2
+    resource: repo://crates/server/src/remote_mcp/runtime_write_tests.rs
   - id: openwiki-source-162bcfe1ee47c1047ccf7d52
     resource: repo://crates/server/src/routes/agent_runs.rs
+  - id: openwiki-source-4d617b0e2fa188c6ad63ae56
+    resource: repo://crates/server/src/routes/sessions/questions.rs
   - id: openwiki-source-c82a14245c57e427b0a0b226
     resource: repo://crates/server/src/routes/web_push/worker.rs
   - id: openwiki-source-ed8c84278dba8a1f45af40e9
     resource: repo://crates/server/src/startup.rs
+  - id: openwiki-source-7151ac14cb4570c5c04781dd
+    resource: repo://crates/services/src/services/agent_runtime.rs
   - id: openwiki-source-7272325fd3387a1cecfd5cbc
     resource: repo://crates/utils/src/process/owned_group.rs
-generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
+  - id: openwiki-source-f133883544522a7fa5fc57b2
+    resource: repo://packages/web-core/src/features/workspace-chat/model/canonicalAgentControls.ts
+generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
 ---
 
 # Agent Runtime の起動・観測・回復
@@ -58,7 +70,7 @@ Agent Runtime は [Session 内の Agent Run](../concepts/session-and-agent-run.m
 
 ## 再起動時の入口
 
-サーバーは永続化されたプロセスの所有者を再接続で調べてから、直接実行コマンドを照合する。次に Setup 待機を照合し、既存の OpenWiki 保守 Run を確認してから自動マージの監視を起動する。起動時に画面やメモリ上の監視がない場合は、所有者の登録と再接続結果から調べる。[起動時の順序](../../crates/server/src/main.rs)
+サーバーは DB 初期化直後、制御受付と Host 観測に先立って残留命令を終了扱いにする。次に既存 Host の所有者と Attempt の再接続を調べ、Setup 待機と既存の OpenWiki 保守 Run を確認してから Auto-merge を監視する。[Deployment 初期化](../../crates/local-deployment/src/lib.rs)・[起動時の順序](../../crates/server/src/main.rs)
 
 ## 起動と所有者
 
@@ -125,6 +137,10 @@ Codex client は親スレッドと実行中のターンの ID が一致する `t
 子の開始や対話、完了は表示、監査、[Workspace のトークン集計](../concepts/workspace.md#workspace-累積トークン)に使う。遅着した活動を保存しても確定済みの親 Run は再開せず、重複通知で終端処理を繰り返さない。親の終端後は既存の process host が所有プロセスを回収する。成果の採否と作業ツリーの公開条件は[正式 Integration](../concepts/formal-integration.md)が検査する。[子の観測](../../crates/executors/src/executors/codex/agent_scope.rs)・[DB の投影](../../crates/db/src/models/agent_runtime.rs)・[process host](../../crates/local-deployment/src/process_host.rs)
 
 ## 承認と指示配送
+
+制御命令の配送試行は新規命令につき最大1回。同じ要求 ID と入力の再到着は記録済み結果を返し、対象・入力が異なる ID の使い回しは拒否する。起動時は保存済み命令を配送せず、未試行の `pending` は未配送、試行済みの `pending` と `delivering` は配送未確認に分類する。確定済みの `delivered` と `failed`、診断、試行回数は保全する。受理済みの取消は Attempt の状態と停止証拠から回復する。[配送記録](../../crates/db/src/models/agent_runtime.rs)・[制御サービス](../../crates/services/src/services/agent_runtime.rs)・[停止の回復](../../crates/local-deployment/src/agent_run_port.rs)
+
+質問回答・承認・拒否の再操作は有効な対象への新規命令である。対象と先行命令を再取得し、新しい要求 ID と `retry_of` を使う。配送未確認では重複の可能性を表示して明示確認を求める。受付は対象の有効性と先行命令の状態を照合する。旧データの配送命令を伴わない回答受付には同一 ID の再操作を防げない例外がある。DB の書込み競合で結果保存に失敗した `delivering` は新規操作も拒否し得る。旧 Server の終了後に再起動して配送未確認と照合し、対象が有効なら明示再操作する。[非同期回答](../../crates/server/src/routes/sessions/questions.rs)・[制御の受付](../../crates/db/src/models/agent_runtime.rs)・[単一 Server の運用](../operations/server-container.md#公開配置と永続化)
 
 承認や質問の waiter は provider を所有する host に置く。回答受付、元の native request への配送、実際の操作結果は別の証拠である。取消や接続終了では待機を解放する。[承認](../../crates/local-deployment/src/process_host/approvals.rs)・[Codex client](../../crates/executors/src/executors/codex/client.rs)
 

@@ -5,8 +5,10 @@ description: 固定 source と target の統合、検証、Wiki と公開。
 tags: [integration, git, validation, lifecycle, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:33:27.549Z
+    at: 2026-12-17T09:57:16.058Z
 sources:
+  - id: openwiki-source-8037e2358a2c4f9b2c722a11
+    resource: repo://AGENTS.md
   - id: openwiki-source-cc1351f56c3539955cfb58dd
     resource: repo://assets/instructions/auto-merge/execution.md
   - id: openwiki-source-0b9481a1d0ac80453d40dbec
@@ -37,7 +39,7 @@ sources:
     resource: repo://deploy/developer/integration-validation-db-cutover.md
   - id: openwiki-source-344aff2e68b53276f6be4e40
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx
-generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
+generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
 ---
 
 # Auto-merge の選択・検証・公開
@@ -64,6 +66,8 @@ Auto-merge は一つの Repository の local target に、採用した複数の 
 ## 検証の選択と証拠
 
 検証範囲は統合差分、依存や機能の相互作用、採用元の受入と検証証拠、依頼者の指定から担当が決める。実施したコマンドと結果、省略した検証の判断者・理由・残リスクを報告する。修復前の結果を修復後に使う場合は、その SHA の証拠と現行候補までの変更範囲を確認する。旧リポジトリ別の検証設定 UI と専用 verify/skip 操作は退役した。過去の検証記録は履歴として参照できる。[実行指示](../../assets/instructions/auto-merge/execution.md)・[旧設定の廃止](../../crates/db/migrations/20261213000001_retire_integration_validation.sql)
+
+移行を含む候補では、全採用元を統合し競合を解消した後、公開要求の前に全 SQLx 移行番号の重複を機械検査する。重複を見つけた場合は未統合側だけを未使用番号に改番し、参照を更新して再検査する。適用済みの移行履歴を維持する。採番、検査コマンド、再検査条件の正本は[開発規約](../../AGENTS.md#32-generated-types-and-sqlx-metadata)にある。この検査は Auto-merge 担当の作業に含まれる。
 
 ## Wiki と公開
 

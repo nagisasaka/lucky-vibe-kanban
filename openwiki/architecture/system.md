@@ -5,7 +5,7 @@ description: Web、ローカル実行基盤、永続化と起動回復の責任�
 tags: [architecture, startup, persistence, deployment]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T22:03:40.894Z
+    at: 2026-12-17T09:57:16.058Z
 sources:
   - id: openwiki-source-b50ba7975e31fb9a56845b2c
     resource: repo://crates/db/migrations/20261016000000_remove_project_chat.sql
@@ -23,6 +23,8 @@ sources:
     resource: repo://crates/git-host/src/github/cli.rs
   - id: openwiki-source-040941dd1546f1e0a90b6c5f
     resource: repo://crates/git/src/cli.rs
+  - id: openwiki-source-190ea4aff3773f72dcf4935b
+    resource: repo://crates/local-deployment/src/lib.rs
   - id: openwiki-source-01f541b4ef43a9a25097e1a3
     resource: repo://crates/mcp/src/bin/lvk_mcp.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
@@ -49,7 +51,7 @@ sources:
     resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
+generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
 ---
 
 # システム境界と起動順序
@@ -93,7 +95,7 @@ MCP の共通処理を実行する server は rmcp のログを警告以上に�
 
 ## 起動と回復
 
-Standalone とライブラリーの起動経路は共通の local deployment を組み立てる。現行配布は Docker のサーバーであり、ライブラリー API の存在を退役した desktop shell の稼働と混同しない。[配布](../../README.md)・[起動 API](../../crates/server/src/startup.rs)
+通常の Server は local deployment を組み立てる。現行配布は Docker のサーバーで、旧 Tauri 用の起動入口は退役した。同じ DB を使う Server の切替は[サーバー運用](../operations/server-container.md#公開配置と永続化)を参照する。[配布](../../README.md)・[起動 API](../../crates/server/src/startup.rs)
 
 Standalone の help・version・不正引数は同期入口で処理する。通常起動は実際に bind したアドレスを Deployment に渡してから回復へ進む。主 DB の移行後に認証と任意の Web Push worker を準備する。[CLI](../../crates/server/src/main.rs)・[組立](../../crates/server/src/startup.rs)
 
@@ -101,15 +103,9 @@ Standalone の通常起動は主 Tokio ランタイムを一つ構築する。�
 
 固定ホストツールの `git`、`gh`、`az` は、最初に見つかった実行ファイルのパスをプロセス終了まで保持する。未検出の場合は次の呼出しで再探索する。探索成功後の PATH 順の変更や、別の場所に移動した実行ファイルの選択には、そのプロセスの再起動が必要になる。[探索とキャッシュ](../../crates/utils/src/shell.rs)・[Git](../../crates/git/src/cli.rs)・[GitHub CLI](../../crates/git-host/src/github/cli.rs)・[Azure CLI](../../crates/git-host/src/azure/cli.rs)
 
-回復は実プロセスの所有者から外側へ進む。
+回復は DB の初期化後に[残留制御命令の終了処理](agent-runtime.md#再起動時の入口)から始まる。続いて Deployment が Host を再照合し、Server が Setup 待機、OpenWiki の既存保守 Run、Auto-merge の順に監視を復旧する。
 
-1. Deployment 構築時に provider host を再照合する。
-2. 永続化された Agent Run command を再照合する。
-3. Setup watcher を起動し、永続化された setup launch gate を再照合する。
-4. OpenWiki の既存所有者と Run を照合し、継続中の保守 Run を再購読する。
-5. Standalone は自動マージの監視を起動する。
-
-旧 ExecutionProcess の孤児処理は、新しい Agent Run の生存中 host を誤判定し得るため、この回復には流用しない。Standalone とライブラリーの両入口を変更時に確認し、片方の monitor 配線を他方にもあると仮定しない。[embedded 起動](../../crates/server/src/startup.rs)・[standalone 起動](../../crates/server/src/main.rs)
+旧 ExecutionProcess の孤児処理は、新しい Agent Run の生存中 Host を誤判定し得るため、この回復には流用しない。[通常起動](../../crates/server/src/main.rs)・[回復処理](../../crates/server/src/startup.rs)
 
 ## 旧 Project Chat のデータ
 

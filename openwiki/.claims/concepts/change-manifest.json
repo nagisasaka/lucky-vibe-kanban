@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3c729afbd0bf61001f2256f38a899534c9a69f995e561616601afb0c39530966",
+  "pageVersion": "sha256:50d24ebc55ea5fc4a6f84bc5a39a3de21203eba74a3f7ed5cfd34e4d1b6be041",
   "claims": [
     {
       "id": "claim_961932a1854840988e257ee3764c8574",
@@ -11,8 +11,8 @@
           "version": "repo-lines-v1:sha256:bd6e351230fca8be6abedf50dce30879a8c49b269ff2a977abf086d178d526fe:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2VmMTI5ZTEzMzBhODAwZDYwYTlkNmRiNjA2NDM3OWNlNjlkNTc3MzIzY2E4YzY5MzkzYWU3M2FkMTg2MGRjNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDg5M2Y0MGUzNzgxZWI4OTZjODJkMDQ2YTA4MDY3YTExZTM1Y2RmMmYxZGZhZjI2ZmVhOTBiOGRiNjY3NjQxMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjE4MWJhYTZmZTc1MTZmYjQ2ZGUyMTdhNWE3ZDJjNzdkOGM1YzhiODFkYTYwZjQ2NzA0MDJlMjk1ZGEyYTlhYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOWRmNDc4MWVkODIxOTlkYzIyNjhhNTk1YTQyZTAyODhjNzgxNWE1NDgwYjA1OTA5OWUzOTQwMDcxMjE3MmYzZSJ9"
         },
         {
-          "resource": "repo://crates/db/src/models/repository_state/manifests.rs#L90-L115",
-          "version": "repo-lines-v1:sha256:6298cf99b8f4da0b0a0f726274d4360ab45e415086b61244ceeaf96c5bd204cf:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmNDE5NmZmNzUwODA1MzY0ODcxMTlmNWJkZmVmNTI4YzcyYTQxMGExYTcwNWJkM2IyMTRiNGM2NTE0YzJmMmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwNzFjNmU5MjJkNjRlM2MyZDEyZDFiNDAwODRjMzFjYzRlNzgwN2ZiNDJlN2Y3MjI5Y2M4ODYwNWU3ZmM4YjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE3N2RiOGU5ZDNmNjZjY2Y2YjMxZGJmYjBmMWNlN2I5OTgzMjU5Yzk0YzJmMjJjYzdiMzZlYzhjZjUxOTNhNDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNhYTY3NmFiMTBiMmEzZmRiYzdjMWRjNDdjZTk3YTI4ZWExODdlMjQyOGQ3YWQ2NmM3MzJhMGNkMjJmOTU0NGQifQ"
+          "resource": "repo://crates/db/src/models/repository_state/manifests.rs#L105-L135",
+          "version": "repo-lines-v1:sha256:414f499a6ba4e8e5f37c1707d1ec43e925859b7970f0114c78a650a1305024bd:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmNDE5NmZmNzUwODA1MzY0ODcxMTlmNWJkZmVmNTI4YzcyYTQxMGExYTcwNWJkM2IyMTRiNGM2NTE0YzJmMmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwNzFjNmU5MjJkNjRlM2MyZDEyZDFiNDAwODRjMzFjYzRlNzgwN2ZiNDJlN2Y3MjI5Y2M4ODYwNWU3ZmM4YjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE3N2RiOGU5ZDNmNjZjY2Y2YjMxZGJmYjBmMWNlN2I5OTgzMjU5Yzk0YzJmMjJjYzdiMzZlYzhjZjUxOTNhNDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNhYTY3NmFiMTBiMmEzZmRiYzdjMWRjNDdjZTk3YTI4ZWExODdlMjQyOGQ3YWQ2NmM3MzJhMGNkMjJmOTU0NGQifQ"
         }
       ]
     },
@@ -31,7 +31,7 @@
       "statement": "Git コミット用メッセージは既知の Repository・worktree・Workspace ルートを変換し、件名は変換後に200文字へ切り詰める。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/models/repository_state.rs#L127-L167",
+          "resource": "repo://crates/db/src/models/repository_state.rs#L122-L162",
           "version": "repo-lines-v1:sha256:fc996a4485b9bec8f5c1688d46a12b3555b48d59a2c1e740811e2ed7fb5b5ba6:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiZTlhZjQ4MjI1NGNlOWIwNTI1M2E2OGI3MjNmYjU1NWVjOTU1MzkwOGMxMTM2YzFhOGJjODNjZDk3ZGVkYmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ4MGJmM2JmY2JlY2Y2Y2I2MjgwNzkyOWRlYTVmYTYwNDNiZTZiNGQzMTk0YjUxMDJmZmJkZWEyZDFmMTk5YjYifQ"
         },
         {
@@ -61,10 +61,60 @@
           "version": "repo-lines-v1:sha256:83cdc3a1f41fca48f7c0f55ab7ab261f38cc030acb162e9f17a5ca5e05f84165:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxNjU3ODMxNmIxZTU3Y2YxNDgyNDdiOWFmYzI4MTRkMGE3YzFkNDhkYTQxNTczOWExMTQwYjkwYjg5OWVkNmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0YjM4NzQ1MGQ1YmVhMmM3ZGIzZmE2NjhlYmNmMzBkMDBmZjVkMzJmNWMzZjc4OTc4MjUxMWU4NTk4MDE0ZjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg2YThlNWMyZTQ5YjIwZDFhMjViN2Q2ZTkzNjJmMzEzMmY1MmE2YzdlZjUyNWJhYzdjOTMwYmY4MDlkMjMwYjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVkNzY0ZDQ5MDE2NDM4MTI0ZDRkYWMxMzJlNzJiNjM5ODQ0ODBlNzY0ZTVjZThmYmEyYWU1ZGQxNjFhNTY3YzQifQ"
         }
       ]
+    },
+    {
+      "id": "claim_5553f922355540c881b8b285d9f12bfb",
+      "statement": "Project の変更履歴は未統合分を含む確定済み Manifest を個別に返す。記録時の Issue で所属を確認し、その Issue が欠落した場合は現在の Workspace から所属を補完しない。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261217080804_manifest_search.sql#L22-L45",
+          "version": "repo-lines-v1:sha256:4ffea003f5eee9752664f8e45b3ed24745be4ee470fa69f3b7ae0384055585e5:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIzOGRiN2UyMGI0MDY3NWU4ODU1OGY0NzMzNWZjZWU1NDIxNDZhZGYxYjE0MDk3NzVlMjFlZGZkMDQ3N2RhZjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI2MmZlNTZlYzRmNDM0M2ZlYjc5NzVlZmI2ODc4NTU1NzAxMTc3YzE5ZmQwYjE4ZWQyNWVmY2VmZTY0ZDdiOWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRlZWZjNzM0ODZkNDkwYmExZWVmMWRmYTY5YzMzZDdhNTdkYWRlYzQwYWZhNWNhMDYxNWViYzMyOTA0ODA4ZTUifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/change_manifests.rs#L286-L338",
+          "version": "repo-lines-v1:sha256:7694bca897b84ae9f759693356996b167f4425423dfea45febf35eaa08609200:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwNDY3MzM0NjUyOGJhNDUwYmZlMDE1NGMwY2ZlMDcyNTc1YTNjYjg4MjE4MDc4NWYxYWFmMjhiZjc5YmRlNzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZmNjM5NDkxMTg5ODVjMDc4YjU0YjMyYjZlMDExMzI0ZDI1ZjZkNTYwODA4MDZiNDNkOWE0ZjU3MWU4NjFjM2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM0MTMyOTMxNDQ3OWQyZTRhNjZhOTBjMmVhMDhmNmJkNDQ1ODMwYWRlMTg2OTExYTZkZTFlM2QxZjE2N2U5ZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNhMjkwNGQ3ZTVmODIyOTM4NTU2NzgzOTNlYTFmNzRhZmVhOWU0ZDcyYzA4ODIxMTExMDlmOWYzMWMwMjc2ZjkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_9e90fc2c5b604db3a45630d3e2c49f76",
+      "statement": "変更履歴は再構築可能な索引とキーセットで候補を取得する。キーワードの Unicode 二文字索引を Issue 検索と共有し、変更パスと source SHA は個別条件で照合する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261217080804_manifest_search.sql#L1-L22",
+          "version": "repo-lines-v1:sha256:f799b72522ccd2f51d5645822c50b74c88520b03e8a149b212aa912a7ccfcd7b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE2ZGI0MDA4NDg2OWU2NGZlZmE4ZTc4OWE4OWE4ODhiODZjNjNhZmMzMjBmN2FiYjkzNzQ1MDlkYWM1NzdkY2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZjZmQ1ZGIwMTM1ZWFlMTNiYjgxOTg2ZjYzOTkxODhmNzk5ZDI5YzBiZTVkNTU2Y2FiZTQ0ZDA2NmZkYjE0ZTMifQ"
+        },
+        {
+          "resource": "repo://crates/db/src/manifest_search.rs",
+          "version": "repo-file-v1:sha256:97f5b3359e4da91b9d4543fe780930a260cf686b76b17fc84e03363a30cc18b3"
+        },
+        {
+          "resource": "repo://crates/server/src/change_manifests.rs#L286-L374",
+          "version": "repo-lines-v1:sha256:808be5b6935b2657845f90fc5b518028f30bded21ec40e34b3b3f1c7ba5324af:eyJzZWxlY3RlZExpbmVDb3VudCI6ODksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwNDY3MzM0NjUyOGJhNDUwYmZlMDE1NGMwY2ZlMDcyNTc1YTNjYjg4MjE4MDc4NWYxYWFmMjhiZjc5YmRlNzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM0MTMyOTMxNDQ3OWQyZTRhNjZhOTBjMmVhMDhmNmJkNDQ1ODMwYWRlMTg2OTExYTZkZTFlM2QxZjE2N2U5ZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZlMzgwYzIwNTRkYjk5ZWMxMWVjZTllYzhiNzljNGU1N2ZhZDI0YWZiNDM1NThkMTZlYTg3ZjU5MGEwMTAyMmQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_15e9f2ce977d453bb0caaff07cd1a0e2",
+      "statement": "変更履歴の選出リンクは Repository とイベントの組で記録集合を固定する。Issue や検索条件の共有は閲覧時に検索を評価し、詳細 Diff は記録された base と source を使う。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/change-history/ChangeHistory.tsx",
+          "version": "repo-file-v1:sha256:1e8b86fddfbbe7692f0aa1605dd49c7c742972b650222266b3d1da919a7ed599"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/change-history/ManifestDiff.tsx#L32-L52",
+          "version": "repo-lines-v1:sha256:f1ce1da031619d531220e2b46a7109187d6e675bfb83f478df44b954eee9b68c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY4N2I0ZWEyZmFjNGI2ZjBkNzU2MGIxODBlNmQ3OWI5OTY4NmJmMmJjMThmNmQ4YjM2YzUxMTdjYmExYWRkZmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJiNzMyYmIxOTE3ZjZjNWU2ZDc5ODhjZjlmMjFkMmU0NTU0MDkxNDI2MGI5ZDg4NmFmY2YyOGE5MDdkNDVlOWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRiNGZmNTg4NmU2MTQ2NTUyMTdmYzkzMDJkODEzZDUxY2QyY2UwNzE3MGM5Njc0MTJhY2EzYjgxMzBiNWQ2N2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ5OWNjZTBmMGQ3MDI0ODVhN2I5ODIxMGZmMDUzMTQ5ZGY2OTAwYWRlOTVkMDAxMGYwNmQxZTU0NzMyMTFlY2YifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/change-history/history.ts",
+          "version": "repo-file-v1:sha256:261c4335b8c9a579e8c5d787cfe68ffb0cd0f6d65fa60106118f48a0c0a8152f"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T17:08:26.153Z"
+    "at": "2026-12-17T09:57:16.058Z"
   }
 }
