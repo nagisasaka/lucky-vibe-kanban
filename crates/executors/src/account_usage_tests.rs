@@ -13,10 +13,8 @@ fn config(root: &Path, mode: &str) -> Value {
     json!({"base_command_override":shlex::try_quote(script.to_str().unwrap()).unwrap(),"env":{"LVK_USAGE_FIXTURE":root,"LVK_USAGE_FIXTURE_MODE":mode}})
 }
 fn assert_reaped(root: &Path) {
-    for file in ["pid", "child_pid", "version_pid", "version_child_pid"] {
-        if !root.join(file).exists() {
-            continue;
-        }
+    assert!(!root.join("version_requested").exists());
+    for file in ["pid", "child_pid"] {
         let pid = std::fs::read_to_string(root.join(file)).unwrap();
         // A killed adopted child can briefly remain a zombie under container
         // init; it cannot execute. The owned leader must have been reaped.
@@ -28,14 +26,22 @@ fn assert_reaped(root: &Path) {
             );
         }
     }
-    for file in ["cwd", "version_cwd"] {
-        if let Ok(cwd) = std::fs::read_to_string(root.join(file)) {
-            assert!(
-                !Path::new(&cwd).exists(),
-                "management directory retained after cleanup"
-            );
-        }
-    }
+    let cwd = std::fs::read_to_string(root.join("cwd")).unwrap();
+    assert!(
+        !Path::new(&cwd).exists(),
+        "management directory retained after cleanup"
+    );
+}
+fn assert_claude_requests(root: &Path) {
+    let frames = std::fs::read_to_string(root.join("frames")).unwrap();
+    let requests: Vec<Value> = frames
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0]["request"]["subtype"], "initialize");
+    assert_eq!(requests[1]["request"]["subtype"], "get_usage");
+    assert_eq!(requests[1]["request"]["skip_behaviors"], true);
 }
 async fn wait_started(root: &Path) {
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -68,7 +74,9 @@ async fn passive_usage_subprocesses_only_read_and_reap_success_failure_cancel_ti
         value["usage"]["scope"],
         "information_connection_session_only"
     );
+    assert_eq!(value["quota"]["data"]["five_hour"]["utilization"], 23.5);
     assert!(!value.to_string().contains("never-export"));
+    assert_claude_requests(root.path());
     assert_reaped(root.path());
     tokio::time::sleep(Duration::from_secs(5)).await;
 
@@ -76,7 +84,9 @@ async fn passive_usage_subprocesses_only_read_and_reap_success_failure_cancel_ti
     let claude: ClaudeCode = serde_json::from_value(config(root.path(), "unsupported")).unwrap();
     let value = claude.read_account_usage(true, true).await;
     assert_eq!(value["status"], "unsupported");
+    assert!(value["reason"].as_str().unwrap().contains("get_usage"));
     assert!(!value.to_string().contains("secret-provider-error"));
+    assert_claude_requests(root.path());
     assert_reaped(root.path());
 
     let root = tempfile::tempdir().unwrap();
@@ -124,10 +134,10 @@ async fn passive_usage_subprocesses_only_read_and_reap_success_failure_cancel_ti
     tokio::time::sleep(Duration::from_secs(5)).await;
     let root = tempfile::tempdir().unwrap();
     let claude: ClaudeCode = serde_json::from_value(config(root.path(), "hang_read")).unwrap();
-    assert_eq!(
-        claude.read_account_usage(false, true).await["status"],
-        "unavailable"
-    );
+    let value = claude.read_account_usage(false, true).await;
+    assert_eq!(value["status"], "unavailable");
+    assert_eq!(value["code"], "timeout");
+    assert_claude_requests(root.path());
     assert_reaped(root.path());
     tokio::time::sleep(Duration::from_secs(5)).await;
     let root = tempfile::tempdir().unwrap();
@@ -159,26 +169,38 @@ async fn passive_usage_subprocesses_only_read_and_reap_success_failure_cancel_ti
     assert_reaped(root.path());
     tokio::time::sleep(Duration::from_secs(5)).await;
     let root = tempfile::tempdir().unwrap();
-    let claude: ClaudeCode =
-        serde_json::from_value(config(root.path(), "unknown_version")).unwrap();
-    assert_eq!(
-        claude.read_account_usage(false, true).await["status"],
-        "unsupported"
-    );
-    assert!(
-        !root.path().join("frames").exists(),
-        "get_usage must not be sent to unknown CLI"
-    );
+    let claude: ClaudeCode = serde_json::from_value(config(root.path(), "partial")).unwrap();
+    let value = claude.read_account_usage(false, true).await;
+    assert_eq!(value["quota"]["status"], "partial", "{value}");
+    assert_eq!(value["quota"]["data"], Value::Null);
+    assert_eq!(value["usage"]["data"]["total_cost_usd"], Value::Null);
+    assert_claude_requests(root.path());
     assert_reaped(root.path());
-    tokio::time::sleep(Duration::from_secs(5)).await;
-    let root = tempfile::tempdir().unwrap();
-    let claude: ClaudeCode = serde_json::from_value(config(root.path(), "hang_version")).unwrap();
-    assert_eq!(
-        claude.read_account_usage(false, true).await["status"],
-        "unavailable"
-    );
-    assert!(!root.path().join("frames").exists());
-    assert_reaped(root.path());
+
+    for mode in [
+        "ignored_skip",
+        "missing_behaviors",
+        "invalid_type",
+        "invalid_percent",
+    ] {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("mock_history"), "synthetic-only").unwrap();
+        let claude: ClaudeCode = serde_json::from_value(config(root.path(), mode)).unwrap();
+        let value = claude.read_account_usage(false, true).await;
+        assert_eq!(value["status"], "unavailable", "{mode}: {value}");
+        assert_eq!(value["code"], "read_failed");
+        assert!(
+            value["reason"]
+                .as_str()
+                .unwrap()
+                .contains("get_usage response")
+        );
+        assert_eq!(value["data"], Value::Null);
+        assert!(!value.to_string().contains("synthetic-only"));
+        assert_claude_requests(root.path());
+        assert_reaped(root.path());
+    }
 }
 
 #[test]

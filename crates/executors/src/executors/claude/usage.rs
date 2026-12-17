@@ -1,6 +1,7 @@
 //! Experimental official Agent SDK 0.3.301 get_usage wire projection.
-//! get_usage always skips behavior/transcript scanning. Quota is percent, not
-//! the 0..1 utilization used by rate_limit_event notifications.
+//! We request skip_behaviors, but behaviors: null cannot prove the CLI skipped
+//! transcript scanning. Quota is a percentage, unlike the 0..1 utilization
+//! used by rate_limit_event notifications.
 use std::{
     collections::BTreeMap,
     sync::{Arc, LazyLock},
@@ -161,37 +162,27 @@ impl ClaudeCode {
         let Ok((program, args)) = parts.into_resolved_passive().await else {
             return unavailable("Claude CLI is not installed");
         };
-        let build_command = || {
-            let mut command = Command::new(&program);
-            command
-                .args(&args)
-                .current_dir(directory.path())
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::null())
-                .kill_on_drop(true);
-            ExecutionEnv::new(RepoContext::default())
-                .with_profile(&self.cmd)
-                .apply_to_command(&mut command);
-            command
-        };
-        let command = build_command();
-        let mut version_probe = build_command();
-        version_probe
-            .arg("--version")
-            .stdin(std::process::Stdio::null());
+        let mut command = Command::new(program);
+        command
+            .args(args)
+            .current_dir(directory.path())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
+        ExecutionEnv::new(RepoContext::default())
+            .with_profile(&self.cmd)
+            .apply_to_command(&mut command);
         let cancel = CancellationToken::new();
         let _on_drop = cancel.clone().drop_guard();
         let read = async move {
             let _owned = (permit, directory);
-            verify_passive_version(version_probe, cancel.clone(), deadline).await?;
             if cancel.is_cancelled() || deadline <= tokio::time::Instant::now() {
                 return Err(ExecutorError::Io(std::io::Error::new(
                     std::io::ErrorKind::Interrupted,
                     "Account startup cancelled or timed out",
                 )));
             }
-            let mut command = command;
             let mut child = command.group_spawn_no_window()?;
             let mut ownership = match workspace_utils::process::OwnedProcessGroup::capture(
                 &mut child,
@@ -216,9 +207,7 @@ impl ClaudeCode {
                     _=cancel.cancelled()=>Err(ExecutorError::Io(std::io::Error::new(std::io::ErrorKind::Interrupted,"Account read cancelled"))),
                     result=tokio::time::timeout_at(deadline.min(tokio::time::Instant::now()+Duration::from_secs(15)),async {
                         peer.initialize_passive().await?;
-                        let usage=peer.get_usage().await?;
-                        if !usage.validate() {return Err(ExecutorError::Io(std::io::Error::other("Incompatible usage response")))}
-                        Ok(usage)
+                        peer.get_usage().await
                     })=>result.map_err(|_|ExecutorError::Io(std::io::Error::new(std::io::ErrorKind::TimedOut,"Account read timed out")))?,
                 }
             }).catch_unwind().await.unwrap_or_else(|_|Err(ExecutorError::Io(std::io::Error::other("Account read panic"))));
@@ -269,75 +258,24 @@ impl ClaudeCode {
             Ok(Err(ExecutorError::Io(error)))
                 if error.kind() == std::io::ErrorKind::Unsupported =>
             {
-                json!({"status":"unsupported","reason":"Claude passive usage requires verified CLI 2.1.308 and supported official control methods","data":null})
+                json!({"status":"unsupported","reason":"Claude initialization or get_usage is unsupported or was rejected by the CLI or current authentication","data":null})
             }
-            _ => unavailable(
-                "Claude initialization/get_usage/cleanup failed, timed out, or is unsupported by this CLI/authentication",
-            ),
+            Ok(Err(ExecutorError::Json(_))) => {
+                unavailable("Invalid Claude get_usage response format")
+            }
+            Ok(Err(ExecutorError::Io(error)))
+                if error.kind() == std::io::ErrorKind::InvalidData =>
+            {
+                unavailable("Claude get_usage response failed validation")
+            }
+            Ok(Err(ExecutorError::Io(error)))
+                if error.kind() == std::io::ErrorKind::UnexpectedEof =>
+            {
+                unavailable("Claude control connection closed before responding")
+            }
+            _ => unavailable("Claude initialization, get_usage or process cleanup failed"),
         }
     }
-}
-
-/// An experimental method may exist while ignoring a newly added option.
-/// Probe only public version metadata and fail closed before get_usage on an
-/// unverified CLI. This list can expand after deliberate compatibility testing.
-async fn verify_passive_version(
-    mut command: Command,
-    cancel: CancellationToken,
-    deadline: tokio::time::Instant,
-) -> Result<(), ExecutorError> {
-    use tokio::io::AsyncReadExt;
-    if cancel.is_cancelled() || deadline <= tokio::time::Instant::now() {
-        return Err(ExecutorError::Io(std::io::Error::new(
-            std::io::ErrorKind::Interrupted,
-            "Version probe cancelled or timed out",
-        )));
-    }
-    let mut child = command.group_spawn_no_window()?;
-    let mut ownership = match workspace_utils::process::OwnedProcessGroup::capture(
-        &mut child,
-        "claude-usage-version",
-    ) {
-        Ok(owner) => owner,
-        Err(error) => {
-            SLOT.close();
-            let _ = workspace_utils::process::kill_process_group(&mut child).await;
-            return Err(ExecutorError::Io(error));
-        }
-    };
-    let read = async {
-        let stdout = child
-            .inner()
-            .stdout
-            .take()
-            .ok_or_else(|| std::io::Error::other("Missing version stdout"))?;
-        let mut output = Vec::new();
-        stdout.take(1024).read_to_end(&mut output).await?;
-        let status = ownership.wait(&mut child).await?;
-        if status.success()
-            && std::str::from_utf8(&output).ok().map(str::trim) == Some("2.1.308 (Claude Code)")
-        {
-            Ok(())
-        } else {
-            Err(ExecutorError::Io(std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                "Unverified Claude CLI version",
-            )))
-        }
-    };
-    let result = tokio::select! {
-        _=cancel.cancelled()=>Err(ExecutorError::Io(std::io::Error::new(std::io::ErrorKind::Interrupted,"Version probe cancelled"))),
-        result=tokio::time::timeout_at(deadline.min(tokio::time::Instant::now()+Duration::from_secs(5)),read)=>match result {
-            Ok(result)=>result,
-            Err(_)=>Err(ExecutorError::Io(std::io::Error::new(std::io::ErrorKind::TimedOut,"Version probe timed out"))),
-        },
-    };
-    let cleanup = ownership.terminate(&mut child).await;
-    if cleanup.is_err() {
-        SLOT.close();
-    }
-    cleanup?;
-    result
 }
 
 #[cfg(test)]

@@ -9,13 +9,8 @@ import time
 
 root = pathlib.Path(os.environ["LVK_USAGE_FIXTURE"])
 if "--version" in sys.argv:
-    (root / "version_pid").write_text(str(os.getpid()))
-    (root / "version_cwd").write_text(os.getcwd())
-    version_child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
-    (root / "version_child_pid").write_text(str(version_child.pid))
-    if os.environ.get("LVK_USAGE_FIXTURE_MODE") == "hang_version":
-        time.sleep(120)
-    print("2.1.999 (Claude Code)" if os.environ.get("LVK_USAGE_FIXTURE_MODE") == "unknown_version" else "2.1.308 (Claude Code)")
+    (root / "version_requested").touch()
+    print("2.1.999 (Claude Code)")
     sys.exit(0)
 (root / "pid").write_text(str(os.getpid()))
 (root / "cwd").write_text(os.getcwd())
@@ -44,6 +39,17 @@ for line in sys.stdin:
     else:
         assert frame["request"]["skip_behaviors"] is True
         result = {"session": {"total_cost_usd": 0.0, "model_usage": {}}, "behaviors": None, "subscription_type": "max", "rate_limits_available": True, "rate_limits": {"five_hour": {"utilization": 23.5, "resets_at": None}}}
+        if mode == "partial":
+            result.update(rate_limits=None, session={"total_cost_usd": None})
+        elif mode == "invalid_type":
+            result["rate_limits_available"] = "true"
+        elif mode == "invalid_percent":
+            result["rate_limits"]["five_hour"]["utilization"] = 101
+        elif mode == "ignored_skip":
+            # Simulate a CLI ignoring the option, using only test-owned data.
+            result["behaviors"] = {"sample": (root / "mock_history").read_text()}
+        elif mode == "missing_behaviors":
+            del result["behaviors"]
     if "request_id" in frame:
         # An unsolicited/old response must not satisfy a current waiter.
         print(json.dumps({"type": "control_response", "response": {"subtype": "success", "request_id": "wrong-id", "response": {"secret": "never-export"}}}), flush=True)
