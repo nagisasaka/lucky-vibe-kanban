@@ -40,7 +40,7 @@ fn field<T: serde::Serialize>(result: Result<T, &'static str>) -> Value {
     }
 }
 
-fn initial() -> Value {
+pub fn unknown_observation() -> Value {
     let unknown = field::<u64>(Err("not_observed"));
     json!({
         "schema_version":2, "timestamp":chrono::Utc::now(),
@@ -162,7 +162,7 @@ async fn receive(
     result
 }
 
-pub(crate) async fn observation() -> anyhow::Result<Value> {
+pub async fn observation() -> anyhow::Result<Value> {
     observe(WORKERS.clone()).await
 }
 
@@ -198,7 +198,7 @@ async fn collect(
     let permit = workers
         .try_acquire_owned()
         .map_err(|_| anyhow::anyhow!("Resource observation busy; retry later"))?;
-    let result = initial();
+    let result = unknown_observation();
     let (send, receiver) = mpsc::channel(16);
     // Dedicated threads, never Tokio's shared blocking pool. The worker owns
     // the permit even if the caller disconnects/times out; stalled kernel I/O
@@ -277,7 +277,7 @@ mod tests {
         let (send, recv) = mpsc::channel(3);
         send.send(("online_cpu_count", field(Ok(4)))).await.unwrap();
         send.send(("disks.0", json!({"target":"worktree_base","observation":{"status":"known","value":{"used_percent":70}}}))).await.unwrap();
-        let result = receive(recv, Duration::from_millis(10), initial()).await;
+        let result = receive(recv, Duration::from_millis(10), unknown_observation()).await;
         assert_eq!(result["system_visible"]["online_cpu_count"]["value"], 4);
         assert_eq!(
             result["disks"][0]["observation"]["value"]["used_percent"],

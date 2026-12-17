@@ -240,7 +240,7 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
         sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent) VALUES(?,?,?,'initial')").bind(turn).bind(run).bind(Uuid::new_v4()).execute(pool).await?;
         sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope,status) VALUES(?,?,?,?,?,1,'launch','stdio_rpc',1,1,'{}','{}','running')").bind(attempt).bind(run).bind(turn).bind(Uuid::new_v4()).bind(attempt.to_string()).execute(pool).await?;
         sqlx::query("INSERT INTO agent_run_state(agent_run_id,state_schema_version,reducer_version,last_run_attempt_number,last_event_sequence,state_json,last_run_attempt_id) VALUES(?,1,1,1,1,'{}',?)").bind(run).bind(attempt).execute(pool).await?;
-        let app = access.layer(configured_router(deployment.clone(),access.clone())?.merge(Router::new().nest("/api", Router::new()
+        let app = access.layer(configured_router(deployment.clone(), access.clone(),crate::execution_hosts::Hosts::new(deployment.db().pool.clone()))?.merge(Router::new().nest("/api", Router::new()
             .nest("/local", issue_attachments::router()))
             .with_state(deployment.clone())));
         let stdio_rpc = |tool: &str, args: Value, context: Option<Uuid>, id: Value| {

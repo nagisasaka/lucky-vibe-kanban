@@ -12,6 +12,8 @@ use super::{
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Args {
+    /// Omit for Main. A Worker UUID cannot be combined with session_id.
+    execution_host_id: Option<String>,
     engine: Provider,
     #[serde(default)]
     include_usage: bool,
@@ -34,7 +36,7 @@ impl Args {
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     let mut tool = definition::<Args>(
         "get_provider_usage",
-        "Read the provider account's quota and, when supported, cumulative account or existing Session usage. Uses the server-managed account through the official CLI and requires administrator or authenticated internal read access. Estimated costs are separate from subscription charges. For Run-level tokens, use get_token_usage.",
+        "Read the provider account's quota and, when supported, cumulative account or existing Session usage. Uses the selected host's default account through the official CLI and requires administrator or authenticated internal read access. Estimated costs are separate from subscription charges. For Run-level tokens, use get_token_usage.",
     );
     if let Some(annotations) = &mut tool.annotations {
         annotations.open_world_hint = Some(true);
@@ -42,7 +44,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![tool]
 }
 pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> {
-    let mut request = arguments::<Args>(args)?.request();
+    let args = arguments::<Args>(args)?;
     // Check delegation before even resolving the server-global launcher/auth.
     let authorized = server_access::ACTOR
         .try_with(|p| {
@@ -60,6 +62,25 @@ pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> 
             "Server-managed account usage requires an administrator or authenticated internal agent with read access"
         )
     );
+    if let Some(id) = super::execution_hosts::worker(args.execution_host_id.as_deref())? {
+        anyhow::ensure!(
+            args.session_id.is_none(),
+            super::errors::rejection_with_message(
+                utils::mcp_error::Category::Validation,
+                "Worker account queries do not accept session_id"
+            )
+        );
+        return remote
+            .query_worker(
+                id,
+                executors::host_query::Query::Usage {
+                    engine: args.engine,
+                    include_usage: args.include_usage,
+                },
+            )
+            .await;
+    }
+    let mut request = args.request();
     if let Some(session) = request.session_id {
         let workspace: uuid::Uuid =
             sqlx::query_scalar("SELECT workspace_id FROM sessions WHERE id=?")

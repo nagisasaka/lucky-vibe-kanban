@@ -220,79 +220,15 @@ async fn next_run_capabilities(config: &ExecutorConfig, workdir: &Path) -> NextR
     result
 }
 
-/// Live initial-session choices, including configured provider defaults. These
-/// are launch inputs, not evidence of what a provider subsequently used.
-#[derive(Debug, serde::Serialize)]
-pub(crate) struct InitialModelCapabilities {
-    pub models: Vec<executors::model_selector::ModelInfo>,
-    pub effective_model_id: Option<String>,
-    pub effective_reasoning_id: Option<String>,
-}
+use executors::host_query::InitialModelCapabilities;
 
 pub(crate) async fn initial_model_capabilities(
     config: &ExecutorConfig,
     workdir: &std::path::Path,
 ) -> Result<InitialModelCapabilities, ApiError> {
-    let mut agent = ExecutorConfigs::get_cached()
-        .get_coding_agent(&config.profile_id())
-        .ok_or_else(|| ApiError::BadRequest("Runtime profile does not exist".into()))?;
-    agent.apply_overrides(config);
-    let preset = agent.get_preset_options();
-    // The provider adapters may ignore values they cannot parse. Never report
-    // such an override as accepted merely because discovery advertises it.
-    if config
-        .reasoning_id
-        .as_ref()
-        .is_some_and(|v| preset.reasoning_id.as_ref() != Some(v))
-    {
-        return Err(ApiError::BadRequest(
-            "reasoning_id cannot be applied by the selected provider".into(),
-        ));
-    }
-    let (models, model, reasoning) = match agent {
-        CodingAgent::Codex(codex) => tokio::time::timeout(
-            Duration::from_secs(30),
-            codex.discover_initial_models(workdir.to_path_buf()),
-        )
+    executors::host_query::initial_model_capabilities(config, workdir)
         .await
-        .map_err(|_| ApiError::BadRequest("Codex model discovery timed out".into()))?
-        .map_err(|_| ApiError::BadRequest("Unable to verify Codex model discovery".into()))?,
-        CodingAgent::ClaudeCode(claude) => {
-            let selection = claude
-                .discover_model_choices(
-                    workdir,
-                    preset.model_id.as_deref().as_slice(),
-                    config.model_id.is_none(),
-                )
-                .await
-                .map_err(|_| {
-                    ApiError::BadRequest("Unable to verify Claude Code model discovery".into())
-                })?;
-            // Resolve aliases for comparison only. Keep the requested ID in
-            // the launch config and never borrow another model's default effort.
-            let selected = selection.resolved_model_info(preset.model_id.as_deref());
-            let model = selected.map(|entry| entry.id.clone());
-            let reasoning = preset.reasoning_id.or_else(|| {
-                selected?
-                    .reasoning_options
-                    .iter()
-                    .find(|option| option.is_default)
-                    .map(|option| option.id.clone())
-            });
-            (selection.models, model, reasoning)
-        }
-        #[cfg(feature = "qa-mode")]
-        CodingAgent::QaMock(_) => {
-            return Err(ApiError::BadRequest(
-                "Model discovery is unavailable for this provider".into(),
-            ));
-        }
-    };
-    Ok(InitialModelCapabilities {
-        models,
-        effective_model_id: model,
-        effective_reasoning_id: reasoning,
-    })
+        .map_err(|error| ApiError::BadRequest(error.reason.into()))
 }
 
 pub(crate) async fn validate_initial_config(

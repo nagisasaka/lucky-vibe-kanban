@@ -176,6 +176,7 @@ pub(super) async fn fixture() -> (Remote, Auth, tokio::task::JoinHandle<()>) {
     }
     (
         Remote {
+            hosts: None,
             environment: None,
             launch: None,
             runtime: None,
@@ -546,6 +547,7 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
         workspaces.push(id);
     }
     let remote = Remote {
+        hosts: None,
         environment: None,
         launch: None,
         runtime: None,
@@ -1318,6 +1320,7 @@ async fn integration_reads_preserve_history_and_separate_wiki_from_publication()
             .bind(id).bind(id.to_string()).bind(project).bind(repo).bind(serde_json::to_string(&payload).unwrap()).execute(&pool).await.unwrap();
     }
     let remote = Remote {
+        hosts: None,
         environment: None,
         launch: None,
         runtime: None,
@@ -1480,6 +1483,7 @@ async fn issue_writes_reuse_board_services_and_enforce_scope_retries_and_revisio
         sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',0)").bind(status).bind(id).execute(&pool).await.unwrap();
     }
     let remote = Remote {
+        hosts: None,
         environment: None,
         launch: None,
         runtime: None,
@@ -1650,6 +1654,7 @@ async fn issue_writes_reuse_board_services_and_enforce_scope_retries_and_revisio
     let mut rotated = (*remote.config).clone();
     rotated.issuer = "https://other.example".into();
     let rotated = Remote {
+        hosts: None,
         environment: None,
         launch: None,
         runtime: None,
@@ -2012,6 +2017,7 @@ fn assert_workspace_branch_tool_schemas(tools: &[Value]) {
 
 #[tokio::test]
 async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
+    let _measurement = crate::OBSERVATION_TEST.lock().await;
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use rsa::{
         RsaPrivateKey,
@@ -2120,6 +2126,7 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     let deleted_issue = Uuid::new_v4();
     sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,2,'FIX-2',?,'Delete replay fixture',0)")
         .bind(deleted_issue).bind(project).bind(status_id).execute(&data_pool).await.unwrap();
+    let hosts = crate::execution_hosts::Hosts::new(data_pool.clone());
     let app = access.layer(
         access_router(
             data_pool,
@@ -2128,6 +2135,7 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             access.clone(),
             remote.environment,
         )
+        .layer(axum::Extension(hosts))
         .merge(server_access::router(access.clone()))
         .merge(environment_settings::router(pool.clone())),
     );
@@ -2183,6 +2191,36 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         let body: Value = response.json().await.unwrap();
         let tools = body["result"]["tools"].as_array().unwrap();
         let publishes = |name: &str| tools.iter().any(|t| t["name"] == name);
+        assert!(publishes("list_execution_hosts"));
+        for (name, args, success) in [
+            ("list_execution_hosts", json!({}), true),
+            (
+                "list_execution_hosts",
+                json!({"include_agent_status":true}),
+                false,
+            ),
+            (
+                "get_provider_usage",
+                json!({"engine":"codex","execution_host_id":Uuid::new_v4(),"session_id":usage_session}),
+                false,
+            ),
+        ] {
+            let result: Value = tool_request()
+                .json(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call",
+                "params":{"name":name,"arguments":args}}))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            assert_eq!(result["result"]["isError"], !success, "{face}: {result}");
+            if success {
+                let value = json_result(&result["result"]);
+                assert_eq!(value["content_trust"], "untrusted");
+                assert_eq!(value["hosts"][0]["execution_host_id"], "main");
+            }
+        }
         assert!(
             tools
                 .iter()
@@ -2378,7 +2416,7 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             ("get_token_usage", BTreeSet::from(["cursor", "run_ids"])),
             (
                 "get_provider_usage",
-                BTreeSet::from(["engine", "include_usage", "session_id"]),
+                BTreeSet::from(["engine", "execution_host_id", "include_usage", "session_id"]),
             ),
         ] {
             let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
@@ -3142,6 +3180,7 @@ async fn run_events_remote_cursor_resumes_through_stdio_relay() -> anyhow::Resul
 
 #[tokio::test]
 async fn resource_observation_http_read_scope_and_input_boundary() {
+    let _measurement = crate::OBSERVATION_TEST.lock().await;
     let (remote, auth, provider) = fixture().await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -3226,6 +3265,7 @@ async fn design_note_mcp_scope_receipts_history_and_project_boundaries() {
             .unwrap();
     }
     let remote = Remote {
+        hosts: None,
         environment: None,
         launch: None,
         runtime: None,
@@ -3369,6 +3409,7 @@ async fn design_note_mcp_write_initial_retry_and_operation_are_bounded() {
         .await
         .unwrap();
     let remote = Remote {
+        hosts: None,
         environment: None,
         launch: None,
         runtime: None,
@@ -3490,6 +3531,7 @@ async fn design_note_mcp_deleted_project_is_not_available() {
     let mut cfg = config();
     cfg.project_ids.insert(other);
     let remote = Remote {
+        hosts: None,
         environment: None,
         launch: None,
         runtime: None,
@@ -3564,7 +3606,7 @@ fn model_tools_share_catalog_and_session_choices() {
             .unwrap()
             .keys()
             .collect::<Vec<_>>(),
-        vec!["engine"],
+        vec!["engine", "execution_host_id"],
     );
     assert_eq!(catalog.input_schema["additionalProperties"], false);
     assert_eq!(
@@ -3726,7 +3768,11 @@ async fn isolated_tag_definition_web_remote_and_stdio_roundtrip() -> anyhow::Res
     let data = utils::assets::asset_dir();
     let access = server_access::Access::from_env(pool.clone(), data.clone())?;
     let token = std::fs::read_to_string(data.join("access-internal.token"))?;
-    let native = configured_router(deployment.clone(), access.clone())?;
+    let native = configured_router(
+        deployment.clone(),
+        access.clone(),
+        crate::execution_hosts::Hosts::new(deployment.db().pool.clone()),
+    )?;
     let app = access.layer(
         Router::new()
             .nest(

@@ -1,12 +1,5 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
-void i18n.use(initReactI18next).init({
-  lng: new URLSearchParams(location.search).get('lang') || 'ja',
-  fallbackLng: 'en',
-  resources: { en: { common: en }, ja: { common: ja } },
-  initImmediate: false,
-  interpolation: { escapeValue: false },
-});
 import { EnvironmentQuota } from '../../packages/web-core/src/shared/components/EnvironmentQuota';
 import { claudeQuotaView } from '../../packages/web-core/src/shared/lib/claudeQuotaView';
 import { quotaView } from '../../packages/ui/src/lib/codexQuota';
@@ -24,6 +17,14 @@ import jaCatalog from '../../packages/web-core/src/i18n/locales/ja.json';
 
 const en = enCatalog.translations.common;
 const ja = jaCatalog.translations.common;
+
+void i18n.use(initReactI18next).init({
+  lng: new URLSearchParams(location.search).get('lang') || 'ja',
+  fallbackLng: 'en',
+  resources: { en: { common: en }, ja: { common: ja } },
+  initImmediate: false,
+  interpolation: { escapeValue: false },
+});
 
 function DuplicateSubscriber() {
   useResourceObservation();

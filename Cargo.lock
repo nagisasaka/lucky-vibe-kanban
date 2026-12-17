@@ -2362,6 +2362,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "execution-host"
+version = "0.1.44"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "ed25519-dalek",
+ "executors",
+ "futures-util",
+ "libc",
+ "rand 0.8.5",
+ "rcgen",
+ "reqwest 0.13.2",
+ "rustls",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite 0.26.2",
+ "utils",
+ "uuid",
+ "worktree-manager",
+]
+
+[[package]]
 name = "executors"
 version = "0.1.44"
 dependencies = [
@@ -6863,6 +6891,8 @@ dependencies = [
  "chrono",
  "db",
  "deployment",
+ "ed25519-dalek",
+ "execution-host",
  "executors",
  "fastembed",
  "futures-util",
@@ -6898,10 +6928,12 @@ dependencies = [
  "sqlite-test-init",
  "sqlx",
  "strip-ansi-escapes",
+ "subtle",
  "tempfile",
  "thiserror 2.0.21",
  "tokenizers",
  "tokio",
+ "tokio-rustls",
  "tokio-tungstenite 0.26.2",
  "tokio-util",
  "tower",
