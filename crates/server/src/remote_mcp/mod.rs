@@ -7,6 +7,7 @@ mod attachment_tests;
 mod attachments;
 mod auth;
 mod board_input;
+mod change_manifests;
 mod config;
 mod design_notes;
 mod dev_server;
@@ -338,6 +339,7 @@ fn native_tool(name: &str) -> bool {
                 | "update_workspace"
                 | "update_session"
                 | "list_workspaces"
+                | "list_change_manifests"
                 | "get_workspace"
                 | "list_sessions"
                 | "list_runs"

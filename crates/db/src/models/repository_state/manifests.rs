@@ -17,7 +17,7 @@ impl RepositoryMemoryStore {
         Ok(())
     }
 
-    async fn read_event_on(
+    pub async fn read_event_on(
         repository_id: Uuid,
         conn: &mut SqliteConnection,
         id: Uuid,
@@ -25,15 +25,30 @@ impl RepositoryMemoryStore {
         let row: Option<(Uuid, String)> = sqlx::query_as(
             "SELECT workspace_id,payload FROM repository_change_manifests WHERE repository_id=? AND id=?",
         ).bind(repository_id).bind(id).fetch_optional(conn).await.map_err(invalid)?;
-        row.map(|(workspace, json)| {
-            let event: ChangeManifest = serde_json::from_str(&json).map_err(invalid)?;
-            Self::validate_event(repository_id, &event, id)?;
-            if workspace != event.workspace_id {
-                return Err(invalid("Manifest Workspace identity mismatch"));
-            }
-            Ok(event)
-        })
-        .transpose()
+        row.map(|(workspace, json)| Self::decode_event(repository_id, id, workspace, &json))
+            .transpose()
+    }
+
+    /// Apply the same identity and payload checks to single and bulk reads.
+    pub fn decode_event(
+        repository_id: Uuid,
+        id: Uuid,
+        workspace: Uuid,
+        json: &str,
+    ) -> io::Result<ChangeManifest> {
+        // Serde errors can quote payload values. Only log the trusted row keys.
+        serde_json::from_str::<ChangeManifest>(json)
+            .map_err(|_| invalid("Invalid Manifest payload"))
+            .and_then(|event| {
+                Self::validate_event(repository_id, &event, id)?;
+                if workspace != event.workspace_id {
+                    return Err(invalid("Manifest Workspace identity mismatch"));
+                }
+                Ok(event)
+            })
+            .inspect_err(|_| {
+                tracing::warn!(%repository_id, event_id = %id, "Failed to decode finalized Manifest");
+            })
     }
 
     async fn event_on(
@@ -111,7 +126,12 @@ impl RepositoryMemoryStore {
         }
         sqlx::query("INSERT INTO repository_change_manifests(repository_id,id,workspace_id,payload) VALUES(?,?,?,?)")
             .bind(self.repository_id).bind(event.event_id).bind(event.workspace_id).bind(json)
-            .execute(conn).await.map_err(invalid)?;
+            .execute(&mut *conn).await.map_err(invalid)?;
+        if !self.fixture {
+            crate::manifest_search::index(conn, event)
+                .await
+                .map_err(invalid)?;
+        }
         Ok(())
     }
 

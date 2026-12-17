@@ -11,7 +11,7 @@ import {
 } from '@/shared/stores/useKanbanIssueComposerStore';
 
 export function useCurrentKanbanRouteState(): KanbanRouteState & {
-  view?: 'board' | 'graph';
+  view?: 'board' | 'graph' | 'change-history';
   graphPaneOpen: boolean;
   hasGraphAnchor: boolean;
 } {
@@ -26,7 +26,8 @@ export function useCurrentKanbanRouteState(): KanbanRouteState & {
     view === 'graph' &&
     (location.state as { graphPaneOpen?: boolean }).graphPaneOpen === true;
   const hasGraphAnchor = view === 'graph' && Boolean(search.get('anchor'));
-  const requested = view ? search.get('issue') : null;
+  const requested =
+    view && view !== 'change-history' ? search.get('issue') : null;
   const issue =
     requested &&
     /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requested)

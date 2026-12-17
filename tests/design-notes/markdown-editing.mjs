@@ -322,7 +322,7 @@ export async function checkMarkdownEditing({
   // Narrow-screen edit/preview usability and native newline normalization.
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto(`${new URL(page.url()).origin}/projects/${project}`);
-  await page.getByRole("button", { name: "設計メモ", exact: true }).click();
+  await page.getByRole("button", { name: "ノート", exact: true }).click();
   await panel.getByRole("button", { name: /生テキスト検証・編集/ }).click();
   await panel.getByRole("button", { name: "本文を編集" }).click();
   await bodyEditor.locator("textarea").fill("## 手入力\r\n\r\n" + pasted);
@@ -356,6 +356,6 @@ export async function checkMarkdownEditing({
   assert.equal((await detail()).note.body.replace(/\r\n/g, "\n"), raw);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${new URL(page.url()).origin}/projects/${project}`);
-  await page.getByRole("button", { name: "設計メモ", exact: true }).click();
+  await page.getByRole("button", { name: "ノート", exact: true }).click();
   page.off("request", record);
 }

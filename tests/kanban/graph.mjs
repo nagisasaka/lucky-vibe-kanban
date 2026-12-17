@@ -83,7 +83,7 @@ async function verifyGraphAvailability(page, graphUrl, issue, total) {
   const search = page.getByPlaceholder("Search issues...");
   const graph = page.getByLabel("Issue graph", { exact: true });
   const graphTab = page.getByRole("button", {
-    name: "Kanban Graph",
+    name: "Graph",
     exact: true,
   });
   const camera = () =>
@@ -171,7 +171,7 @@ async function verifyGraphAvailability(page, graphUrl, issue, total) {
   }
 
   // A new visit may not reuse the previous authorization on a failed check.
-  await page.getByRole("button", { name: "Kanban board", exact: true }).click();
+  await page.getByRole("button", { name: "Board", exact: true }).click();
   await expect(page).toHaveURL(boardUrl);
   await graphTab.click();
   await expect
@@ -326,7 +326,7 @@ run: try {
   });
   await page.goto(base + `/projects/${project}`);
   const graphTab = page.getByRole("button", {
-    name: "Kanban Graph",
+    name: "Graph",
     exact: true,
   });
   await graphTab.click();
@@ -848,7 +848,7 @@ run: try {
 
   await page.getByLabel(otherProjectName, { exact: true }).click();
   await expect(page).toHaveURL(new RegExp(otherProject.id));
-  await page.getByRole("button", { name: "Kanban board", exact: true }).click();
+  await page.getByRole("button", { name: "Board", exact: true }).click();
   const boardCard = page.locator(`[data-kanban-card="${movableIssue.id}"]`);
   await expect(boardCard).toBeVisible();
   await boardCard.focus();
@@ -930,7 +930,7 @@ run: try {
   await page.reload();
   await page.getByRole("button", { name: "右サイドバーを隠す" }).click();
   await page
-    .getByRole("button", { name: "カンバングラフ", exact: true })
+    .getByRole("button", { name: "グラフ", exact: true })
     .click();
   await expect(
     page.getByText(new RegExp(`表示 ${total - 1} / 全 ${total - 1} 件`)),

@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 
-type ProjectView = 'kanban' | 'kanban-graph' | 'design-notes';
+type ProjectView =
+  | 'kanban'
+  | 'kanban-graph'
+  | 'change-history'
+  | 'design-notes';
 interface ProjectViewState {
   projectViews: Record<string, ProjectView>;
   integrationProject: string | null;

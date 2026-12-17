@@ -48,6 +48,7 @@ pub(super) fn accepts_keys(name: &str) -> bool {
             name,
             "list_merge_statuses"
                 | "list_workspaces"
+                | "list_change_manifests"
                 | "list_runs"
                 | "list_sessions"
                 | "list_questions"
@@ -171,7 +172,7 @@ fn missing() -> anyhow::Error {
     errors::rejection(Category::NotFound)
 }
 
-async fn issue(
+pub(super) async fn issue(
     remote: &Remote,
     conn: &mut sqlx::SqliteConnection,
     key: &str,

@@ -25,7 +25,7 @@ pub enum KeywordError {
 
 /// Encode normalized Unicode code points as adjacent, fixed-width ASCII pairs.
 /// Per-code-point lowercasing keeps a substring independent of its surroundings.
-fn bigrams(text: &str) -> String {
+pub(crate) fn bigrams(text: &str) -> String {
     let mut chars = text.nfc().flat_map(char::to_lowercase);
     let Some(mut previous) = chars.next() else {
         return String::new();
