@@ -1,24 +1,44 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:219e14ef61dfd15ec3d768e5ae9b4a71169091a5858aa4674c751dc82ec5496d",
+  "pageVersion": "sha256:b2c024ff1c3a624fad6d2e83530d12e8544289e978dacd74829ecffacc7d2854",
   "claims": [
     {
       "id": "claim_9c77bbb390214d2db1fa59193ca3296d",
       "statement": "PR 作成は branch の push、remote PR 作成、local record 保存を順に行う。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/workspaces/pr.rs#L274-L297",
+          "resource": "repo://crates/server/src/routes/workspaces/pr.rs#L285-L308",
           "version": "repo-lines-v1:sha256:a7648e2098ffdaa7ee06d3f46b3d073180018d831ddd30f35431ea72dff273e4:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNzIxZTdiNzRlZjEyYzQyOWUzYWQxMTMxNzc3Yjg2ODdkNWVjZGFmODM5MzgyNDRjOWFhOWExNWZjZTFlMTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEwMjNkZjZkMmY3OGNmNmQyNmFhZDBjM2FlNmFiOTIzZmM1MjZjMWViN2ExZDcxZGNiZjgwNTEwYzMwZjg4ZDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNhNjkyZGUyOTk1YzAxYjBkYWU2OGYzNjJjZTRjNDhhMDU1NDc1NWU4MmNlMjIxZGU1MWRjN2I1MDVlZGI5MDkifQ"
         },
         {
-          "resource": "repo://crates/server/src/routes/workspaces/pr.rs#L319-L348",
+          "resource": "repo://crates/server/src/routes/workspaces/pr.rs#L330-L359",
           "version": "repo-lines-v1:sha256:a1671ac99bfefddc70238e44a2b3e4b454841c592640e596752082c4979d5ee1:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4OTZlMDMwOGI0MTY2ZjUxOTc2YTY5ZjFjYjdlOTk3MmQwMzA4ZWU3ZWQ0OGJhYWUxZDI2MzYxYzhiYzMwYmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0NzU5ZmU0M2UxYTA0ZDFmYzE0ODA4MmJiZmVhNjRiNzBiNGM2ZTk5NGJkNDM1YjYyMWU5M2NkZjUzZGRlMWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ2MzVmOGFiMWM1NDE3ZWQzMDM5OTMxMjI2Zjg1ZDhmYjI4NGNmNDY2YjRlZDU3ZWM5YWY2Zjg3NTA3YTMxM2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdhMDRmZTVkMDVjMjk2ODE2MzMxZmJjNWJjZDY2ODk3ZTVlY2IxZmVjMWY0OTFlMzc1ODcxYWJkOGUxZWRlMjQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_8c65e389439948d1b0a775a3d1961eab",
+      "statement": "PR 説明生成は最新の実効設定を参照し、GOAL は CODE へ変更して Goal 専用設定を引き継がない。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/workspaces/pr.rs#L115-L126",
+          "version": "repo-lines-v1:sha256:3fed714e56d2ab4f8f1d587a81b600eea5807eafe664018ea18f2f40c59f04b9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg4YjhkNGVlY2FmNGQ2NzA3NWRlZDRiMzZhNjA1ZDhiZTU4OTBjNWVlZjQ3M2MzNGMxOWI1NWQxNmMyM2UyYmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNmMzYxZTI4Yjk4Y2FiNmUyMjYxNjAzODZhNjgzMmE5M2Y1OTM1NmY5NzE2YzBmMjgwNmViMjY1YWUzMjM4MjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM3MmFkN2M1MjllYjIwZDVkZDE1NjkxNmJlYmJjNWI1YmEzNGE5ZTQxYTIxNjMxM2M2NDQ5OGRhZjI2MTFhODMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_ac5830d89e23454b8e9f2467fa636f3f",
+      "statement": "PR ダイアログが初回メッセージから題名を補うときは空白を除いた題名をそのまま使う。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/shared/dialogs/command-bar/CreatePRDialog.tsx#L138-L158",
+          "version": "repo-lines-v1:sha256:f67d557938aaa4f5393e74279157ede490f2b61b726169dc6a91550b65ebaec7:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA0OTI5ZmRlZDIyNTMwODU4YzBiYWU0YjZiMTAzYTQzZWNjYTJmNDM4Mjk1N2EwZWEwNGVmZjFjYTgxNjI2MDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMxYjliZWNjMDliNjJkYzg4YWQyNjVkMDg0YTAxMGYyZmY3YjZhZGYyNTI0MTBkODFlZWRjZjk3OGYyMjc3YjYifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T17:08:26.153Z"
+    "at": "2026-12-17T09:33:27.549Z"
   }
 }

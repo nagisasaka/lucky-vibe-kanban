@@ -3,6 +3,29 @@ type: integration
 title: Webhook と MCP Events
 description: 共通の発火条件、管理者による送信先設定、外部 MCP の本人購読と配送の検証。
 tags: [notifications, webhook, mcp]
+verified:
+  - by: openwiki/0.9.0
+    at: 2026-12-17T09:33:27.549Z
+sources:
+  - id: openwiki-source-39ab130db28c21d6102b9dda
+    resource: repo://crates/db/src/domain_events.rs
+  - id: openwiki-source-63b7648f6dae41d05171e4b0
+    resource: repo://crates/db/src/models/agent_runtime_events.rs
+  - id: openwiki-source-7e8d8bf761ee84c8c410b7bc
+    resource: repo://crates/db/src/models/workspace_membership.sql
+  - id: openwiki-source-c88a7c6fabdac15166554032
+    resource: repo://crates/executors/src/executors/codex/client.rs
+  - id: openwiki-source-59b1fdd115916ba3dfd5fa28
+    resource: repo://crates/local-deployment/src/agent_run_port/terminal.rs
+  - id: openwiki-source-a3884a658960cd7ab85081e5
+    resource: repo://crates/server/src/outbound/mcp/delivery.rs
+  - id: openwiki-source-2d23e8226985898007c0bc52
+    resource: repo://crates/server/src/outbound/mcp/mod.rs
+  - id: openwiki-source-322b2e9793f4b280b28f0785
+    resource: repo://crates/server/src/outbound/worker.rs
+  - id: openwiki-source-c82a14245c57e427b0a0b226
+    resource: repo://crates/server/src/routes/web_push/worker.rs
+generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
 ---
 
 # Webhook と MCP Events
@@ -54,7 +77,7 @@ Codex のネイティブ質問では、[ホスト](../../crates/executors/src/ex
 
 [通常監視と復旧](../../crates/local-deployment/src/agent_run_port.rs) は同じ Attempt の確定処理を使う。取消受理後に開始を観測しても初回の `run.started` を保持し、停止確認までは Cancelling。停止または未起動を確認したら監査異常を診断に残し、終端は `run.cancelled` のみ。取消未受理で監査破損なら AuditFailed、停止後に有効な記録末尾まで検証して正式終端がなければ Crashed。いずれも `run.failed` になる。復旧時に正本と検証済みのホストジャーナルにある個別結果は有効。監査ファイル単独で通知を復元しない。
 
-非同期回答は元の Attempt と質問を照合して送る。成功メッセージと配送成功の記録の両方があっても `question.answered` は1件。予約だけでは確定しない。回答元の切断後も開始済みの処理を続ける。未確定の回答を待って Run の終端を遅らせない。
+非同期回答は元の Attempt と質問を照合して送る。成功メッセージと配送成功の記録の両方があっても `question.answered` は1件。予約だけでは確定しない。回答元の切断後も開始済みの処理を続ける。Run の終端は未確定の回答を待たない。先に送信を開始した回答は、終端後でもその結果を元の質問に一度だけ反映できる。
 
 [自動マージ](../../crates/db/src/models/integration.rs) の両イベントは操作の `auto_merge_id` と重複のない `source_issues`、次の3項目を持つ。個別購読は採用元で照合し、管理 Issue を対象にしない。個別と Project 全体のどちらにも閲覧可能な採用元一覧が届く。再開後の新たな結果は同一操作でも別の発生として扱う。
 
@@ -123,6 +146,8 @@ Codex のネイティブ質問では、[ホスト](../../crates/executors/src/ex
 [各試行の認可](../../crates/server/src/outbound/mcp/delivery.rs) は DNS 解決と接続先の安全確認の後、署名・送信直前に1回行う。購読、世代、期限、メンバー、認証設定とリソース、発生時の Project の閲覧権限、確認済み URL との一致を調べる。現行の外部 MCP では有効なメンバーに全 Project が見える。発生時の所属や採用元一覧は再構成しない。個別購読自体が削除された場合は送らない。登録時のアクセストークンの自然失効だけでは配送は止まらない。書き込みや承認は別の認可を受ける。
 
 **接続解除の検知には限界がある。** 明示解除、LVK 上のメンバー無効化・削除、認証設定の revision 変更など観測できる失効は以後の配送に反映する。認証設定を変更した場合は再購読が必要。外部での OAuth 連携解除や IdP 側の無効化が LVK に伝わらない場合、既に付与した TTL の満了まで最長7日間、配送が続き得る。即時停止が必要なら先に解除する。失効の判定に定期清掃を待たない。
+
+購読を使う上位AI が引き継ぎ、複数 Issue の結果報告や依頼終了時の解除を行う手順は [上位AI の監視](../concepts/coordinating-ai.md#作業の待機とイベントによる監視)を参照する。
 
 ### 署名付きの受信
 

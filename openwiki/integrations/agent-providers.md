@@ -5,7 +5,7 @@ description: provider の認証、利用枠取得、profile、能力と MCP の�
 tags: [providers, codex, claude, mcp]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T10:51:04.997Z
+    at: 2026-12-17T09:33:27.549Z
 sources:
   - id: openwiki-source-70da521f2a76cd78ae162a26
     resource: repo://crates/executors/Cargo.toml
@@ -39,11 +39,13 @@ sources:
     resource: repo://crates/server/src/routes/openwiki.rs
   - id: openwiki-source-406c792263884bbf462d666c
     resource: repo://crates/server/src/routes/sessions/agent_run.rs
+  - id: openwiki-source-a74a882889154c2549e88f41
+    resource: repo://crates/server/src/routes/sessions/executor_config.rs
   - id: openwiki-source-92ef988228c55634defb8970
     resource: repo://scripts/test-codex-app-server.py
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-13T10:51:04.997Z" }
+generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
 ---
 
 # Agent provider・設定・MCP・Skill
@@ -98,7 +100,9 @@ Codex の次 Run 表示では作業位置と環境を指定して `config/read` 
 
 Claude は公式 CLI の `initialize` と `get_settings` control 応答から能力と項目ごとの設定を取得する。`applied` の値を優先し、なければ取得できた `effective` の値を使う。各 control 要求には5秒の期限があり、一方だけ成功してもその情報を保持する。probe は Run の cwd と profile 環境を使うが、user turn は送らず、hooks・tools・MCP・session persistence を無効にする。所有タスクが終了・取消時の子プロセスを回収する。custom router や安全な passive launcher を使えない構成は、値を作らず未確認とする。[設定読取](../../crates/executors/src/executors/claude/run_defaults.rs)・[probe 引数](../../crates/executors/src/executors/claude/command_adapter.rs)・[control 通信](../../crates/executors/src/executors/claude/protocol.rs)
 
-Claude の初回 discovery は現在の継承値とモデル候補を取得し、未選択候補ごとの defaults を順番に照会しない。継承モデルと異なるモデルを明示選択したときだけ、既存 discovery WebSocket の `selected_model` を使ってそのモデルを照会する。この probe は旧 effort を外した runtime copy を使う。結果は基準の継承 stream と分離され、解除・選択変更後の旧応答を現在の表示に使わない。[選択照会](../../crates/executors/src/executors/claude/run_defaults.rs)・[API](../../crates/server/src/routes/config.rs)・[UI](../../packages/web-core/src/shared/components/ModelSelectorContainer.tsx)
+Claude の UI と MCP は、公式 CLI を未選択で照会したカタログを共用する。モデルと推論深さの候補を照会するときは追加引数を外し、起動時には保存した引数を使う。照会用に引数を外したカタログから起動の既定値は導出しない。モデルや深さと競合する既知の引数があれば、明示指定の検証はエラーになる。推論深さは CLI の `--effort` と LVK の双方で扱える値に絞る。UI のエージェント、スラッシュコマンド、Skill の候補は元のプロファイルで取得するため、指定プラグインの機能も表示できる。
+
+初回 discovery は確認できた継承値とモデル候補を取得し、未選択候補ごとの defaults を順番に照会しない。継承モデルと異なるモデルを明示選択したときだけ、既存 discovery WebSocket の `selected_model` を使ってそのモデルを照会する。この probe は旧 effort を外した runtime copy を使い、元のプロファイルで確認できた既定値だけを表示する。結果は基準の継承 stream と分離され、解除・選択変更後の旧応答を現在の表示に使わない。[選択照会](../../crates/executors/src/executors/claude/run_defaults.rs)・[API](../../crates/server/src/routes/config.rs)・[UI](../../packages/web-core/src/shared/components/ModelSelectorContainer.tsx)
 
 Codex の承認が未指定なら、通常の thread start と resume でも未指定を維持する。Sandbox Auto を理由に `on-request` を暗黙送信しない。明示された profile や Run の選択は明示値として維持する。[起動値と再開変換](../../crates/executors/src/executors/codex.rs)
 

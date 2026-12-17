@@ -5,7 +5,7 @@ description: 固定 source と target の統合、検証、Wiki と公開。
 tags: [integration, git, validation, lifecycle, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T20:09:47.865Z
+    at: 2026-12-17T09:33:27.549Z
 sources:
   - id: openwiki-source-cc1351f56c3539955cfb58dd
     resource: repo://assets/instructions/auto-merge/execution.md
@@ -37,7 +37,7 @@ sources:
     resource: repo://deploy/developer/integration-validation-db-cutover.md
   - id: openwiki-source-344aff2e68b53276f6be4e40
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx
-generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
+generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
 ---
 
 # Auto-merge の選択・検証・公開
@@ -51,7 +51,7 @@ Auto-merge は一つの Repository の local target に、採用した複数の 
 1. 採用したい Workspace の commit と統合先を確認して受け付ける。
 2. 専用の候補を作り、固定 SHA に結び付けて検証する。
 3. 有効な Wiki の保守を完了し、公開直前に writer と実 target を照合する。
-4. Git への適用と receipt を確認してから、Card や専用環境の結果を確認する。
+4. Git への適用と receipt を確認してから、Card や専用環境の結果を確認する。結果確認や後続処理の担当者は、完了まで待つか、利用できる場合は既存の MCP Events 購読を確認して必要な通知を監視する。[上位AI の監視手順](coordinating-ai.md#作業の待機とイベントによる監視)
 
 ## 採用するものと受付
 
@@ -74,6 +74,8 @@ Auto-merge は一つの Repository の local target に、採用した複数の 
 取消と publication intent は DB 上で排他するが、Git の ref・index・files と DB は一つの transaction ではない。中断後は保存済み intent と実 Git を照合する。適用済み候補を推測で再 merge せず、結果不明は回復対象として保持する。公開 intent 後の取消は Git undo ではない。[公開と回復](../../crates/server/src/routes/integrations/runtime.rs)
 
 公開後の Card Done は別の条件付き処理である。採用 Workspace の現在 HEAD が固定 source と異なる、観測不能、または同 Workspace に非終端 Run がある場合、その Card の自動 Done は保留される。公開自体は取り消さない。生成 Issue の Done と専用環境の archive・物理 cleanup は各々の結果を確認する。Wiki の公開証拠には code/Wiki SHA と既存の自動マージ公開記録を使う。`get_auto_merge` は `section=validation` で検証を取得できる。[完了](../../crates/db/src/models/integration.rs)・[生成状態](../../crates/db/migrations/20261027090000_generated_issue_status.sql)
+
+初めて公開 receipt を保存したときは、通常公開と適用済み intent の復旧のどちらでも、採用した Workspace の差分統計を再計測する。画面で見る統計の扱いは [Workspace の調査](../operations/workspace-inspection.md)を参照する。[公開 receipt](../../crates/server/src/routes/integrations/runtime.rs)
 
 ## 任意の Issue 本文アーカイブと回復
 

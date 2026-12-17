@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1f114ef95d4bebd69e2ab42b1ad5eb49aafb4c1843055d90c8f27f076bdadf27",
+  "pageVersion": "sha256:14ca46b6231129651526ea0c06fec3bba68f37dc2619864ba32988fe4a1a9ec6",
   "claims": [
     {
       "id": "claim_1edd5ed31a114174a87e7f7cc83aeddd",
@@ -84,33 +84,33 @@
     },
     {
       "id": "claim_d7d6dfd7cd594711b61995af2ac316b1",
-      "statement": "TODO の新規 Run は実効 REVIEW だけ受け付け、遅延起動でも保存モードと現在の列を照合する。ホストは保存モードで起動する。",
+      "statement": "TODO の新規 Run は実効 REVIEW に限り、遅延起動とホスト起動に保存されたモードを使う。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/models/agent_runtime.rs#L1123-L1143",
-          "version": "repo-lines-v1:sha256:743280bb9cc3f15def8713e99895e9feb1a57efcf0e9f96e06883d34d18c2e88:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiZDJkNjViMjAxOGEzOWNhMzc0NzU2NjEzN2NhYmMzMGZkYjFlYzZhOTc5ZDA1NmU2ODYwMGY5MTA5OWQ0NzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3OGYxMWM3ZmIyYWIxZjU1NjMzOTI3MGYwYTk0ZDNlMzczMDQ2Zjk5NWYzZjQ4MDY5ZGI1YjVlZDA1NjVlYzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhjNTdiMTA4Nzk3OGVhMWNjMjc4NTE5Yjc5YWFhOTVmNGYyMzI4MjRkN2FjOGViZTZiYjZjN2FhMTdiNGQxNjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJhNzM2YzU2YTFmNzU4MTViNGYwNzNjMzUwNDE3ZjIxZmRmN2M2MWRiYWVlYmJkYmFkMzA1ZDY5N2NjMmFmNzgifQ"
+          "resource": "repo://crates/db/src/models/agent_runtime.rs#L1150-L1188",
+          "version": "repo-lines-v1:sha256:512fb9d1fdc9977a62cd18be29b774878e03e259ea2817ac77f8897b7cd86587:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhMDVkM2U5YWViZmM0ZWE3YzExNGRhMTEwM2I1ODk0ZWIxOWJiOTQ3ZDBmZTYzNDZiYTc0YjUyZTkxNDY2MWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc1YWVjOGUzMjg5N2Y4NTY5ODAxNDNhMjllM2IwMjAzMTE4MTY2NjllMTU4NTMyYmE4Y2M2YWZjYzI4MzdiMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjczYWQwODMxYjRjOTAzMjUzMzg2ZDdmNjc2MDY5Y2JkYWQ2OGQyYjMyZDQ0NjcxM2I3MDc2NThiNzVhY2QzM2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ1N2MxN2UwMDhlNTc5ODI3YjQyODYxMzkwMTY0YTYwMDVhZWFhODRiM2Y1ODE2ODgzZWMyZjc2ZjkwYzlhYWIifQ"
         },
         {
-          "resource": "repo://crates/db/src/models/agent_runtime.rs#L931-L954",
-          "version": "repo-lines-v1:sha256:6331c4951537faf171d349340180a60298404afb3534720efec7a64f9e845ccb:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNlMWQ0NGYwYWUyNjI5Y2IzZGU1MDQ2MTM5YmM5OGRkOTM5Nzc3MGRjNmM0Mzc0Yzk5ZTc5NjlmNTQ4OTNiOTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY3OGZkNzExMWE1ODcwYWE4ZTRhNmU3ZGY0ZGY0ZjY0ZmY0ODEzNjU2ZTIwNzU4ZDFjYjI3NzZjZjc2ZTRjZmEifQ"
+          "resource": "repo://crates/db/src/models/agent_runtime.rs#L1355-L1392",
+          "version": "repo-lines-v1:sha256:c17f4244bd8453ce75ae25e3cdbedf69648857f8528eef6d4f1287e5b698736d:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNjNWRhZWE3MGVhZmRhNWFhNjZjOGRkZTQ4NTdjM2VhNzhhNGZlMjM4MmQ1OGQzOWViNzllMjNiMjcxYzYwNjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ1MjRhMmE3YzQwYWFiODBiYzk0YWM0NmM3OWJiMTIwOTAxNjQwMjJhOTAwMzdlNjQxOTM3OThiMTM3OWFjNWUifQ"
         },
         {
-          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L3862-L3886",
-          "version": "repo-lines-v1:sha256:ee11bd4fcba01db255545ad1c95154521e243790b1686089661847ce472f14be:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwZTkwYzc1YTM5OTQzOWEzOWU3NjMyMGFlMmJhMzk0OGM3NjJjZTNlODIxNDJiOWMxMjYzMjMwNDdkNDg4MTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdmZGNmNjA0NTQ2YjcwYjM4ZjQzOTg0NzQ0ZjVmZDljMzYxZTUwNTk5ZDc3YTdhYWY2OGUyZTk0ZGY5YWU2ZTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBkNTZkYjQ1N2M1NDk0NjNkYTkyM2U5YzM4NTZhNzZjMzQ4NjQyNzY1NTQ4YTRmYzkxODVlMDA1OTFmMTkxYmQifQ"
+          "resource": "repo://crates/db/src/models/agent_runtime.rs#L771-L806",
+          "version": "repo-lines-v1:sha256:e206f147a15716f610be0a417104f40a66f51c38591c46d4ddd7358c4e89b044:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYxMTU3YmYyMTg5ZGJhMDBmOTIwYzY1MTRiMDA1OGM1MjI5ZDI5NDQ1MTNmYjhjOGUwNDQzNmI0ZTZiYzQ4MjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEyYzkwMDZhNmExZDUyMzgwMTM3MWY3ZDNiMGM5ZDdlOTk1Y2FjMmQxZTNhYWZjZmE3NzYzNmZjZjhiMzE3MmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM1ZjZmNDY2ZTU5Y2ZjMzA3MDNjNDVmNzJhZjY1ZGU1NGFjMzYzZDM1NGNjMWEzMzMwMzUwYWNkNDUyNDM0YzQifQ"
         }
       ]
     },
     {
       "id": "claim_3b08a4b18b1a4943ab4495853ad73eb6",
-      "statement": "Claude Code の REVIEW は調査と報告を指示し、専用レビューはモード省略を REVIEW として扱い、矛盾する明示モードを拒否する。",
+      "statement": "Codex と Claude Code の通常 REVIEW は調査と報告を指示する。旧専用 Review の記録は読み取り可能だが、起動と Retry は拒否される。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/instruction_delivery.rs#L7-L25",
-          "version": "repo-lines-v1:sha256:023b8f9f4633f8191bc6ca42e043ace5b444dff01ce929dd3f6111b75047bdef:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgwZTQyMTY4Y2FmZmJiNTIzZGZjODkxOGViMDc5MmUyODFhODE4ZjU0ZTY1NTEwNTg4MmMyOWEzYWZmMDQzYTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJlY2U3YmViNTE3ZWU1ZDI5Y2ZhZGJiZGJlNzM4Y2FiZmIyMmE1YjlkYTZiZjQ0ODM4M2E1YzYwNmFlYWFlYzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMzOWFjODM2ZThmNzMwYjc3N2M1MDNlYWJlZGFjNjliNGQxMTA1MTA5YWU5MGFhM2RlNGI0MmFhZWM1ZjIyM2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRhM2Y2NmQ1MTc4ODRhZmQyYzY3YjkyODgxMDIyMzkzMTUwNDc2ZjYyM2I4NDRiNmZkYTZmNGIyNzg4NTE1NmYifQ"
+          "resource": "repo://crates/executors/src/instruction_delivery.rs#L1-L35",
+          "version": "repo-lines-v1:sha256:4480ee46d529a333b8bc062d3c4fb2f714fc0b23603efef590b0194542a90855:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhlMDUzNDc3MDc2M2NhMzBiNTRhODU4NTZhZjE0ZTU3OWFkZjM2YTkwYmNhNTIxMjU2Y2ViMDk0MmI3ZWY0YzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwNDgxNWZiZWI2OTdiYTcyOGZkMzJhNjFmMWM2YTVlODEzY2Y4YjZjNjg4YjgxNTAwNTczZDkwZTAxNzY4ZjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRjOGY0ZjIxNTgxZjdjNmIwNjJhN2FjNjYyYTFkOTI5N2ZhMmM1YjFiNTY5NGI5ZThlNjNjNzc1ZWE0YzJmNGUifQ"
         },
         {
-          "resource": "repo://crates/server/src/routes/sessions/review.rs#L136-L173",
-          "version": "repo-lines-v1:sha256:4672951b7311d71e7c6c22d710a0d7be304f5b516bb7c2544f603ebe440aaa21:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkzYjA1OTc4OTYyMWM0YjJhYTk2NTk3ZGJkNTQ0MWY1MjEwNmU0OWY1YmZiN2FiZjVlNzdjODlhNDQ0M2VjMDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU0Mjk0MTc5YTkzODRkNWY3MzJlYmRiMTQzMWQzNmI5YmRjM2I2YzY3NTNlMDNmZmY3M2VlY2YxN2U5YWMxOTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY0MWU0Y2UwNzAyOTJkMGRjMTEzODYxY2NhZDZlZjA0MzhlYmEzYWUzZDU1OTA2OTIzOWY1ODA3YjFjM2MxZGMifQ"
+          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L3744-L3797",
+          "version": "repo-lines-v1:sha256:20c58ba9e2266f4e93f99b540eced2b665a902dfb45ed3f552e600dbdb749c06:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiZDk1NWFhNGFjYzM4NDRiNzgzYTAyZmU4MzhkNTIwZDFhOWU0MzFjMDMyNzg4NGZjZDM1ZDI2YmQzYzE2YmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2NDJjNGZlMmY4MmJlMTNiNGU2Y2IwNDI1YWQwNjY4Y2FjZmQ5NjE4OTA3NDBlZjQxYjEwNTdjZTM2ZjgxOTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE3YTU4MDA3MGY1NTVjNGE5NWI4M2E2ZTA0NTk1NzVkODg1NGQ1YzEzODQ1MGJkNDMwZjE5NmM2NzcwNTcyYTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ3ZWQ0ZDU1ZGI3OTQzMTEyMTEyMzNiYTU1NzRjZDVhOWRiOTViNzFiNTkxOWUyNmQ1MTQ3NWMwN2Y1YWRmMzgifQ"
         }
       ]
     },
@@ -123,7 +123,7 @@
           "version": "repo-file-v1:sha256:16914961802caeebf823a653a4899527cc24629b92bb4d5f6ff93bc3401d5978"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/runtime_write.rs#L545-L551",
+          "resource": "repo://crates/server/src/remote_mcp/runtime_write.rs#L568-L574",
           "version": "repo-lines-v1:sha256:95f559b81923e12e53325dbf2c70fe52c03fadb2b3e395c1dd8b761d9dab7feb:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTQzM2QwZWE5ZWNmMmYzOWM5YTUwNDA3Mzk1ZWU0MTE3MmZlNjgyYzljODg1YTM1MDhmNzViZGVlMTUxZWZmZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWY3NmM4YWJlYzdlYTRiODNlOWUxYWVlNzY0YzJlMzFlNzk3MDEzNDg1NjhkMGJlMmNhZmNlYjljOTMyMzViNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzEwYTczYTdkNTMxZWQzOTFmZThkNjI2ZjY0NWY2MWZlZDJjMDJiMTI5ZDEyOTg4YjVjOWE0N2I4YzJiZjM3NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzQzMDFkOWI3NmRjODNmNGNiMTM3MjVhZjAyODE4M2UxZDNlOGQwNDI4NjkxYjE4YmNmNjVjNDE1OGNlYWM1MyJ9"
         }
       ]
@@ -133,16 +133,16 @@
       "statement": "実行中で投影が current の Codex Run では、サーバーが返す現在の Run の実効モードに基づき、その Run ID へステアリングを送る。完了済み Goal は後続 CODE の送達先を変えない。",
       "evidence": [
         {
-          "resource": "repo://crates/services/src/services/agent_runtime.rs#L184-L224",
+          "resource": "repo://crates/services/src/services/agent_runtime.rs#L217-L257",
           "version": "repo-lines-v1:sha256:5e19a2688269005da1ef9bbc86fd3504c80c099e8767ab2abe1ce09f6ad46abe:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3YmE1MTAyMWRkNDJmZDFiYmNiODVmYTM4NmEzNWJiYWViNTRhNTM3YzljZTQ4MjVjMDNlODVkY2ZlMDk0MTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZlYzBlMmMzYmViOGIxYmYwZjAzMjdkYzUxYThlYzliY2Q5MjEwZGUyZjI5ZmFkNTUyZjI5NTc1ZWZiMTYzYzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRiNDhjMjRmNjZlNDMxN2NhNmU0OTdhMDI2Y2ZiMDk3MDVlMzQ5ODlmYTY5ODYxNDcyZmVhZTg3NWFlNmY2N2QifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx#L698-L710",
+          "resource": "repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx#L692-L704",
           "version": "repo-lines-v1:sha256:2bc61656f67b58d2a203efa1b7209cd47600cc7bf84849a28bff0b178f9fe567:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxOTJkOGQ3ZWFiOThiYTQ4MmE0ZGE4Mjg4ZGIxNjA0ODI0YWViZTMyYTNhYjE0ODZmMWFmN2EzMDg3N2FjY2MiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzZjUyYmRiOWIxMGU2YWJlYjIyZDc2Njc2ZTIzODY0NzhkOGJkYWMyOTE5NjIwNjkwNjgzZTM5MDQ4M2VkZjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVjZThjZDZkMzRkYzU2MDllMzIzMTEwMzgyZTlkNDE0OWU1OTE5MTEyYzhjMzhlZDcyZDMyOTczNTcxNDhhYWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjExYjZlNzJmZjljN2E5NDUyZGI0MjgxOWRlMDRiNTI0N2UyZDc5ZmVlYTliNzFmYWI5YjUyMzczMjhmMWI3NDIifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx#L916-L973",
-          "version": "repo-lines-v1:sha256:d54e5a1d883dc7d68521af930201553afa5e0c160307922ef920cd097f1e7dfd:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5M2ZlODY0MTFlZmQ5MDE2NDI4NDhhM2U5OThlOTBkMGMyYTgxZWVkYTA3MGI5YzMxZDVmYzZiYzk4MTE5YTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxNzg0YWE4MDgyMmNlMzM3N2VmNTAwODk2ZGRiZmJiMjk2MzU0MTYwYmYzZmZlZjc5NDIzN2VkZmMyYzFmZjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ3MTEyNzI1MTZmMmI5NTk3N2IyMzhhMTMwNjA5YWVlOTI1ZDdiYmNhNWM2MTYzZTY2M2Q5Y2UyOTllZWRkZDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRiNWU2ODMzZmNmMGFkODU5NTliZjA5YmRiMWJmZGNkNTZhNzI3MTllMWI5MDU5NDcwZTkwNDE4MDljOGM4YmUifQ"
+          "resource": "repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx#L910-L969",
+          "version": "repo-lines-v1:sha256:499a0f50822696ff1191994b61f39783b16c7c1d8482f41655313755b6bd056f:eyJzZWxlY3RlZExpbmVDb3VudCI6NjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5M2ZlODY0MTFlZmQ5MDE2NDI4NDhhM2U5OThlOTBkMGMyYTgxZWVkYTA3MGI5YzMxZDVmYzZiYzk4MTE5YTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxNzg0YWE4MDgyMmNlMzM3N2VmNTAwODk2ZGRiZmJiMjk2MzU0MTYwYmYzZmZlZjc5NDIzN2VkZmMyYzFmZjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ3MTEyNzI1MTZmMmI5NTk3N2IyMzhhMTMwNjA5YWVlOTI1ZDdiYmNhNWM2MTYzZTY2M2Q5Y2UyOTllZWRkZDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRiNWU2ODMzZmNmMGFkODU5NTliZjA5YmRiMWJmZGNkNTZhNzI3MTllMWI5MDU5NDcwZTkwNDE4MDljOGM4YmUifQ"
         }
       ]
     },
@@ -151,12 +151,12 @@
       "statement": "Goal モードと、モード未記録で Goal がある場合は Goal が active のときだけステアリングを許し、配送失敗からキューに自動登録しない。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx#L698-L710",
+          "resource": "repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx#L692-L704",
           "version": "repo-lines-v1:sha256:2bc61656f67b58d2a203efa1b7209cd47600cc7bf84849a28bff0b178f9fe567:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxOTJkOGQ3ZWFiOThiYTQ4MmE0ZGE4Mjg4ZGIxNjA0ODI0YWViZTMyYTNhYjE0ODZmMWFmN2EzMDg3N2FjY2MiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzZjUyYmRiOWIxMGU2YWJlYjIyZDc2Njc2ZTIzODY0NzhkOGJkYWMyOTE5NjIwNjkwNjgzZTM5MDQ4M2VkZjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVjZThjZDZkMzRkYzU2MDllMzIzMTEwMzgyZTlkNDE0OWU1OTE5MTEyYzhjMzhlZDcyZDMyOTczNTcxNDhhYWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjExYjZlNzJmZjljN2E5NDUyZGI0MjgxOWRlMDRiNTI0N2UyZDc5ZmVlYTliNzFmYWI5YjUyMzczMjhmMWI3NDIifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx#L916-L979",
-          "version": "repo-lines-v1:sha256:cb5d100cf7c3ffd92f843e29712f6f938afb13b6d57c77d378c20f09a3ebd98a:eyJzZWxlY3RlZExpbmVDb3VudCI6NjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5M2ZlODY0MTFlZmQ5MDE2NDI4NDhhM2U5OThlOTBkMGMyYTgxZWVkYTA3MGI5YzMxZDVmYzZiYzk4MTE5YTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdjMTM0NmFhNTUwZDNhYjVkYTBkYTkwOTU0MDNlOGI0Y2ZlYzc1ODBhOTU5ZDNiMTlhNDdiMjc0ODg0OTIzNDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ3MTEyNzI1MTZmMmI5NTk3N2IyMzhhMTMwNjA5YWVlOTI1ZDdiYmNhNWM2MTYzZTY2M2Q5Y2UyOTllZWRkZDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk1YjAwOTliNWY0NTBhOTYxYTRiMGFkYzFjNjk3YzI1NzJhYWU2NDgzN2ZiZjhiMTY0OTMyZWRmYjZiOTQxZGEifQ"
+          "resource": "repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx#L910-L975",
+          "version": "repo-lines-v1:sha256:35722426604bf6c6e4908a50387d15199a65b548a5527e925804ad8f928f2e3e:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5M2ZlODY0MTFlZmQ5MDE2NDI4NDhhM2U5OThlOTBkMGMyYTgxZWVkYTA3MGI5YzMxZDVmYzZiYzk4MTE5YTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdjMTM0NmFhNTUwZDNhYjVkYTBkYTkwOTU0MDNlOGI0Y2ZlYzc1ODBhOTU5ZDNiMTlhNDdiMjc0ODg0OTIzNDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ3MTEyNzI1MTZmMmI5NTk3N2IyMzhhMTMwNjA5YWVlOTI1ZDdiYmNhNWM2MTYzZTY2M2Q5Y2UyOTllZWRkZDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk1YjAwOTliNWY0NTBhOTYxYTRiMGFkYzFjNjk3YzI1NzJhYWU2NDgzN2ZiZjhiMTY0OTMyZWRmYjZiOTQxZGEifQ"
         },
         {
           "resource": "repo://tests/review-mode/review.spec.ts#L762-L802",
@@ -174,7 +174,7 @@
         },
         {
           "resource": "repo://crates/server/src/routes/issue_goal.rs",
-          "version": "repo-file-v1:sha256:8cdc3f5890824aa788a9e39f526791ebf03ebc62d8d08d867202eb5893062596"
+          "version": "repo-file-v1:sha256:98d556453214328015c24ed5a22b0da7a9cc0a31503b9affe0ca4a7070c8f39e"
         }
       ]
     },
@@ -214,7 +214,7 @@
         },
         {
           "resource": "repo://crates/server/src/routes/workspaces/create.rs",
-          "version": "repo-file-v1:sha256:4548baec8f0413cc9f33c80969318b015c0bafa624edeea961b128aa5711fb42"
+          "version": "repo-file-v1:sha256:a25e33c230bd0c20fe60333065f19ad92e4f6043d8d63a3fa6633300ccf323f8"
         }
       ]
     },
@@ -224,7 +224,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L175-L182",
-          "version": "repo-lines-v1:sha256:540494017b79e7aa1a99d8d5e4babcda7e317bda4a25257bda19283d26ea2f0e:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDBiYmE3NmJjZTM4NWQyNDM4OWY3MjZiNmRiMDA5YmQ4NGNmNTM0OGQyZDlhOTk3NGI4YWQzNTRhZjE2NTg0OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTQzM2QwZWE5ZWNmMmYzOWM5YTUwNDA3Mzk1ZWU0MTE3MmZlNjgyYzljODg1YTM1MDhmNzViZGVlMTUxZWZmZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2M4M2NjYTMyMTg0MjBmNzE1OWUyODc5ZDRmODdlNTcxMWY5YjU2YWM2MzEwZTM2MjRiNjRmNzliODg4MmZhNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTZhODA5ZDZmOWJlZDI2MDI3OGViMjZkZWM4ZGZkNWM5ZTAwNWEzMDE3MjgyZTViM2UyZmFiNmQ5MGIwZmFhYiJ9"
+          "version": "repo-lines-v1:sha256:ba14d51fe1ab3f72b67723b1a827a1c642140a8dcba0418f48e6f9baab249383:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDBiYmE3NmJjZTM4NWQyNDM4OWY3MjZiNmRiMDA5YmQ4NGNmNTM0OGQyZDlhOTk3NGI4YWQzNTRhZjE2NTg0OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTQzM2QwZWE5ZWNmMmYzOWM5YTUwNDA3Mzk1ZWU0MTE3MmZlNjgyYzljODg1YTM1MDhmNzViZGVlMTUxZWZmZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2M4M2NjYTMyMTg0MjBmNzE1OWUyODc5ZDRmODdlNTcxMWY5YjU2YWM2MzEwZTM2MjRiNjRmNzliODg4MmZhNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTZhODA5ZDZmOWJlZDI2MDI3OGViMjZkZWM4ZGZkNWM5ZTAwNWEzMDE3MjgyZTViM2UyZmFiNmQ5MGIwZmFhYiJ9"
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L85-L92",
@@ -232,7 +232,7 @@
         },
         {
           "resource": "repo://tests/review-mode/review.spec.ts",
-          "version": "repo-file-v1:sha256:9ae16764e6ccb5210f06b22ef23df7b87f192340e3e0e571706f4019fad3150f"
+          "version": "repo-file-v1:sha256:8e9670a16cded3b2fe8764d04b8b3d1c66a1c3940cc1fddd79e5ac91478e5d7c"
         }
       ]
     },
@@ -241,12 +241,12 @@
       "statement": "手動 Goal 置換では不正な Objective を provider 接続や旧 Goal の一時停止より前に拒否する。有効な置換で旧 Goal を停止した後の provider エラーでは一時停止状態が残り得る。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/codex/slash_commands.rs#L749-L806",
+          "resource": "repo://crates/executors/src/executors/codex/slash_commands.rs#L712-L769",
           "version": "repo-lines-v1:sha256:786afd01698bd917075525b27379d95d037639f898faf4d68d57fb0637b141d5:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZkOGFjY2UxMDdmYTI2YzY3MmQwNDAxMDEwMjQ0YWYwNDk5Y2NmYzBiZWEyMzc1NjkzNWFmNThkZjA5OGY1ZDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmY2Y0NGM2ZjdhNzk4MTQ4OGU1MzFiNWI1MGM1OGQ3MGE4NTg3OWM2MGQ2M2U4ZGZkYTEyMTM1N2U0NTQ2ZTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImExZWFkZjYzMzVlMDJjYzIzODFiN2Q4NTFmOTRlN2EzMWU2MThmYjVlMjEyZjg3MGMyOWJmMzk1ODNmYWVlYmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk5OWMzMmZjOGQzNGYzMzhkYmY4MTg3ZjJkYjJkMGJmYzAyMDZhZjUwYjViYmU1ZGZlNzZkMjU2MTVjMzg0MDgifQ"
         },
         {
           "resource": "repo://crates/executors/src/executors/provider_adapter.rs",
-          "version": "repo-file-v1:sha256:f10c0e988e68c8372722219d144f7e73bd78404bccefcc3171076fcd37b8dd5c"
+          "version": "repo-file-v1:sha256:ecd53ce2456da38dfa25714850e8e2eb751c04fd85fb5b0a814a6e65179653bc"
         }
       ]
     },
@@ -255,12 +255,12 @@
       "statement": "Codex Goal の並列設定はネイティブ subagent に適用し、未指定・無効・正の上限を区別する。別 Workspace の実行は LVK の権限と実行枠に従う。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/codex.rs#L1242-L1260",
+          "resource": "repo://crates/executors/src/executors/codex.rs#L1194-L1212",
           "version": "repo-lines-v1:sha256:9245739e85a7adfee00d4378b608573a5156ea52e7240814030987cdc85aad62:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIzM2RkOGJlMDljMzQwMGNkNTE0N2NkNzlhZWRkMzM4MjNkNzFmZjE0ZDg0MmNmNGZhNGJiMjkwYTFkMGZlNGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJlMzA0ZDE4YzRjODBkZDU2OGY3MzUxMjc4OWRjN2U4ZDU0MGE5NWE2MzEyNDAzZjM2NWIwMmEwYWViNDUyOWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ4ZjRlZGJmY2NhNjAzODhjYTRjMjcyYTQwNjk1NDQ5Njc5MTIyOTQ0ZGE0MzliNDQwZThkZTUwYWRmYzJhYzAifQ"
         },
         {
           "resource": "repo://skills/lvk-orchestration/SKILL.md",
-          "version": "repo-file-v1:sha256:ee9d9b73e34705be0240280d52761966ea317facc224f7d25cacc05aefa696c0"
+          "version": "repo-file-v1:sha256:9d952bb495b5bcad8d8a71a799a21fc25b050f9794870ae01908ef20db249fc5"
         }
       ]
     },
@@ -274,7 +274,7 @@
         },
         {
           "resource": "repo://crates/server/src/routes/sessions/executor_config.rs",
-          "version": "repo-file-v1:sha256:e4bfa40209148dcf6ecb575da43d0d11d3cc4738d2f23d4b568946a5a2236215"
+          "version": "repo-file-v1:sha256:7e678f73b2b9348c25957fe9f1d41fea8128a3389af08619dca79922f5f832cc"
         }
       ]
     },
@@ -283,12 +283,12 @@
       "statement": "TODO由来のREVIEWは実開始で一時的にIn Progressへ移り、その間も他のモードを開始できない。関連Runの終端やリンク解除で最後の実行がなくなるとTODOに戻る。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/models/agent_runtime_kanban.rs#L147-L218",
+          "resource": "repo://crates/db/src/models/agent_runtime_kanban.rs#L136-L207",
           "version": "repo-lines-v1:sha256:dc9ee4c3c2ab5579b2652fdad92131156783766a034718ffdd43933afb0e8405:eyJzZWxlY3RlZExpbmVDb3VudCI6NzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzMjE1N2NlY2Y4NThkMTA0NGQyYTM4MmNkOTUyMmQ0MWIzNGJkZDUzNDhjYmM4ODJhNDY2MzNhYmY5NDFmOGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ5MGZiNzhiN2MyNzBjM2ZlNTNjNzhhZGUxOGEyOGQyMDE2Yzk4NTIzM2JlY2E5YmEwYjUzNjFkMDA2OGJlOWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY0ZjZiM2E0NmY4YzIzZjY3NTk1M2U4NGFiMWIyYWU5ZDVhYjYwN2QwZDBmZDVkMTc4MjM2MzkxZDBmNGE3ODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEzZDc2ODIyZTk0YjQ4M2IyZjE4ZGVmZWRjYmE4YmIxODIwMjAxZTEwYzZjYzk3YzE2YmNmYzdiNWI2YjU4ZWMifQ"
         },
         {
-          "resource": "repo://crates/db/src/models/agent_runtime_kanban.rs#L285-L317",
-          "version": "repo-lines-v1:sha256:28dc07a933eeb9ed2d9b6bc11bda247344047d6d6d52134f59ff479046a6236f:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3MmVmNjUyZjM1YjI2YWRiOTg4YmZiNDNkNGVkMTYyNjFhZjc2NGIxZjNmNDcxN2I0MjU1ZmYxYmVhY2YxMWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUxZThlMDEwYzM0NzlhOTE4NjBlZWE5Y2JkYjQ5NWRhYzFkNzE1ZmRmOTM3OTJmNDEyOWJhZWFiOGIwNWY4NDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM2MzEwNWQxNzAzNjY4YWRhNjkyYTI0MWU0ZTNiYjJiMjBmYmI3ZTRlNWFkZGJiZTk5NWZkYjliNTIwNjA1Y2UifQ"
+          "resource": "repo://crates/db/src/models/agent_runtime_kanban.rs#L274-L310",
+          "version": "repo-lines-v1:sha256:91f5416ca13551cf1b55bbe6e7462a371fb6419f55285010beda9b6073023bfe:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3MmVmNjUyZjM1YjI2YWRiOTg4YmZiNDNkNGVkMTYyNjFhZjc2NGIxZjNmNDcxN2I0MjU1ZmYxYmVhY2YxMWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUxZThlMDEwYzM0NzlhOTE4NjBlZWE5Y2JkYjQ5NWRhYzFkNzE1ZmRmOTM3OTJmNDEyOWJhZWFiOGIwNWY4NDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM2MzEwNWQxNzAzNjY4YWRhNjkyYTI0MWU0ZTNiYjJiMjBmYmI3ZTRlNWFkZGJiZTk5NWZkYjliNTIwNjA1Y2UifQ"
         }
       ]
     },
@@ -301,7 +301,7 @@
           "version": "repo-lines-v1:sha256:b2e4da082405e33319be72c45e5c2a0f91ee668259802b25470afdd5c7d5f203:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5YjdkY2RjZjlmOWQwMzhkZjQ0MzkxZTIzMjJhMTAzMmFiMGIwYjZmZDkxZTZjYzFhMDc4Y2NiNjFmMmFhNjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmNDRkNzdiYTljZTM5NjliY2VkZjBkMGZkYzlhOTQ5YzcyYWJkYzg0NDJlYWM1NDkzNTcwMGI3ZDFmYmIwY2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYzZTE2MmRkYzIwYTM4ZWVlMTkyNmI0ZmFiYjQzNGRmZDkyMzZjNjFjYTQ0MjZmM2FhODU5NjNkZThlZjkzYzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJhNTE2NTM4ZDFhNDdkZmNiYjk5Mjg1ZTJiZmE2YThmMGJmOGFhNGVmNmNjNDE2ZTZhYWE5NGVlOGZkZjg3YjIifQ"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L618-L665",
+          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L631-L678",
           "version": "repo-lines-v1:sha256:72da967cd21b322fee1dd95d1ad234830c8319ec659df9298fe7227450bc2c52:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFiMGRhZmQwMzE4MjcxYjlkYWNiODc2ZWRlMmE5ZDZmNzg2YTE4OWY2ZDQ2YThiMmIyZGVhOTJiNDAxYjA4NTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwNWE5NGJiNGEwMjg0NjQ4NWFkMDVlOWZmM2YxYzdjNTI3YzdlNTI3NDVhYzQyNTYzNGRkODVkNGJmNjhjYzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjllZTdmZWViODgyNDU2OWEwZDI2ZGIwOWZlNDYyMzU0ZTUyNjVmZDhiYTBjODg2ZWRkZmIyNmViOTEzOThiNWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQyNGIxZDVkN2JkYTc4ODE5ZjBkNTdhNGYzZjJjYjI2YjkwMDdlYzNjZjUwZDYxNjlhNTNmNDc0NWE2YmFkOTUifQ"
         }
       ]
@@ -321,11 +321,11 @@
       "statement": "section を省略した get_run は Run の状態と構造化された Goal、エラー、子の活動、最新 Attempt のトークン観測を返す。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L512-L573",
-          "version": "repo-lines-v1:sha256:720ed064c98c2adb4d4e5a5dbd34108e83c84510ede7f61d517458991ae2f38a:eyJzZWxlY3RlZExpbmVDb3VudCI6NjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBmNTM1M2E3OGVmZmRlYWQyYjVlYTEwOTcxMGY4YzEyZTQxYmU2NGZkMjczMTRkZGYyNDlmM2I2ZWEzNWI1OTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUxNmQ4MTdhNjk4ZWY5ZTg5YmFiN2FlMDk5ZTBmOTRlNmIzYWVjZDc4MzQ1MThmYWI2NmRlYTAxYTFhMjhiNmQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg3ZTM3M2I2ZjRlMzRhOTYyZDg4Mjg4YjgzYTAyMWIyYzhlYjEwYWZiZDMwOGFkMTVjMWMwYWI2Yzk2NmQ4MjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdlMjU2ZjIyOTM3NjVhNDkxYjk2YWQ1ZjAwNWQzNzkyMWRlOWMyOTBkYzVmMTM3MDMyMTNhMmRhMmNiOGFhNzUifQ"
+          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L512-L586",
+          "version": "repo-lines-v1:sha256:977b7cba78dca394125e958138c305974f25590783debb68d4bdf2ae29ed3e25:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBmNTM1M2E3OGVmZmRlYWQyYjVlYTEwOTcxMGY4YzEyZTQxYmU2NGZkMjczMTRkZGYyNDlmM2I2ZWEzNWI1OTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUxNmQ4MTdhNjk4ZWY5ZTg5YmFiN2FlMDk5ZTBmOTRlNmIzYWVjZDc4MzQ1MThmYWI2NmRlYTAxYTFhMjhiNmQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg3ZTM3M2I2ZjRlMzRhOTYyZDg4Mjg4YjgzYTAyMWIyYzhlYjEwYWZiZDMwOGFkMTVjMWMwYWI2Yzk2NmQ4MjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdlMjU2ZjIyOTM3NjVhNDkxYjk2YWQ1ZjAwNWQzNzkyMWRlOWMyOTBkYzVmMTM3MDMyMTNhMmRhMmNiOGFhNzUifQ"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L670-L700",
+          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L683-L713",
           "version": "repo-lines-v1:sha256:248962751cf8f57b0ad3be726225d63d0538e31db9562f60291ee8b8deca4d61:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ1ZmQwMjhlNzU3YzAwZDBkMmM1ODhhMzQ2ZWNkMjhkMGJmNDRiZWFiODI5ZGI2NGU1YmRiMTkwMWIwYjJiY2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ1ZTljOTE4ZTM5NTJlNWNkOTU2NmJjOTE5YWZmMDRlNDgxNGI2OTRiMzZmNTE3NGE5Mzg5YjAyZTU5NzViMzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFhZjI3MTFlMjJkMjcyNzBlYzViZmIzMzkzNzI1MDY1MDIxN2RlM2ZjNTRhOTZjZmNjMmE4ODg5YWY1NDU2YWQifQ"
         }
       ]
@@ -335,14 +335,14 @@
       "statement": "Retry は保存済みの実効モードを必要とし、未記録の過去 Run に対してはモードを補完せず明示モードで新規 Run を要求する。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/models/agent_runtime.rs#L725-L739",
-          "version": "repo-lines-v1:sha256:3a942e181b78c0a97e71487d99071629630aea259b49e5cadf47c11e53d2ef75:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkMGYxYWE0M2U0MWVjZGZhNmY2NjBlY2U2NTg2ZjIzOGJmMmRhMjMyODA1MzVjNDJkM2IzNzI1NzhlNjlmNWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiZTEwMTk2MWI1NmE0MjdkZjc0Nzc3MGM5YWEyZmEwYTRiZWUzMzVmNjNmZTA4OTA5NzVjNTZhY2RhNWQ2MDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU2YjYyOTFmMzQ0N2NlNzRkZDhjMjg2ZTYyODAzM2FiMzQ5Y2U0M2M4MmUxYWU0NThjYjhjYjFmOTAxODc1ZTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMxMzhlZWI1Njk3MWNjOTUyNDAwMzljNGM0N2FhODVlMTlkNDExMTI4ZmVkOTkxZTI2NjNmMWZmNWRjZWNjYTUifQ"
+          "resource": "repo://crates/db/src/models/agent_runtime.rs#L731-L743",
+          "version": "repo-lines-v1:sha256:edb6cd6456cedf3b1a71c8027c6c33d786cfa13397b42c453b87da9b675207a1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkMGYxYWE0M2U0MWVjZGZhNmY2NjBlY2U2NTg2ZjIzOGJmMmRhMjMyODA1MzVjNDJkM2IzNzI1NzhlNjlmNWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiZTEwMTk2MWI1NmE0MjdkZjc0Nzc3MGM5YWEyZmEwYTRiZWUzMzVmNjNmZTA4OTA5NzVjNTZhY2RhNWQ2MDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU2YjYyOTFmMzQ0N2NlNzRkZDhjMjg2ZTYyODAzM2FiMzQ5Y2U0M2M4MmUxYWU0NThjYjhjYjFmOTAxODc1ZTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMxMzhlZWI1Njk3MWNjOTUyNDAwMzljNGM0N2FhODVlMTlkNDExMTI4ZmVkOTkxZTI2NjNmMWZmNWRjZWNjYTUifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-13T20:09:47.865Z"
+    "at": "2026-12-17T09:33:27.549Z"
   }
 }

@@ -5,8 +5,10 @@ description: Project の仕事、本文版と実施の関係。
 tags: [issue, project, kanban]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-10T17:39:59.454Z
+    at: 2026-12-17T09:33:27.549Z
 sources:
+  - id: openwiki-source-e2c7a649f3ab6be373c73099
+    resource: repo://assets/instructions/interaction.yaml
   - id: openwiki-source-9bf50baebc6a9d4f59193172
     resource: repo://crates/db/migrations/20261111220000_issue_versions.sql
   - id: openwiki-source-11f30d7cf467a4683969bf92
@@ -31,11 +33,13 @@ sources:
     resource: repo://packages/web-core/src/shared/components/ProjectIssueEditor.tsx
   - id: openwiki-source-10caf2340da819f813f5ea62
     resource: repo://packages/web-core/src/shared/components/WYSIWYGEditor.tsx
+  - id: openwiki-source-6d88df283621a548f8021464
+    resource: repo://skills/lvk-orchestration/SKILL.md
   - id: openwiki-source-73a5bd0edbaa761e30d263e4
     resource: repo://tests/issue-versions/browser.mjs
   - id: openwiki-source-20a2e4fd181cdd35fefda096
     resource: repo://tests/issue-versions/isolated.mjs
-generated: { by: "codex", at: "2026-12-09T20:16:49.431Z" }
+generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
 ---
 
 # Issue
@@ -47,6 +51,8 @@ Issue は UUID を持ち、表示番号は Project key と高水位番号から�
 親子・関連・blocking、コメントと添付は [Issue の共同作業](issue-collaboration.md) にある。archive と削除は別操作である。[番号](../../crates/db/src/models/issue_number.rs)・[本文版](../../crates/db/migrations/20261204000000_number_issue_versions.sql)
 
 ## 仕様と受入記録
+
+Issue の範囲を決めるときは、将来独立して再検討する価値のある目的や設計判断を考える。実装の分担や着手順は別の判断として、候補の依存と検証の責任から組み立てる。実際に変えた方法は Git と [Change Manifest](change-manifest.md)、検証した内容と受入理由は受入結果や実行履歴からたどる。[共通 Skill](../../skills/lvk-orchestration/SKILL.md#semantic-structure-of-development-records)・[標準の起票案内](../../assets/instructions/interaction.yaml)
 
 連番の Issue 版は本文・受入条件・受入結果を持つ。本文は目的と仕様、受入条件は満たすべき期待、受入結果はその版に対する根拠・判断・残余リスクの記録に使う。条件と結果は任意で、旧版は空欄のまま読める。新版を複製すると本文と条件を引き継ぎ、結果は空欄から始まる。[版の更新](../../crates/server/src/routes/local_remote/issue_versions.rs)
 

@@ -5,7 +5,7 @@ description: 稼働版の公開 source に基づく質問と版固定読取。
 tags: [help, source, mcp, distribution]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T20:09:47.865Z
+    at: 2026-12-17T09:33:27.549Z
 sources:
   - id: openwiki-source-137643156f359f0f06e93cc6
     resource: repo://assets/instructions/workspace/help.md
@@ -19,7 +19,7 @@ sources:
     resource: repo://crates/server/src/routes/help.rs
   - id: openwiki-source-2a0e145e456438352b2e8e59
     resource: repo://packages/web-core/src/shared/components/InteractiveHelp.tsx
-generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
+generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
 ---
 
 # 稼働版に基づく対話ヘルプ
@@ -30,7 +30,7 @@ generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
 
 UI のガイドから質問を送ると、既定 coding agent の認証・利用条件が適用される。新規会話は asset directory の help 用 DirectFolder Workspace と Session を使い、Project を作らない。Git 内の作業場所は拒否するため、source 開発では `LVK_INSTANCE_DIR` を checkout 外に置く。[開始](../../crates/server/src/routes/help.rs)
 
-会話は既存 Session の REVIEW 設定を使い、初回は Initial、継続は FollowUp である。継続では保存された executor と provider session を使う。受付は回答成功ではなく、実行中、待機、成功、失敗、取消、crash、監査失敗を区別する。画面を閉じても取消せず、削除は終端後に Workspace 削除へ委譲する。[サービス](../../crates/server/src/routes/help.rs)・[画面](../../packages/web-core/src/shared/components/InteractiveHelp.tsx)
+Help は通常の [REVIEW](agent-run.md#実行モードと-plan-の完了) として起動する。初回は Initial、継続は FollowUp である。配布版情報に続く質問本文は、スラッシュで始まる場合も質問として扱う。継続では保存された executor と provider session を使う。受付は回答成功ではなく、実行中、待機、成功、失敗、取消、crash、監査失敗を区別する。画面を閉じても取消せず、削除は終端後に Workspace 削除へ委譲する。[サービス](../../crates/server/src/routes/help.rs)・[画面](../../packages/web-core/src/shared/components/InteractiveHelp.tsx)
 
 REVIEW は強制 read-only sandbox ではない。ヘルプの目的は公開資料の調査・説明に限定し、質問だけで実装、build、deploy、再起動や新 Project 作成を始めない。利用者の Repo や秘密への包括許可にもならない。[Help の指示](../../assets/instructions/workspace/help.md)
 

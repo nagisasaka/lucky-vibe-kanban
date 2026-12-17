@@ -5,8 +5,10 @@ description: MCP から仕様相談、委任と進捗確認を行う AI の役�
 tags: [orchestration, mcp, agent]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T20:09:47.865Z
+    at: 2026-12-17T09:33:27.549Z
 sources:
+  - id: openwiki-source-e2c7a649f3ab6be373c73099
+    resource: repo://assets/instructions/interaction.yaml
   - id: openwiki-source-48aa34129d88c623c7df9e47
     resource: repo://assets/instructions/workspace/issue.md
   - id: openwiki-source-83a4482f2da34ab38737b161
@@ -25,7 +27,7 @@ sources:
     resource: repo://skills/lvk-orchestration/SKILL.md
   - id: openwiki-source-630402d061002575990cdcf9
     resource: repo://tests/review-mode/review.spec.ts
-generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
+generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
 ---
 
 # 上位AI
@@ -51,6 +53,16 @@ LVK Orchestration は上位AIと Workspace 内のエージェントが共用す�
 実装計画が必要なときは [PLAN](agent-run.md#実行モードと-plan-の完了) を起動し、Workspace リンクと質問への回答方法を共有する。継続監視が使える上位AI は、現在の質問と選択肢を取得し、委任された判断の範囲で回答できる。応答後に監視できない上位AI は、人間が Workspace で直接回答するか、質問の発生を次の会話で知らせるよう案内する。回答済みの質問には再回答しない。
 
 質問の回答は同じ PLAN Run を続ける。計画を取得して採否を判断し、実装が承認された範囲で CODE または GOAL と実装指示を送る。[共通 Skill](../../skills/lvk-orchestration/SKILL.md)
+
+## 作業の待機とイベントによる監視
+
+短時間の作業や完了まで一連の操作を任された場合は、その場で完了まで確認できる。長時間または並行作業で結果の報告や後続処理を任された場合は、接続先が対応する [MCP Events](../integrations/outbound-events.md#外部-mcp-の本人購読) を使って再開できる。実行環境の対応、作業時間、ユーザーの依頼と希望から、待機・委任後の会話継続・イベントによる再開を選ぶ。[共通 Skill](../../skills/lvk-orchestration/SKILL.md#execution-patterns-of-orchestrating-ai)
+
+1. 監視の開始・引き継ぎ・範囲変更では、現在の状態と既存購読を確認する。依頼に必要なイベントだけを登録し、登録後に現在の状態を読み直す。同じ報告先と対応方針を持つ複数 Issue は、クライアントが対応する場合、一つの監視タスクで Issue とイベント種別ごとにトリガーを分ける。
+2. 通知を受けたら ID で対象を読み直す。Run は Attempt を照合し、質問や承認はまだ応答可能かと委任範囲を確認する。Run の報告では監視中の全 Issue の `list_runs` と送信済み報告を比べ、未報告の結果を完了順にまとめ、依頼と結果を Issue・Run ID に対応付ける。自分が行った操作にも通知が届くため、実施済みの操作を繰り返さない。
+3. Issue の完了・取消・アーカイブ・削除や、依頼の終了・撤回時に監視を見直す。自分の会話で管理するトリガーのうち、有効な依頼が使わなくなったものだけを外す。購読や監視タスク全体を止めるのはトリガーが残っていない場合に限る。
+
+[監視と報告の方針](../../skills/lvk-orchestration/SKILL.md#receiving-mcp-events)
 
 ## LVK 文書の図解
 

@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:73fd2779100acc978efedb4c1be333f74e2e393b645cb4e28b4c576076763d41",
+  "pageVersion": "sha256:74cf3f52c986cd55f2b7fa0b3241214c5c751a25dc02c9200ea7a989174a3b74",
   "claims": [
     {
       "id": "claim_2fad98ce982d4ce19b2d751cbe980618",
-      "statement": "Auto-merge は Issue の現在版、選択 Workspace の Repo と target を検査し、期待した source commit を固定する。",
+      "statement": "Auto-merge は Issue の現在版、採用 Workspace の Repository と target を検査し、期待 source commit を固定する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/integrations/admission.rs#L112-L154",
-          "version": "repo-lines-v1:sha256:07c679b15c9aec3f714c73992df03027561c10adcbabbc8e9c0263e0eee00058:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5MmFjZjc1M2E0YThkNDQ3NTdmZjdhMjI0YmM3MzJlMjExMDUzZDllNjM3NzEwZTE2MDBiY2M2MTNmYzc4Y2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBkNTQwMmMxZmJhODg0OTZlMjg3MDQyZTY5M2JmY2NhODhhNmM4NjNkNTM1M2MwOTM3ZjQyYWRkOGFhMDJiZTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRjZDRhMjdiNWM0N2Y4MjgwZTFjMzhkZjdiNTczMTkzOGZjM2FjNWI3NzA1YzFjOGIwZGZlZTUzZDBiZjdjYzcifQ"
+          "resource": "repo://crates/server/src/routes/integrations/admission.rs#L126-L191",
+          "version": "repo-lines-v1:sha256:cb6b5d8c4d9163401649c88a272c75586df241791c7311564fe59a12c62f89a4:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0NDRkNTE0MzRmYTE4NjFhYTA1ZmEyNTc0OGE2OWMxMmIxYjU2M2FkNTA0MTYwYzI1ZTZjMmMyNmZmM2YyOWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkOWUxMjU0NjQyNTU3NmQzZGVhZThjOWI5ZGJmMTI4ZDVkNmRkYWY1ZDdmZTg1NzkzNDkyN2RlZmZhM2I5ZGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUxZTRjMjg0ZDNkNWU1YWNkY2U1YmFlY2ZiYjRkZGFmMDY1ZTljMDM5NzQwNDM3OTYzMWZiNjUzZGE2NWEwNTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkzYzg3YWY3MmYzMjU4N2YwMTZkYzA2MzUxNTE1NDQ3NzkwMzJmZDgyYmU2MmNiYmJmNTI0M2FmYTIxNGVhNzQifQ"
         }
       ]
     },
@@ -17,28 +17,42 @@
       "statement": "統合対象 Workspace に活動中または未確認の writer や未完了 script があれば受付を拒否する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/integrations/admission.rs#L50-L64",
+          "resource": "repo://crates/server/src/routes/integrations/admission.rs#L74-L88",
           "version": "repo-lines-v1:sha256:2af32f63ba180cc138a96f757bf7db4111a14ba9336b6d7ed9848eb4a7150a32:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhZmIyNjAyYTQ4MTY3ZGJmNDRkMGI4MzE0NTcwNGQxMTI4NzhmZGVkM2U1MDFhZTU5OWVmNTNhMWRlZGYwNzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkMmYwNGY2ZDg4ODNjNjk5MGFlZTVkNTExMGI5YmM0MDIyY2I3ZGRlZmE0MTIwZGY4ZDNiNGM4ZGVhMTMzNjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQyNTBhZjgzM2MwYmQwN2UzOTYzYTQ5YjVmNWNmNWQ1ZmI3NzBkODczY2U3NTQ5ODM2Nzc1ZDBmNDRlYWFlZTIifQ"
         }
       ]
     },
     {
       "id": "claim_552d94cf76474c8b84a2392909d00bf8",
-      "statement": "複数工程の仕事は通常の Agent Run や Codex Goal で進め、採用する結果を Workspace の固定 commit として自動マージに渡せる。",
+      "statement": "複数工程の仕事は通常の Agent Run や Codex Goal で進め、Auto-merge には採用 Workspace の固定 commit を渡す。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/integrations/admission.rs#L300-L355",
-          "version": "repo-lines-v1:sha256:e6ab8a7581678a0cfd56fe6e559cad1f0eb019c2bb3e5967905b81a72598be1d:eyJzZWxlY3RlZExpbmVDb3VudCI6NTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhhMzBiNjc3NDg2ZGU2MWViMjM4ODE5ZGMzZjIxN2YyYmQ4M2E1ODJiN2RiNWY4MjI5M2Y0MzMyODY0OGY1ODYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc1MGVkYzY3OTY5OGNlYTA2NGMxZGFmNmU5YTE1YzM1NTliNjIwNDE1OGZlNjY3Njg0ZjA3NDFiNTNiNTBmZjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMzYWVlN2IxNjJjMTI4ZGFlODVmNzI3ZWZiZGQ4NWRiM2I2Y2RkOTM0YjM4MDBhODg5Y2Q5OWI3Nzc2ZTQyNDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiNzczMTBjMmJmZDFlY2M3OTQxZDg2ZWExYzhhYjUwMGJmMWU0MmI5Y2I3NjljMWNkNTUxZWNkYjMzZjA1ZTAifQ"
+          "resource": "repo://crates/server/src/routes/integrations/admission.rs#L126-L191",
+          "version": "repo-lines-v1:sha256:cb6b5d8c4d9163401649c88a272c75586df241791c7311564fe59a12c62f89a4:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0NDRkNTE0MzRmYTE4NjFhYTA1ZmEyNTc0OGE2OWMxMmIxYjU2M2FkNTA0MTYwYzI1ZTZjMmMyNmZmM2YyOWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkOWUxMjU0NjQyNTU3NmQzZGVhZThjOWI5ZGJmMTI4ZDVkNmRkYWY1ZDdmZTg1NzkzNDkyN2RlZmZhM2I5ZGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUxZTRjMjg0ZDNkNWU1YWNkY2U1YmFlY2ZiYjRkZGFmMDY1ZTljMDM5NzQwNDM3OTYzMWZiNjUzZGE2NWEwNTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkzYzg3YWY3MmYzMjU4N2YwMTZkYzA2MzUxNTE1NDQ3NzkwMzJmZDgyYmU2MmNiYmJmNTI0M2FmYTIxNGVhNzQifQ"
         },
         {
-          "resource": "repo://docs/changes/2026-12-11-LOCAL-648-26613678.md#L10-L25",
-          "version": "repo-lines-v1:sha256:6905008f4407a79f288e2113e8fecdb519897dfd4b530074cf415e2d73948295:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ5Nzc5YjI0Y2U3MTQ1NmFmN2NlMGJlYTY5OTdmM2FlOTJjNjY4MGRjODRiYjFjNTYxZGE0ZDJlZjllYjlmNWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyM2VhOGIyNWY2MDMxOTc2MDVhY2Y4NmU2YWM5NjAzZjQxNDJjZWIxZGU0N2JhYjRhMzZjYWEyMDljNjFiZTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhhMDllMTUzYzcwNmUyM2UyMWUwMjcyMjQ4OTg5YjFiNzg4YmFlZjQ2NTgwZjI0N2E4MzNkZmU2NDNiMzg2N2EifQ"
+          "resource": "repo://skills/lvk-orchestration/SKILL.md#L136-L157",
+          "version": "repo-lines-v1:sha256:594e6ec6c93cbca4133498703508ce00ca023555b36a32f7f68eda64cafc69df:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0MjcwYzE3NDBiYmYwNTFmMTUzOTczNmJkMmY3NDIyOGRkYmM2YmIwZDMzOTkyOTA0ODI1YjMwMjkzNTM2NDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMyNGUxMTM2MGEzMTQ5YTgzN2ZiZGQwYmE5ZTM5ZWVkMjIyZGEyYjAxMThmNjdiMGE1YTU1M2FhZGVmY2EzODciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNlNzU1N2Y5ZjUwNmM0ODY1ZTI1ZWRlMjZhYTFiYzczODE1ODRlMjBiMjM2MGIyNmZkM2I0NDFiMmI4OGFkMDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU1OThiZTMwNGVkYTM2NWQzYzk3Zjg2YjIyZTllNDI3ZjdhYWU2ODI3YTMzY2Y1NjZhMTJhNWZkYzQ4YjQyYjMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_46cde08a25f94402a02dcd6d4e16ef45",
+      "statement": "標準の Ready 案内は、Issue の準備を踏まえた実装戦略を選び、統合順と着手順を分けて判断するよう求める。",
+      "evidence": [
+        {
+          "resource": "repo://assets/instructions/interaction.yaml#L21-L34",
+          "version": "repo-lines-v1:sha256:fc44d77e9cecc944a550e09d95a4804380abdc9bd87e7f410715a9ab29f9e501:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc1YWRiNWQwMDYwOTllMTc4Yjk3ZjYyODkyNmVkNGUzMzFjYmQ1YTU4Y2IxZWUwMWFmYTcxMzkwOGE3OGI5ZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTM3NmE5YzJjZWY0ZTA5MDllOWIwZjQ3MDY3YmU5NmZiMDBhMzhhYjVhODM2NDFiOWMyYTdhM2FlOTYzMzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5MDczYmVmMzg2ZmY5ZmMyMTQzODdiZjMyYjUzOTY0ODk4ZDhkZjUxZjY2YWY4OTYxMTZmMjU5NjFkYmNkNGYifQ"
+        },
+        {
+          "resource": "repo://assets/instructions/interaction.yaml#L36-L104",
+          "version": "repo-lines-v1:sha256:74f2a2163864b4cb2b4bc10a4d2352733391a499b8bd4deab76d295c506c4890:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA1NmEzZDg0ZTFkMDM4MzZiMzY3NmU3NzkxN2MzZmVkNTY0NDU2MDkzN2EyZDZiYmZiNGYxYTg2MGEwNjZlZDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc2YzhlNGM2NjNiNWY2YTQ5ZDljYmZhODYxMGNmMTA4MGU3NDIzYzE3ZmQwZjc3NmQzNDY5OGNmNTdjYTYyOTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU2YTMwNWUwNzY0NTZkNDgxOTM1NjRmMjllMTQxZDVmNGM5NmM2YTM4ZDFiMDVjY2RhYzFlYTY1ZmRlMTk2ZTQifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T03:46:23.378Z"
+    "at": "2026-12-17T09:33:27.549Z"
   }
 }

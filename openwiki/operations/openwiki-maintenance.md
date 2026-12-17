@@ -5,7 +5,7 @@ description: Repository Wiki の受付、所有、生成、検証と公開。
 tags: [openwiki, maintenance]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T20:09:47.865Z
+    at: 2026-12-17T09:33:27.549Z
 sources:
   - id: openwiki-source-011958f4bffc1a787c2aa476
     resource: repo://assets/instructions/auto-merge/general.md
@@ -25,6 +25,8 @@ sources:
     resource: repo://crates/server/src/routes/integrations/admission.rs
   - id: openwiki-source-231241ac3c842dcd67525890
     resource: repo://crates/server/src/routes/openwiki.rs
+  - id: openwiki-source-79cca50cc03fbe39bcd5a22c
+    resource: repo://crates/server/src/routes/openwiki/completion.rs
   - id: openwiki-source-94b3d302470e0bb983b2b66a
     resource: repo://crates/server/src/routes/openwiki/maintenance_tests.rs
   - id: openwiki-source-da8c4a13aea0bac33b3f0a35
@@ -41,7 +43,7 @@ sources:
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/RepositoryWikiFilesSettings.tsx
   - id: openwiki-source-dc6f4c4cab2e3c0c257312d5
     resource: repo://tests/openwiki/generation_live.py
-generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
+generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
 ---
 
 # OpenWiki の生成・同期・回復
@@ -77,7 +79,9 @@ MCP からは `get_wiki_status` で対象 branch、Git 上の source と既存 W
 
 通常終端は既存 Run の購読から処理し、書込前に限り公開ガードの短い競合待ちを行う。書込開始後は保存 checkpoint と Git を照合する。証拠不足では未確定を保持する。起動時は既存の保守 Run を照合し、所有者が一致する継続中の Run を再購読する。対象操作時にも前回の予約・writer・公開結果を調べる。判明した状態に応じ、Repository settings で明示的に保守操作を選ぶ。正常終了と確認済み中断では所有を解放してから archive を扱う。[終端と再購読](../../crates/server/src/routes/openwiki.rs)・[Git 公開と照合](../../crates/services/src/services/openwiki.rs)
 
-中断後の監査では、同じ所有 Run の正しい再開と終了を確認する。再開前の `next_page` に対する既知の非変異拒否は厳密な引数と監査結果が一致する場合に限って回復でき、未知のエラーや異なる Run は公開証跡として受け入れない。[完了検査](../../crates/services/src/services/openwiki/completion.rs)
+中断後の監査では、同じ所有 Run の正しい再開と終了を確認する。Auto-merge では同じ所有者と Session の Run を順に照合する。未送信を証明して `released` となった Attempt は停止確認を満たすが、writer の監査証拠には使わない。実行済みの Attempt には開始・停止の記録と監査を要求し、実行の重なりを拒否する。停止確認が不足している間は Workspace の cleanup を保留する。[writer の停止と監査](../../crates/server/src/routes/openwiki/completion.rs)
+
+再開前の `next_page` に対する既知の非変異拒否は厳密な引数と監査結果が一致する場合に限って回復でき、未知のエラーや異なる Run は公開証跡として受け入れない。[完了検査](../../crates/services/src/services/openwiki/completion.rs)
 
 ## 完了と公開の回帰検証
 

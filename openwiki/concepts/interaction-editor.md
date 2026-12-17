@@ -5,8 +5,12 @@ description: 一般 MCP 関数の呼び出し前後に提示する判断知識�
 tags: [mcp, interaction-editor, settings]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T20:09:47.865Z
+    at: 2026-12-17T09:33:27.549Z
 sources:
+  - id: openwiki-source-e2c7a649f3ab6be373c73099
+    resource: repo://assets/instructions/interaction.yaml
+  - id: openwiki-source-b5d7c5a5b00efaa28b3e1777
+    resource: repo://crates/server/src/remote_mcp/attachments.rs
   - id: openwiki-source-c6cef0b7a19bde7c9d12ab1e
     resource: repo://crates/server/src/remote_mcp/interaction_settings.rs
   - id: openwiki-source-71f837a8aa36443ad9688945
@@ -15,7 +19,7 @@ sources:
     resource: repo://crates/utils/src/auto_merge.rs
   - id: openwiki-source-5ccda767d30763f2a7b053eb
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/InteractionSettingsSection.tsx
-generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
+generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
 ---
 
 # Interaction Editor
@@ -33,9 +37,11 @@ Interaction Editor は、一般 MCP 関数を使うエージェントへの補�
 | タイミング | 配信 |
 | --- | --- |
 | Pre | 通常の stdio・外部 MCP で、接続に見える関数の一覧を返す際に description へ追加する。既存クライアントの表示にはカタログの再取得が必要な場合がある |
-| Post | 成功応答へ、応答時点の上書きまたは標準文を添える。構造化オブジェクトがある場合は補足フィールドにも入る。保存済み操作の receipt を再送するときも同じ配信処理を使う |
+| Post | 成功した JSON 応答に、応答時点で有効な `post_call_instructions` を添える。先頭 text を JSON として読んだ値と `structuredContent` は同じである。receipt の再送でも現在の設定を読み、添付取得では二番目のブロックに原本を保持する |
 
-`get_run_result` の Post は成功した先頭ページに付く。長い結果を読む際は出力の Post と成果本文を区別し、次ページの有無はページング項目で判断する。設定の読取りに失敗したときは補足を省き、成功済みの操作の結果は保持する。[カタログと応答](../../crates/server/src/remote_mcp/mod.rs)・[前後の配信](../../crates/server/src/remote_mcp/interaction_settings.rs)
+`get_run_result` など一つの長文を継続取得する関数の Post は、成功した先頭ページに付く。一覧やログのページングは引き続き Post の対象になる。長い結果を読む際は出力の Post と成果本文を区別し、次ページの有無はページング項目で判断する。設定の読取りに失敗したときは補足を省き、成功済みの操作の結果は保持する。[カタログと応答](../../crates/server/src/remote_mcp/mod.rs)・[前後の配信](../../crates/server/src/remote_mcp/interaction_settings.rs)
+
+Run の開始・継続の標準 Post は、質問・承認・結果の確認を担当する場合に既存購読と現在の状態を調べるよう案内する。`start_auto_merge` の標準 Post にも、結果確認や後続処理を担当する場合の待機・購読の案内がある。監視の運用は [上位AI](coordinating-ai.md#作業の待機とイベントによる監視)を参照する。[標準文](../../assets/instructions/interaction.yaml)
 
 専用 Auto-merge 操作は一般 MCP の編集対象から外れる。通常の UI 操作でも、一般 MCP の呼び出しが発生しなければ前後の補足は配信されない。[専用の統合契約](formal-integration.md)・[専用 MCP の型](../../crates/utils/src/auto_merge.rs)
 

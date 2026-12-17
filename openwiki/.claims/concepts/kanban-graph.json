@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:bc8d38893c98518236919d552681c407fcda96e093cfbbf5682cfc8281d19f87",
+  "pageVersion": "sha256:619c49fd682dbfab0e987f72799fa37dc9b6e0d193d3aa012542afaffd7c39f3",
   "claims": [
     {
       "id": "claim_ee2ff15cc0f34880b267dd2d02823f66",
@@ -109,44 +109,40 @@
       "statement": "グラフ相談は最初の明示送信でProjectのIssueとWorkspaceを準備し、以降は保存IDを使う。会話は通常SessionのREVIEWで送信する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/graph_consultation.rs#L175-L300",
-          "version": "repo-lines-v1:sha256:15cbbfde9649c88332af516b538ccecc1ebadfe9e7158b64868024f390f7a385:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI5OGI1MTViMzc3ZjY1ZTk1M2Q4ZDM5YmE3ZTZiOGE1NWQyOTg3ZGQ2MWM2ZDk2MmQyOTJlNzJhYjFmMDI1NTk2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1ZmI5Yzc0ODIwNzBiNGJkMzE2MWYzMDk1OTQxZDQ4MjFlZThiYzE2MzZhMDM2YmJlN2EyMDNlMzg2NTFmOTdhIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI2Njc2NDAxY2ZkMTg4NWNlNTRiZWE4YzU3NzhkMjJmNjBjNzM1NTQ1YzhjN2MxMzJiMzkxMGUyNjRlNTk5YTliIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJmNTc2MmJhZWI1MjYwYjAwZjJlYjAxOWMzZTU0MGI4ZTYxYmNlODIwODA1OWYyYzgwYjhmZTIzNTgxNjg1MTBkIn0"
+          "resource": "repo://crates/server/src/routes/graph_consultation.rs#L174-L300",
+          "version": "repo-lines-v1:sha256:95d9126a8ac6b0b3a8ec062ead14e7a4fe51b06d008163e2218e6d574ad34f08:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI5OGI1MTViMzc3ZjY1ZTk1M2Q4ZDM5YmE3ZTZiOGE1NWQyOTg3ZGQ2MWM2ZDk2MmQyOTJlNzJhYjFmMDI1NTk2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1ZmI5Yzc0ODIwNzBiNGJkMzE2MWYzMDk1OTQxZDQ4MjFlZThiYzE2MzZhMDM2YmJlN2EyMDNlMzg2NTFmOTdhIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI2Njc2NDAxY2ZkMTg4NWNlNTRiZWE4YzU3NzhkMjJmNjBjNzM1NTQ1YzhjN2MxMzJiMzkxMGUyNjRlNTk5YTliIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJmNTc2MmJhZWI1MjYwYjAwZjJlYjAxOWMzZTU0MGI4ZTYxYmNlODIwODA1OWYyYzgwYjhmZTIzNTgxNjg1MTBkIn0"
         },
         {
-          "resource": "repo://crates/server/src/routes/graph_consultation.rs#L94-L144",
+          "resource": "repo://crates/server/src/routes/graph_consultation.rs#L93-L143",
           "version": "repo-lines-v1:sha256:12d304d344fdb218ffd8018992fe9b750d5ea04b707b916333b98dcb54e57b87:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRlMmEzMDdjYzBhY2U2OTc5NDQ0NzU3MTE3NTQ1ZDFjOTZiY2QyYTNjOWMwODM4Zjk0NzMyNjM5NzFmZDNkNGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYyZTIzMjNlOTdlOGE5MjczMTMwNmU2MGYwMjMzZmNkNGE5NmEyMWMyYmU2ODBlZWRlNjMwMGY5ZWE1OGI5MDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM2MzZjOWEwNzQzN2QzNTJlZWRkYTBmMjQzOTllYjIzMDI0NGZkZmU3ZDIxNmVhNWQ2MDgwMjQ3YTNlY2Y0NjMifQ"
         },
         {
           "resource": "repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx",
-          "version": "repo-file-v1:sha256:1bb6d2a0e4b7b8377c70dd595d0283b2e91c7c1ce80190cd79c8a8e76069c6bf"
+          "version": "repo-file-v1:sha256:9d2f2e04ea1293579bdbe5562eeb2323d4884ae17d5cf23c373528e643e92cf0"
         }
       ]
     },
     {
       "id": "claim_edbd8de8b3c54a85a0bfb9df6ea05d90",
-      "statement": "質問は表示集合の全 ID と関係、参照資料を送信時に固定する。サーバーで権限と集合を再確認し、資料を Workspace 内へ保存して次の送信と区別する。",
+      "statement": "グラフ相談は表示集合の全 ID、関連と資料を送信時に固定し、照合済み資料を Workspace 内に保存して質問原文と別の ID で参照する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/graph_consultation.rs#L305-L322",
-          "version": "repo-lines-v1:sha256:b9d7ebc7b32e4f3eb998309d22de2a4baa438a0a4a9d4aff5eeb7bc4cfff977f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMxODAwYWI0OTUzN2JhZWFmNmFiMzA0MjRjNGU4MDAyOGY3ODM2MDc0MDViMDNlM2E4ZDkxOGVjYjE2OTU5YmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQzZmIyN2QzY2Q1NjJiYjY1MGJmMzQxNjNjN2QyMWFhYzRhMjlmYjk3YWMyZmU3NzMzZjg4MDI0MmE0YzYxNGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA5ZWUzYjg4NjU2MzhmYzFkMjM0MzgyYTI4YzQ1MzczZGU3ZWRhNGExNTEyNjZkMjM4MzkwZGQ1MThlMGQwZmYifQ"
+          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L1005-L1021",
+          "version": "repo-lines-v1:sha256:eba41c1c263465bb3f882c26629e540efa5b418b2ffe3a6e80bfef7a2ed11b49:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4ZTBkODJiN2NkYzg4NDBmYTNiZTc2MTIzZjBiNGE3M2I3MjFiNjU4MDYwODE1ZWY2YWJjYjFlYTJkZTU4NjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4YTlhMjljZTFhNjMwYTJhNDk4NzNkMjBlNGUwNjZjNGYwNjU1OGJiNWJhZTM1MDk1MzgxYmM4MDQ3Zjk0OTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM0NWFhODcyY2U1YjExOTI0ZmUzN2NiMjY3NzAwNmUxNTEyODE3YmI5NzJmMjk3M2JkMzhlMWExZDBhMmYzMjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE4YjM5OTllN2ZjZjU1YTc3NGU3MjEwZjk1NWUxNGRlMTBlNGRmYTNmOTgxYjlhOWExODBjZmFlYzBlZGY5M2UifQ"
         },
         {
-          "resource": "repo://crates/server/src/routes/graph_consultation.rs#L431-L523",
-          "version": "repo-lines-v1:sha256:9adbe49ede816b870b56507564f1158db25df5c3fc4669e2427363bb644e2900:eyJzZWxlY3RlZExpbmVDb3VudCI6OTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYyZjM0MGI2YmE4M2YyZjU2ZTc3ZjZjNzAwNzFjY2YxZTI3MTM2ZmJiMzczZGNjY2IyOTY0NzE5MDQ3MTBjODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2YjQwOWMxYTE2YWY3ZDU0NWQzMzdmYzJkMmQ3ZmFmZThlZWY0MWIzMzIwNWVlNTVkOGVlODY5NGI4ZjY5ODUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAwNGRjNTJhZTA0NWM4MjZjNWI2ZWUzZGRhZWU2MjU4OGMxNjllOWZmZTg5YmE3NGNiNTg4MDM2NWE4MjgyMDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU5NDRiZjQxMjhmNjVmYTNhMWM5ZWUxZjVmYzI2NzczZTFiNzAwYmNhYzYzODc0ZTM2YTczNTQ2ODI3OTFmZDkifQ"
-        },
-        {
-          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L355-L412",
-          "version": "repo-lines-v1:sha256:9478cf654b96debd1ae82a4161e22ef4fd939e8ed6817560cf234c0625beff16:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4NjU0YjhiZTUxN2UxZDM5ZDQyM2M2ZDU2NTc5YjYwZmMyYmQ4YjJjYWY1Y2VmZjMxZDY2ZDczODhiMmFkN2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ODFiOTU5YjM5ZjExMWE0MjRhZmVjNmQzZGEwYzY3ODE4MGNiMjZlNmQ2OTMzODdhMzlmYjQ2YmRjODEwYmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImExNTViMGMwMGQxNGE3MWNiODhhZmYyM2MwMzUyMWYzZjZmOTYyZjdmZmU2Mzg2NzM2NWI1ODNlYTYyMGEyM2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE2NWQzMTU5ZjliMTAwNWJkNmQ2YTQxZGY4NzkzYTJiMjY4ZTk3ODM3ZjgxMmE0ZTMwMzlkMjE1N2Q4ZGFlYTMifQ"
+          "resource": "repo://crates/server/src/routes/graph_consultation.rs#L431-L507",
+          "version": "repo-lines-v1:sha256:78c3220c820ee57a505d2d23a94a0aa4152c1cf2491449380c9c8c2ae3895401:eyJzZWxlY3RlZExpbmVDb3VudCI6NzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4MDQyODEwNmQxMTIxM2UyNTU4ZTBlMThkNDFmZTIzYzRhN2ZlODJjY2EzYjBmOWU5ZjUxNmUzOWE5NTBhNGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI1MGRlZDc2ZWNjMTQ5YjY2NjY4ODcwNmQ0OTIxMTdkNGEyMDZlODgxZmZjMjQyNzM3MzI2M2I2YWU1ODVhYTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYzk4ZDZiMGRjNDkyYzUwMTZkZjEwODA1YTNhNTRlYjljMTg0YTVhNjEzN2U3ZjRiZWNmYTBjMjIwNTUwZDAifQ"
         }
       ]
     },
     {
       "id": "claim_80e6ff2779d346678fd96aa701a2fd09",
-      "statement": "詳細と会話は同じ右ペーンのタブで切り替え、会話は非表示時も維持する。右ペーン内の Issue リンクは現在の対象内に限りグラフへ表示する。",
+      "statement": "右ペーンは詳細と会話を切り替え、会話内の同じ Project のリンクを現在のグラフに含まれる Issue に限って開く。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/pages/kanban/GraphConsultationPanel.tsx#L97-L120",
-          "version": "repo-lines-v1:sha256:f3b3b2ae137a9dafda34ede8f9f1359a66b0ec2774d577864ec2bd92c1078603:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE4NjI0OWJmZTE2ZTJlODliY2VhMDhhMmNlZWE3ZjhiM2VhOWQzMzQ4YzY0OWIwOWZhNGNlYTBkZTQzYmFmY2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY5MDZjODEyZWRhMDE3ZWUwMzcwNmNmZjQ0N2NmMjg2YmYzMTlkOGMzYTE4ZTBlNzhlNzI4MmFjNjY3Mzk4MTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk1MzZkNGJkNzk0ZWE1MWI3ODA1ZjY2ZTIyNTg1Y2ExM2M5ODAzNDFlZTlhNjM4NmVkMmFmOWQ5NTU0MDU1OWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcxOGNkODMzYWUyZDc5MTFiMTk1YmJjYjg5Nzc4ZDEyYWE1NmY2OTg2M2ZjNmQ0NmU4MzM0MGE4OGUzMGFjNDcifQ"
+          "resource": "repo://packages/web-core/src/pages/kanban/GraphConsultationPanel.tsx#L95-L101",
+          "version": "repo-lines-v1:sha256:8ae61491526a1b82fb53c0614c4f6ac44f980cfa28496b1ec17ce1cf1a284448:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGRhMjcxNDVhYjVmOTM0MDk0Y2FhOGM3YjI3NDQ3YTQ0OTU3NDA1MjM5OTc4NzFjNTkzYTg4OTg5OWZiZTcwNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTVlZjAxYmMwOGRiYzNiNjNlNGU3NWVhM2QyNmE1Yjk0MTg5MTg3N2UyN2FkODkxMzI5Yzg0MTFkN2Q4ZGM0ZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTkwMDc3YjlkNmViOGMwMzk4Mzk3MDc4NWJlZTA3YzVlZDUzZmZkOWFhNDFiZGM5ZWNiZTAwM2M2ZDUwNmU0NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGVlZDhjOGY2OTZhNWI4MzY3YWNmOTQ5ZGVmNzAxMWEyZTZmODdlNDkyOTlkZTQzZmIwNjBjZjc2YjkwYzJjNSJ9"
         },
         {
           "resource": "repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx#L421-L507",
@@ -159,14 +155,32 @@
       "statement": "グラフ相談のIssueは作成時に順位0を明示する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/graph_consultation.rs#L253-L272",
+          "resource": "repo://crates/server/src/routes/graph_consultation.rs#L252-L271",
           "version": "repo-lines-v1:sha256:48350b4474d85dd64f2a1ab48a4df5de512d4f3a324b694819afe0b6175f0daf:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYyNjBhMjRmMjA5YTBkY2NhNDNjNTg0YTIxYzMxZDljMWY4NDQ5ZDcxNTVhMGI3Y2VmZjExZjYyODc3YWM1NGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkMDQwODhmZjYwMjZkMzAzZmMzMjNmNmE0YWFkMmI3MmJjMWJkOGMzNDkzZDk4MTU3YTQ5NzJmYjZmZjZiNTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhmODcxODUzYWY1ZWNkMzRjMzVhODllYjgyYzViNmQ3M2Q2NTc3MWRkYzA4ZTViOWEwYjVlMDc1Y2Y3ODExZjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ0N2EwMWU1MzY2ZGJkYWY2Zjc4ZWUwN2M5OWQwNzMzNzA3Yjc5Nzg3MjRlNzc1M2I2N2ZhMzk5M2FjNzVkM2YifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a505fda59a3a4d9eac53bcb5c1bbb573",
+      "statement": "相談 Run 専用の developer 指示は検証済み資料への参照を使い、Claude Code のスラッシュ始まりの入力は履歴を変えず送信時だけ引用する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/executors/src/executors/claude.rs#L719-L732",
+          "version": "repo-lines-v1:sha256:dc6079bf383d2397a63a1e44abcf4ad864a0f381e7295d6a924d3608dba1f31c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkzYjA1OTc4OTYyMWM0YjJhYTk2NTk3ZGJkNTQ0MWY1MjEwNmU0OWY1YmZiN2FiZjVlNzdjODlhNDQ0M2VjMDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNkZmU5NGZiNjMyMDQzYTE1ODBhOWE0YWMzNTUwYTM3MWY3NDMyYzgyNWQ4MmI3N2QzNjBkMTZjNjlkNTU1YjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVkNDBiMjdiMjExOTM2MDU2NzZhNTNlNGFmZDVlMmFiYTNiOGZmMjJhMzljNTFmMDM1OTg4OThjY2M2MjNlZTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJmNWI3NGQzZmQyNTJjODM5MDRiYzZlZjAzN2MzNWY5OWNjZmY0NmQ5ZTY3YTI2YzE5OTFjMTZhNWYyMzQ4MTgifQ"
+        },
+        {
+          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L1005-L1021",
+          "version": "repo-lines-v1:sha256:eba41c1c263465bb3f882c26629e540efa5b418b2ffe3a6e80bfef7a2ed11b49:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4ZTBkODJiN2NkYzg4NDBmYTNiZTc2MTIzZjBiNGE3M2I3MjFiNjU4MDYwODE1ZWY2YWJjYjFlYTJkZTU4NjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4YTlhMjljZTFhNjMwYTJhNDk4NzNkMjBlNGUwNjZjNGYwNjU1OGJiNWJhZTM1MDk1MzgxYmM4MDQ3Zjk0OTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM0NWFhODcyY2U1YjExOTI0ZmUzN2NiMjY3NzAwNmUxNTEyODE3YmI5NzJmMjk3M2JkMzhlMWExZDBhMmYzMjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE4YjM5OTllN2ZjZjU1YTc3NGU3MjEwZjk1NWUxNGRlMTBlNGRmYTNmOTgxYjlhOWExODBjZmFlYzBlZGY5M2UifQ"
+        },
+        {
+          "resource": "repo://crates/services/src/services/graph_consultation.rs",
+          "version": "repo-file-v1:sha256:d7e1a834e5320fb7f47edd1bf874cc13ab04b9d6006efe87b33b7dcb4809af19"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T03:46:23.378Z"
+    "at": "2026-12-17T09:33:27.549Z"
   }
 }

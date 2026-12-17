@@ -5,12 +5,12 @@ description: browser ごとの同意、配送、失敗と会話への復帰。
 tags: [notifications, web-push]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T10:53:52.693Z
+    at: 2026-12-17T09:33:27.549Z
 sources:
-  - id: openwiki-source-6634b10465563c21b3cad8f7
-    resource: repo://crates/db/migrations/20261204000001_web_push_apalis.sql
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
+  - id: openwiki-source-504f17189efb4179d3186c68
+    resource: repo://crates/server/src/routes/sessions/active_question_attempts.sql
   - id: openwiki-source-fb97b52f99c4e6667bfbcfa7
     resource: repo://crates/server/src/routes/web_push.rs
   - id: openwiki-source-41801e26dd95561c76eac7ea
@@ -21,7 +21,7 @@ sources:
     resource: repo://crates/server/src/routes/web_push/worker.rs
   - id: openwiki-source-10897c55284ee23ee2d4e388
     resource: repo://packages/local-web/src/app/auth/pushReturn.ts
-generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
+generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
 ---
 
 # Web Push と通知
@@ -50,7 +50,7 @@ Web Push は認証済みの利用者が Project とブラウザーごとに登�
 
 Run・質問・承認の対象 event は正本 commit 後に[外向け通知](outbound-events.md#配送と障害時の扱い)と共通の入口で受け取り、独立した登録枠で Apalis へ渡す。キューは主 DB と外向け通知のファイルから分かれた `data/jobs.sqlite` に保存する。旧配送行と投影は移行時に廃棄し、購読、同意、管理鍵の識別子を保持する。再起動は保存済みのジョブを引き継ぎ、登録に失敗した過去の event を主 DB から走査し直さない。キューの準備や登録が失敗しても Run と質問の正本は継続する。[キュー](../../crates/server/src/routes/web_push/worker.rs)・[移行 SQL](../../crates/db/migrations/20261204000001_web_push_apalis.sql)
 
-配送直前に購読と権限、Attempt、質問や承認の有効性を再確認する。回答済みまたは Run 終端で失効した非同期質問の未送信通知は抑止される。一時障害は初回を含め最大3回、発生から1時間の範囲で試行し、期限切れ endpoint は削除する。TTL はサービスへの保持要求で、配送保証や回答期限とは独立する。送信と受信の間で応答が失われる場合に備え、Service Worker も配送タグで重複を抑える。[送信判定](../../crates/server/src/routes/web_push.rs)・[Service Worker](../../packages/public/lvk-push-sw.js)
+配送直前に購読と権限、Attempt、質問や承認の有効性を再確認する。回答済み、取消中、終端後または前の Attempt の質問は、回答可能な対象から外れていれば未送信通知を抑える。ケアが必要な過去の要求を受け取る外向け通知とは用途が異なる。一時障害は初回を含め最大3回、発生から1時間の範囲で試行し、期限切れ endpoint は削除する。TTL はサービスへの保持要求で、配送保証や回答期限とは独立する。送信と受信の間で応答が失われる場合に備え、Service Worker も配送タグで重複を抑える。[送信判定](../../crates/server/src/routes/web_push.rs)・[Service Worker](../../packages/public/lvk-push-sw.js)
 
 ロック画面の文面にはイベント名、Issue の番号とタイトルを表示する。イベント名は購読単位で保存した言語の辞書を使い、一致しなければ英語を使う。質問やコマンドの本文は LVK 内で読む。通知をタップすると、必要に応じて認証を経て対象 Session／Run と質問・承認を開く。回答や失効が先に起きた場合は現在の状態を表示する。[通知先](../../packages/web-core/src/shared/components/web-push/pushTarget.ts)・[認証からの復帰](../../packages/local-web/src/app/auth/pushReturn.ts)
 

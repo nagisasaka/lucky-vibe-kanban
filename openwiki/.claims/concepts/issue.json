@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:ce79777f25393d9e21e3e67e4df316b64d13ce0cbba2bef516823c7a4753d6e8",
+  "pageVersion": "sha256:f8d545943a50034cfaafba4ecf45488981ee54eb75536871a309c628cb24667c",
   "claims": [
     {
       "id": "claim_d2f4eebc51114e16859cf2736a7e4a92",
@@ -49,7 +49,7 @@
           "version": "repo-lines-v1:sha256:8eb9566d9cdb1dd54055a8ce9c512e5a8cd5644e35f5212b7b9af838c2d262db:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4MzA4YzQ5NmY4Mzg1MzNhMWEwMTM3ZmZlMThlMjQ2Yjc0NzZjOTBhMWJjOTZlNjQzZjY1MjY4MmZiZjQzZTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzZGQ4NDcyMzBlZGQ5NTNhNGIwZmY0MGVhN2U4ODNiNTU0NDZhOTk0ZmU3YTY2ZWE5ZGUxZGNkNzAzOTc3ZjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiYTQyMjBiMDU1MDIxMTExMDI0NjJhOWNhMjY2YzhmYzZlNzgwMWMwMzQ0NGU5MzQ0YTMzYmEwNmU0MzgxM2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVhMjY5MGVkY2UyOWFmZDlmYjI2OGE0OTYwMDA3NmI4NDEwYzFjMDMyMGYxMjI5MWUxMmJlMGUzMWE2ZjIwYjMifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/shared/components/MarkdownPreview.tsx#L272-L321",
+          "resource": "repo://packages/web-core/src/shared/components/MarkdownPreview.tsx#L287-L336",
           "version": "repo-lines-v1:sha256:c00dd1c501159ab515068498656a643e0bc92fa4cfe6bc378f6ef5dbe4830624:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxYzMwMGJlNTJjODQxMmFmZDAzOTQyZGMzZmE0M2JkMzdlODc5MWU5OTllMjAxZjU1N2RjMWVmMGUzMzdjMWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZTQyMDhjZDZmZmI4YzRhMzU0N2IyZjU0YWRhMTk5NzhjM2YzNjVlNzhmOTUwMmVmNTE0NWNkZDJhYTg1NDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRkZDVjNjNhMWQ0NzU0OTI1NWI3YTIxMDk3MWFlMjQ4YjExN2UwZTFhMjFkZjgwMDAzMzBlMjU4Y2ViYzgzYzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRhY2IzOWEwMjUxMTM3MjY4NWRlZmNjYmJmMGZjYWY3OTBmZDE4OTYwY2FlNzgzYzk1YzAzYWZhN2E1MTIxZDQifQ"
         },
         {
@@ -100,7 +100,7 @@
         },
         {
           "resource": "repo://crates/server/src/routes/local_remote/issue_versions.rs",
-          "version": "repo-file-v1:sha256:5aa4541477eff43574b24d6625bdec38c8aa03ab56cfcc1126f4e1dabc48ac77"
+          "version": "repo-file-v1:sha256:4f8e9759b3d1f016c00d2fdc3a8c0b213397252331d62585a8fac531618184b2"
         }
       ]
     },
@@ -109,8 +109,8 @@
       "statement": "同版の仕様編集は既存結果を保ち、結果のみの編集は独立した結果時刻を照合して仕様の版 revision を保つ。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/local_remote/issue_versions.rs#L261-L382",
-          "version": "repo-lines-v1:sha256:0421784c0220f0c5c5d0f27fcf3f4a640c5c78c69b85a54453c06cd0c3383c96:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3ZmU1ZDBhYjE2OTM3ZmRkZjI0Yzc2N2NkZDBkMjBiZjQwNmE2YzAwZjQyMzYyNzA2YmYyNWE0ZGNjOWEyOTMwIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1MTNkODFlYzljMDk3ZTUzZDgyNGIwMDQxZDY2OWE5ZmNkOWM2ZDkyZTZjYWEwYmQwNDY1N2ZjMDkwMDdiMDgyIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmNDZkZDkxNDJlZjIwOWE3YTk0N2EyOGJmZWIwNzNkODAxNjNhYTA2ZTAxMjBkZDdiNjM4NGQ1M2FmZGVlNjkyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1Y2ZjOTJmMDc0NjljNGRiNGVhMzk1OTBjZTQ2ZDgyYzE3NTlkZWNjZDI1MTMwMTJhMjY1NjRjYTE2NmFjZDM0In0"
+          "resource": "repo://crates/server/src/routes/local_remote/issue_versions.rs#L262-L381",
+          "version": "repo-lines-v1:sha256:d2f0d8f857803f061a483b113bec0e63157c03f1b8d44029bdf940200f8e775f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3ZmU1ZDBhYjE2OTM3ZmRkZjI0Yzc2N2NkZDBkMjBiZjQwNmE2YzAwZjQyMzYyNzA2YmYyNWE0ZGNjOWEyOTMwIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1MTNkODFlYzljMDk3ZTUzZDgyNGIwMDQxZDY2OWE5ZmNkOWM2ZDkyZTZjYWEwYmQwNDY1N2ZjMDkwMDdiMDgyIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmNDZkZDkxNDJlZjIwOWE3YTk0N2EyOGJmZWIwNzNkODAxNjNhYTA2ZTAxMjBkZDdiNjM4NGQ1M2FmZGVlNjkyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1Y2ZjOTJmMDc0NjljNGRiNGVhMzk1OTBjZTQ2ZDgyYzE3NTlkZWNjZDI1MTMwMTJhMjY1NjRjYTE2NmFjZDM0In0"
         }
       ]
     },
@@ -153,10 +153,24 @@
           "version": "repo-file-v1:sha256:76d7ccb42a1c23334ab6179dbb814b02ccce814cddcd5439f0d2b0bad423d90a"
         }
       ]
+    },
+    {
+      "id": "claim_b8f4eb4b134f4a658034d78af5038ae0",
+      "statement": "共有ガイダンスは、再検討する価値のある目的や設計判断から Issue の範囲を選び、実装作業の分担を独立に決めるよう求める。",
+      "evidence": [
+        {
+          "resource": "repo://assets/instructions/interaction.yaml#L6-L34",
+          "version": "repo-lines-v1:sha256:732054031bbb53c4ff22bbdb724cd1ee5581f64c176084a4e1745ce4b14f8ffc:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkYzJlNGVhNDUyYWNmMzM0YjdkNjk0ZjVkZGYxOTEwYTFkNDQ0OWRlNzBjYjAzZmYzOGZiODk4NzFhYzVlYjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc1YWRiNWQwMDYwOTllMTc4Yjk3ZjYyODkyNmVkNGUzMzFjYmQ1YTU4Y2IxZWUwMWFmYTcxMzkwOGE3OGI5ZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVhYWE2NjFkZDhlNWYxZDFlZWZiOGI2ODBhNDBmMDk2YmU2M2IzZjQzYzhlZTRjYzlhZDAxOTZkYmU0ZGYwZmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5MDczYmVmMzg2ZmY5ZmMyMTQzODdiZjMyYjUzOTY0ODk4ZDhkZjUxZjY2YWY4OTYxMTZmMjU5NjFkYmNkNGYifQ"
+        },
+        {
+          "resource": "repo://skills/lvk-orchestration/SKILL.md#L259-L274",
+          "version": "repo-lines-v1:sha256:3f3caa54c03c8ec07a0324445fb327d00220ce42f8eddd2594cdc9bdce9d03fe:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBmY2Q3MDUyZmVjNDQ1MzBkZjFmOTQ3NDE5ZGI2ZDQ1NzcyYTgxZWQ4NWY0ZmY1MmUzOGM2ZDIwNGZhNWM5ZjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ0ZDEyY2I1YTk1MWU1YjNkOTAzZDE5YjQ4MzAzYWVlMWYyYTMzMzNkY2EyMGMwMTJlMjVlN2UyZDM4Yzg2MzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ1NmQyZGVkZGQ3MDlkYjRhZWFlYzA0NjI4YzcxZDJlYzEyOTAzYjAxNjk4MTA4ZmFlNzM3ZDZjZGViZGJiMGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc4ZjViNDYyYTAzZTg3MzEyMWM3NTNmZjE0YjMxMjBhMmQ0MjZhMjU1ODFlNWNmYTBlYzYzZGJjYmEzNGU4YzcifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-10T17:39:59.454Z"
+    "at": "2026-12-17T09:33:27.549Z"
   }
 }
