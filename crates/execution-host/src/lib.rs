@@ -12,6 +12,7 @@ mod resource_observation;
 pub use resource_observation::{observation, unknown_observation};
 
 pub const PROTOCOL: u32 = 1;
+pub const MAX_WORKER_MESSAGE_BYTES: usize = 1024 * 1024;
 pub const IDLE: Duration = Duration::from_secs(90);
 pub const INTERVAL: Duration = Duration::from_secs(30);
 pub const REGISTER: &str = "/api/worker/register";

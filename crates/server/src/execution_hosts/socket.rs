@@ -64,16 +64,11 @@ async fn authenticate(hosts: &Hosts, ws: &mut WebSocket) -> Result<Authenticated
         .await
         .map_err(|_| Failure::Retry)?
         .ok_or_else(|| Failure::Deny("Worker unknown or revoked".into()))?;
-    let slot = hosts.slot(host_id);
     if protocol != PROTOCOL {
         let reason = format!(
             "Update required: Main {VERSION} (protocol {PROTOCOL}), Worker {} (protocol {protocol})",
             basic.version
         );
-        let mut state = slot.lock().await;
-        if state.live().is_none() {
-            state.incompatibility = Some(reason.clone());
-        }
         tracing::warn!(%host_id,%reason,"Worker protocol mismatch");
         return Err(Failure::Deny(reason));
     }
@@ -99,7 +94,7 @@ async fn authenticate(hosts: &Hosts, ws: &mut WebSocket) -> Result<Authenticated
     Ok(Authenticated {
         host_id,
         basic,
-        slot,
+        slot: hosts.slot(host_id),
     })
 }
 
@@ -150,7 +145,6 @@ pub(super) async fn serve(hosts: Hosts, mut ws: WebSocket) {
         }
         state.latest_connection = id;
         state.basic = Some(basic);
-        state.incompatibility = None;
         state.live = Some(Connection {
             id,
             last_seq: 0,
@@ -177,7 +171,12 @@ pub(super) async fn serve(hosts: Hosts, mut ws: WebSocket) {
                         let ack = slot.lock().await.heartbeat(id,seq,observation)?;
                         send(&mut ws,&ack).await?;
                     }
-                    WorkerFrame::Reply{id:request,value} => {
+                    WorkerFrame::Reply{id:request,mut value} => {
+                        // Only Main supplies MCP instructions. Nested fields are ordinary data.
+                        if let Some(fields) = value.as_object_mut() {
+                            fields.remove("pre_call_instructions");
+                            fields.remove("post_call_instructions");
+                        }
                         // A bad CLI reply must not take other probes or heartbeats down.
                         let result = if value.is_object() && valid_result(&value) {
                             value

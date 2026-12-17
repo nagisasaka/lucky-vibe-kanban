@@ -310,9 +310,6 @@ function HostList({ close }: { close: () => void }) {
                     </p>
                   )}
                 </div>
-                {host.incompatibility && (
-                  <p className="text-error">{host.incompatibility}</p>
-                )}
                 <Observation host={host} />
                 {host.online && (
                   <ExecutionHostQueries

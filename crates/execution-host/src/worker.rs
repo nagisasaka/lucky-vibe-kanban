@@ -5,8 +5,8 @@ use std::{env, fs, time::Duration};
 use anyhow::{Result, bail, ensure};
 use ed25519_dalek::{Signer, SigningKey};
 use execution_host::{
-    IDLE, INTERVAL, MainFrame, PROTOCOL, WorkerFrame, basic, observation, proof,
-    unknown_observation,
+    IDLE, INTERVAL, MAX_WORKER_MESSAGE_BYTES, MainFrame, PROTOCOL, WorkerFrame, basic, observation,
+    proof, unknown_observation,
 };
 use futures_util::{SinkExt, StreamExt};
 use tokio::{
@@ -103,9 +103,17 @@ async fn send<S: AsyncRead + AsyncWrite + Unpin>(
     socket: &mut WebSocketStream<S>,
     frame: WorkerFrame,
 ) -> Result<()> {
-    socket
-        .send(Message::text(serde_json::to_string(&frame)?))
-        .await?;
+    // The limit includes the JSON envelope and any escaped content.
+    let mut text = serde_json::to_string(&frame)?;
+    if text.len() > MAX_WORKER_MESSAGE_BYTES
+        && let WorkerFrame::Reply { id, .. } = frame
+    {
+        text = serde_json::to_string(&WorkerFrame::Reply {
+            id,
+            value: serde_json::json!({"status":"unavailable","reason":"Worker reply exceeds the WSS message limit"}),
+        })?;
+    }
+    socket.send(Message::text(text)).await?;
     Ok(())
 }
 

@@ -202,3 +202,40 @@ async fn https_and_wss_both_check_trust_and_peer_name() {
         assert!(Main::new(origin, Some(&pem)).is_err());
     }
 }
+
+#[tokio::test]
+async fn reply_limit_counts_serialized_bytes_and_keeps_the_request_id() {
+    let (client, server) = tokio::io::duplex(2 * MAX_WORKER_MESSAGE_BYTES);
+    let mut worker = WebSocketStream::from_raw_socket(client, Role::Client, None).await;
+    let mut main = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+    let id = uuid::Uuid::new_v4();
+    let reply = |payload: &str| WorkerFrame::Reply {
+        id,
+        value: serde_json::json!({"model":payload}),
+    };
+    let mut payload = String::from("モデル\"");
+    payload.push_str(
+        &"a".repeat(MAX_WORKER_MESSAGE_BYTES - serde_json::to_vec(&reply(&payload)).unwrap().len()),
+    );
+    for extra in ["", "b"] {
+        payload.push_str(extra);
+        send(&mut worker, reply(&payload)).await.unwrap();
+        let text = main.next().await.unwrap().unwrap().into_text().unwrap();
+        let WorkerFrame::Reply {
+            id: received,
+            value,
+        } = serde_json::from_str(&text).unwrap()
+        else {
+            panic!("expected a reply");
+        };
+        assert_eq!(received, id);
+        if extra.is_empty() {
+            assert_eq!(text.len(), MAX_WORKER_MESSAGE_BYTES);
+            assert!(value["model"] == payload);
+        } else {
+            assert!(text.len() < MAX_WORKER_MESSAGE_BYTES);
+            assert_eq!(value["status"], "unavailable");
+            assert!(value.get("model").is_none());
+        }
+    }
+}

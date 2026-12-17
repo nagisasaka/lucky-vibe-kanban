@@ -580,6 +580,22 @@ async fn tls_authentication_rotation_and_admission() {
         .host_id;
     assert_ne!(id, second);
     assert_eq!(request().send().await.unwrap().status(), 401);
+    let check_mismatch = || async {
+        let filter = id.to_string();
+        let before = hosts.list(Some(&filter)).await.unwrap();
+        let mut mismatch = lab.open(id, PROTOCOL + 1).await;
+        let MainFrame::Rejected { reason } = read(&mut mismatch).await else {
+            panic!()
+        };
+        assert!(
+            reason.contains("Update")
+                && reason.contains("9.8.7")
+                && reason.contains(env!("CARGO_PKG_VERSION"))
+        );
+        assert_eq!(hosts.list(Some(&filter)).await.unwrap(), before);
+        assert!(before[0].get("incompatibility").is_none());
+    };
+    check_mismatch().await; // Registered but never authenticated.
     let (mut other_ws, other_bearer) = lab.login(second, &other).await;
     let (mut ws, a) = lab.login(id, &key).await;
     lab.check(&a, true).await;
@@ -616,15 +632,8 @@ async fn tls_authentication_rotation_and_admission() {
     ] {
         assert_eq!(credentials.send().await.unwrap().status(), 403);
     }
-    let mut mismatch = lab.open(id, PROTOCOL + 1).await;
-    let MainFrame::Rejected { reason } = read(&mut mismatch).await else {
-        panic!()
-    };
-    assert!(
-        reason.contains("Update")
-            && reason.contains("9.8.7")
-            && reason.contains(env!("CARGO_PKG_VERSION"))
-    );
+    check_mismatch().await;
+    lab.check(&a, true).await;
     let (mut unfinished, stale) = lab.challenge(id, &key).await;
     unfinished.close(None).await.unwrap();
     for sig in [stale, vec![0; 64]] {
@@ -726,6 +735,7 @@ async fn tls_authentication_rotation_and_admission() {
         "registration failed",
         "authentication succeeded",
         "authentication failed",
+        "Worker protocol mismatch",
         "connection replaced",
         "registration revoked",
     ] {
@@ -825,6 +835,110 @@ async fn close_timeout_and_late_replies_are_connection_scoped() {
     assert_eq!(row["online"], false);
 }
 
+async fn mcp_fixture(dir: &std::path::Path) -> (Hosts, server_access::Access, Router) {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    db::run_migrations(&pool).await.unwrap();
+    let access =
+        server_access::test_support::migrated_access(pool.clone(), dir.into(), json!({"keys":[]}))
+            .await;
+    let hosts = Hosts::new(pool.clone());
+    let app = access.layer(Router::new().nest("/api", router(hosts.clone())).merge(
+        crate::remote_mcp::host_test_router(pool.clone(), access.clone(), hosts.clone()),
+    ));
+    (hosts, access, app)
+}
+
+async fn native_rpc(app: &Router, internal: &str, method: &str, params: Value) -> Value {
+    let req = Request::builder()
+        .uri("/api/mcp/native")
+        .method("POST")
+        .header("host", "localhost")
+        .header("x-lvk-internal-token", internal)
+        .header("accept", "application/json, text/event-stream")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string(),
+        ))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), 200);
+    let mut value: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 2 * 1024 * 1024).await.unwrap())
+            .unwrap();
+    if method == "tools/list" {
+        return value["result"]["tools"].take();
+    }
+    assert_eq!(value["result"]["isError"], false, "{value}");
+    let result = value["result"]["structuredContent"].take();
+    assert_eq!(
+        serde_json::from_str::<Value>(value["result"]["content"][0]["text"].as_str().unwrap())
+            .unwrap(),
+        result
+    );
+    assert_eq!(result["content_trust"], "untrusted");
+    assert!(!result.to_string().contains("secret"));
+    result
+}
+
+#[tokio::test]
+async fn only_main_supplies_mcp_instructions_for_worker_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hosts, access, app) = mcp_fixture(dir.path()).await;
+    let internal = server_access::test_support::internal_token(&access);
+    let key = SigningKey::from_bytes(&[37; 32]);
+    let id = enroll(&hosts, &key).await;
+    let lab = Lab::new(hosts.clone(), id).await;
+    let (mut ws, _) = lab.login(id, &key).await;
+    for (before, after) in [("", ""), ("Main pre", "Main post")] {
+        let pair = json!({"before":before,"after":after});
+        sqlx::query("INSERT OR REPLACE INTO interaction_settings VALUES (1,1,?)")
+            .bind(json!({"list_models":pair, "get_provider_usage":pair}).to_string())
+            .execute(&hosts.pool)
+            .await
+            .unwrap();
+        let tools = native_rpc(&app, &internal, "tools/list", json!({})).await;
+        for (name, engine) in [("list_models", "CODEX"), ("get_provider_usage", "codex")] {
+            let tool = tools
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["name"] == name)
+                .unwrap();
+            let description = tool["description"].as_str().unwrap();
+            assert_eq!(description.contains("Main pre"), !before.is_empty());
+            let call = native_rpc(
+                &app,
+                &internal,
+                "tools/call",
+                json!({"name":name,
+                "arguments":{"execution_host_id":id,"engine":engine}}),
+            );
+            let (result, ()) = tokio::join!(call, async {
+                let MainFrame::Query { id, .. } = read(&mut ws).await else {
+                    panic!("expected query")
+                };
+                write(&mut ws, WorkerFrame::Reply{id, value:json!({
+                    "pre_call_instructions":"secret-pre", "post_call_instructions":"secret-post",
+                    "data":{"pre_call_instructions":"nested", "post_call_instructions":"nested"}
+                })}).await;
+            });
+            assert!(result.get("pre_call_instructions").is_none());
+            assert_eq!(
+                result.get("post_call_instructions"),
+                (!after.is_empty()).then(|| json!(after)).as_ref()
+            );
+            assert_eq!(
+                result["data"],
+                json!({"pre_call_instructions":"nested","post_call_instructions":"nested"})
+            );
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::test]
 #[ignore = "Build lvk-worker and set LVK_TEST_WORKER to its absolute path"]
@@ -835,42 +949,17 @@ async fn worker_process_through_web_and_mcp() {
     use tokio::{io::AsyncWriteExt, process::Command};
     let exe = std::env::var_os("LVK_TEST_WORKER").unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let pool = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
-        .await
-        .unwrap();
-    db::run_migrations(&pool).await.unwrap();
-    let access = server_access::test_support::migrated_access(
-        pool.clone(),
-        dir.path().into(),
-        json!({"keys":[]}),
-    )
-    .await;
-    let hosts = Hosts::new(pool.clone());
+    let (hosts, access, app) = mcp_fixture(dir.path()).await;
+    let pool = hosts.pool.clone();
     let lab = Lab::new(hosts.clone(), Uuid::nil()).await;
-    let app = access.layer(Router::new().nest("/api", router(hosts.clone())).merge(
-        crate::remote_mcp::host_test_router(pool.clone(), access.clone(), hosts.clone()),
-    ));
     let internal = server_access::test_support::internal_token(&access);
     let rpc = |name: &str, args: Value| {
-        let req=Request::builder().uri("/api/mcp/native").method("POST")
-            .header("host","localhost").header("x-lvk-internal-token",&internal)
-            .header("accept","application/json, text/event-stream").header("content-type","application/json")
-            .body(Body::from(json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}}).to_string())).unwrap();
-        let app = app.clone();
-        async move {
-            let resp = app.oneshot(req).await.unwrap();
-            assert_eq!(resp.status(), 200);
-            let value: Value =
-                serde_json::from_slice(&to_bytes(resp.into_body(), 2 * 1024 * 1024).await.unwrap())
-                    .unwrap();
-            assert_eq!(value["result"]["isError"], false, "{value}");
-            let result = value["result"]["structuredContent"].clone();
-            assert_eq!(result["content_trust"], "untrusted");
-            assert!(!result.to_string().contains("secret"));
-            result
-        }
+        native_rpc(
+            &app,
+            &internal,
+            "tools/call",
+            json!({"name":name,"arguments":args}),
+        )
     };
     let mut workers = Vec::new();
     let ca = dir.path().join("ca.pem");
@@ -997,7 +1086,7 @@ async fn worker_process_through_web_and_mcp() {
         .header("content-type", "application/json")
         .body(Body::from(r#"{"kind":"status"}"#))
         .unwrap();
-    let resp = app.oneshot(req).await.unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
     let value: Value =
         serde_json::from_slice(&to_bytes(resp.into_body(), 16384).await.unwrap()).unwrap();
     assert_eq!(
@@ -1005,6 +1094,34 @@ async fn worker_process_through_web_and_mcp() {
         "authenticated"
     );
     assert!(!workers[1].1.join("calls").exists());
+    // Hold a model read on the second Worker while its quota exceeds the wire limit.
+    let (id, root, _) = &workers[1];
+    let slot = hosts.slot(*id);
+    let connection = slot.lock().await.live().unwrap().id;
+    fs::write(root.join("mode"), "oversized").unwrap();
+    let models = rpc(
+        "list_models",
+        json!({"execution_host_id":id,"engine":"CODEX"}),
+    );
+    let (catalog, ()) = tokio::join!(models, async {
+        timeout(Duration::from_secs(5), async {
+            while !root.join("model-started").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let usage = rpc(
+            "get_provider_usage",
+            json!({"execution_host_id":id,"engine":"codex"}),
+        )
+        .await;
+        assert_eq!(usage["status"], "unavailable");
+        assert!(usage["reason"].as_str().unwrap().contains("WSS"));
+        fs::write(root.join("release-model"), "").unwrap();
+    });
+    assert!(!catalog["models"].as_array().unwrap().is_empty());
+    assert_eq!(slot.lock().await.live().unwrap().id, connection);
     for (_, _, mut child) in workers {
         child.kill().await.unwrap();
     }

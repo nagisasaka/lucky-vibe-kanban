@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import sys
+import time
 
 root = pathlib.Path(os.environ["LVK_HOST_QUERY_FIXTURE"])
 engine = pathlib.Path(sys.argv[0]).name
@@ -53,13 +54,20 @@ for line in sys.stdin:
         result = {"config": {}, "origins": {}}
     elif method == "model/list":
         record("models")
+        if mode == "oversized":
+            (root / "model-started").touch()
+            while not (root / "release-model").exists():
+                time.sleep(0.01)
         catalog = pathlib.Path(os.environ["MODEL_FIXTURE"]) / "../../crates/executors/fixtures/codex-model-list-0.172.0.json"
         result = json.loads(catalog.read_text())
     elif method == "account/rateLimits/read":
         record("usage")
     else:
         raise AssertionError(method)
-    if method == "account/rateLimits/read" or (mode == "unsupported" and method in ("account/read", "model/list")):
+    if method == "account/rateLimits/read" and mode == "oversized":
+        result = {"rateLimits": {"limitName": "x" * (1024 * 1024)}}
+        response = {"id": req["id"], "result": result}
+    elif method == "account/rateLimits/read" or (mode == "unsupported" and method in ("account/read", "model/list")):
         response = {"id": req["id"], "error": {"code": -32601, "message": "secret-provider-error"}}
     else:
         response = {"id": req["id"], "result": result}

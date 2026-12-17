@@ -86,7 +86,11 @@ function Quota({ data, engine }: { data: unknown; engine: Engine }) {
         }));
   if (view.status === 'unsupported')
     return t('executionHosts.query.unsupported');
-  if (!rows.some((row) => row.windows.length))
+  if (
+    view.status === 'error' ||
+    view.status === 'stale' ||
+    !rows.some((row) => row.windows.length)
+  )
     return t(`utilityPanel.quotaStatus.${view.status}`);
   return (
     <div className="space-y-half">

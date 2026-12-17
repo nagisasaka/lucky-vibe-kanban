@@ -49,7 +49,6 @@ struct Host {
     latest_connection: u64,
     live: Option<Connection>,
     basic: Option<Basic>,
-    incompatibility: Option<String>,
     observation: Option<Value>,
     observed_on: Option<u64>,
 }

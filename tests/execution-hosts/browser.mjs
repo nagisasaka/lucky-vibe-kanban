@@ -71,7 +71,6 @@ const worker = {
   fingerprint,
   online: true,
   past: false,
-  incompatibility: null,
   registered_at: timestamp,
   revoked_at: null,
   observation: {
@@ -111,6 +110,7 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     page.on('pageerror', (error) => errors.push(error.message));
     const operations = [];
+    let codexQuota = { status: 'unsupported' };
     const host = { ...worker };
     const success = (data) => ({ json: { success: true, data } });
     const api = '/api/execution-hosts';
@@ -200,8 +200,7 @@ try {
               ],
             })
           );
-        if (body.engine === 'codex')
-          return route.fulfill(success({ status: 'unsupported' }));
+        if (body.engine === 'codex') return route.fulfill(success(codexQuota));
         return route.fulfill(
           success({
             result: {
@@ -271,6 +270,22 @@ try {
     if (isAdmin) {
       await button(current, 'Codex の利用枠').click();
       await expect(current).toContainText('CLI を更新してください');
+      codexQuota = { result: { status: 'unavailable' } };
+      await button(current, 'Codex の利用枠').click();
+      await expect(current).toContainText('取得不可');
+      await expect(current).not.toContainText('期限切れ');
+      codexQuota = {
+        result: {
+          quota: {
+            status: 'fresh',
+            observedAt: timestamp,
+            data: { rateLimits: { primary: { usedPercent: 13 } } },
+          },
+        },
+      };
+      await button(current, 'Codex の利用枠').click();
+      await expect(current).toContainText('期限切れ');
+      await expect(current).not.toContainText('87%');
       await button(current, 'Claude Code の利用枠').click();
       await expect(current).toContainText('73%');
       await expect(current).toContainText('High');
@@ -331,7 +346,7 @@ try {
       const revoke = button(current, '登録を失効');
       await revoke.click();
       await button(current, 'キャンセル').click();
-      assert.equal(operations.length, 5);
+      assert.equal(operations.length, 7);
       await revoke.click();
       await revoke.click();
       await expect(current).toContainText('失効済み');

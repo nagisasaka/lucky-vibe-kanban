@@ -40,8 +40,8 @@ async fn register(
 
 async fn connect(State(hosts): State<Hosts>, upgrade: WebSocketUpgrade) -> Response {
     upgrade
-        .max_message_size(1024 * 1024)
-        .max_frame_size(1024 * 1024)
+        .max_message_size(execution_host::MAX_WORKER_MESSAGE_BYTES)
+        .max_frame_size(execution_host::MAX_WORKER_MESSAGE_BYTES)
         .on_upgrade(move |ws| socket::serve(hosts, ws))
 }
 
@@ -179,7 +179,7 @@ impl Hosts {
             rows.push(json!({
                 "execution_host_id":"main","display_name":name.unwrap_or_else(|| basic.hostname.clone()),
                 "hostname":basic.hostname,"os":basic.os,"arch":basic.arch,"version":env!("CARGO_PKG_VERSION"),
-                "registered_at":null,"revoked_at":null,"fingerprint":null,"incompatibility":null,
+                "registered_at":null,"revoked_at":null,"fingerprint":null,
                 "online":true,"observation":execution_host::observation().await.ok(),"past":false
             }));
             if filter.is_some() {
@@ -201,7 +201,6 @@ impl Hosts {
                 "revoked_at":row.revoked_at,"online":online.is_some(),
                 "hostname":basic.map(|b|&b.hostname),"os":basic.map(|b|&b.os),
                 "arch":basic.map(|b|&b.arch),"version":basic.map(|b|&b.version),
-                "incompatibility":state.incompatibility,
                 "observation":state.observation,
                 "past":state.observation.is_some() && online!=state.observed_on
             }));

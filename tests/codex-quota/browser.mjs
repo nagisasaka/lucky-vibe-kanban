@@ -96,8 +96,8 @@ try {
     });
     const observedNow = await page.evaluate(() => Date.now());
     const result =
-      mode === 'unsupported'
-        ? { status: 'unsupported' }
+      mode === 'unsupported' || mode === 'unavailable'
+        ? { status: mode }
         : {
             quota: {
               status: 'fresh',
@@ -276,7 +276,13 @@ try {
   await page.waitForTimeout(200);
   await page.screenshot({ path: path.join(output, 'dark-details.png') });
   results.cases.push('dark details');
-  for (const state of ['unsupported', 'stale', 'expired', 'error']) {
+  for (const state of [
+    'unsupported',
+    'unavailable',
+    'stale',
+    'expired',
+    'error',
+  ]) {
     mode = state;
     await page.goto(base);
     await expect(page.getByTestId('codex-quota')).toHaveText('Codex残り —');
@@ -286,7 +292,7 @@ try {
     ).toContainText(
       state === 'unsupported'
         ? '非対応'
-        : state === 'error'
+        : state === 'error' || state === 'unavailable'
           ? '取得失敗'
           : state === 'stale'
             ? '期限切れ'

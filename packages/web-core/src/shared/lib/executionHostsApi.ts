@@ -13,7 +13,6 @@ export type ExecutionHost = {
   version: string | null;
   observation: unknown;
   past: boolean;
-  incompatibility: string | null;
 };
 
 export type ExecutionHosts = {
