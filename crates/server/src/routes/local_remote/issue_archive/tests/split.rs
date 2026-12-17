@@ -298,7 +298,6 @@ async fn generated_archive_failure_keeps_wiki_success_and_consumes_claim() -> an
 #[tokio::test]
 async fn archive_disconnected_confirm_keeps_guards_until_result_saved() -> anyhow::Result<()> {
     use axum::extract::Path as Id;
-    use services::services::repo::RepoService;
 
     use crate::routes::{repo::delete_repo, workspaces::links::unlink_workspace};
 
@@ -326,14 +325,11 @@ async fn archive_disconnected_confirm_keeps_guards_until_result_saved() -> anyho
     let mut reuse = Box::pin(d.container().ensure_container_exists(&ws));
     let mut unlink = Box::pin(unlink_workspace(Id(ws.id), State(d.clone())));
     let mut unregister = Box::pin(delete_repo(State(d.clone()), Id(repo.id)));
-    let service = RepoService::new();
-    let mut register = Box::pin(service.register(&pool, checkout.to_str().unwrap(), None));
     let mut lock = Some(lock);
     for step in 0..2 {
         assert!(futures_util::poll!(&mut restore).is_pending());
         assert!(futures_util::poll!(&mut reuse).is_pending());
         assert!(futures_util::poll!(&mut unlink).is_pending());
-        assert!(futures_util::poll!(&mut register).is_pending());
         assert!(futures_util::poll!(&mut unregister).is_pending());
         assert_issue(&pool, id, status, true).await;
         let stored = Workspace::find_by_id(&pool, ws.id).await?.unwrap();
@@ -349,6 +345,14 @@ async fn archive_disconnected_confirm_keeps_guards_until_result_saved() -> anyho
                 .await?;
         assert_eq!(linked, id);
         if step == 0 {
+            // Registration can finish during cleanup. It does not protect the checkout.
+            let register = d.repo().register(&pool, checkout.to_str().unwrap(), None);
+            let registered = tokio::select! {
+                biased;
+                _ = &mut unregister => panic!("unregistered during cleanup"),
+                result = timeout(limit, register) => result??,
+            };
+            assert_eq!(registered.path, checkout);
             drop(lock.take());
             timeout(limit, &mut removing).await??;
         }
@@ -362,7 +366,6 @@ async fn archive_disconnected_confirm_keeps_guards_until_result_saved() -> anyho
             .worktree_deleted
     );
     assert!(!path.exists());
-    assert!(timeout(limit, register).await?.is_err());
     timeout(limit, reuse).await??;
     assert!(checkout.is_dir());
     let stored = Workspace::find_by_id(&pool, ws.id).await?.unwrap();

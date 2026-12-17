@@ -222,17 +222,6 @@ pub(crate) async fn create_and_start_workspace_checked(
         .filter(|path| !path.is_empty())
         .map(ToOwned::to_owned);
 
-    // A selected directory can be inside a pending cleanup. Take admission
-    // before the Issue lock and release it once the path is registered.
-    let directory_admission = if matches!(mode, CreateWorkspaceMode::DirectFolder) {
-        Some(
-            services::services::integration_admission::MUTATIONS
-                .lock()
-                .await,
-        )
-    } else {
-        None
-    };
     let _issue_creation_guard = if let Some(link) = &linked_issue {
         Some(crate::routes::local_remote::issue_archive::lock_issue(link.issue_id).await)
     } else {
@@ -320,7 +309,6 @@ pub(crate) async fn create_and_start_workspace_checked(
         }
     };
 
-    drop(directory_admission);
     let workspace = managed_workspace.workspace.clone();
     tracing::info!("Created workspace {}", workspace.id);
 
