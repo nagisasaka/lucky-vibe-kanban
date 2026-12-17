@@ -16,8 +16,8 @@ use sqlx::{FromRow, SqliteConnection, SqlitePool, types::Json};
 use thiserror::Error;
 use uuid::Uuid;
 
-// Wakeups are hints only: consumers must repair from the durable cursor even
-// when notifications are lost, lagged, or produced by another server process.
+// Consumers must catch up from the durable cursor after missed notifications
+// or a server restart.
 static AGENT_EVENT_CHANGES: LazyLock<tokio::sync::broadcast::Sender<Uuid>> =
     LazyLock::new(|| tokio::sync::broadcast::channel(256).0);
 
@@ -915,43 +915,7 @@ pub enum CommandAdmission {
     New(NewCommand),
 }
 
-/// Held from insertion through the result write. Kernel ownership ends even
-/// on process loss. A leftover file alone is never evidence of a live sender.
-pub struct DeliveryOwner {
-    _lock: std::fs::File,
-    _path: tempfile::TempPath,
-}
-
-impl DeliveryOwner {
-    async fn acquire(db: &mut SqliteConnection, id: Uuid) -> sqlx::Result<Option<Self>> {
-        // Both admission and cleanup hold the SQLite writer lock while probing.
-        let file: String =
-            sqlx::query_scalar("SELECT file FROM pragma_database_list WHERE name='main'")
-                .fetch_one(db)
-                .await?;
-        let path = if file.is_empty() {
-            std::env::temp_dir().join(format!("lvk-memory-{id}.lock"))
-        } else {
-            std::path::PathBuf::from(format!("{file}.{id}.lock"))
-        };
-        let lock = std::fs::File::options()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)?;
-        match lock.try_lock() {
-            Ok(()) => Ok(Some(Self {
-                _lock: lock,
-                _path: tempfile::TempPath::try_from_path(path)?,
-            })),
-            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-            Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
-        }
-    }
-}
-
 pub struct NewCommand {
-    owner: DeliveryOwner,
     command: Box<AgentRunPortCommandEnvelope>,
     pub attempt: Uuid,
 }
@@ -960,9 +924,9 @@ impl NewCommand {
     pub async fn claim(
         self,
         pool: &SqlitePool,
-    ) -> Result<(DeliveryOwner, AgentRunPortCommandEnvelope), AgentRuntimePersistenceError> {
+    ) -> Result<AgentRunPortCommandEnvelope, AgentRuntimePersistenceError> {
         AgentRunCommandRecord::claim(pool, self.command.command_id).await?;
-        Ok((self.owner, *self.command))
+        Ok(*self.command)
     }
 }
 
@@ -1076,8 +1040,8 @@ impl AgentRunCommandRecord {
         if let Some(answer) = &target.answer {
             answer.reserve(tx, command, target.retry_of).await?;
         }
-        // Session locks are local to one server. Recheck the receipt and
-        // predecessor under the same writer lock as the new reservation.
+        // Host events can change the question while the Session is locked.
+        // Recheck the target and predecessor in the reservation transaction.
         if matches!(command.command, AgentRunPortCommand::Steer { .. })
             && command.idempotency_key.starts_with("question:")
         {
@@ -1111,12 +1075,6 @@ impl AgentRunCommandRecord {
                 });
             }
         }
-        let owner = DeliveryOwner::acquire(tx, command.command_id)
-            .await?
-            .ok_or_else(|| AgentRuntimePersistenceError::IdentityConflict {
-                entity: "command delivery owner",
-                key: command.command_id.to_string(),
-            })?;
         sqlx::query(
             "INSERT INTO agent_run_commands (command_id, agent_run_id, idempotency_key,
                command_schema_version, command_envelope, admitted_attempt_id, target_event_id, retry_of)
@@ -1125,7 +1083,6 @@ impl AgentRunCommandRecord {
          .bind(i64::from(command.schema_version)).bind(Json(command)).bind(attempt)
          .bind(target.event).bind(target.retry_of).execute(&mut *tx).await?;
         Ok(CommandAdmission::New(NewCommand {
-            owner,
             command: Box::new(command.clone()),
             attempt,
         }))
@@ -1217,35 +1174,23 @@ impl AgentRunCommandRecord {
         Ok(())
     }
 
-    /// Run before any producers or Host observers start. Never call the port.
+    /// Startup only, after the previous server has exited and before any
+    /// producers or Host observers start. Never call the port.
     pub async fn close_interrupted(pool: &SqlitePool) -> sqlx::Result<u64> {
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-        let ids = sqlx::query_scalar::<_, Uuid>(
-            "SELECT command_id FROM agent_run_commands WHERE delivery_status IN ('pending','delivering')"
-        ).fetch_all(&mut *tx).await?;
-        let mut closed = 0;
-        for id in ids {
-            let Some(_owner) = DeliveryOwner::acquire(&mut tx, id).await? else {
-                continue;
-            };
-            closed += sqlx::query(
-                "UPDATE agent_run_commands SET delivery_status='failed', updated_at=?,
-                 failure_kind=CASE WHEN delivery_status='pending' AND delivery_attempts=0
-                    THEN 'undelivered' ELSE 'unconfirmed' END,
-                 last_error=CASE WHEN delivery_status='pending' AND delivery_attempts=0
-                    THEN 'Interrupted before delivery'
-                    ELSE 'Delivery unconfirmed after interruption; repeating may duplicate it' END
-                    || coalesce(' — ' || last_error,'')
-                 WHERE command_id=? AND delivery_status IN ('pending','delivering')",
-            )
-            .bind(Utc::now())
-            .bind(id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-        }
-        tx.commit().await?;
-        Ok(closed)
+        let result = sqlx::query(
+            "UPDATE agent_run_commands SET delivery_status='failed', updated_at=?,
+             failure_kind=CASE WHEN delivery_status='pending' AND delivery_attempts=0
+                THEN 'undelivered' ELSE 'unconfirmed' END,
+             last_error=CASE WHEN delivery_status='pending' AND delivery_attempts=0
+                THEN 'Interrupted before delivery'
+                ELSE 'Delivery unconfirmed after interruption; repeating may duplicate it' END
+                || coalesce(' — ' || last_error,'')
+             WHERE delivery_status IN ('pending','delivering')",
+        )
+        .bind(Utc::now())
+        .execute(pool)
+        .await?;
+        Ok(result.rows_affected())
     }
 
     pub async fn mark_delivered(

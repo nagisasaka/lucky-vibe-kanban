@@ -94,8 +94,8 @@ impl LocalDeployment {
         let filesystem = FilesystemService::new();
 
         let db = DBService::new().await?;
-        // Both standalone and embedded startup pass here before any producer,
-        // process observer or HTTP handler can admit new commands.
+        // One server manages this DB. Finish recovery before any observer,
+        // worker or HTTP handler can admit a new command.
         db::models::agent_runtime::AgentRunCommandRecord::close_interrupted(&db.pool).await?;
         let startup_resource = initialize(db.pool.clone()).await?;
         let events = EventService::new(db.clone()).await?;

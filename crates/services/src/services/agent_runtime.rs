@@ -176,7 +176,7 @@ where
             CommandAdmission::New(fresh) => fresh,
         };
         let attempt = fresh.attempt;
-        let (_owner, command) = fresh.claim(self.pool).await?;
+        let command = fresh.claim(self.pool).await?;
         let command_id = command.command_id;
         let outcome = self.port.control(command, attempt).await;
         let saved = match &outcome {

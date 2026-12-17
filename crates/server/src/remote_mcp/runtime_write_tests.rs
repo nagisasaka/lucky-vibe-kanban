@@ -987,15 +987,75 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
     );
 }
 
+async fn submit_answer(
+    fixture: &FixtureRuntime,
+    session: &Session,
+    port: &QuestionDeliveryPort,
+    request: service::AnswerAgentQuestion,
+    actor: &str,
+) -> Result<Value, ApiError> {
+    let pool = fixture.pool.clone();
+    let port = port.clone();
+    service::answer_with_dispatch(
+        &fixture.pool,
+        &fixture.queue,
+        session.clone(),
+        request,
+        actor,
+        move |run, identity, command, target| async move {
+            services::services::agent_runtime::AgentRunCommandService::new(&pool, &port)
+                .dispatch_targeted(answer_command(run, identity, command), target)
+                .await
+                .map_err(agent_runs::command_api_error)?;
+            Ok(json!({"accepted":true}))
+        },
+    )
+    .await
+}
+
+#[tokio::test]
+async fn answer_id_reserved_by_another_session_returns_conflict() -> anyhow::Result<()> {
+    let (remote, fixture, _, target, _) = fixture().await;
+    let pool = &remote.pool;
+    let question_id = emit_questions(pool, &target).await;
+    let session = Session::find_by_id(pool, target.session_id).await?.unwrap();
+    let other = Uuid::new_v4();
+    let request_id = Uuid::new_v4();
+    // A legacy receipt can reserve a globally unique ID without a command.
+    sqlx::query("INSERT INTO sessions(id,workspace_id) VALUES(?,?)")
+        .bind(other)
+        .bind(target.workspace_id)
+        .execute(pool)
+        .await?;
+    sqlx::query("INSERT INTO agent_question_answers(question_id,session_id,request_id,actor,answer) VALUES('other',?,?,'old','Red')")
+        .bind(other).bind(request_id).execute(pool).await?;
+    let port = QuestionDeliveryPort {
+        calls: Default::default(),
+        runs: Default::default(),
+    };
+    let request = service::AnswerAgentQuestion {
+        request_id,
+        question_id,
+        answer: "Blue".into(),
+        retry_of: None,
+    };
+    let result = submit_answer(&fixture, &session, &port, request, "first").await;
+    assert!(matches!(result, Err(ApiError::Conflict(_))));
+    assert!(port.runs.lock().await.is_empty());
+    let owners: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT session_id,answer FROM agent_question_answers")
+            .fetch_all(pool)
+            .await?;
+    assert_eq!(owners, vec![(other, "Red".into())]);
+    Ok(())
+}
+
 #[tokio::test]
 async fn competing_answer_requests_keep_one_receipt_and_one_delivery() -> anyhow::Result<()> {
-    use services::services::agent_runtime::AgentRunCommandService;
     let dir = tempfile::tempdir()?;
     let url = format!("sqlite://{}/answers.sqlite?mode=rwc", dir.path().display());
     let (remote, fixture, _, target, _) = fixture_with_pool(SqlitePool::connect(&url).await?).await;
     let pool = &remote.pool;
-    let second = SqlitePool::connect(&url).await?;
-    let queue = QueuedMessageService::new();
     let question = emit_questions(pool, &target).await;
     let session = Session::find_by_id(pool, target.session_id).await?.unwrap();
     // Start with a receipt left before command registration by a legacy server.
@@ -1012,44 +1072,19 @@ async fn competing_answer_requests_keep_one_receipt_and_one_delivery() -> anyhow
             answer: answer.into(),
             retry_of: None,
         };
-        let ready = Arc::new(tokio::sync::Barrier::new(2));
         let port = QuestionDeliveryPort {
             calls: Default::default(),
             runs: Default::default(),
         };
         port.calls.store(1, std::sync::atomic::Ordering::SeqCst);
-        let send = |pool: &SqlitePool| {
-            let pool = pool.clone();
-            let port = port.clone();
-            let ready = ready.clone();
-            move |run, identity, command, target| async move {
-                // Both passed the Session checks. Neither may expose a receipt alone.
-                ready.wait().await;
-                AgentRunCommandService::new(&pool, &port)
-                    .dispatch_targeted(answer_command(run, identity, command), target)
-                    .await
-                    .map_err(agent_runs::command_api_error)?;
-                Ok(json!({"accepted":true}))
-            }
-        };
-        let (blue, other) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        // Queue both callers on the same Session lock before either can admit.
+        let guard = fixture.queue.lock_session(session.id).await;
+        let (blue, other, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             tokio::join!(
-                service::answer_with_dispatch(
-                    pool,
-                    &fixture.queue,
-                    session.clone(),
-                    request(a, "Blue"),
-                    "first",
-                    send(pool)
-                ),
-                service::answer_with_dispatch(
-                    &second,
-                    &queue,
-                    session.clone(),
-                    request(b, right),
-                    "second",
-                    send(&second)
-                )
+                biased;
+                submit_answer(&fixture, &session, &port, request(a, "Blue"), "first"),
+                submit_answer(&fixture, &session, &port, request(b, right), "second"),
+                async { drop(guard) }
             )
         })
         .await?;
@@ -1060,15 +1095,18 @@ async fn competing_answer_requests_keep_one_receipt_and_one_delivery() -> anyhow
             .fetch_all(pool).await?;
         assert_eq!(rows.len(), 1, "{blue:?}/{other:?}");
         let (winner, answer, actor, content) = &rows[0];
+        assert_eq!(
+            (*winner, answer.as_str(), actor.as_str()),
+            (a, "Blue", "first")
+        );
         assert_eq!(port.runs.lock().await.len(), 1);
         assert!(content.contains(&format!("Answer: {answer}\n")));
         for (id, text, source, outcome) in [(a, "Blue", "first", blue), (b, right, "second", other)]
         {
             let same = id == *winner && text == answer;
-            if actor == source {
-                assert!(same && outcome.is_ok());
-            }
-            if !same {
+            if same {
+                assert!(outcome.is_ok());
+            } else {
                 assert!(matches!(outcome, Err(ApiError::Conflict(_))));
             }
             let replay = service::answer_with_dispatch(
@@ -1095,39 +1133,14 @@ async fn competing_answer_requests_keep_one_receipt_and_one_delivery() -> anyhow
 }
 
 #[tokio::test]
-async fn stranded_delivering_question_can_only_be_retried_explicitly() {
-    use services::services::agent_runtime::AgentRunCommandService;
-    let dir = tempfile::tempdir().unwrap();
-    let url = format!("sqlite://{}/test.sqlite?mode=rwc", dir.path().display());
-    let (remote, fixture, _, target, _) =
-        fixture_with_pool(SqlitePool::connect(&url).await.unwrap()).await;
-    let other = SqlitePool::connect(&url).await.unwrap();
-    let other_queue = QueuedMessageService::new();
-    let question = emit_questions(&remote.pool, &target).await;
-    let session = Session::find_by_id(&remote.pool, target.session_id)
-        .await
-        .unwrap()
-        .unwrap();
+async fn stranded_delivering_question_can_only_be_retried_explicitly() -> anyhow::Result<()> {
+    let (remote, fixture, _, target, _) = fixture().await;
+    let pool = &remote.pool;
+    let question = emit_questions(pool, &target).await;
+    let session = Session::find_by_id(pool, target.session_id).await?.unwrap();
     let port = QuestionDeliveryPort {
         calls: Default::default(),
         runs: Default::default(),
-    };
-    let pool = &remote.pool;
-    let ready = Arc::new(tokio::sync::Barrier::new(2));
-    let deliver = |pool: &SqlitePool| {
-        let ready = ready.clone();
-        let pool = pool.clone();
-        let port = port.clone();
-        move |run, identity, command, target: CommandTarget| async move {
-            if target.retry_of.is_some() {
-                ready.wait().await;
-            }
-            AgentRunCommandService::new(&pool, &port)
-                .dispatch_targeted(answer_command(run, identity, command), target)
-                .await
-                .map_err(agent_runs::command_api_error)?;
-            Ok(json!({"accepted":true}))
-        }
     };
     let initial = service::AnswerAgentQuestion {
         request_id: Uuid::new_v4(),
@@ -1137,61 +1150,38 @@ async fn stranded_delivering_question_can_only_be_retried_explicitly() {
     };
     let first = initial.request_id;
     assert!(
-        service::answer_with_dispatch(
-            pool,
-            &fixture.queue,
-            session.clone(),
-            initial,
-            "fixture",
-            deliver(pool)
-        )
-        .await
-        .is_err()
+        submit_answer(&fixture, &session, &port, initial, "fixture")
+            .await
+            .is_err()
     );
     sqlx::query("UPDATE agent_run_commands SET delivery_status='delivering' WHERE command_id=?")
         .bind(first)
         .execute(pool)
-        .await
-        .unwrap();
-    db::models::agent_runtime::AgentRunCommandRecord::close_interrupted(pool)
-        .await
-        .unwrap();
+        .await?;
+    db::models::agent_runtime::AgentRunCommandRecord::close_interrupted(pool).await?;
     let retry = || service::AnswerAgentQuestion {
         request_id: Uuid::new_v4(),
         question_id: question.clone(),
         answer: "Blue\0test".into(),
         retry_of: Some(first),
     };
-    let (left, right) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+    let guard = fixture.queue.lock_session(session.id).await;
+    let (left, right, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         tokio::join!(
-            service::answer_with_dispatch(
-                pool,
-                &fixture.queue,
-                session.clone(),
-                retry(),
-                "fixture",
-                deliver(pool)
-            ),
-            service::answer_with_dispatch(
-                &other,
-                &other_queue,
-                session,
-                retry(),
-                "fixture",
-                deliver(&other)
-            )
+            biased;
+            submit_answer(&fixture, &session, &port, retry(), "first"),
+            submit_answer(&fixture, &session, &port, retry(), "second"),
+            async { drop(guard) }
         )
     })
-    .await
-    .unwrap();
+    .await?;
     let deliveries: i64 = sqlx::query_scalar("SELECT count(*) FROM agent_run_commands WHERE retry_of=? AND delivery_status='delivered' AND delivery_attempts=1")
-        .bind(first).fetch_one(pool).await.unwrap();
+        .bind(first).fetch_one(pool).await?;
     assert_eq!(deliveries, 1, "{left:?} / {right:?}");
-    assert!(matches!(
-        (left, right),
-        (Ok(_), Err(ApiError::Conflict(_))) | (Err(ApiError::Conflict(_)), Ok(_))
-    ));
+    assert!(left.is_ok());
+    assert!(matches!(right, Err(ApiError::Conflict(_))));
     assert_eq!(port.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    Ok(())
 }
 
 #[tokio::test]
@@ -1923,44 +1913,26 @@ fn control(
 }
 
 #[tokio::test]
-async fn live_commands_survive_other_initialization() -> anyhow::Result<()> {
-    held_response("startup").await
-}
-
-#[tokio::test]
 async fn live_commands_survive_disconnected_callers() -> anyhow::Result<()> {
-    held_response("disconnect").await
+    held_response(true).await
 }
 
 #[tokio::test]
 async fn live_commands_require_completion_write() -> anyhow::Result<()> {
-    held_response("lost_write").await
+    held_response(false).await
 }
 
-async fn held_response(case: &str) -> anyhow::Result<()> {
-    use db::models::agent_runtime::{AgentRunCommandRecord as Record, CommandAdmission};
+async fn held_response(disconnect: bool) -> anyhow::Result<()> {
+    use db::models::agent_runtime::AgentRunCommandRecord;
     use services::services::agent_runtime::AgentRunCommandService;
-    let dir = tempfile::tempdir()?;
-    let url = format!("sqlite://{}/test.sqlite?mode=rwc", dir.path().display());
-    let (remote, _, _, target, _) = fixture_with_pool(SqlitePool::connect(&url).await?).await;
+    let (remote, _, _, target, _) = fixture().await;
     let pool = &remote.pool;
-    let other = SqlitePool::connect(&url).await?;
     emit_questions(pool, &target).await;
     let run = target.agent_run_id;
-    let pending = control(
-        run,
-        AgentRunPortCommand::Steer {
-            content: "live".into(),
-        },
-    );
-    let CommandAdmission::New(fresh) = Record::enqueue(pool, &pending).await? else {
-        panic!()
-    };
     let port = QuestionDeliveryPort {
         calls: Default::default(),
         runs: Default::default(),
     };
-    // Hold the mock port until the second initializer or caller disconnect.
     for event in service::pending_blocking(pool, target.workspace_id).await? {
         let approval = event["payload"]["type"] == "approval_requested";
         let op = if approval {
@@ -2001,20 +1973,17 @@ async fn held_response(case: &str) -> anyhow::Result<()> {
             })
         };
         wait("delivering").await?;
-        match case {
-            "startup" => assert_eq!(Record::close_interrupted(&other).await?, 0),
-            "disconnect" => sender.abort(),
-            _ => assert!(Record::mark_failed(&other, command.command_id, "interrupted").await?),
+        if !disconnect {
+            assert!(
+                AgentRunCommandRecord::mark_failed(pool, command.command_id, "interrupted").await?
+            );
+            drop(hold);
+            assert!(sender.await?.is_err());
+            continue;
         }
+        sender.abort();
+        assert!(sender.await.unwrap_err().is_cancelled());
         drop(hold);
-        match case {
-            "startup" => sender.await??,
-            "disconnect" => assert!(sender.await.unwrap_err().is_cancelled()),
-            _ => {
-                assert!(sender.await?.is_err());
-                continue;
-            }
-        }
         wait("delivered").await?;
         let service = AgentRunCommandService::new(pool, &port);
         service
@@ -2031,7 +2000,6 @@ async fn held_response(case: &str) -> anyhow::Result<()> {
                 .is_err()
         );
     }
-    fresh.claim(pool).await?;
     assert_eq!(port.runs.lock().await.len(), 2);
     Ok(())
 }
