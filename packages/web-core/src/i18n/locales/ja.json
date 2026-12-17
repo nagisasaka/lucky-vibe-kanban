@@ -1568,7 +1568,8 @@
       },
       "issueVersions": {
         "number": "v{{number}}",
-        "pastVersion": "v{{number}} は過去版です。変更はこの版に保存されます。",
+        "pastVersion": "v{{number}} は過去版のため、読み取り専用です。",
+        "frozenDraft": "新版が作成されたため、v{{number}} への変更を保存できませんでした。必要な入力をコピーしてから「保存済みを使う」を選んでください。",
         "navigationSaveFailed": "v{{number}} の変更を保存できなかったため移動を中止しました。保存状況を確認してください。",
         "navigationPending": "未保存の変更または処理中の複製があるため移動を中止しました。",
         "openVersion": "v{{number}} を開く",
@@ -1576,7 +1577,7 @@
         "retryDuplicate": "複製を再試行",
         "notSaved": "保存失敗",
         "retryDraft": "自分の変更を適用",
-        "useSaved": "保存済みの版を使う",
+        "useSaved": "保存済みを使う",
         "reviewSaved": "保存済みの版を確認",
         "description": "本文",
         "acceptanceCriteria": "受入条件",

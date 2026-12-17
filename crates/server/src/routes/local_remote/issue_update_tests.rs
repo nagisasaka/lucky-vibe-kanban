@@ -427,22 +427,46 @@ async fn numbered_versions_copy_and_adopt_without_moving_other_versions() {
     .await
     .unwrap();
     let second = duplicate(&f, first).await;
-    let observed = f.read().await;
     versions::edit(
         &f.pool,
         f.issue.id,
-        first,
+        second,
         versions::EditVersion {
-            expected_revision: 1,
-            description: Some(Some("older edited".into())),
+            description: Some(Some("new body".into())),
             ..Default::default()
         },
     )
     .await
     .unwrap();
-    assert_eq!(f.read().await.updated_at, observed.updated_at);
-    assert_eq!(f.read().await.description.as_deref(), Some("original body"));
-    assert!(!f.keyword_matches("older edited").await);
+    let third = duplicate(&f, second).await;
+    assert!(f.keyword_matches("new body").await);
+    let snapshot = || async {
+        let mut conn = f.pool.acquire().await.unwrap();
+        let mut rows = Vec::new();
+        for id in [first, second, third] {
+            rows.push(serde_json::json!(
+                versions::detail_on(&mut conn, f.issue.id, id)
+                    .await
+                    .unwrap()
+            ));
+        }
+        rows
+    };
+    let before = snapshot().await;
+    assert!(matches!(
+        versions::edit(
+            &f.pool,
+            f.issue.id,
+            first,
+            versions::EditVersion {
+                expected_revision: 1,
+                description: Some(Some("older edited".into())),
+                ..Default::default()
+            }
+        )
+        .await,
+        Err(ApiError::Conflict(_))
+    ));
     let mut connection = f.pool.acquire().await.unwrap();
     let source = versions::detail_on(&mut connection, f.issue.id, first)
         .await
@@ -461,19 +485,20 @@ async fn numbered_versions_copy_and_adopt_without_moving_other_versions() {
     assert!(copy.acceptance_result.is_none());
     assert!(copy.version.acceptance_result_updated_at.is_none());
     drop(connection);
-    let third = duplicate(&f, first).await;
+    let fourth = duplicate(&f, first).await;
     let state = versions::list(&f.pool, f.issue.id).await.unwrap();
-    assert_eq!(state.current_version_id, third);
-    assert_eq!(
-        state
-            .versions
-            .iter()
-            .map(|v| v.version_number)
-            .collect::<Vec<_>>(),
-        [1, 2, 3]
-    );
-    assert_eq!(f.read().await.description.as_deref(), Some("older edited"));
-    assert!(f.keyword_matches("older edited").await);
+    assert_eq!(state.current_version_id, fourth);
+    assert_eq!(snapshot().await, before);
+    let copy = versions::detail_on(&mut f.pool.acquire().await.unwrap(), f.issue.id, fourth)
+        .await
+        .unwrap();
+    assert_eq!(copy.version.version_number, 4);
+    assert_eq!(copy.version.description, source.version.description);
+    assert_eq!(copy.acceptance_criteria, source.acceptance_criteria);
+    assert!(copy.acceptance_result.is_none());
+    assert!(copy.version.acceptance_result_updated_at.is_none());
+    assert!(f.keyword_matches("original body").await);
+    assert!(!f.keyword_matches("new body").await);
     assert!(!f.keyword_matches("retained evidence").await);
 }
 
@@ -1000,11 +1025,11 @@ async fn public_events_describe_only_committed_current_issue_changes() {
     )
     .await
     .unwrap();
-    duplicate(&f, first).await;
+    let second = duplicate(&f, first).await;
     versions::edit(
         &f.pool,
         id,
-        first,
+        second,
         versions::EditVersion {
             description: Some(Some("past version".into())),
             ..Default::default()
@@ -1012,6 +1037,7 @@ async fn public_events_describe_only_committed_current_issue_changes() {
     )
     .await
     .unwrap();
+    assert_eq!(recv.try_recv().unwrap().name(), "issue.updated");
     assert!(recv.try_recv().is_err());
     duplicate(&f, first).await;
     let event = recv.try_recv().unwrap();

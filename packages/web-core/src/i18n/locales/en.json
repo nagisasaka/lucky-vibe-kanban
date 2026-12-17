@@ -1580,7 +1580,8 @@
       },
       "issueVersions": {
         "number": "v{{number}}",
-        "pastVersion": "v{{number}} is a past version. Changes stay on this version.",
+        "pastVersion": "v{{number}} is a past version and is read-only.",
+        "frozenDraft": "A newer version was created. Your changes to v{{number}} could not be saved. Copy any text you need before using the saved version.",
         "navigationSaveFailed": "Cannot leave because v{{number}} has unsaved changes. Review the failed save to continue.",
         "navigationPending": "Cannot leave while changes or a copy request are pending.",
         "openVersion": "Open v{{number}}",

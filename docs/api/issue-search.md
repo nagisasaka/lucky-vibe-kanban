@@ -63,12 +63,14 @@ Both contain IDs, titles, current metadata, and Issue links. Semantic results
 also contain `distance`. Search covers the current title, body, acceptance criteria, and acceptance result. Call
 `get_issue` to read the current body and acceptance criteria after finding a
 candidate. Continue with `next_offset` and `page_revision` as
-`expected_revision`. For `update_issue`, pass the opaque `edit_token` from
-`get_issue` unchanged. For `update_issue_version`, use the token from
-`get_issue_version`. If an edit conflicts, re-read the target and reconcile the
-intended change before retrying. Use `section=acceptance_result` to read recorded
-evidence separately. Version creation copies a saved version's body and criteria
-into the next numbered version, which becomes the current specification.
+`expected_revision`. Pass the opaque `edit_token` from `get_issue` unchanged to
+`update_issue`, `set_issue_acceptance_result`, or `create_issue_version`.
+Only the current version is editable. Use `get_issue_version` for read-only
+access and `section=acceptance_result` to read recorded evidence separately.
+Record any required evaluation before creating a version. Creation freezes the
+current version and copies the body and criteria of `source_version_id` into a
+new current version with an empty result. If an edit conflicts, re-read the
+current Issue and reconcile the intended change before retrying.
 
 For an open-ended question, search keywords and meaning with the same mechanical
 conditions and archive scope, combine and deduplicate candidates by Issue ID,

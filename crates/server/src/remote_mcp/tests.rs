@@ -2248,11 +2248,13 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         ] {
             assert!(!publishes(worker_tool), "{face} published {worker_tool}");
         }
+        assert!(!publishes("update_issue_version"));
         let definitions: Vec<_> = [
             "create_issue",
             "diff_issue_versions",
             "update_issue",
-            "update_issue_version",
+            "create_issue_version",
+            "get_issue_version",
             "set_issue_status",
             "set_issue_acceptance_result",
         ]
@@ -2324,9 +2326,24 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             );
             let version_id = &observed["current_version_id"];
             let detail = call("get_issue_version", json!({"version_id":version_id})).await;
+            let detail = &detail["result"]["structuredContent"];
+            assert_eq!(detail["version"]["id"], *version_id);
+            assert!(detail.get("edit_token").is_none());
+            let legacy = call(
+                "set_issue_acceptance_result",
+                json!({
+                    "issue_id":"FIX-1", "version_id":version_id, "request_id":Uuid::new_v4(),
+                    "edit_token":observed["edit_token"], "acceptance_result":"reject this"
+                }),
+            )
+            .await;
+            assert_eq!(
+                legacy["result"]["structuredContent"]["error"]["category"],
+                "validation"
+            );
             let result_input = json!({
-                "version_id":version_id,"request_id":Uuid::new_v4(),
-                "edit_token":detail["result"]["structuredContent"]["edit_token"],
+                "issue_id":"FIX-1","request_id":Uuid::new_v4(),
+                "edit_token":observed["edit_token"],
                 "acceptance_result":face
             });
             let saved = call("set_issue_acceptance_result", result_input).await;
@@ -2334,6 +2351,19 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             assert_eq!(receipt["status"], "succeeded", "{face}: {saved}");
             assert_eq!(receipt["targets"]["issue_id"], json!(issue_id));
             assert_eq!(receipt["targets"]["version_id"], *version_id);
+
+            let mut copy = json!({"issue_id":"FIX-1", "request_id":Uuid::new_v4(), "source_version_id":version_id});
+            let missing = call("create_issue_version", copy.clone()).await;
+            assert_eq!(
+                missing["result"]["structuredContent"]["error"]["category"],
+                "validation"
+            );
+            copy["edit_token"] = observed["edit_token"].clone();
+            let cloned = call("create_issue_version", copy).await;
+            assert_eq!(
+                cloned["result"]["structuredContent"]["status"], "succeeded",
+                "{face}: {cloned}"
+            );
         }
         for (name, expected) in [
             ("get_token_usage", BTreeSet::from(["cursor", "run_ids"])),

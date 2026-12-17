@@ -284,7 +284,6 @@ pub(super) fn board_operation(name: &str) -> bool {
             | "get_issue_version"
             | "diff_issue_versions"
             | "create_issue_version"
-            | "update_issue_version"
             | "list_issue_relationships"
             | "create_issue_relationship"
             | "delete_issue_relationship"
