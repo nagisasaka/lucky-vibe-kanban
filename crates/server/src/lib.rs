@@ -8,7 +8,13 @@ pub mod issue_embedding;
 pub mod middleware;
 pub mod outbound;
 pub mod remote_mcp;
-mod resource_observation;
+use execution_host as resource_observation;
+mod execution_hosts;
+
+// The live Linux collector intentionally rejects a third concurrent caller.
+// Keep independent Web and MCP fixtures from consuming each other's slots.
+#[cfg(test)]
+static OBSERVATION_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub mod routes;
 pub mod startup;
 

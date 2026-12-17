@@ -8,6 +8,7 @@ pub mod env;
 pub mod executor_discovery;
 pub mod executors;
 pub mod goal;
+pub mod host_query;
 pub mod instruction_delivery;
 pub mod logs;
 pub mod mcp_config;

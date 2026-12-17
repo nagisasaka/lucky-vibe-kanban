@@ -23,9 +23,8 @@ use crate::executors::ExecutorError;
 
 static SLOT: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(1)));
 static LAST_START: Mutex<Option<Instant>> = Mutex::const_new(None);
-pub(super) fn poison_admission() {
-    SLOT.close();
-}
+// An in-flight or failed quota request must not block a login status check.
+static AUTH_SLOT: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(1)));
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -135,6 +134,22 @@ fn project<T: Serialize>(result: Result<T, ExecutorError>) -> Value {
 }
 
 impl Codex {
+    pub(crate) async fn authentication_status(&self) -> Result<bool, ExecutorError> {
+        let permit = AUTH_SLOT
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| ExecutorError::Io(io::Error::other("Codex status probe unavailable")))?;
+        let directory = tempfile::tempdir()?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let cwd = directory.path().to_path_buf();
+        self.with_information_app_server(
+            &cwd,
+            |client| async move { Ok(client.get_account().await?.account.is_some()) },
+            Some((permit, directory, deadline)),
+        )
+        .await
+    }
+
     /// Server-selected launcher/profile only. cwd must be an LVK-owned empty
     /// management directory, never a Project or Workspace directory.
     pub async fn read_account(&self, thread_id: Option<String>, include_usage: bool) -> Value {

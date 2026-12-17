@@ -58,8 +58,10 @@ pub async fn router(
 ) -> IntoMakeService<Router> {
     use deployment::Deployment;
 
-    let remote_mcp = crate::remote_mcp::configured_router(deployment.clone(), access.clone())
-        .expect("Invalid remote MCP configuration; refusing to start");
+    let hosts = crate::execution_hosts::Hosts::new(deployment.db().pool.clone());
+    let remote_mcp =
+        crate::remote_mcp::configured_router(deployment.clone(), access.clone(), hosts.clone())
+            .expect("Invalid remote MCP configuration; refusing to start");
     let local_routes = Router::new()
         .route("/health", get(health::health_check))
         .merge(config::router())
@@ -104,6 +106,7 @@ pub async fn router(
 
     let api_routes = Router::new()
         .merge(local_routes)
+        .merge(crate::execution_hosts::router(hosts))
         .layer(ValidateRequestHeaderLayer::custom(
             middleware::validate_origin,
         ))

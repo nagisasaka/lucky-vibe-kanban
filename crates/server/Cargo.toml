@@ -19,6 +19,9 @@ tower = { version = "0.5", features = ["util", "retry", "limit"] }
 api-types = { path = "../api-types" }
 deployment = { path = "../deployment" }
 executors = { path = "../executors" }
+execution-host = { path = "../execution-host" }
+ed25519-dalek = "2.2"
+subtle = "2"
 local-deployment = { path = "../local-deployment" }
 utils = { path = "../utils" }
 git = { path = "../git" }
@@ -77,7 +80,9 @@ default = []
 qa-mode = ["services/qa-mode", "executors/qa-mode"]
 
 [dev-dependencies]
-rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+tokio = { workspace = true, features = ["test-util"] }
+tokio-rustls = "0.26"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 sqlite-test-init = { path = "../sqlite-test-init" }
 fastembed = { version = "=7.8.0", default-features = false, features = ["ort-load-dynamic", "onig"] }
 mcp = { path = "../mcp" }

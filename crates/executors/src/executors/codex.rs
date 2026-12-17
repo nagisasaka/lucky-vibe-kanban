@@ -770,7 +770,18 @@ impl Codex {
         cwd: PathBuf,
     ) -> Result<(Vec<ModelInfo>, Option<String>, Option<String>), ExecutorError> {
         let mut params = self.build_thread_start_params(&cwd);
-        let (models, defaults) = self.discover_run_defaults(cwd).await?;
+        // A failed model/list must be distinguishable from an empty catalog.
+        // Launch-time fallback can still use independently read configuration.
+        let request_cwd = cwd.to_string_lossy().into_owned();
+        let (models, defaults) = self
+            .with_discovery_app_server(&cwd, move |client| async move {
+                let (config, catalog) = tokio::join!(
+                    timed_config_read(&client, Some(request_cwd)),
+                    timed_model_list(&client),
+                );
+                Ok(project_defaults(config, catalog?))
+            })
+            .await?;
         apply_next_run_defaults(&mut params, &models, &defaults);
         let reasoning = params
             .config
@@ -884,7 +895,11 @@ impl Codex {
         tokio::spawn(async move {
             // Keep admission until the owned process and RPC reader are reaped,
             // including when the HTTP caller disconnects.
-            let _permit = passive_permit;
+            let close_admission = || {
+                if let Some((permit, _, _)) = &passive_permit {
+                    permit.semaphore().close();
+                }
+            };
             if caller_cancel.is_cancelled() || deadline.is_some_and(|deadline|deadline<=tokio::time::Instant::now()) {
                 return Err(ExecutorError::Io(std::io::Error::new(std::io::ErrorKind::Interrupted,"Account startup cancelled or timed out")));
             }
@@ -897,7 +912,7 @@ impl Codex {
             let mut ownership = match workspace_utils::process::OwnedProcessGroup::capture(&mut child, "codex-discovery") {
                 Ok(owner)=>owner,
                 Err(error)=> {
-                    if passive { account_read::poison_admission(); }
+                    close_admission();
                     // The group leader is still owned and unreaped. Attempt
                     // bounded cleanup, but never reopen passive admission when
                     // verified ownership could not be established.
@@ -984,7 +999,7 @@ impl Codex {
                 tracing::error!(purpose = "codex-discovery", %error, "RPC cleanup failed");
             }
             if passive && (process_result.is_err() || rpc_result.is_err()) {
-                account_read::poison_admission();
+                close_admission();
             }
             process_result?;
             rpc_result?;
@@ -1582,6 +1597,17 @@ async fn timed_config_read(
         .map(|response| response.config)
 }
 
+async fn timed_model_list(client: &AppServerClient) -> Result<ModelListResponse, ExecutorError> {
+    tokio::time::timeout(Duration::from_secs(4), client.model_list())
+        .await
+        .map_err(|_| {
+            ExecutorError::Io(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "Model list timed out",
+            ))
+        })?
+}
+
 async fn read_run_defaults_with_config(
     client: &AppServerClient,
     cwd: Option<String>,
@@ -1594,12 +1620,19 @@ async fn read_run_defaults_with_config(
                 None => timed_config_read(client, cwd).await,
             }
         },
-        tokio::time::timeout(Duration::from_secs(4), client.model_list()),
+        timed_model_list(client),
     );
-    let models = models.ok().and_then(Result::ok).unwrap_or_else(|| {
+    let models = models.unwrap_or_else(|_| {
         serde_json::from_value(serde_json::json!({"data":[],"nextCursor":null}))
             .expect("empty model list")
     });
+    project_defaults(config, models)
+}
+
+fn project_defaults(
+    config: Option<codex_app_server_protocol::Config>,
+    models: ModelListResponse,
+) -> (Vec<ModelInfo>, crate::model_selector::RunDefaults) {
     let Some(config) = config else {
         // A catalog default cannot prove which configuration would override it.
         // Retain capabilities, but do not override a possibly configured native

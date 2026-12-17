@@ -24,6 +24,7 @@ pub mod environment_settings;
 mod errors;
 mod events;
 mod execution_approvals;
+mod execution_hosts;
 pub(crate) use errors::database_category;
 mod evidence_read;
 mod goals;
@@ -97,9 +98,10 @@ use uuid::Uuid;
 
 use crate::DeploymentImpl;
 
-pub fn configured_router(
+pub(crate) fn configured_router(
     deployment: DeploymentImpl,
     access: server_access::Access,
+    hosts: crate::execution_hosts::Hosts,
 ) -> anyhow::Result<Router> {
     let environment = Arc::new(environment::Environment::managed(
         deployment.db().pool.clone(),
@@ -113,8 +115,18 @@ pub fn configured_router(
         access,
         Some(environment),
     )
+    .layer(axum::Extension(hosts))
     .merge(settings)
     .merge(interaction))
+}
+
+#[cfg(test)]
+pub(crate) fn host_test_router(
+    pool: SqlitePool,
+    access: server_access::Access,
+    hosts: crate::execution_hosts::Hosts,
+) -> Router {
+    access_router(pool, None, None, access, None).layer(axum::Extension(hosts))
 }
 
 // Production HTTP entry, shared with the JWT-to-tool integration fixture.
@@ -197,6 +209,7 @@ fn access_router(
                 });
                 bind_access_principal(&mut request);
                 let remote = Remote {
+                    hosts: request.extensions().get().cloned(),
                     environment,
                     pool,
                     runtime,
@@ -317,6 +330,7 @@ fn native_tool(name: &str) -> bool {
                 | "list_design_notes"
                 | "get_design_note_history"
                 | "write_design_note"
+                | "list_execution_hosts"
                 | "get_resource_observation"
                 | "list_project_repositories"
                 | "update_settings"
@@ -567,6 +581,7 @@ fn router(remote: Remote, auth: Auth) -> Router {
 
 #[derive(Clone)]
 struct Remote {
+    hosts: Option<crate::execution_hosts::Hosts>,
     environment: Option<Arc<environment::Environment>>,
     launch: Option<Arc<dyn launch::LaunchActions>>,
     runtime: Option<Arc<dyn runtime_write::RuntimeActions>>,
@@ -702,6 +717,7 @@ fn tools() -> Vec<Tool> {
     tools.extend(questions::tools());
     tools.extend(runtime_read::tools());
     tools.extend(run_events::tools());
+    tools.push(execution_hosts::tool());
     tools.extend(resource_observation::tools());
     tools.extend(execution_approvals::tools());
     tools.extend(runtime_write::tools());
@@ -1056,6 +1072,7 @@ impl Remote {
                     "control_dev_server" => {
                         dev_server::call(self, principal, request.name.as_ref(), args).await
                     }
+                    "list_execution_hosts" => self.execution_hosts(args).await,
                     "get_resource_observation" => resource_observation::call(args).await,
                     "update_settings" => repository_settings::update(self, principal, args).await,
                     "query_repository" => repository_read::call(self, args).await,

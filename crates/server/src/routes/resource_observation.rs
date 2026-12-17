@@ -37,6 +37,7 @@ mod tests {
 
     #[tokio::test]
     async fn resource_observation_web_requires_session_and_is_read_only() {
+        let _measurement = crate::OBSERVATION_TEST.lock().await;
         let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
         let dir = tempfile::tempdir().unwrap();
         let access =

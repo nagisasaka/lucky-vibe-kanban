@@ -587,6 +587,26 @@ async fn gate(State(access): State<Access>, mut request: Request, next: Next) ->
         return err.into_response();
     }
     let path = request.uri().path().to_owned();
+    // Worker bootstrap has its own credentials. Never promote a browser or
+    // internal principal, or accept a bearer in place of a WSS proof.
+    if matches!(
+        path.as_str(),
+        "/api/worker/register" | "/api/worker/connect"
+    ) {
+        if internal
+            || [
+                header::AUTHORIZATION,
+                header::COOKIE,
+                header::ORIGIN,
+                header::HeaderName::from_static("x-lvk-internal-token"),
+            ]
+            .iter()
+            .any(|name| request.headers().contains_key(name))
+        {
+            return Error::unauthorized().into_response();
+        }
+        return secure_response(next.run(request).await);
+    }
     let public = path.starts_with("/api/access/")
         || path == "/api/health"
         || path == "/.well-known/oauth-protected-resource/mcp"
@@ -619,6 +639,23 @@ async fn gate(State(access): State<Access>, mut request: Request, next: Next) ->
                 .await;
         }
         return secure_response(response);
+    }
+    // A bearer cannot select the local administrator by falling through to
+    // local mode, or be combined with a browser session or internal token.
+    if path.starts_with("/api/")
+        && request
+            .headers()
+            .get_all(header::AUTHORIZATION)
+            .iter()
+            .any(|value| {
+                value
+                    .to_str()
+                    .ok()
+                    .and_then(|s| s.split_ascii_whitespace().next())
+                    .is_some_and(|scheme| scheme.eq_ignore_ascii_case("Bearer"))
+            })
+    {
+        return Error::unauthorized().into_response();
     }
     let principal = if internal && path.starts_with("/api/") {
         let revision = match access.load().await {

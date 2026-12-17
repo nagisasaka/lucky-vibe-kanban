@@ -13,6 +13,7 @@ use crate::{env::ExecutionEnv, executors::ExecutorError};
 #[serde(rename_all = "camelCase")]
 struct AuthStatus {
     logged_in: bool,
+    #[serde(default)]
     auth_method: String,
     api_provider: Option<String>,
 }
@@ -39,7 +40,35 @@ fn auth_error(message: &str) -> ExecutorError {
 }
 
 impl ClaudeCode {
-    pub(super) fn validate_subscription_profile(&self) -> Result<(), ExecutorError> {
+    /// Report the selected profile's login without exporting account fields.
+    pub(crate) async fn authentication_status(&self, dir: &Path) -> Result<bool, ExecutorError> {
+        self.validate_subscription_profile()?;
+        let builder =
+            super::command_adapter::ClaudeCodeCommandAdapter::new(self).build_auth_probe();
+        let (exit, data) = crate::host_query::metadata_probe(builder, &self.cmd, dir).await?;
+        let status = serde_json::from_slice::<AuthStatus>(&data).map_err(|_| {
+            let kind = if exit.success() || exit.code() == Some(2) {
+                std::io::ErrorKind::Unsupported
+            } else {
+                std::io::ErrorKind::Other
+            };
+            ExecutorError::Io(std::io::Error::new(kind, "Claude auth status unavailable"))
+        })?;
+        if !status.logged_in {
+            return Ok(false);
+        }
+        if !exit.success() {
+            return Err(ExecutorError::Io(std::io::Error::other(
+                "Claude auth status failed",
+            )));
+        }
+        if self.require_subscription_login.unwrap_or(false) {
+            verify_status(true, &data)?;
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn validate_subscription_profile(&self) -> Result<(), ExecutorError> {
         if !self.require_subscription_login.unwrap_or(false) {
             return Ok(());
         }

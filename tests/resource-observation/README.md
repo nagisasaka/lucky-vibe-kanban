@@ -6,9 +6,9 @@ lockfile. Run heavy commands serially and respect the current resource allocatio
 ```sh
 node --test tests/resource-observation/model.test.mjs
 node tests/resource-observation/browser.mjs
-CARGO_BUILD_JOBS=1 node scripts/dev-cargo.mjs test -p server resource_observation --lib -- --test-threads=1
+CARGO_BUILD_JOBS=1 node scripts/dev-cargo.mjs test -p server -p execution-host resource_observation --lib -- --test-threads=1
 CARGO_BUILD_JOBS=1 node scripts/dev-cargo.mjs test -p utils instance::tests --lib -- --test-threads=1
-CARGO_BUILD_JOBS=1 node scripts/dev-cargo.mjs test -p server resource_observation::tests::live_smoke --lib -- --ignored --exact --test-threads=1 --nocapture
+CARGO_BUILD_JOBS=1 node scripts/dev-cargo.mjs test -p execution-host resource_observation::tests::live_smoke --lib -- --ignored --exact --test-threads=1 --nocapture
 CARGO_BUILD_JOBS=1 node scripts/dev-cargo.mjs clippy -p server --all-targets -- -D warnings
 ```
 
