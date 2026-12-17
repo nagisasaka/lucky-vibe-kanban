@@ -52,11 +52,7 @@ use services::services::{
 use sqlx::{SqlitePool, types::Json};
 use tokio::{sync::RwLock, task::JoinHandle};
 use tokio_util::io::ReaderStream;
-use utils::{
-    log_msg::LogMsg,
-    msg_store::MsgStore,
-    text::{git_branch_id, short_uuid},
-};
+use utils::{log_msg::LogMsg, msg_store::MsgStore, text::git_branch_id};
 use uuid::Uuid;
 use workspace_manager::{RepoWorkspaceInput, WorkspaceError, WorkspaceManager};
 
@@ -889,7 +885,7 @@ impl LocalContainerService {
 
     fn dir_name_from_workspace(workspace_id: &Uuid, task_title: &str) -> String {
         let task_title_id = git_branch_id(task_title);
-        format!("{}-{}", short_uuid(workspace_id), task_title_id)
+        format!("{:08x}-{}", workspace_id.as_fields().0, task_title_id)
     }
 
     async fn track_child_msgs_in_store(

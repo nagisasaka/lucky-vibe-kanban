@@ -1274,6 +1274,81 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn managed_archive_paths_separate_new_names_and_reuse_legacy_paths() -> anyhow::Result<()>
+    {
+        use crate::routes::local_remote::issue_delete::owned_container_path;
+
+        if !in_retry_test_instance() {
+            return Ok(());
+        }
+        let shutdown = tokio_util::sync::CancellationToken::new();
+        let d = DeploymentImpl::new(shutdown.clone()).await?;
+        let base = retry_base();
+        let (_root, pool, legacy, repo, _) = fixture_on(d.db().pool.clone(), Some(&base)).await;
+        let mut targets = vec![legacy.clone()];
+        for (prefix, create) in [(0x00ab1234, true), (0x00ab5678, false)] {
+            let id = Uuid::from_fields(prefix, 0, 0, &[0; 8]);
+            let branch = d
+                .container()
+                .git_branch_from_workspace(&id, "Same Name!")
+                .await;
+            assert_eq!(branch.rsplit('/').next(), Some("00ab-same-name"));
+            let ws = Workspace::create(
+                &pool,
+                &CreateWorkspace {
+                    name: Some("Same Name!".into()),
+                    branch: format!("fixture-{prefix}"),
+                },
+                id,
+            )
+            .await?;
+            WorkspaceRepo::create_many(
+                &pool,
+                id,
+                &[CreateWorkspaceRepo {
+                    repo_id: repo.id,
+                    target_branch: "main".into(),
+                }],
+            )
+            .await?;
+            let path = if create {
+                d.container().create(&ws).await?
+            } else {
+                d.container().ensure_container_exists(&ws).await?
+            };
+            assert_eq!(
+                Path::new(&path),
+                base.join(format!("{prefix:08x}-same-name"))
+            );
+            targets.push(Workspace::find_by_id(&pool, id).await?.unwrap());
+        }
+        let mut wrong = targets[1].clone();
+        wrong.container_ref = targets[2].container_ref.clone();
+        assert!(owned_container_path(&wrong, &[], &base).is_none());
+
+        for ws in targets {
+            let path = Path::new(ws.container_ref.as_ref().unwrap());
+            assert!(repo.worktree_dir(path).is_dir());
+            Workspace::set_archived(&pool, ws.id, true).await?;
+            let stored = Workspace::find_by_id(&pool, ws.id).await?.unwrap();
+            let token = prepare_for_pool(&pool, &stored).await?.confirmation_token;
+            let result = archive_for_pool(&pool, ws.id, token, || async { Ok(true) }).await?;
+            assert!(result.workspace.worktree_deleted && !path.exists());
+        }
+        let reused = d.container().ensure_container_exists(&legacy).await?;
+        assert_eq!(Some(reused), legacy.container_ref);
+        assert_eq!(
+            Workspace::find_by_id(&pool, legacy.id)
+                .await?
+                .unwrap()
+                .container_ref,
+            legacy.container_ref
+        );
+        shutdown.cancel();
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn manual_archive_retry_rechecks_absent_root_and_other_workspace_claims() {
         if !in_retry_test_instance() {
             return;
