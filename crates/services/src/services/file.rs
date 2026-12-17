@@ -397,6 +397,9 @@ impl FileService {
         // this Workspace to another Project. A zero watermark grants no reads.
         loop {
             let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+            if db::models::workspace_assignment::Assignment::is_mirror(&mut *tx, workspace).await? {
+                return Err(FileError::Placement);
+            }
             let needs_boundary: bool = sqlx::query_scalar(
                 "SELECT EXISTS(
                     SELECT 1 FROM local_workspace_links l
@@ -748,6 +751,38 @@ mod attachment_tests {
                 .await
                 .unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn remote_mirror_blocks_attachment_upload_and_recopy() {
+        let f = Fixture::new().await;
+        let root = f.workspace_root();
+        let file = f
+            .files
+            .store_workspace_file(b"original", "test.txt", f.workspace, &root)
+            .await
+            .unwrap();
+        fs::remove_file(f.copy(&file)).unwrap();
+        db::models::workspace_assignment::Assignment::assign(
+            &f.files.pool,
+            f.workspace,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            f.files.copy_workspace_files(&root, f.workspace).await,
+            Err(FileError::Placement)
+        ));
+        assert!(matches!(
+            f.files
+                .store_workspace_file(b"new", "new.txt", f.workspace, &root)
+                .await,
+            Err(FileError::Placement)
+        ));
+        assert!(!f.copy(&file).exists());
+        assert_eq!(f.files.read_original(&file).unwrap(), b"original");
     }
 
     #[tokio::test]

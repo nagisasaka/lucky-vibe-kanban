@@ -909,6 +909,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn remote_mirror_cannot_be_deleted_with_its_issue() {
+        let f = fixture().await;
+        let request = prepare(&f).await;
+        db::models::workspace_assignment::Assignment::assign(
+            &f.pool,
+            f.ws.id,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        )
+        .await
+        .unwrap();
+        assert!(run(&f, &request).await.is_err());
+        let (fresh, preview) = prepare_branch_deletion(&f).await.unwrap();
+        assert_eq!(preview["workspaces"][0]["reason"], "busy");
+        assert!(run(&f, &fresh).await.is_err());
+        kept(&f).await;
+    }
+
+    #[tokio::test]
     async fn issue_delete_removes_the_confirmed_branch_like_workspace_http_cleanup() {
         let f = fixture().await;
         let git = git::GitService::new();

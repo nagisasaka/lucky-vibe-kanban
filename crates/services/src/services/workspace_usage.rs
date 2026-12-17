@@ -8,6 +8,7 @@ use db::models::{
     repo::Repo,
     repository_state::RepositoryMemoryStore,
     workspace::Workspace,
+    workspace_assignment::Assignment,
     workspace_repo::WorkspaceRepo,
     workspace_usage::{INTEGRATION, OPENWIKI_SYNC, WorkspaceExecutionOwner},
 };
@@ -96,6 +97,16 @@ pub async fn backfill(pool: &SqlitePool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A remote allocation reserves the entire mirror, even while disconnected
+/// or waiting for recovery. Only the remote synchronization path may write it.
+pub async fn require_local(pool: &SqlitePool, id: Uuid) -> anyhow::Result<()> {
+    ensure!(
+        !Assignment::is_mirror(pool, id).await?,
+        "Remote Workspace mirror is read-only"
+    );
+    Ok(())
+}
+
 /// Reserve/dispatch checks complement (never replace) the narrower phase and
 /// executor validation performed by the owning runtime.
 pub async fn validate_agent_owner(
@@ -104,6 +115,7 @@ pub async fn validate_agent_owner(
     request: &AgentRunRequestEnvelope,
     launching: bool,
 ) -> anyhow::Result<()> {
+    require_local(pool, workspace.id).await?;
     if !workspace.is_execution_only() {
         return Ok(());
     }
@@ -207,6 +219,7 @@ pub async fn validate_script_owner(
     _action: &executors::actions::ExecutorAction,
     _reason: &db::models::execution_process::ExecutionProcessRunReason,
 ) -> anyhow::Result<()> {
+    require_local(pool, workspace_id).await?;
     let ws = Workspace::find_by_id(pool, workspace_id)
         .await?
         .context("Workspace missing")?;
@@ -218,6 +231,9 @@ pub async fn validate_script_owner(
 }
 
 pub async fn cleanup_allowed(pool: &SqlitePool, workspace_id: Uuid) -> anyhow::Result<bool> {
+    if Assignment::is_mirror(pool, workspace_id).await? {
+        return Ok(false);
+    }
     let ws = Workspace::find_by_id(pool, workspace_id)
         .await?
         .context("Workspace missing")?;
@@ -645,6 +661,48 @@ mod tests {
             .await
             .unwrap();
         assert!(validate_agent_owner(&pool, &ws, &req, true).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn remote_mirror_denies_local_agents_scripts_and_cleanup() {
+        let (pool, repo, _) = fixture().await;
+        let ws = workspace(&pool, &repo, None).await;
+        let session = Uuid::new_v4();
+        let req = request(&ws, session, Uuid::new_v4());
+        validate_agent_owner(&pool, &ws, &req, true).await.unwrap();
+        let assignment = Assignment::assign(&pool, ws.id, Uuid::new_v4(), Uuid::new_v4())
+            .await
+            .unwrap();
+        let action = ExecutorAction::new(
+            ExecutorActionType::ScriptRequest(ScriptRequest {
+                script: "exit 1".into(),
+                context: ScriptContext::SetupScript,
+                language: ScriptRequestLanguage::Bash,
+                working_dir: None,
+            }),
+            None,
+        );
+        for launching in [false, true] {
+            assert!(
+                validate_agent_owner(&pool, &ws, &req, launching)
+                    .await
+                    .is_err()
+            );
+        }
+        assert!(
+            validate_script_owner(
+                &pool,
+                ws.id,
+                session,
+                &action,
+                &db::models::execution_process::ExecutionProcessRunReason::SetupScript
+            )
+            .await
+            .is_err()
+        );
+        assert!(!cleanup_allowed(&pool, ws.id).await.unwrap());
+        assignment.revoke(&pool).await.unwrap();
+        assert!(require_local(&pool, ws.id).await.is_err());
     }
 
     #[tokio::test]

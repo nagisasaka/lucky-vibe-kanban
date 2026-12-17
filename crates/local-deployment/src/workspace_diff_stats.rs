@@ -167,10 +167,14 @@ async fn sample(
         return WorkspaceDiffStats::save(pool, workspace_id, None, &completed).await;
     }
 
+    let store = services::services::remote_workspace::mirror_store(pool, workspace_id).await?;
     let git = git.clone();
     let branch = workspace.branch;
     let paths = worktrees.clone();
-    let result = tokio::task::spawn_blocking(move || compute(&git, &branch, &repos, &paths)).await;
+    let result = tokio::task::spawn_blocking(move || {
+        compute(&git, &branch, &repos, &paths, store.as_deref())
+    })
+    .await;
     let stats = match result {
         Ok(Ok(stats)) => stats,
         Ok(Err(error)) => {
@@ -208,13 +212,14 @@ fn compute(
     branch: &str,
     repos: &[RepoWithTargetBranch],
     worktrees: &[PathBuf],
+    store: Option<&Path>,
 ) -> Result<WorkspaceDiffStats, GitServiceError> {
     let mut files_changed = 0;
     let mut lines_added = Some(0);
     let mut lines_removed = Some(0);
     for (entry, path) in repos.iter().zip(worktrees) {
         let base = git.get_base_commit(&entry.repo.path, branch, &entry.target_branch)?;
-        git.visit_diffs_with_binary_flags(path, &base, None, |diff, binary| {
+        let mut count = |diff: utils::diff::Diff, binary: bool| {
             files_changed += 1;
             if !binary {
                 lines_added = lines_added
@@ -224,7 +229,16 @@ fn compute(
                     .zip(diff.deletions)
                     .map(|(sum, n)| sum + n as i64);
             }
-        })?;
+        };
+        if let Some(store) = store {
+            for (diff, binary) in
+                git.mirror_diffs(&entry.repo.path, &base, store, entry.repo.worktree_name())?
+            {
+                count(diff, binary);
+            }
+        } else {
+            git.visit_diffs_with_binary_flags(path, &base, None, count)?;
+        }
     }
     Ok(WorkspaceDiffStats {
         files_changed: Some(files_changed),

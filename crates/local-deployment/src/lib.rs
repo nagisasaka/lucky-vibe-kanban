@@ -248,6 +248,17 @@ impl Deployment for LocalDeployment {
 }
 
 impl LocalDeployment {
+    #[cfg(target_os = "linux")]
+    pub fn remote_schedule(
+        &self,
+        workspace_id: Uuid,
+    ) -> Arc<services::services::remote_workspace::schedule::Schedule> {
+        services::services::remote_workspace::schedule::Schedule::for_workspace(
+            workspace_id,
+            self.published_workspaces.clone(),
+        )
+    }
+
     pub fn refresh_published_workspace_diff(&self, workspace_id: Uuid) {
         if self.published_workspaces.send(workspace_id).is_err() {
             tracing::warn!(%workspace_id, "Workspace diff sampler stopped");

@@ -600,6 +600,7 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
     }
     std::fs::write(checkout.join("source"), "source").unwrap();
     remote.environment = Some(Arc::new(Environment::new(settings(dir.path())).unwrap()));
+    let pool = remote.pool.clone();
     let http = serve(remote, auth).await;
     let detail = http
         .value("get_workspace", json!({"workspace_id":workspace_id}))
@@ -708,6 +709,24 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
     assert_eq!(
         change(&http, "delete", &sibling.join("missing"), json!({})).await["result"]["status"],
         "not_found"
+    );
+    db::models::workspace_assignment::Assignment::assign(
+        &pool,
+        workspace_id,
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    )
+    .await
+    .unwrap();
+    std::fs::create_dir(&local).unwrap();
+    for path in [workspace.join("AGENTS.md"), local.join("new.txt")] {
+        let blocked = change(&http, "write", &path, json!({"content":"denied"})).await;
+        assert_eq!(blocked["result"]["error"]["category"], "permission");
+    }
+    assert!(!local.join("new.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("AGENTS.md")).unwrap(),
+        "allowed"
     );
     std::os::unix::fs::symlink(&checkout, sibling.join("alias")).unwrap();
     assert_eq!(

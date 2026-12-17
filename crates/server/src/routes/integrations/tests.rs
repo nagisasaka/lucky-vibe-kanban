@@ -385,3 +385,104 @@ async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_e
         vec![event.event_id]
     );
 }
+
+#[tokio::test]
+#[cfg(target_os = "linux")]
+async fn remote_mirror_source_requires_matching_offline_receipt() -> anyhow::Result<()> {
+    use db::models::{
+        integration::IntegrationSelection,
+        workspace_assignment::{Assignment, Intent},
+    };
+
+    use crate::routes::workspaces::archive::tests::{fixture, in_retry_test_instance};
+    if !in_retry_test_instance() {
+        return Ok(());
+    }
+    let (_dir, pool, ws, repo, _session) = fixture().await;
+    let (project_id, card_id) = project(&pool, "MIRROR").await;
+    sqlx::query(
+        "INSERT INTO local_workspace_links(workspace_id,issue_id,project_id) VALUES(?,?,?)",
+    )
+    .bind(ws.id)
+    .bind(card_id)
+    .bind(project_id)
+    .execute(&pool)
+    .await?;
+    let path = repo.worktree_dir(ws.container_ref.as_ref().unwrap());
+    let git = git::GitService::new();
+    let initial = git.get_branch_oid(&repo.path, "main")?;
+    std::fs::write(path.join("file"), "committed")?;
+    let cli = git::GitCli::new();
+    cli.git(&path, ["add", "file"])?;
+    cli.git(
+        &path,
+        [
+            "-c",
+            "user.name=fixture",
+            "-c",
+            "user.email=user@example.test",
+            "commit",
+            "-m",
+            "collected",
+        ],
+    )?;
+    let sha = git.get_branch_oid(&repo.path, &ws.branch)?;
+    std::fs::write(path.join("file"), "uncommitted")?;
+    let selection = IntegrationSelection {
+        card_id,
+        workspace_id: ws.id,
+        expected_commit: sha.clone(),
+    };
+    let request = super::CreateIntegrationRequest {
+        request_id: Uuid::new_v4(),
+        project_id,
+        repository_id: repo.id,
+        target_branch: "main".into(),
+        selections: vec![selection.clone()],
+        instructions: None,
+        executor_config: None,
+        skip_validation: None,
+    };
+    let resolve = || admission::source_from_main(&pool, &git, &request, &selection);
+    assert_eq!(resolve().await?.commit, sha);
+    Assignment::assign(&pool, ws.id, Uuid::new_v4(), Uuid::new_v4())
+        .await?
+        .synced(&pool)
+        .await?;
+    assert!(resolve().await.is_err());
+    let target = Assignment::find(&pool, ws.id).await?.unwrap();
+    let pending = target
+        .begin(
+            &pool,
+            Intent::Relocate {
+                request: Uuid::new_v4(),
+            },
+        )
+        .await?;
+    let tree = cli.git(&path, ["rev-parse", "HEAD^{tree}"])?;
+    pending
+        .complete(
+            &pool,
+            tree.trim(),
+            &std::collections::BTreeMap::from([(repo.id, sha.clone())]),
+        )
+        .await?;
+    let frozen = resolve().await?;
+    assert_eq!(frozen.commit, sha);
+    assert_eq!(
+        cli.git(&path, ["show", &format!("{}:file", frozen.commit)])?
+            .trim(),
+        "committed"
+    );
+    assert_eq!(std::fs::read_to_string(path.join("file"))?, "uncommitted");
+    cli.git(&path, ["update-ref", "HEAD", &initial])?;
+    let mut changed = selection.clone();
+    changed.expected_commit = initial.clone();
+    assert!(
+        admission::source_from_main(&pool, &git, &request, &changed)
+            .await
+            .is_err()
+    );
+    assert_eq!(git.get_branch_oid(&repo.path, "main")?, initial);
+    Ok(())
+}

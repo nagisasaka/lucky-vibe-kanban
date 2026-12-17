@@ -13,6 +13,7 @@ use db::models::{
     repo::Repo,
     repository_state::RepositoryMemoryStore,
     workspace::{ContainerOwnership, Workspace, WorkspaceKind},
+    workspace_assignment::{Assignment, Intent},
     workspace_repo::WorkspaceRepo,
 };
 use deployment::Deployment;
@@ -68,6 +69,15 @@ pub struct ArchiveResult {
 // admission barrier. Persisted unfinished host work also counts as busy after
 // its AgentRun ends; usage alone never determines whether work is active.
 pub(crate) async fn check_idle(conn: &mut SqliteConnection, id: Uuid) -> Result<(), ApiError> {
+    // Local manual, bulk Issue and generated archives share this barrier.
+    // They cannot stand in for an authenticated Worker deletion observation.
+    if Assignment::is_mirror(&mut *conn, id).await? {
+        return Err(ApiError::Conflict("Workerでの削除確認が必要です。".into()));
+    }
+    check_quiescent(conn, id).await
+}
+
+async fn check_quiescent(conn: &mut SqliteConnection, id: Uuid) -> Result<(), ApiError> {
     if crate::routes::openwiki::preparation::is_active(id) {
         return Err(ApiError::Conflict(
             "使用中のWorkspaceはarchiveできません。".into(),
@@ -337,6 +347,75 @@ where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<bool, ApiError>>,
 {
+    finish(pool, id, token.into(), scope, settled, None).await
+}
+
+/// Record intent before dispatch. Neither a connection loss nor an unexpected
+/// missing checkout is evidence of an archive request. Reconnect only probes
+/// for absence; a new explicit request is needed to rerun a script.
+pub async fn begin_remote_archive(
+    pool: &SqlitePool,
+    target: &Assignment,
+    request: Uuid,
+    online: bool,
+) -> Result<Assignment, ApiError> {
+    if !online {
+        return Err(ApiError::Conflict("Worker is offline".into()));
+    }
+    let _admission = services::services::integration_admission::MUTATIONS
+        .lock()
+        .await;
+    let _guard = services::services::workspace_lifecycle::lock(target.workspace_id).await;
+    let ws = Workspace::find_by_id(pool, target.workspace_id)
+        .await?
+        .ok_or_else(|| ApiError::BadRequest("Workspace missing".into()))?;
+    if ws.archived || ws.worktree_deleted || !ws.is_managed_container() {
+        return Err(ApiError::Conflict("Workspace unavailable".into()));
+    }
+    check_quiescent(&mut *pool.acquire().await?, ws.id).await?;
+    check_debug_frontend_dist(ws.container_ref.as_deref())?;
+    Ok(target.begin(pool, Intent::Archive { request }).await?)
+}
+
+/// Called with the admitted operation and the result of Worker::absent.
+/// The existing final checks, cleanup and history/event transaction still run.
+pub async fn reconcile_remote_archive(
+    pool: &SqlitePool,
+    target: &Assignment,
+    absent: bool,
+) -> Result<ArchiveResult, ApiError> {
+    if !absent || !matches!(target.pending, Some(Intent::Archive { .. })) {
+        return Err(ApiError::Conflict(
+            "Worker archive incomplete or not requested".into(),
+        ));
+    }
+    let _admission = services::services::integration_admission::MUTATIONS
+        .lock()
+        .await;
+    finish(
+        pool,
+        target.workspace_id,
+        None,
+        ConfirmationScope::Local,
+        || async { Ok(true) },
+        Some(target),
+    )
+    .await
+    .map_err(|e| e.source)
+}
+
+async fn finish<F, Fut>(
+    pool: &SqlitePool,
+    id: Uuid,
+    token: Option<Uuid>,
+    scope: ConfirmationScope,
+    settled: F,
+    remote: Option<&Assignment>,
+) -> Result<ArchiveResult, ArchiveFailure>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<bool, ApiError>>,
+{
     // Initial creation holds the linked Issue guard through first-run admission.
     // Join it before the Workspace guard, so archive cannot race that admission.
     let issue_id: Option<Uuid> =
@@ -350,7 +429,7 @@ where
         None
     };
     let _lifecycle = services::services::workspace_lifecycle::lock(id).await;
-    let confirmation = if let Some(token) = token.into() {
+    let confirmation = if let Some(token) = token {
         let mut confirmations = CONFIRMATIONS.lock().await;
         if !confirmations.get(&token).is_some_and(|value| {
             value.workspace_id == id && value.scope == scope && value.expires > Instant::now()
@@ -386,9 +465,14 @@ where
     {
         return Err(ApiError::Conflict("Workspace changed; confirm again".into()).into());
     }
-    check_idle(&mut tx, id).await?;
+    if let Some(target) = remote {
+        check_quiescent(&mut tx, id).await?;
+        target.finish_archive(&mut tx).await?;
+    } else {
+        check_idle(&mut tx, id).await?;
+    }
     let repos = WorkspaceRepo::find_repos_for_workspace(&mut *tx, id).await?;
-    if workspace.archived {
+    if workspace.archived || remote.is_some() {
         let root = retry_root_identity(&mut tx, &workspace, &repos).await?;
         if confirmation.as_ref().is_some_and(|c| c.retry_root != root) {
             return Err(ApiError::Conflict("Workspace changed; confirm again".into()).into());
@@ -406,6 +490,25 @@ where
                     error.into()
                 }
             })?;
+    if let Some(target) = remote {
+        if let Some(error) = deletion_error.as_ref() {
+            return Err(ArchiveFailure::unknown(
+                ApiError::Conflict(error.clone()),
+                true,
+                false,
+            ));
+        }
+        let store = services::services::remote_workspace::store_path(target);
+        if let Err(error) = tokio::fs::remove_dir_all(store).await
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(ArchiveFailure::unknown(
+                ApiError::Conflict("Snapshot cleanup incomplete".into()),
+                true,
+                false,
+            ));
+        }
+    }
     let events = if workspace.archived {
         vec![]
     } else {
@@ -657,6 +760,90 @@ pub(crate) mod tests {
             .unwrap()
             .unwrap();
         (root, pool, workspace, repo, session)
+    }
+
+    #[tokio::test]
+    #[cfg(target_os = "linux")]
+    async fn remote_mirror_archive_requires_requested_worker_deletion() {
+        if !in_retry_test_instance() {
+            return;
+        }
+        let (_tmp, pool, ws, repo, session) = fixture_in(Some(&retry_base())).await;
+        let placing = Assignment::assign(&pool, ws.id, Uuid::new_v4(), Uuid::new_v4())
+            .await
+            .unwrap();
+        placing.synced(&pool).await.unwrap();
+        let target = Assignment::find(&pool, ws.id).await.unwrap().unwrap();
+        let root = Path::new(ws.container_ref.as_deref().unwrap());
+        let head = git::bundle::head(&repo.worktree_dir(root), &ws.branch).unwrap();
+        let tree = git::GitCli::new()
+            .git(&repo.path, ["rev-parse", "HEAD^{tree}"])
+            .unwrap();
+        target
+            .begin(
+                &pool,
+                Intent::Relocate {
+                    request: Uuid::new_v4(),
+                },
+            )
+            .await
+            .unwrap()
+            .complete(
+                &pool,
+                tree.trim(),
+                &std::collections::BTreeMap::from([(repo.id, head.clone())]),
+            )
+            .await
+            .unwrap();
+        let store = services::services::remote_workspace::store_path(&target);
+        std::fs::create_dir_all(&store).unwrap();
+        assert!(prepare_for_pool(&pool, &ws).await.is_err());
+        assert!(
+            begin_remote_archive(&pool, &target, Uuid::new_v4(), false)
+                .await
+                .is_err()
+        );
+        assert!(
+            reconcile_remote_archive(&pool, &target, true)
+                .await
+                .is_err()
+        );
+        assert!(root.exists() && store.exists());
+        let pending = begin_remote_archive(&pool, &target, Uuid::new_v4(), true)
+            .await
+            .unwrap();
+        assert!(
+            reconcile_remote_archive(&pool, &pending, false)
+                .await
+                .is_err()
+        );
+        let after_restart = Assignment::find(&pool, ws.id).await.unwrap().unwrap();
+        assert_eq!(pending, after_restart);
+        assert!(root.exists() && store.exists());
+        let result = reconcile_remote_archive(&pool, &after_restart, true)
+            .await
+            .unwrap();
+        assert!(result.workspace.archived && result.workspace.worktree_deleted);
+        assert!(!root.exists() && !store.exists());
+        let receipt = services::services::remote_workspace::verified_collection(&pool, &target)
+            .await
+            .unwrap();
+        assert_eq!(receipt.heads[&repo.id], head);
+        assert!(
+            Session::find_by_id(&pool, session.id)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        git(
+            &repo.path,
+            &["show-ref", "--verify", "refs/heads/archive-fixture"],
+        );
+        assert!(
+            reconcile_remote_archive(&pool, &after_restart, true)
+                .await
+                .is_err()
+        );
     }
 
     async fn busy(pool: &SqlitePool, session: &Session, reason: &str) {

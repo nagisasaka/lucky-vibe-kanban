@@ -53,6 +53,53 @@ impl Executable for ScriptRequest {
             None => current_dir.to_path_buf(),
         };
 
+        self.spawn_in(&effective_dir, env)
+    }
+}
+
+impl ScriptRequest {
+    /// The Worker builds its own environment. Pin the exact assigned checkout
+    /// across chdir, even if a previous script replaced a directory with a link.
+    #[cfg(target_os = "linux")]
+    pub fn spawn_on_worker(
+        &self,
+        workspace: uuid::Uuid,
+        root: &Path,
+        placements: &[String],
+    ) -> Result<SpawnedChild, ExecutorError> {
+        if !matches!(
+            self.context,
+            ScriptContext::SetupScript
+                | ScriptContext::CleanupScript
+                | ScriptContext::ArchiveScript
+        ) {
+            return Err(ExecutorError::InvalidInput("Not a Workspace script".into()));
+        }
+        let name = self
+            .working_dir
+            .as_ref()
+            .filter(|name| {
+                placements.contains(name)
+                    && !name.is_empty()
+                    && !name.contains('/')
+                    && !matches!(name.as_str(), "." | ".." | ".lvk" | ".git")
+            })
+            .ok_or_else(|| ExecutorError::InvalidInput("Unassigned script directory".into()))?;
+        let checkout = git::confined::open_dir(root, Path::new(name), false)?;
+        let mut env = ExecutionEnv::new(crate::env::RepoContext::new(
+            root.to_owned(),
+            placements.to_vec(),
+        ));
+        env.insert("VK_WORKSPACE_ID", workspace.to_string());
+        env.insert("VK_WORKSPACE_DIR", root.to_string_lossy().into_owned());
+        self.spawn_in(&git::confined::anchor(&checkout), &env)
+    }
+
+    fn spawn_in(
+        &self,
+        effective_dir: &Path,
+        env: &ExecutionEnv,
+    ) -> Result<SpawnedChild, ExecutorError> {
         let (shell_cmd, shell_arg) = get_shell_command();
         let mut command = Command::new(shell_cmd);
         command
@@ -62,7 +109,7 @@ impl Executable for ScriptRequest {
             .stderr(std::process::Stdio::piped())
             .arg(shell_arg)
             .arg(&self.script)
-            .current_dir(&effective_dir);
+            .current_dir(effective_dir);
 
         // Apply environment variables
         env.apply_to_command(&mut command);

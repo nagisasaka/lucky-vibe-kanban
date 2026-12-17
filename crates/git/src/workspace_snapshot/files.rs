@@ -1,0 +1,307 @@
+//! Snapshot identity is the Git mode and hash of raw bytes (or readlink
+//! bytes). Ignore and staging state are consulted only on the Worker.
+use std::{
+    ffi::OsStr,
+    fs::{self, File, Permissions},
+    io::{self, Read, Write},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{PermissionsExt, symlink},
+    },
+    path::{Path, PathBuf},
+    process::Stdio,
+};
+
+use anyhow::{Context, Result, ensure};
+use git2::{Index, IndexEntry, IndexTime, ObjectType, Oid, Repository};
+use tempfile::NamedTempFile;
+
+use super::Layout;
+use crate::confined::{anchor, open_dir, open_file};
+
+const LOCAL: &str = ".lvk/local";
+pub(super) const LINK: u32 = 0o120000;
+// Stream larger files through Git's raw object plumbing. This is a buffer
+// choice, not a transfer limit. Small files avoid a subprocess per file.
+const INLINE: u64 = 1 << 20;
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub(super) struct Entry {
+    pub mode: u32,
+    pub id: Oid,
+}
+
+pub(super) fn allowed(layout: &Layout, path: &Path) -> bool {
+    (path.starts_with(LOCAL) && path != Path::new(LOCAL)
+        || layout
+            .repos
+            .iter()
+            .any(|name| path.starts_with(name) && path != Path::new(name)))
+        && path
+            .as_os_str()
+            .as_bytes()
+            .split(|&b| b == b'/')
+            .all(|p| !matches!(p, b"" | b"." | b".." | b".git"))
+}
+
+pub(super) fn optional<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) || error.raw_os_error() == Some(libc::ELOOP) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn blob(repo: &Repository, bytes: &[u8], write: bool) -> Result<Oid> {
+    // The writer would otherwise recompress even unchanged loose objects
+    // on every scan. Hash raw bytes first, including for duplicate worktrees.
+    let id = Oid::hash_object(ObjectType::Blob, bytes)?;
+    if write && !repo.odb()?.exists(id) {
+        repo.blob(bytes)?;
+    }
+    Ok(id)
+}
+
+fn regular(repo: &Repository, mut file: File, write: bool) -> Result<Oid> {
+    // A growing file must not keep a final scan alive indefinitely.
+    let size = file.metadata()?.len();
+    if size <= INLINE {
+        let mut data = Vec::with_capacity(size as usize);
+        file.take(size).read_to_end(&mut data)?;
+        return blob(repo, &data, write);
+    }
+    let mut git = super::command()?;
+    git.current_dir(repo.path())
+        .arg("hash-object")
+        .arg("--no-filters");
+    if write {
+        git.arg("-w");
+    }
+    let mut child = git
+        .arg("--stdin")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let copied = io::copy(
+        &mut Read::by_ref(&mut file).take(size),
+        &mut child.stdin.take().unwrap(),
+    );
+    let output = child.wait_with_output()?;
+    copied?;
+    ensure!(output.status.success(), "Cannot hash snapshot content");
+    Ok(Oid::from_str(std::str::from_utf8(&output.stdout)?.trim())?)
+}
+
+pub(super) fn inspect(
+    layout: &Layout,
+    repo: &Repository,
+    path: &Path,
+    write: bool,
+) -> Result<Option<Entry>> {
+    #[cfg(test)]
+    super::tests::READS.with(|reads| reads.set(reads.get() + 1));
+    let Some(parent) = optional(open_dir(&layout.root, path.parent().unwrap(), false))? else {
+        return Ok(None);
+    };
+    let target = anchor(&parent).join(path.file_name().unwrap());
+    let Some(meta) = optional(fs::symlink_metadata(&target))? else {
+        return Ok(None);
+    };
+    if meta.is_dir() {
+        return Ok(None);
+    }
+    if meta.is_symlink() {
+        let text = fs::read_link(target)?;
+        return Ok(Some(Entry {
+            mode: LINK,
+            id: blob(repo, text.as_os_str().as_bytes(), write)?,
+        }));
+    }
+    ensure!(meta.is_file(), "Unsupported Workspace entry");
+    let file = open_file(&layout.root, path)?;
+    let mode = if file.metadata()?.permissions().mode() & 0o100 == 0 {
+        0o100644
+    } else {
+        0o100755
+    };
+    Ok(Some(Entry {
+        mode,
+        id: regular(repo, file, write)?,
+    }))
+}
+
+/// Walk only supplied roots. In particular never recurse through .git or a
+/// link to any shared or host directory.
+pub(super) fn walk(
+    layout: &Layout,
+    dir: &Path,
+    visit: &mut impl FnMut(&Path) -> Result<()>,
+) -> Result<()> {
+    let handle = match open_dir(&layout.root, dir, false) {
+        Ok(handle) => handle,
+        Err(e) if e.kind() == io::ErrorKind::NotFound && dir == Path::new(LOCAL) => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    for item in fs::read_dir(anchor(&handle))? {
+        let item = item?;
+        if item.file_name() == ".git" {
+            continue;
+        }
+        let path = dir.join(item.file_name());
+        if item.file_type()?.is_dir() {
+            walk(layout, &path, visit)?;
+        } else {
+            ensure!(allowed(layout, &path), "Invalid Workspace path");
+            visit(&path)?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn snapshot(layout: &Layout, repo: &Repository) -> Result<Oid> {
+    let mut index = Index::new()?;
+    let mut add = |path: &Path| -> Result<()> {
+        ensure!(allowed(layout, path), "Invalid snapshot path");
+        if let Some(Entry { id, mode }) = inspect(layout, repo, path, true)? {
+            let time = IndexTime::new(0, 0);
+            index.add(&IndexEntry {
+                ctime: time,
+                mtime: time,
+                dev: 0,
+                ino: 0,
+                mode,
+                uid: 0,
+                gid: 0,
+                file_size: 0,
+                id,
+                flags: 0,
+                flags_extended: 0,
+                path: path.as_os_str().as_bytes().to_vec(),
+            })?;
+        }
+        Ok(())
+    };
+    for name in &layout.repos {
+        let dir = open_dir(&layout.root, Path::new(name), false)?;
+        let pointer = fs::symlink_metadata(anchor(&dir).join(".git"))?;
+        ensure!(
+            pointer.is_file() || pointer.is_dir(),
+            "Expected an owned worktree"
+        );
+        let output = super::command()?
+            .current_dir(anchor(&dir))
+            .args([
+                "--no-optional-locks",
+                "ls-files",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "--deduplicate",
+                "-z",
+            ])
+            .output()?;
+        ensure!(output.status.success(), "Cannot enumerate Workspace files");
+        for bytes in output.stdout.split(|&b| b == 0).filter(|b| !b.is_empty()) {
+            // Git lists an untracked nested repository as a directory.
+            if bytes.ends_with(b"/") {
+                continue;
+            }
+            let relative = Path::new(OsStr::from_bytes(bytes));
+            ensure!(relative.is_relative(), "Invalid Git path");
+            add(&Path::new(name).join(relative))?;
+        }
+    }
+    walk(layout, Path::new(LOCAL), &mut add)?;
+    Ok(index.write_tree_to(repo)?)
+}
+
+fn stream_blob(repo: &Repository, id: Oid, file: &mut File) -> Result<()> {
+    let (size, kind) = repo.odb()?.read_header(id)?;
+    ensure!(kind == ObjectType::Blob, "Expected a file in snapshot");
+    if size as u64 <= INLINE {
+        file.write_all(repo.find_blob(id)?.content())?;
+    } else {
+        let status = super::command()?
+            .current_dir(repo.path())
+            .args(["cat-file", "blob", &id.to_string()])
+            .stdout(file.try_clone()?)
+            .status()?;
+        ensure!(status.success(), "Failed to materialize blob");
+    }
+    Ok(())
+}
+
+/// Replace only a single leaf, never recursively delete a directory to make
+/// room for a leaf. A non-empty directory may contain untouched initial copies.
+pub(super) fn replace(layout: &Layout, repo: &Repository, path: &Path, entry: Entry) -> Result<()> {
+    let parent = open_dir(&layout.root, path.parent().unwrap(), true)?;
+    let dir = anchor(&parent);
+    let target = dir.join(path.file_name().unwrap());
+    if let Some(meta) = optional(fs::symlink_metadata(&target))?
+        && meta.is_dir()
+    {
+        fs::remove_dir(&target).context("Cannot replace non-empty mirror directory")?;
+    }
+    let mut temp = NamedTempFile::new_in(dir)?;
+    if entry.mode == LINK {
+        let text = repo.find_blob(entry.id)?;
+        let tmp = temp.into_temp_path();
+        fs::remove_file(&tmp)?;
+        symlink(OsStr::from_bytes(text.content()), &tmp)?;
+        fs::rename(&tmp, target)?;
+    } else {
+        stream_blob(repo, entry.id, temp.as_file_mut())?;
+        temp.as_file()
+            .set_permissions(Permissions::from_mode(entry.mode & 0o777))?;
+        temp.persist(&target)?;
+    }
+    Ok(())
+}
+
+pub(super) fn remove(layout: &Layout, path: &Path) -> Result<()> {
+    let mut relative = path.parent().unwrap();
+    if let Some(parent) = optional(open_dir(&layout.root, relative, false))? {
+        let target = anchor(&parent).join(path.file_name().unwrap());
+        if let Some(meta) = optional(fs::symlink_metadata(&target))?
+            && !meta.is_dir()
+        {
+            fs::remove_file(target)?;
+        }
+    }
+    while allowed(layout, relative) {
+        let Some(parent) = optional(open_dir(&layout.root, relative.parent().unwrap(), false))?
+        else {
+            break;
+        };
+        match fs::remove_dir(anchor(&parent).join(relative.file_name().unwrap())) {
+            Ok(()) => relative = relative.parent().unwrap(),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound
+                        | io::ErrorKind::NotADirectory
+                        | io::ErrorKind::DirectoryNotEmpty
+                ) =>
+            {
+                break;
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn roots(layout: &Layout) -> impl Iterator<Item = PathBuf> + '_ {
+    layout
+        .repos
+        .iter()
+        .map(PathBuf::from)
+        .chain(std::iter::once(PathBuf::from(LOCAL)))
+}

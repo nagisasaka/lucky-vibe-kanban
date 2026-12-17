@@ -187,6 +187,25 @@ async fn public_workspace_and_session_routes_reject_before_handler_side_effects(
             StatusCode::NO_CONTENT
         );
     }
+    db::models::workspace_assignment::Assignment::assign(
+        &pool,
+        ordinary.id,
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    )
+    .await
+    .unwrap();
+    for suffix in workspace_paths.into_iter().chain(["/execution/stop"]) {
+        let response = client
+            .post(format!(
+                "http://{address}/api/workspaces/{}{suffix}",
+                ordinary.id
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT, "{suffix}");
+    }
     assert_eq!(effects.load(Ordering::SeqCst), 7);
     assert!(
         Workspace::find_by_id(&pool, internal.id)

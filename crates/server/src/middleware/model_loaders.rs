@@ -122,8 +122,12 @@ async fn load_workspace_from_pool(
         let manual_archive = request.method() == axum::http::Method::POST
             && (original_path == format!("/api/workspaces/{workspace_id}/archive/prepare")
                 || original_path == format!("/api/workspaces/{workspace_id}/archive/confirm"));
+        let mut conn = pool
+            .acquire()
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         if let Err(error) =
-            check_workspace_mutation(&pool, &workspace, owner_stop, manual_archive).await
+            check_workspace_mutation(&mut conn, &workspace, owner_stop, manual_archive).await
         {
             use axum::response::IntoResponse;
             return match error {
@@ -139,8 +143,8 @@ async fn load_workspace_from_pool(
     Ok(next.run(request).await)
 }
 
-pub(crate) async fn check_workspace_mutation<'e>(
-    executor: impl sqlx::SqliteExecutor<'e>,
+pub(crate) async fn check_workspace_mutation(
+    conn: &mut SqliteConnection,
     workspace: &Workspace,
     owner_stop: bool,
     manual_archive: bool,
@@ -152,8 +156,15 @@ pub(crate) async fn check_workspace_mutation<'e>(
             workspace.id, workspace.id
         )));
     }
+    if !manual_archive
+        && db::models::workspace_assignment::Assignment::is_mirror(&mut *conn, workspace.id).await?
+    {
+        return Err(ApiError::Conflict(
+            "Remote Workspace mirror is read-only".into(),
+        ));
+    }
     if !(workspace.is_execution_only() && owner_stop)
-        && let Some(run) = db::models::integration::workspace_owner(executor, workspace.id).await?
+        && let Some(run) = db::models::integration::workspace_owner(conn, workspace.id).await?
     {
         return Err(ApiError::Conflict(format!(
             "Workspace reserved by Integration {run}; use its Board progress/Cancel action"

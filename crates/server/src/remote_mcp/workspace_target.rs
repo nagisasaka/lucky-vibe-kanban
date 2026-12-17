@@ -92,7 +92,7 @@ pub(super) async fn call(
                     let workspace = Workspace::find_by_id(&mut *tx, args.workspace_id)
                         .await?
                         .ok_or_else(|| errors::rejection(Category::NotFound))?;
-                    check_workspace_mutation(&mut *tx, &workspace, false, false).await?;
+                    check_workspace_mutation(&mut tx, &workspace, false, false).await?;
                     check_git_workspace(&workspace)?;
                     let git = git::GitService::new();
                     let repo = change_target_in(

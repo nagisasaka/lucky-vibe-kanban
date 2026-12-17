@@ -49,6 +49,40 @@ use worktree_manager::WorktreeError;
 use crate::services::execution_process;
 pub type ContainerRef = String;
 
+/// Shared local/Worker script definitions. Only repository-relative settings
+/// go to the execution host, never Repo.path or the Main environment.
+pub fn workspace_scripts(repos: &[Repo], context: ScriptContext) -> Vec<ScriptRequest> {
+    repos
+        .iter()
+        .filter_map(|repo| {
+            let script = match context {
+                ScriptContext::CleanupScript => &repo.cleanup_script,
+                ScriptContext::SetupScript => &repo.setup_script,
+                ScriptContext::ArchiveScript => &repo.archive_script,
+                _ => return None,
+            };
+            Some(ScriptRequest {
+                script: script.clone()?,
+                language: ScriptRequestLanguage::Bash,
+                context: context.clone(),
+                working_dir: Some(repo.worktree_name().to_owned()),
+            })
+        })
+        .collect()
+}
+
+fn script_chain(repos: &[Repo], context: ScriptContext) -> Option<ExecutorAction> {
+    workspace_scripts(repos, context)
+        .into_iter()
+        .rev()
+        .fold(None, |next, request| {
+            Some(ExecutorAction::new(
+                ExecutorActionType::ScriptRequest(request),
+                next.map(Box::new),
+            ))
+        })
+}
+
 fn has_container_ref(workspace: &Workspace) -> bool {
     matches!(
         workspace.container_ref.as_deref(),
@@ -412,77 +446,11 @@ pub trait ContainerService {
     }
 
     fn cleanup_actions_for_repos(&self, repos: &[Repo]) -> Option<ExecutorAction> {
-        let repos_with_cleanup: Vec<_> = repos
-            .iter()
-            .filter(|r| r.cleanup_script.is_some())
-            .collect();
-
-        if repos_with_cleanup.is_empty() {
-            return None;
-        }
-
-        let mut iter = repos_with_cleanup.iter();
-        let first = iter.next()?;
-        let mut root_action = ExecutorAction::new(
-            ExecutorActionType::ScriptRequest(ScriptRequest {
-                script: first.cleanup_script.clone().unwrap(),
-                language: ScriptRequestLanguage::Bash,
-                context: ScriptContext::CleanupScript,
-                working_dir: Some(first.worktree_name().to_owned()),
-            }),
-            None,
-        );
-
-        for repo in iter {
-            root_action = root_action.append_action(ExecutorAction::new(
-                ExecutorActionType::ScriptRequest(ScriptRequest {
-                    script: repo.cleanup_script.clone().unwrap(),
-                    language: ScriptRequestLanguage::Bash,
-                    context: ScriptContext::CleanupScript,
-                    working_dir: Some(repo.worktree_name().to_owned()),
-                }),
-                None,
-            ));
-        }
-
-        Some(root_action)
+        script_chain(repos, ScriptContext::CleanupScript)
     }
 
     fn archive_actions_for_repos(&self, repos: &[Repo]) -> Option<ExecutorAction> {
-        let repos_with_archive: Vec<_> = repos
-            .iter()
-            .filter(|r| r.archive_script.is_some())
-            .collect();
-
-        if repos_with_archive.is_empty() {
-            return None;
-        }
-
-        let mut iter = repos_with_archive.iter();
-        let first = iter.next()?;
-        let mut root_action = ExecutorAction::new(
-            ExecutorActionType::ScriptRequest(ScriptRequest {
-                script: first.archive_script.clone().unwrap(),
-                language: ScriptRequestLanguage::Bash,
-                context: ScriptContext::ArchiveScript,
-                working_dir: Some(first.worktree_name().to_owned()),
-            }),
-            None,
-        );
-
-        for repo in iter {
-            root_action = root_action.append_action(ExecutorAction::new(
-                ExecutorActionType::ScriptRequest(ScriptRequest {
-                    script: repo.archive_script.clone().unwrap(),
-                    language: ScriptRequestLanguage::Bash,
-                    context: ScriptContext::ArchiveScript,
-                    working_dir: Some(repo.worktree_name().to_owned()),
-                }),
-                None,
-            ));
-        }
-
-        Some(root_action)
+        script_chain(repos, ScriptContext::ArchiveScript)
     }
 
     /// Attempts to run the archive script for a workspace if configured.
@@ -535,37 +503,7 @@ pub trait ContainerService {
     }
 
     fn setup_actions_for_repos(&self, repos: &[Repo]) -> Option<ExecutorAction> {
-        let repos_with_setup: Vec<_> = repos.iter().filter(|r| r.setup_script.is_some()).collect();
-
-        if repos_with_setup.is_empty() {
-            return None;
-        }
-
-        let mut iter = repos_with_setup.iter();
-        let first = iter.next()?;
-        let mut root_action = ExecutorAction::new(
-            ExecutorActionType::ScriptRequest(ScriptRequest {
-                script: first.setup_script.clone().unwrap(),
-                language: ScriptRequestLanguage::Bash,
-                context: ScriptContext::SetupScript,
-                working_dir: Some(first.worktree_name().to_owned()),
-            }),
-            None,
-        );
-
-        for repo in iter {
-            root_action = root_action.append_action(ExecutorAction::new(
-                ExecutorActionType::ScriptRequest(ScriptRequest {
-                    script: repo.setup_script.clone().unwrap(),
-                    language: ScriptRequestLanguage::Bash,
-                    context: ScriptContext::SetupScript,
-                    working_dir: Some(repo.worktree_name().to_owned()),
-                }),
-                None,
-            ));
-        }
-
-        Some(root_action)
+        script_chain(repos, ScriptContext::SetupScript)
     }
 
     fn setup_action_for_repo(repo: &Repo) -> Option<ExecutorAction> {
@@ -746,7 +684,11 @@ pub trait ContainerService {
         let current = Workspace::find_by_id(&self.db().pool, workspace.id)
             .await?
             .ok_or_else(|| ContainerError::Other(anyhow!("Workspace missing")))?;
-        if current.is_execution_only() || current.archived {
+        if current.is_execution_only()
+            || current.archived
+            || db::models::workspace_assignment::Assignment::is_mirror(&self.db().pool, current.id)
+                .await?
+        {
             return super::workspace_usage::inspection_root(&current)
                 .map(|path| path.to_string_lossy().into_owned())
                 .map_err(ContainerError::Other);

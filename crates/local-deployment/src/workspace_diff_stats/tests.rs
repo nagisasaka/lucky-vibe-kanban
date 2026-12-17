@@ -658,3 +658,79 @@ async fn workspace_diff_stats_finishes_another_workspace_while_first_save_is_blo
     );
     shutdown.cancel();
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn remote_mirror_stats_use_published_tree_and_new_merge_base() -> anyhow::Result<()> {
+    use db::models::workspace_assignment::Assignment;
+    use git::workspace_snapshot as snapshot;
+    use services::services::remote_workspace::store_path;
+    let temp = tempfile::tempdir()?;
+    let pool = database(&temp.path().join("db")).await;
+    db::run_migrations(&pool).await?;
+    let ws = workspace(&pool, temp.path()).await;
+    let path = temp.path().join("repo");
+    repo(&pool, ws, &path).await;
+    let cli = git::GitCli::new();
+    let git = |args: &[&str]| cli.git(&path, args).unwrap().trim().to_owned();
+    git(&["checkout", "-b", "topic"]);
+    sqlx::query("UPDATE workspaces SET branch='topic' WHERE id=?")
+        .bind(ws)
+        .execute(&pool)
+        .await?;
+    let placing = Assignment::assign(&pool, ws, Uuid::new_v4(), Uuid::new_v4()).await?;
+    let main = snapshot::Layout {
+        root: temp.path().into(),
+        store: store_path(&placing),
+        repos: vec!["repo".into()],
+    };
+    let scratch = tempfile::tempdir()?;
+    let source = snapshot::Layout {
+        store: scratch.path().join("worker.git"),
+        ..main.clone()
+    };
+    std::fs::write(path.join(".gitignore"), "forced\n.env.server\n")?;
+    std::fs::write(path.join(".env.server"), "never counted")?;
+    std::fs::write(path.join("forced"), "a\nb\n")?;
+    std::fs::write(path.join("base.txt"), "base")?;
+    git(&["add", "-f", "forced", ".gitignore", "base.txt"]);
+    git(&["commit", "-m", "manual"]);
+    let tip = snapshot::capture(&source, None)?;
+    assert!(snapshot::candidate(&main, &tip)?);
+    snapshot::baseline(&main, &tip)?;
+    placing.synced(&pool).await?;
+    let numstat = || {
+        let mut counts = (0, 0, 0);
+        for row in git(&["diff", "--numstat", "main...topic"]).lines() {
+            let mut fields = row.split('\t');
+            counts.0 += 1;
+            counts.1 += fields.next().unwrap().parse::<i64>().unwrap();
+            counts.2 += fields.next().unwrap().parse::<i64>().unwrap();
+        }
+        stats(counts.0, Some(counts.1), Some(counts.2))
+    };
+    let service = GitService::new();
+    sample(&pool, &service, ws, Sample::Published).await?;
+    assert_eq!(counts(&pool, ws).await, Some(numstat()));
+    assert_eq!(numstat(), stats(3, Some(5), Some(1)));
+    // Main index now ignores forced. The published tree must still contain
+    // it until the Worker publishes its removal.
+    git(&["rm", "--cached", "forced"]);
+    git(&["commit", "-m", "untrack"]);
+    sample(&pool, &service, ws, Sample::Published).await?;
+    assert_eq!(counts(&pool, ws).await, Some(stats(3, Some(5), Some(1))));
+    let updated = snapshot::capture(&source, None)?;
+    let file = scratch.path().join("progress");
+    git::bundle::create(&source.store, &updated, &[tip], &file)?;
+    git::bundle::import(&main.store, &updated, &file)?;
+    snapshot::receive(&main, &updated, false)?;
+    sample(&pool, &service, ws, Sample::Published).await?;
+    assert_eq!(counts(&pool, ws).await, Some(numstat()));
+    assert_eq!(numstat(), stats(2, Some(3), Some(1)));
+    git(&["branch", "-f", "main", "topic"]);
+    sample(&pool, &service, ws, Sample::Published).await?;
+    assert_eq!(counts(&pool, ws).await, Some(numstat()));
+    assert_eq!(numstat(), stats(0, Some(0), Some(0)));
+    std::fs::remove_dir_all(main.store.parent().unwrap())?;
+    Ok(())
+}

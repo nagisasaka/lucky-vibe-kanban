@@ -89,6 +89,9 @@ async fn terminal_ws(
         .await?
         .ok_or_else(|| ApiError::BadRequest("Attempt not found".to_string()))?;
     attempt.require_interactive()?;
+    services::services::workspace_usage::require_local(&deployment.db().pool, workspace_id)
+        .await
+        .map_err(|error| ApiError::Conflict(error.to_string()))?;
     if attempt.archived || attempt.worktree_deleted {
         return Err(ApiError::Conflict(
             "Archived or deleted Workspace cannot start a terminal".into(),

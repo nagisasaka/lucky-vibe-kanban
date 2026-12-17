@@ -1,0 +1,359 @@
+//! Linux Worker storage. The caller supplies the admitted assignment and
+//! serializes operations per Workspace. No Main paths or application DB here.
+use std::{
+    collections::{BTreeMap, HashSet},
+    fs::{self, File},
+    io::ErrorKind,
+    os::unix::fs::symlink,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Result, ensure};
+use git::{
+    GitCli, bundle,
+    confined::{anchor, open_dir},
+    workspace_snapshot::Layout,
+};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::{WorktreeCleanup, WorktreeManager};
+
+mod archive;
+pub use archive::pack;
+#[cfg(test)]
+mod tests;
+
+const CACHE: &str = "refs/lvk/cache";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Repository {
+    pub id: Uuid,
+    pub worktree_name: String,
+    pub branch: String,
+    pub start: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Placement {
+    pub workspace: Uuid,
+    pub generation: i64,
+    pub project: Option<Uuid>,
+    pub repos: Vec<Repository>,
+}
+
+impl Placement {
+    fn validate(&self) -> Result<()> {
+        ensure!(!self.repos.is_empty(), "No assigned repositories");
+        let mut names = HashSet::new();
+        let mut ids = HashSet::new();
+        for repo in &self.repos {
+            let name = repo.worktree_name.as_str();
+            ensure!(
+                !name.is_empty()
+                    && !name.contains(['/', '\0'])
+                    && !matches!(name, "." | ".." | ".git" | ".lvk" | "AGENTS.md")
+                    && names.insert(name)
+                    && ids.insert(repo.id),
+                "Invalid Repository placement"
+            );
+            ensure!(
+                !repo.branch.is_empty()
+                    && !repo.branch.starts_with('-')
+                    && !repo.branch.starts_with("refs/")
+                    && repo.branch != "HEAD",
+                "Invalid Workspace branch"
+            );
+            GitCli::new().git(
+                Path::new("/"),
+                ["check-ref-format", &format!("refs/heads/{}", repo.branch)],
+            )?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Worker {
+    /// Local instance-owned directory, never taken from the remote command.
+    pub storage: PathBuf,
+}
+
+fn missing(path: &Path) -> Result<bool> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(e.into()),
+        Ok(_) => Ok(false),
+    }
+}
+
+impl Worker {
+    fn assignment(&self, p: &Placement) -> PathBuf {
+        self.storage
+            .join("workspaces")
+            .join(format!("{}-{}", p.workspace, p.generation))
+    }
+
+    pub fn root(&self, p: &Placement) -> PathBuf {
+        self.assignment(p).join("files")
+    }
+
+    pub fn store(&self, p: &Placement) -> PathBuf {
+        self.assignment(p).join("sync.git")
+    }
+
+    pub fn bare(&self, id: Uuid) -> PathBuf {
+        self.storage.join("repositories").join(format!("{id}.git"))
+    }
+
+    fn checkout_path(&self, p: &Placement, repo: &Repository) -> Result<PathBuf> {
+        let path = self.root(p).join(&repo.worktree_name);
+        open_dir(&path, Path::new(""), false)?;
+        ensure!(
+            WorktreeManager::owned_worktree_or_absent(&self.bare(repo.id), &path)?,
+            "Invalid Worker checkout"
+        );
+        Ok(path)
+    }
+
+    /// Ownership is required for progress, but a rebase may detach HEAD.
+    pub fn layout(&self, p: &Placement) -> Result<Layout> {
+        p.validate()?;
+        for repo in &p.repos {
+            self.checkout_path(p, repo)?;
+        }
+        Ok(Layout {
+            root: self.root(p),
+            store: self.store(p),
+            repos: p.repos.iter().map(|r| r.worktree_name.clone()).collect(),
+        })
+    }
+
+    pub fn heads(&self, p: &Placement) -> Result<BTreeMap<Uuid, String>> {
+        p.validate()?;
+        p.repos
+            .iter()
+            .map(|repo| {
+                let path = self.checkout_path(p, repo)?;
+                let sha = bundle::head(&path, &repo.branch)?;
+                ensure!(bundle::healthy(&path, &sha), "Incomplete Worker history");
+                Ok((repo.id, sha))
+            })
+            .collect()
+    }
+
+    pub fn development_bundle(
+        &self,
+        p: &Placement,
+        id: Uuid,
+        sha: &str,
+        have: &[String],
+        file: &Path,
+    ) -> Result<bool> {
+        p.validate()?;
+        let repo = p
+            .repos
+            .iter()
+            .find(|repo| repo.id == id)
+            .ok_or_else(|| anyhow::anyhow!("Unassigned Repository"))?;
+        let path = self.checkout_path(p, repo)?;
+        ensure!(
+            bundle::head(&path, &repo.branch)? == sha,
+            "Worker branch changed during collection"
+        );
+        bundle::create(&path, sha, have, file)
+    }
+
+    pub fn offer(&self, repo: &Repository) -> Result<Vec<String>> {
+        let bare = self.bare(repo.id);
+        if missing(&bare)? {
+            return Ok(Vec::new());
+        }
+        // A read-only offer may race another placement. Individual Git refs
+        // are atomic and import rechecks the prerequisites under lock.
+        open_dir(&bare, Path::new(""), false)?;
+        if missing(&bare.join("HEAD"))? {
+            return Ok(vec![]);
+        }
+        let branches = GitCli::new().git(
+            &bare,
+            ["for-each-ref", "--format=%(refname)", "refs/heads/"],
+        )?;
+        let refs = std::iter::once(CACHE)
+            .chain(branches.lines())
+            .collect::<Vec<_>>();
+        bundle::offer(&bare, &refs, &repo.start)
+    }
+
+    /// Linux flock on the bare directory also covers initial creation.
+    async fn lock_repo(&self, repo: Uuid, create: bool) -> Result<File> {
+        let storage = self.storage.clone();
+        let bare = self.bare(repo);
+        tokio::task::spawn_blocking(move || {
+            let directory = open_dir(&storage, bare.strip_prefix(&storage)?, create)?;
+            directory.lock()?;
+            Ok(directory)
+        })
+        .await?
+    }
+
+    /// The archive contains the exact initial files. A no-checkout worktree
+    /// avoids running filters or resurrecting deletions from the start commit.
+    pub async fn place(&self, p: &Placement, bundles: &Path, archive: &Path) -> Result<()> {
+        p.validate()?;
+        ensure!(
+            self.storage.is_absolute(),
+            "Expected absolute Worker storage"
+        );
+        fs::create_dir_all(&self.storage)?;
+        let root = self.root(p);
+        let ready = self.assignment(p).join("placed");
+        if !missing(&ready)? {
+            // A lost reply must never cause automatic redistribution of copies.
+            self.layout(p)?;
+            return Ok(());
+        }
+        open_dir(&self.storage, root.strip_prefix(&self.storage)?, true)?;
+        for repo in &p.repos {
+            let lock = self.lock_repo(repo.id, true).await?;
+            let bare = self.bare(repo.id);
+            let path = root.join(&repo.worktree_name);
+            let file = bundles.join(repo.id.to_string());
+            let repo = repo.clone();
+            tokio::task::spawn_blocking(move || {
+                let _lock = lock;
+                checkout(&bare, &path, &repo, &file)
+            })
+            .await??;
+        }
+        let archive = archive.to_owned();
+        let placement = p.clone();
+        let destination = root.clone();
+        tokio::task::spawn_blocking(move || archive::restore(&placement, &destination, &archive))
+            .await??;
+        open_dir(&root, Path::new(".lvk/local"), true)?;
+        if let Some(id) = p.project {
+            let shared = open_dir(&root, Path::new(".lvk/shared"), true)?;
+            for kind in ["cache", "persistent"] {
+                let relative = Path::new("project-shared").join(id.to_string()).join(kind);
+                open_dir(&self.storage, &relative, true)?;
+                let target = self.storage.join(relative);
+                let link = anchor(&shared).join(kind);
+                if missing(&link)? {
+                    symlink(&target, link)?;
+                } else {
+                    ensure!(
+                        fs::read_link(link)? == target,
+                        "Unexpected shared directory"
+                    );
+                }
+            }
+        }
+        File::create_new(ready)?;
+        Ok(())
+    }
+
+    /// Must be called only for an authorized Archive request, after running
+    /// its script. Never clean up a rescued/expired assignment on reconnect.
+    pub async fn remove(&self, p: &Placement) -> Result<()> {
+        p.validate()?;
+        let root = self.root(p);
+        if !missing(&root)? {
+            open_dir(&root, Path::new(""), false)?;
+        }
+        for repo in &p.repos {
+            let _lock = self.lock_repo(repo.id, false).await?;
+            let cli = GitCli::new();
+            let bare = self.bare(repo.id);
+            open_dir(&bare, Path::new(""), false)?;
+            let path = root.join(&repo.worktree_name);
+            if WorktreeManager::owned_worktree_or_absent(&bare, &path)? {
+                bundle::head(&path, &repo.branch)?;
+            }
+            WorktreeManager::cleanup_worktree(&WorktreeCleanup::new(path, Some(bare.clone())))
+                .await?;
+            if has_branch(&bare, &repo.branch)? {
+                // Git refuses a branch still checked out in another worktree.
+                cli.delete_branch(&bare, &repo.branch)?;
+            }
+        }
+        let assignment = self.assignment(p);
+        if !missing(&assignment)? {
+            open_dir(&assignment, Path::new(""), false)?;
+            fs::remove_dir_all(assignment)?;
+        }
+        ensure!(self.absent(p)?, "Incomplete Worker cleanup");
+        Ok(())
+    }
+
+    pub fn absent(&self, p: &Placement) -> Result<bool> {
+        p.validate()?;
+        if !missing(&self.assignment(p))? {
+            return Ok(false);
+        }
+        for repo in &p.repos {
+            let bare = self.bare(repo.id);
+            open_dir(&bare, Path::new(""), false)?;
+            let path = self.root(p).join(&repo.worktree_name);
+            if has_branch(&bare, &repo.branch)?
+                || GitCli::new()
+                    .list_worktrees(&bare)?
+                    .iter()
+                    .any(|entry| Path::new(&entry.path) == path)
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+fn has_branch(bare: &Path, branch: &str) -> Result<bool> {
+    let name = format!("refs/heads/{branch}");
+    Ok(GitCli::new()
+        .git(bare, ["for-each-ref", "--format=%(refname)", &name])?
+        .lines()
+        .any(|r| r == name))
+}
+
+fn checkout(bare: &Path, path: &Path, repo: &Repository, file: &Path) -> Result<()> {
+    let cli = GitCli::new();
+    if missing(&bare.join("HEAD"))? {
+        cli.git(bare, ["init", "--bare", "--template="])?;
+    }
+    ensure!(
+        cli.git(bare, ["rev-parse", "--is-bare-repository"])?.trim() == "true",
+        "Expected shared bare Repository"
+    );
+    if !bundle::healthy(bare, &repo.start) {
+        bundle::import(bare, &repo.start, file)?;
+    }
+    if !WorktreeManager::owned_worktree_or_absent(bare, path)? {
+        ensure!(
+            !has_branch(bare, &repo.branch)?,
+            "Workspace branch already exists"
+        );
+        // Git itself accepts an existing empty directory. Reserve it first
+        // so an intervening creator cannot silently lose ownership.
+        fs::create_dir(path)?;
+        cli.git(
+            bare,
+            [
+                "worktree".as_ref(),
+                "add".as_ref(),
+                "--no-checkout".as_ref(),
+                "-b".as_ref(),
+                repo.branch.as_ref(),
+                path.as_os_str(),
+                repo.start.as_ref(),
+            ],
+        )?;
+    }
+    ensure!(
+        bundle::head(path, &repo.branch)? == repo.start,
+        "Unexpected initial branch"
+    );
+    cli.git(path, ["read-tree", "--reset", &repo.start])?;
+    cli.git(bare, ["update-ref", "--no-deref", CACHE, &repo.start])?;
+    Ok(())
+}

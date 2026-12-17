@@ -9,8 +9,14 @@ utils = { path = "../utils" }
 tokio = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
-uuid = { version = "1.0", features = ["v4"] }
+uuid = { version = "1.0", features = ["v4", "serde"] }
 dunce = "1.0"
 
 [dev-dependencies]
+tempfile = "3.21"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+anyhow = { workspace = true }
+serde = { workspace = true }
+tar = { version = "0.4.45", default-features = false }
 tempfile = "3.21"

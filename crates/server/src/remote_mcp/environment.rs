@@ -161,7 +161,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         tool(
             "change_filesystem",
-            "Write directly to a specified file on the LVK server or delete files and directories, including directories recursively.\n\nDirect changes to Git worktrees inside Workspaces are prohibited. Use a Workspace agent for those changes. You can edit AGENTS.md at the Workspace root and working files under `.lvk/local/` directly.",
+            "Write directly to a specified file on the LVK server or delete files and directories, including directories recursively.\n\nDirect changes to Git worktrees inside Workspaces are prohibited. Use a Workspace agent for those changes. In local interactive Workspaces you can edit AGENTS.md at the Workspace root and working files under `.lvk/local/` directly. Remote Workspace mirrors are read-only.",
             json!({
                 "project_id":uuid,
                 "request_id":{"type":"string","format":"uuid","description":"Reuse the same request ID and input after a lost response. Consult get_operation for the durable receipt before deciding how to proceed."},
@@ -256,7 +256,8 @@ async fn file_change_protected_paths(remote: &Remote) -> anyhow::Result<Vec<Path
          FROM workspaces
          WHERE container_ref IS NOT NULL AND
            (container_ownership = 'external' OR workspace_kind = 'direct_folder'
-            OR usage = 'execution_only')",
+            OR usage = 'execution_only'
+            OR EXISTS (SELECT 1 FROM workspace_assignments a WHERE a.workspace_id=workspaces.id))",
     )
     .fetch_all(&remote.pool)
     .await?;

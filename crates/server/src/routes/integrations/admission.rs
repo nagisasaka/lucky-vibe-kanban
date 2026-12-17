@@ -128,7 +128,17 @@ pub(super) async fn source(
     request: &CreateIntegrationRequest,
     selected: &IntegrationSelection,
 ) -> anyhow::Result<IntegrationSource> {
-    let pool = &deployment.db().pool;
+    source_from_main(&deployment.db().pool, deployment.git(), request, selected).await
+}
+
+/// Resolve only immutable inputs available on Main. This step may run after
+/// restart with no Worker connection or live Workspace.
+pub(super) async fn source_from_main(
+    pool: &SqlitePool,
+    git: &git::GitService,
+    request: &CreateIntegrationRequest,
+    selected: &IntegrationSelection,
+) -> anyhow::Result<IntegrationSource> {
     let row=sqlx::query("SELECT i.title,i.status_id,i.integration_revision,i.simple_id,v.id AS version_id,v.revision AS version_revision,v.description AS version_body,v.acceptance_criteria,v.acceptance_result FROM local_issues i JOIN issue_versions v ON v.id=i.current_version_id AND v.issue_id=i.id JOIN local_workspace_links l ON l.issue_id=i.id WHERE i.id=? AND i.project_id=? AND l.workspace_id=?")
         .bind(selected.card_id).bind(request.project_id).bind(selected.workspace_id).fetch_optional(pool).await?.context("Adopted Workspace must be currently linked to the selected local Card/project")?;
     let snapshot = IntegrationIssueSnapshot {
@@ -172,10 +182,18 @@ pub(super) async fn source(
         Some(code) => {
             code.context("Wiki maintenance started but no stopped Code candidate can be confirmed")?
         }
-        None => deployment
-            .git()
-            .get_branch_oid(&repo.path, &workspace.branch)?,
+        None => git.get_branch_oid(&repo.path, &workspace.branch)?,
     };
+    #[cfg(target_os = "linux")]
+    if let Some(assignment) =
+        db::models::workspace_assignment::Assignment::find(pool, workspace.id).await?
+    {
+        let receipt =
+            services::services::remote_workspace::verified_collection(pool, &assignment).await?;
+        if receipt.heads.get(&repo.id) != Some(&commit) {
+            return Err(SelectionChanged::Source.into());
+        }
+    }
     if commit != selected.expected_commit {
         return Err(SelectionChanged::Source.into());
     }
@@ -185,7 +203,7 @@ pub(super) async fn source(
         RepositoryMemoryStore::read_only_configured_for_repository(pool, &repo.name, repo.id)
             .await?
     {
-        selected_manifest_ids(&store, deployment.git(), &repo, workspace.id, &commit).await
+        selected_manifest_ids(&store, git, &repo, workspace.id, &commit).await
     } else {
         Vec::new()
     };

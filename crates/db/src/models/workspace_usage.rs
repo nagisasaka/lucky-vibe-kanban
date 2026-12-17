@@ -156,6 +156,11 @@ pub async fn require_interactive(
         .await?
         .ok_or(WorkspaceError::WorkspaceNotFound)?;
     workspace.require_interactive()?;
+    if super::workspace_assignment::Assignment::is_mirror(pool, workspace_id).await? {
+        return Err(WorkspaceError::ValidationError(
+            "Remote Workspace mirror is read-only".into(),
+        ));
+    }
     Ok(workspace)
 }
 

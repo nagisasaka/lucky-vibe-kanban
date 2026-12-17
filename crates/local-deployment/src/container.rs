@@ -86,17 +86,15 @@ pub(crate) async fn should_disable_default_commit_for_workspace(
     pool: &SqlitePool,
     workspace_id: Uuid,
 ) -> Result<bool, sqlx::Error> {
-    if sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM workspaces w LEFT JOIN integration_runs i ON i.workspace_id=w.id WHERE w.id=? AND (w.usage='execution_only' OR i.workspace_id IS NOT NULL))",
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM workspaces w
+            LEFT JOIN integration_runs i ON i.workspace_id=w.id
+            LEFT JOIN workspace_assignments a ON a.workspace_id=w.id
+            WHERE w.id=? AND (w.usage='execution_only' OR i.workspace_id IS NOT NULL OR a.workspace_id IS NOT NULL))",
     )
     .bind(workspace_id)
     .fetch_one(pool)
-    .await?
-    {
-        return Ok(true);
-    }
-
-    Ok(false)
+    .await
 }
 
 #[derive(Clone)]
@@ -1422,6 +1420,7 @@ impl ContainerService for LocalContainerService {
     }
 
     async fn create(&self, workspace: &Workspace) -> Result<ContainerRef, ContainerError> {
+        services::services::workspace_usage::require_local(&self.db.pool, workspace.id).await?;
         if workspace.is_direct_folder() {
             let container_ref = workspace
                 .container_ref
@@ -1489,6 +1488,7 @@ impl ContainerService for LocalContainerService {
     }
 
     async fn delete(&self, workspace: &Workspace) -> Result<(), ContainerError> {
+        services::services::workspace_usage::require_local(&self.db.pool, workspace.id).await?;
         self.try_stop(workspace, true).await;
         if workspace.can_delete_container_path() {
             self.cleanup_workspace(workspace).await;
@@ -1502,6 +1502,7 @@ impl ContainerService for LocalContainerService {
         guard: &services::services::workspace_lifecycle::Guard,
     ) -> Result<ContainerRef, ContainerError> {
         assert_eq!(guard.workspace_id, workspace.id);
+        services::services::workspace_usage::require_local(&self.db.pool, workspace.id).await?;
         self.touch(workspace).await?;
         if workspace.is_direct_folder() {
             let container_ref = workspace
@@ -1970,7 +1971,7 @@ impl ContainerService for LocalContainerService {
         if should_disable_default_commit_for_workspace(&self.db.pool, ctx.workspace.id).await? {
             tracing::info!(
                 workspace_id = %ctx.workspace.id,
-                "Skipping automatic commit for execution-owned workspace"
+                "Skipping automatic commit for reserved workspace"
             );
             return Ok(false);
         }
@@ -2060,6 +2061,152 @@ mod tests {
     use sqlx::sqlite::SqlitePoolOptions;
 
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn remote_mirror_inspection_never_recreates_missing_content() {
+        use db::models::workspace_repo::CreateWorkspaceRepo;
+        use services::services::remote_workspace;
+
+        // Instance storage and managed worktree paths are process-global.
+        const CHILD: &str = "LVK_REMOTE_PREPARE_TEST";
+        if std::env::var_os(CHILD).is_none() {
+            let tmp = tempfile::tempdir().unwrap();
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .current_dir(tmp.path())
+                .env(CHILD, "1")
+                .env("LVK_INSTANCE_DIR", tmp.path().join("instance"))
+                .env("LVK_REQUIRE_ISOLATED_INSTANCE", "1")
+                .args([
+                    "--exact",
+                    "container::tests::remote_mirror_inspection_never_recreates_missing_content",
+                    "--nocapture",
+                ])
+                .status()
+                .unwrap();
+            assert!(status.success());
+            assert!(tmp.path().join("checked").exists());
+            return;
+        }
+        let tmp = std::env::current_dir().unwrap();
+        assert!(WorkspaceManager::get_workspace_base_dir().starts_with(tmp.join("instance")));
+
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        db::run_migrations(&pool).await.unwrap();
+        let db = DBService { pool: pool.clone() };
+        let config = Arc::new(RwLock::new(Config::default()));
+        let agent = LocalAgentRunPort::with_config(
+            db.clone(),
+            config.clone(),
+            Arc::new(client_info::ClientInfo::new()),
+        );
+        let service = LocalContainerService::new(
+            db,
+            agent,
+            Default::default(),
+            config,
+            GitService::new(),
+            Approvals::new(),
+            QueuedMessageService::new(),
+        )
+        .await;
+        let source = tmp.join("example");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join(".env.server"), "dummy").unwrap();
+        std::fs::write(source.join(".gitignore"), ".env.server\n").unwrap();
+        let cli = git::GitCli::new();
+        cli.git(&source, ["init", "-b", "main"]).unwrap();
+        cli.git(&source, ["add", "."]).unwrap();
+        cli.git(
+            &source,
+            [
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=f@example.invalid",
+                "commit",
+                "-m",
+                "base",
+            ],
+        )
+        .unwrap();
+
+        let repo = Repo::find_or_create(&pool, &source, "example")
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE repos SET copy_files='.env.server', setup_script='touch setup-ran' WHERE id=?",
+        )
+        .bind(repo.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO workspaces(id,branch) VALUES(?,'remote')")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        WorkspaceRepo::create_many(
+            &pool,
+            id,
+            &[CreateWorkspaceRepo {
+                repo_id: repo.id,
+                target_branch: "main".into(),
+            }],
+        )
+        .await
+        .unwrap();
+
+        let preparing = remote_workspace::prepare(&service, id, Uuid::new_v4(), Uuid::new_v4())
+            .await
+            .unwrap();
+        preparing.synced(&pool).await.unwrap();
+        let ws = Workspace::find_by_id(&pool, id).await.unwrap().unwrap();
+        let root = PathBuf::from(ws.container_ref.as_ref().unwrap());
+        let checkout = repo.worktree_dir(&root);
+        let copied = checkout.join(".env.server");
+        assert_eq!(std::fs::read_to_string(&copied).unwrap(), "dummy");
+        assert!(
+            std::fs::read_to_string(root.join("AGENTS.md"))
+                .unwrap()
+                .contains("Workspace")
+        );
+        assert!(!checkout.join("setup-ran").exists() && ws.setup_completed_at.is_none());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM execution_processes")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
+        assert!(
+            should_disable_default_commit_for_workspace(&pool, id)
+                .await
+                .unwrap()
+        );
+        std::fs::remove_file(&copied).unwrap();
+        assert_eq!(
+            service.container_for_inspection(&ws).await.unwrap(),
+            root.to_str().unwrap()
+        );
+        assert!(service.ensure_container_exists(&ws).await.is_err());
+        assert!(service.create(&ws).await.is_err());
+        assert!(service.delete(&ws).await.is_err());
+        assert!(root.exists() && !copied.exists());
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(service.container_for_inspection(&ws).await.is_err());
+        assert!(!root.exists());
+        assert_eq!(
+            std::fs::read_to_string(source.join(".env.server")).unwrap(),
+            "dummy"
+        );
+        std::fs::write(tmp.join("checked"), "ok").unwrap();
+    }
 
     #[tokio::test]
     async fn same_named_repositories_use_persisted_paths_for_instructions_ensure_and_cleanup() {
@@ -2676,6 +2823,7 @@ mod tests {
 
         for statement in [
             "CREATE TABLE integration_runs (workspace_id BLOB)",
+            "CREATE TABLE workspace_assignments (workspace_id BLOB)",
             r#"
             CREATE TABLE workspaces (
                 id BLOB PRIMARY KEY,

@@ -14,6 +14,7 @@ pub mod scratch;
 pub mod session;
 pub mod tag;
 pub mod workspace;
+pub mod workspace_assignment;
 pub mod workspace_diff_stats;
 pub mod workspace_repo;
 pub mod workspace_usage;
