@@ -77,6 +77,8 @@ default = []
 qa-mode = ["services/qa-mode", "executors/qa-mode"]
 
 [dev-dependencies]
+worktree-manager = { path = "../worktree-manager", features = ["test-support"] }
+workspace-manager = { path = "../workspace-manager", features = ["test-support"] }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 sqlite-test-init = { path = "../sqlite-test-init" }
 fastembed = { version = "=7.8.0", default-features = false, features = ["ort-load-dynamic", "onig"] }

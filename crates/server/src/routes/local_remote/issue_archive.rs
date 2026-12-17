@@ -224,11 +224,27 @@ where
     Ok(response)
 }
 
+#[cfg(test)]
 pub(crate) async fn archive_scoped<F, Fut>(
     pool: &SqlitePool,
     issue: Uuid,
     request: &Confirm,
     scope: ConfirmationScope,
+    settled: F,
+) -> Result<Value, ApiError>
+where
+    F: Fn(Uuid) -> Fut,
+    Fut: std::future::Future<Output = Result<bool, ApiError>>,
+{
+    archive_confirmed(pool, issue, request, scope, None, settled).await
+}
+
+async fn archive_confirmed<F, Fut>(
+    pool: &SqlitePool,
+    issue: Uuid,
+    request: &Confirm,
+    scope: ConfirmationScope,
+    operation: Option<(&Operations, Uuid)>,
     settled: F,
 ) -> Result<Value, ApiError>
 where
@@ -261,7 +277,7 @@ where
         issue,
         confirmation.archive_workspaces,
         confirmation.snapshot,
-        None,
+        operation,
         settled,
     )
     .await
@@ -338,28 +354,17 @@ where
     }
     sqlx::query("UPDATE local_issues SET archived=1,updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=?")
         .bind(issue).bind(project).execute(&mut *tx).await?;
-    let mut outcomes = Vec::new();
-    let mut physical_effects_possible = false;
-    for (ws, repos) in &workspaces {
-        // After physical mutation starts, a database error can no longer prove
-        // rollback of filesystem effects. Persist that distinction in receipt.
-        match archive::archive_checked_observed(&mut tx,ws,repos,&mut physical_effects_possible).await {
-            Ok(error) => outcomes.push(json!({"workspace_id":ws.id,"archived":true,"worktree_deleted":ws.can_delete_container_path() && error.is_none(),"deletion_error":error})),
-            Err(error) if physical_effects_possible => {
-                outcomes.push(json!({"workspace_id":ws.id,"physical_deletion_may_have_occurred":ws.can_delete_container_path()}));
-                return Ok(uncertain(error, outcomes));
-            }
-            Err(error) => return Err(error),
-        }
+    for (ws, _) in &workspaces {
+        archive::archive_checked(&mut tx, ws).await?;
     }
-    let value = json!({"issue_id":issue,"archived":true,"workspaces":outcomes});
-    if let Some((store, id)) = operation
-        && let Err(error) = store.succeed_in(&mut tx, id, &value).await
-    {
-        if physical_effects_possible {
-            return Ok(uncertain(error, outcomes));
+    if let Some((store, id)) = operation {
+        if workspaces.is_empty() {
+            let value = json!({"issue_id":issue,"archived":true,"workspaces":[]});
+            store.succeed_in(&mut tx, id, &value).await?;
+        } else {
+            let ids = workspaces.iter().map(|(ws, _)| ws.id).collect::<Vec<_>>();
+            store.archive_in(&mut tx, id, &ids).await?;
         }
-        return Err(error.into());
     }
     use db::domain_events::Detail;
     let details = std::iter::once(Detail::IssueArchived)
@@ -368,15 +373,26 @@ where
         }))
         .collect::<Vec<_>>();
     let events = db::domain_events::for_issue(pool, &mut tx, issue, details).await;
-    if let Err(error) = db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await
-    {
-        if !physical_effects_possible && db::commit_definitely_rejected(&error) {
+    if let Err(error) = archive::commit_archive(tx, pool, events).await {
+        if db::commit_definitely_rejected(&error) {
             return Err(error.into());
         }
-        return Ok(uncertain(error, outcomes));
+        return Ok(uncertain(error, vec![]));
     }
-    db::domain_events::publish(pool, events);
-    Ok(value)
+
+    let mut outcomes = Vec::new();
+    for (ws, repos) in &workspaces {
+        match archive::cleanup_archived(pool, ws, repos).await {
+            Ok(error) => outcomes.push(json!({"workspace_id":ws.id,"archived":true,"worktree_deleted":ws.can_delete_container_path() && error.is_none(),"deletion_error":error})),
+            Err(error) => {
+                outcomes.push(json!({"workspace_id":ws.id,"physical_deletion_may_have_occurred":true}));
+                let mut result = uncertain(error, outcomes);
+                result["archive_commit_confirmed"] = json!(true);
+                return Ok(result);
+            }
+        }
+    }
+    Ok(json!({"issue_id":issue,"archived":true,"workspaces":outcomes}))
 }
 
 fn uncertain(_error: impl std::fmt::Display, mut physical_results: Vec<Value>) -> Value {
@@ -398,6 +414,7 @@ pub(crate) async fn unarchive(
     issue: Uuid,
     operation: Option<(&Operations, Uuid)>,
 ) -> Result<Value, ApiError> {
+    let _issue = lock_issue(issue).await;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let result = sqlx::query("UPDATE local_issues SET archived=0,updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=?")
         .bind(issue).bind(project).execute(&mut *tx).await?;
@@ -466,13 +483,14 @@ async fn confirm(
             "confirm_issue_archive".into(),
             input,
             json!({"issue_id":issue}),
-            move |_| async move {
+            move |operation| async move {
                 outcome(
-                    archive_scoped(
+                    archive_confirmed(
                         &d.db().pool,
                         issue,
                         &request,
                         ConfirmationScope::Local,
+                        Some((&local_operations(&d.db().pool), operation)),
                         |id| {
                             let d = d.clone();
                             async move { Ok(d.container().scripts_settled(id).await?) }
@@ -599,8 +617,6 @@ where
     }
     let result = async {
         if !settled().await? { return Err(failure("Workspace scripts still active")); }
-        // BEGIN IMMEDIATE excludes concurrent DB writers until all final
-        // eligibility/owner/link checks and physical mutation have finished.
         let repos = WorkspaceRepo::find_repos_for_workspace(pool, released.id).await?;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let eligible: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generated_issue_workspaces WHERE workspace_id=? AND eligibility_revision=? AND attempt_result='attempt started; outcome may be uncertain')")
@@ -641,13 +657,13 @@ where
         // revision aborts before filesystem effects. Only this Workspace is being archived.
         let issue_archived = sqlx::query("UPDATE local_issues SET archived=1,updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=? AND NOT EXISTS(SELECT 1 FROM local_workspace_links l JOIN workspaces w ON w.id=l.workspace_id WHERE l.issue_id=? AND w.id!=? AND w.archived=0)")
             .bind(issue).bind(project).bind(issue).bind(ws.id).execute(&mut *tx).await?.rows_affected() == 1;
-        let deletion_error = archive::archive_checked(&mut tx, &ws, &repos).await?;
+        archive::archive_checked(&mut tx, &ws).await?;
         use db::domain_events::Detail;
         let details=std::iter::once(Detail::WorkspaceArchived{workspace_id:ws.id})
             .chain(issue_archived.then_some(Detail::IssueArchived));
         let events=db::domain_events::for_issue(pool,&mut tx,issue,details).await;
-        db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
-        db::domain_events::publish(pool,events);
+        archive::commit_archive(tx, pool, events).await?;
+        let deletion_error = archive::cleanup_archived(pool, &ws, &repos).await?;
         Ok::<_, ApiError>(json!({"workspace_id":ws.id,"archived":true,"worktree_deleted":ws.can_delete_container_path() && deletion_error.is_none(),"issue_id":issue,"issue_archived":issue_archived,"deletion_error":deletion_error}))
     }.await;
     let detail = match &result {
@@ -683,6 +699,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    mod split;
+
     use api_types::ProjectStatusKind;
     use db::models::{
         workspace::CreateWorkspace,
@@ -753,7 +771,13 @@ mod tests {
     async fn generated_fixture(
         kind: &str,
     ) -> (tempfile::TempDir, SqlitePool, Workspace, Uuid, Uuid, Uuid) {
-        let (root, pool, ws, repo, session) = fixture().await;
+        generated_from(kind, fixture().await).await
+    }
+
+    async fn generated_from(
+        kind: &str,
+        (root, pool, ws, repo, session): archive::tests::Fixture,
+    ) -> (tempfile::TempDir, SqlitePool, Workspace, Uuid, Uuid, Uuid) {
         let (project, id, _) = issue(&pool, ProjectStatusKind::Ready).await;
         link(&pool, ws.id, project, id).await;
         let run = Uuid::new_v4();
@@ -1010,7 +1034,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn issue_archive_receipt_failure_after_worktree_removal_is_uncertain() {
+    async fn issue_archive_missing_running_receipt_prevents_cleanup() {
         let (_root, pool, ws, _, _) = fixture().await;
         let (project, id, status) = issue(&pool, ProjectStatusKind::Ready).await;
         link(&pool, ws.id, project, id).await;
@@ -1023,10 +1047,9 @@ mod tests {
             (&local_operations(&pool), Uuid::new_v4()),
             |_| async { Ok(true) },
         )
-        .await
-        .unwrap();
-        assert_eq!(result["outcome"], "uncertain");
-        assert_eq!(result["physical_results"][0]["worktree_deleted"], true);
+        .await;
+        assert!(result.is_err());
+        assert!(std::path::Path::new(ws.container_ref.as_ref().unwrap()).exists());
         assert_issue(&pool, id, status, false).await;
     }
 
@@ -1226,16 +1249,21 @@ mod tests {
                 .unwrap();
                 assert_eq!(started, "attempt started; outcome may be uncertain");
                 match intervention {
-                    "unarchive" => {
-                        unarchive(&pool, project, id, None).await.unwrap();
-                    }
-                    "archive_unarchive" => {
-                        sqlx::query("UPDATE local_issues SET archived=1 WHERE id=?")
+                    "unarchive" | "archive_unarchive" => {
+                        // Inject the DB intervention directly. The public unarchive
+                        // now waits for the Issue lock held by this very callback.
+                        if intervention == "archive_unarchive" {
+                            sqlx::query("UPDATE local_issues SET archived=1 WHERE id=?")
+                                .bind(id)
+                                .execute(&pool)
+                                .await
+                                .unwrap();
+                        }
+                        sqlx::query("UPDATE local_issues SET archived=0 WHERE id=?")
                             .bind(id)
                             .execute(&pool)
                             .await
                             .unwrap();
-                        unarchive(&pool, project, id, None).await.unwrap();
                     }
                     "link_aba" => {
                         sqlx::query("DELETE FROM local_workspace_links WHERE workspace_id=?")
@@ -1551,8 +1579,7 @@ mod tests {
         assert!(std::path::Path::new(ws.container_ref.as_ref().unwrap()).exists());
     }
     #[tokio::test]
-    async fn issue_archive_normal_deletion_failure_commits_but_database_failure_after_cleanup_is_uncertain()
-     {
+    async fn issue_archive_cleanup_failure_commits_but_logical_failure_rolls_back_all() {
         for crash in [false, true] {
             let (root, pool, ws, _repo, _session) = fixture().await;
             let (project, id, status) = issue(&pool, ProjectStatusKind::Ready).await;
@@ -1578,16 +1605,27 @@ mod tests {
                     .unwrap();
             }
             let request = prepare(&pool, project, id, true).await;
+            let (_observer, mut events) = crate::outbound::observe(&pool);
             let value = archive_scoped(&pool, id, &request, ConfirmationScope::Local, |_| async {
                 Ok(true)
             })
-            .await
-            .unwrap();
+            .await;
             if crash {
-                assert_eq!(value["outcome"], "uncertain");
+                assert!(value.is_err());
                 assert_issue(&pool, id, status, false).await;
-                assert!(!std::path::Path::new(ws.container_ref.as_ref().unwrap()).exists());
+                assert!(std::path::Path::new(ws.container_ref.as_ref().unwrap()).exists());
+                assert!(events.try_recv().is_err());
+                for target in [ws.id, Uuid::from_u128(u128::MAX)] {
+                    assert!(
+                        !Workspace::find_by_id(&pool, target)
+                            .await
+                            .unwrap()
+                            .unwrap()
+                            .archived
+                    );
+                }
             } else {
+                let value = value.unwrap();
                 assert_issue(&pool, id, status, true).await;
                 assert!(
                     value["workspaces"][0]["deletion_error"]

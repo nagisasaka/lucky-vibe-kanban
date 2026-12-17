@@ -112,6 +112,7 @@ pub async fn unlink_workspace(
     AxumPath(workspace_id): AxumPath<uuid::Uuid>,
     State(deployment): State<DeploymentImpl>,
 ) -> Result<ResponseJson<ApiResponse<()>>, ApiError> {
+    let _lifecycle = services::services::workspace_lifecycle::lock(workspace_id).await;
     // Unlike POST, this idempotent route also accepts already-deleted records.
     // Check an existing workspace before removing its local link.
     if let Some(workspace) = Workspace::find_by_id(&deployment.db().pool, workspace_id).await? {
