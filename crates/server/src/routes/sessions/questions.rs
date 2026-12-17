@@ -56,17 +56,10 @@ async fn pending_snapshot(
     Ok(sqlx::query_as(concat!(
         include_str!("../../../../db/src/models/question_commands.sql"),
         ", question_runs AS (SELECT id,status FROM agent_runs WHERE session_id=?) ",
-        include_str!("active_question_attempts.sql"),
+        include_str!("../../../../db/src/models/active_question_attempts.sql"),
         include_str!("../../../../db/src/models/pending_async_questions.sql"),
-        ", history AS (
-            SELECT q.id AS question, max(c.command_row) AS latest,
-                   max(c.delivery_status!='failed') AS busy,
-                   max(a.delivery_attempts>0 OR a.failure_kind IS 'unconfirmed') AS uncertain
-            FROM pending_async_questions q JOIN question_commands c
-              ON c.question_id=q.id AND c.run_attempt_id=q.run_attempt_id
-            JOIN agent_run_commands a ON a.rowid=c.command_row GROUP BY q.id
-         )
-         SELECT q.id,q.agent_run_id,q.workspace_id,title,options,
+        include_str!("../../../../db/src/models/async_question_history.sql"),
+        "SELECT q.id,q.agent_run_id,q.workspace_id,title,options,
                 CASE WHEN h.busy THEN 'in_progress' WHEN h.uncertain THEN 'unconfirmed'
                      WHEN has_command THEN 'undelivered' END AS delivery_status,
                 (SELECT command_id FROM agent_run_commands WHERE rowid=h.latest) AS retry_of

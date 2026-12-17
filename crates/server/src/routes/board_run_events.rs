@@ -69,7 +69,7 @@ async fn page(pool: &SqlitePool, project: Uuid, after: Option<i64>) -> Result<Pa
         include_str!("../../../db/src/models/question_commands.sql"),
         ", question_runs AS (SELECT id,status FROM agent_runs WHERE workspace_id IN
             (SELECT workspace_id FROM local_workspace_links WHERE project_id=?)) ",
-        include_str!("sessions/active_question_attempts.sql"),
+        include_str!("../../../db/src/models/active_question_attempts.sql"),
         include_str!("../../../db/src/models/pending_async_questions.sql"),
         r#"SELECT e.rowid, e.agent_run_id, i.simple_id,
            COALESCE(json_extract(e.event_envelope,'$.payload.data.input_id'),json_extract(e.event_envelope,'$.payload.data.approval_id')), r.workspace_id, false

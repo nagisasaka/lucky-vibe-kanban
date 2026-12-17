@@ -830,25 +830,35 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
         runs: Default::default(),
     };
     let pool = &remote.pool;
-    let deliver = |run, identity: agent_runs::AgentRunControlIdentity, command| {
-        let pool = pool.clone();
-        let port = port.clone();
-        async move {
-            AgentRunCommandService::new(&pool, &port)
-                .dispatch(AgentRunPortCommandEnvelope {
-                    schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
-                    command_id: identity.command_id,
-                    idempotency_key: identity.idempotency_key,
-                    agent_run_id: run,
-                    correlation_id: identity.correlation_id,
-                    created_at: identity.created_at,
-                    command,
-                })
-                .await
-                .map_err(|e| ApiError::BadRequest(e.to_string()))?;
-            Ok(json!({"accepted":true,"agent_run_id":run}))
+    let delivery = |retry_of| {
+        let port = &port;
+        move |run, identity: agent_runs::AgentRunControlIdentity, command| {
+            let pool = pool.clone();
+            let port = port.clone();
+            async move {
+                AgentRunCommandService::new(&pool, &port)
+                    .dispatch_targeted(
+                        AgentRunPortCommandEnvelope {
+                            schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
+                            command_id: identity.command_id,
+                            idempotency_key: identity.idempotency_key,
+                            agent_run_id: run,
+                            correlation_id: identity.correlation_id,
+                            created_at: identity.created_at,
+                            command,
+                        },
+                        CommandTarget {
+                            retry_of,
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+                Ok(json!({"accepted":true,"agent_run_id":run}))
+            }
         }
     };
+    let deliver = delivery(None);
     let request = |answer: &str, retry| service::AnswerAgentQuestion {
         request_id: Uuid::new_v4(),
         question_id: question.clone(),
@@ -946,7 +956,7 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
         session.clone(),
         retry_request,
         "fixture",
-        &deliver,
+        delivery(Some(original)),
     )
     .await
     .unwrap();
@@ -985,7 +995,12 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
 async fn stranded_delivering_question_can_only_be_retried_explicitly() {
     use executors::runtime::{AGENT_RUN_COMMAND_SCHEMA_VERSION, AgentRunPortCommandEnvelope};
     use services::services::agent_runtime::AgentRunCommandService;
-    let (remote, fixture, _, target, _) = fixture().await;
+    let dir = tempfile::tempdir().unwrap();
+    let url = format!("sqlite://{}/test.sqlite?mode=rwc", dir.path().display());
+    let (remote, fixture, _, target, _) =
+        fixture_with_pool(SqlitePool::connect(&url).await.unwrap()).await;
+    let other = SqlitePool::connect(&url).await.unwrap();
+    let other_queue = QueuedMessageService::new();
     let question = emit_questions(&remote.pool, &target).await;
     let session = Session::find_by_id(&remote.pool, target.session_id)
         .await
@@ -996,22 +1011,43 @@ async fn stranded_delivering_question_can_only_be_retried_explicitly() {
         runs: Default::default(),
     };
     let pool = &remote.pool;
-    let deliver = |run, identity: agent_runs::AgentRunControlIdentity, command| {
+    let attempt = question.split(':').next().unwrap().parse().unwrap();
+    let ready = Arc::new(tokio::sync::Barrier::new(2));
+    let deliver = |pool: &SqlitePool, retry_of: Option<Uuid>| {
+        let ready = ready.clone();
         let pool = pool.clone();
         let port = port.clone();
-        async move {
+        move |run, identity: agent_runs::AgentRunControlIdentity, command| async move {
+            // Independent servers have both read the same history before either admits.
+            if retry_of.is_some() {
+                ready.wait().await;
+            }
             AgentRunCommandService::new(&pool, &port)
-                .dispatch(AgentRunPortCommandEnvelope {
-                    schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
-                    command_id: identity.command_id,
-                    idempotency_key: identity.idempotency_key,
-                    agent_run_id: run,
-                    correlation_id: identity.correlation_id,
-                    created_at: identity.created_at,
-                    command,
-                })
+                .dispatch_targeted(
+                    AgentRunPortCommandEnvelope {
+                        schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
+                        command_id: identity.command_id,
+                        idempotency_key: identity.idempotency_key,
+                        agent_run_id: run,
+                        correlation_id: identity.correlation_id,
+                        created_at: identity.created_at,
+                        command,
+                    },
+                    CommandTarget {
+                        attempt: Some(attempt),
+                        retry_of,
+                        ..Default::default()
+                    },
+                )
                 .await
-                .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+                .map_err(|e| match e {
+                    services::services::agent_runtime::AgentRunCommandError::Persistence(
+                        db::models::agent_runtime::AgentRuntimePersistenceError::IdentityConflict {
+                            ..
+                        },
+                    ) => ApiError::Conflict(e.to_string()),
+                    _ => ApiError::BadRequest(e.to_string()),
+                })?;
             Ok(json!({"accepted":true}))
         }
     };
@@ -1029,7 +1065,7 @@ async fn stranded_delivering_question_can_only_be_retried_explicitly() {
             session.clone(),
             initial,
             "fixture",
-            &deliver
+            deliver(pool, None)
         )
         .await
         .is_err()
@@ -1042,15 +1078,41 @@ async fn stranded_delivering_question_can_only_be_retried_explicitly() {
     db::models::agent_runtime::AgentRunCommandRecord::close_interrupted(pool)
         .await
         .unwrap();
-    let retry = service::AnswerAgentQuestion {
+    let retry = || service::AnswerAgentQuestion {
         request_id: Uuid::new_v4(),
-        question_id: question,
+        question_id: question.clone(),
         answer: "Blue\0test".into(),
         retry_of: Some(first),
     };
-    service::answer_with_dispatch(pool, &fixture.queue, session, retry, "fixture", &deliver)
-        .await
-        .unwrap();
+    let (left, right) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(
+            service::answer_with_dispatch(
+                pool,
+                &fixture.queue,
+                session.clone(),
+                retry(),
+                "fixture",
+                deliver(pool, Some(first))
+            ),
+            service::answer_with_dispatch(
+                &other,
+                &other_queue,
+                session,
+                retry(),
+                "fixture",
+                deliver(&other, Some(first))
+            )
+        )
+    })
+    .await
+    .unwrap();
+    let deliveries: i64 = sqlx::query_scalar("SELECT count(*) FROM agent_run_commands WHERE retry_of=? AND delivery_status='delivered' AND delivery_attempts=1")
+        .bind(first).fetch_one(pool).await.unwrap();
+    assert_eq!(deliveries, 1, "{left:?} / {right:?}");
+    assert!(matches!(
+        (left, right),
+        (Ok(_), Err(ApiError::Conflict(_))) | (Err(ApiError::Conflict(_)), Ok(_))
+    ));
     assert_eq!(port.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
 }
 
@@ -2493,6 +2555,87 @@ async fn isolated_http_command_fixture() -> anyhow::Result<()> {
         .bind(run)
         .execute(pool)
         .await?;
+    // Cancel between preparing a worker and registering it. The other
+    // ordering (save first) must reach the same terminal state.
+    let mut queued = Vec::new();
+    for cancel_first in [false, true] {
+        let ws = Uuid::new_v4();
+        let session = Uuid::new_v4();
+        let integration = Uuid::new_v4();
+        Workspace::create(
+            pool,
+            &CreateWorkspace {
+                branch: ws.to_string(),
+                name: None,
+            },
+            ws,
+        )
+        .await?;
+        Session::create(
+            pool,
+            &CreateSession {
+                executor: Some("CODEX".into()),
+                name: None,
+            },
+            session,
+            ws,
+        )
+        .await?;
+        sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,workspace_id,session_id,payload)
+            VALUES(?,?,?,?,'fixture','main','queued',?,?,?)")
+            .bind(integration).bind(integration.to_string()).bind(target.project_id).bind(repo).bind(ws).bind(session)
+            .bind(sqlx::types::Json(IntegrationPayload::default())).execute(pool).await?;
+        sqlx::query("INSERT INTO integration_reservations VALUES('workspace',lower(hex(?)),?)")
+            .bind(ws)
+            .bind(integration)
+            .execute(pool)
+            .await?;
+        let mut stale = IntegrationRun::find(pool, integration).await?;
+        stale.status = "integrating".into();
+        stale.agent_run_id = Some(Uuid::new_v4());
+        if !cancel_first {
+            stale.save(pool).await?;
+        }
+        let response = crate::routes::integrations::router()
+            .with_state(d.clone())
+            .oneshot(
+                Request::post(format!("/integrations/{integration}/cancel")).body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(response.status(), 200);
+        if cancel_first {
+            assert!(stale.save(pool).await.is_err());
+            assert!(
+                IntegrationRun::find(pool, integration)
+                    .await?
+                    .agent_run_id
+                    .is_none()
+            );
+            // Also exercise recovery of the orphaned ID persisted by older servers.
+            sqlx::query(
+                "UPDATE integration_runs SET agent_run_id=?,status='cancelling' WHERE id=?",
+            )
+            .bind(stale.agent_run_id)
+            .bind(integration)
+            .execute(pool)
+            .await?;
+        }
+        assert!(
+            db::models::integration::guard_agent_dispatch(pool, ws, session, integration)
+                .await
+                .is_err()
+        );
+        let late = sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,request_envelope)
+            VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','{}')")
+            .bind(stale.agent_run_id).bind(session).bind(ws).bind(Uuid::new_v4())
+            .bind(integration.to_string()).bind(integration).execute(pool).await;
+        assert!(
+            late.unwrap_err()
+                .to_string()
+                .contains("reserved by formal Integration")
+        );
+        queued.push((integration, ws));
+    }
     crate::routes::integrations::spawn_monitor(d.clone());
     for _ in 0..100 {
         let status = IntegrationRun::find(pool, owner).await?.status;
@@ -2513,6 +2656,24 @@ async fn isolated_http_command_fixture() -> anyhow::Result<()> {
     .fetch_one(pool)
     .await?;
     assert_eq!(attempts, 1);
+    for (integration, ws) in queued {
+        for _ in 0..120 {
+            if db::models::integration::workspace_owner(pool, ws)
+                .await?
+                .is_none()
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let settled = IntegrationRun::find(pool, integration).await?;
+        assert_eq!(settled.status, "cancelled");
+        assert!(settled.cancel_requested && settled.agent_run_id.is_none());
+        assert_eq!(
+            db::models::integration::workspace_owner(pool, ws).await?,
+            None
+        );
+    }
     shutdown.cancel();
     Ok(())
 }

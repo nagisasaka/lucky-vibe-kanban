@@ -204,22 +204,30 @@ pub(super) async fn cancel(
         !run.payload.publication_intent,
         "Publication boundary passed; cancellation cannot undo Git"
     );
-    if run.status != "cancelling" {
-        run.status = "cancelling".into();
-        run.save(&deployment.db().pool).await?;
-    }
-    stop_scripts(deployment, &run).await?;
-    if let Some(agent) = run.agent_run_id {
-        let accepted =
-            db::models::agent_runtime::AgentRunRecord::find(&deployment.db().pool, agent)
-                .await?
-                .context("Accepted Agent disappeared")?;
+    // A prepared worker UUID can survive a rejected launch. Cancellation
+    // fences further registration, so only a persisted Run can own a stop.
+    let worker = sqlx::query_as::<_, db::models::agent_runtime::AgentRunRecord>(
+        "SELECT * FROM agent_runs WHERE session_id=? ORDER BY created_at DESC,id DESC LIMIT 1",
+    )
+    .bind(run.session_id)
+    .fetch_optional(&deployment.db().pool)
+    .await?;
+    if let Some(accepted) = &worker {
         ensure!(
             accepted.workspace_id == run.workspace_id.context("Missing workspace")?
                 && Some(accepted.session_id) == run.session_id
                 && accepted.correlation_id == run.id,
             "Cancellation worker ownership mismatch"
         );
+    }
+    let registered = worker.as_ref().map(|r| r.id);
+    if run.status != "cancelling" || run.agent_run_id != registered {
+        run.status = "cancelling".into();
+        run.agent_run_id = registered;
+        run.save(&deployment.db().pool).await?;
+    }
+    stop_scripts(deployment, &run).await?;
+    if let Some(accepted) = worker {
         // Cancelling is owned by the Attempt observer. A failed or lost
         // command receipt cannot establish (or disprove) process exit.
         if !accepted.status.is_terminal()
@@ -227,7 +235,7 @@ pub(super) async fn cancel(
                 "SELECT status IN ('succeeded','failed','cancelled','crashed','audit_failed')
              FROM agent_run_attempts WHERE agent_run_id=? ORDER BY attempt_number DESC LIMIT 1",
             )
-            .bind(agent)
+            .bind(accepted.id)
             .fetch_optional(&deployment.db().pool)
             .await?
             .unwrap_or(false)

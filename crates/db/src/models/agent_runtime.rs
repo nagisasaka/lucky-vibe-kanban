@@ -977,6 +977,41 @@ impl AgentRunCommandRecord {
                 });
             }
         }
+        // Session locks are local to one server. Recheck the receipt and
+        // predecessor under the same writer lock as the new reservation.
+        if matches!(command.command, AgentRunPortCommand::Steer { .. })
+            && command.idempotency_key.starts_with("question:")
+        {
+            let open: bool = sqlx::query_scalar(concat!(
+                include_str!("question_commands.sql"),
+                ", question_runs AS (SELECT id,status FROM agent_runs WHERE id=?) ",
+                include_str!("active_question_attempts.sql"),
+                include_str!("pending_async_questions.sql"),
+                include_str!("async_question_history.sql"),
+                "SELECT EXISTS(
+                    SELECT 1 FROM pending_async_questions q
+                    LEFT JOIN history h ON h.question=q.id
+                    LEFT JOIN agent_run_commands c ON c.rowid=h.latest
+                    WHERE q.run_attempt_id=? AND length(trim(q.title))>0
+                      AND ?='question:' || q.id || ':' || ?
+                      AND (q.request_id=? OR h.latest IS NOT NULL)
+                      AND NOT coalesce(h.busy,0) AND c.command_id IS ?)"
+            ))
+            .bind(command.agent_run_id)
+            .bind(attempt)
+            .bind(&command.idempotency_key)
+            .bind(command.command_id.to_string())
+            .bind(command.command_id)
+            .bind(target.retry_of)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !open {
+                return Err(AgentRuntimePersistenceError::IdentityConflict {
+                    entity: "Async question or previous answer changed",
+                    key: command.command_id.to_string(),
+                });
+            }
+        }
         if let Some(owner) = target.integration
             && (!matches!(command.command, AgentRunPortCommand::Cancel { .. })
                 || !super::integration::IntegrationRun::request_worker_cancel(

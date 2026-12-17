@@ -545,9 +545,16 @@ async fn async_batch_matches_delivered_questions_by_id() {
                 },
                 ..command
             };
-            AgentRunCommandRecord::enqueue(&f.pool, &retry_command)
-                .await
-                .unwrap();
+            AgentRunCommandRecord::admit(
+                &f.pool,
+                &retry_command,
+                CommandTarget {
+                    retry_of: Some(command_id),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
             AgentRunCommandRecord::claim(&f.pool, retry).await.unwrap();
             assert!(f.take().is_empty());
             retry
@@ -776,9 +783,16 @@ async fn late_answer_evidence_closes_a_retry_waiting_for_host_access() {
         },
         ..original.clone()
     };
-    AgentRunCommandRecord::enqueue(&f.pool, &command)
-        .await
-        .unwrap();
+    AgentRunCommandRecord::admit(
+        &f.pool,
+        &command,
+        CommandTarget {
+            retry_of: Some(original.command_id),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
     AgentRunCommandRecord::claim(&f.pool, retry).await.unwrap();
     for available in [true, false] {
         if !available {

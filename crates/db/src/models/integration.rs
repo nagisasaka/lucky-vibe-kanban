@@ -519,9 +519,16 @@ impl IntegrationRun {
 
     async fn save_on(&self, connection: &mut SqliteConnection) -> Result<(), sqlx::Error> {
         // Cancellation is never overwritten by a worker's older observation.
-        sqlx::query("UPDATE integration_runs SET status=?,workspace_id=?,session_id=?,agent_run_id=?,payload=?,error=?,updated_at=datetime('now','subsec') WHERE id=?")
+        let updated = sqlx::query("UPDATE integration_runs SET status=?,workspace_id=?,session_id=?,agent_run_id=?,payload=?,error=?,updated_at=datetime('now','subsec')
+            WHERE id=? AND cancel_requested=? AND (status!='cancelled' OR cancel_requested=0 OR ?='cancelled')")
             .bind(&self.status).bind(self.workspace_id).bind(self.session_id).bind(self.agent_run_id)
-            .bind(&self.payload).bind(&self.error).bind(self.id).execute(connection).await?;
+            .bind(&self.payload).bind(&self.error).bind(self.id).bind(self.cancel_requested)
+            .bind(&self.status).execute(connection).await?;
+        if updated.rows_affected() != 1 {
+            return Err(sqlx::Error::Protocol(
+                "Auto-merge cancellation changed during save".into(),
+            ));
+        }
         Ok(())
     }
     /// Card effect and its durable receipt commit together. Reload under the
