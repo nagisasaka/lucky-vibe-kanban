@@ -623,6 +623,7 @@ pub enum CreateFromPrError {
 async fn cleanup_failed_pr_workspace(pool: &sqlx::SqlitePool, workspace: &Workspace) {
     let workspace_id = workspace.id;
 
+    let _lifecycle = services::services::workspace_lifecycle::lock(workspace_id).await;
     // Gather data needed for background filesystem cleanup before deleting DB records
     let workspace_dir = workspace.container_ref.clone().map(PathBuf::from);
     let repositories = match WorkspaceRepo::find_repos_for_workspace(pool, workspace_id).await {

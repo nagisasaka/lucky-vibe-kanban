@@ -370,6 +370,10 @@ pub async fn delete_repo(
     ),
     ApiError,
 > {
+    // Archived rows no longer block removal, even while cleanup needs their repo links.
+    let _admission = services::services::integration_admission::MUTATIONS
+        .lock()
+        .await;
     let active = Repo::active_workspace_names(&deployment.db().pool, repo_id).await?;
     if !active.is_empty() {
         return Ok((

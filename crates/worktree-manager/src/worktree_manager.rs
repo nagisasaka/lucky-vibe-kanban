@@ -16,6 +16,32 @@ use utils::path::normalize_macos_private_alias;
 static WORKTREE_CREATION_LOCKS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+#[cfg(feature = "test-support")]
+static CLEANUP_WAITERS: LazyLock<Mutex<HashMap<PathBuf, tokio::sync::oneshot::Sender<()>>>> =
+    LazyLock::new(Mutex::default);
+
+#[cfg(feature = "test-support")]
+impl WorktreeManager {
+    /// Hold the real creation/cleanup mutex and observe cleanup reaching it.
+    pub async fn hold_cleanup_lock(
+        path: &Path,
+    ) -> (
+        tokio::sync::OwnedMutexGuard<()>,
+        tokio::sync::oneshot::Receiver<()>,
+    ) {
+        let lock = WORKTREE_CREATION_LOCKS
+            .lock()
+            .unwrap()
+            .entry(path.to_string_lossy().into_owned())
+            .or_default()
+            .clone();
+        let guard = lock.lock_owned().await;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        CLEANUP_WAITERS.lock().unwrap().insert(path.to_owned(), tx);
+        (guard, rx)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct WorktreeCleanup {
     pub worktree_path: PathBuf,
@@ -543,6 +569,15 @@ impl WorktreeManager {
                 .clone()
         };
 
+        #[cfg(feature = "test-support")]
+        if let Some(waiter) = CLEANUP_WAITERS
+            .lock()
+            .unwrap()
+            .remove(&worktree.worktree_path)
+        {
+            assert!(lock.try_lock().is_err());
+            let _ = waiter.send(());
+        }
         let _guard = lock.lock().await;
 
         // Try to determine the git repo path if not provided

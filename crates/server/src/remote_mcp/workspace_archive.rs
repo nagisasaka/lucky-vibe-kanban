@@ -187,6 +187,7 @@ pub(super) async fn call(
                 archive::ConfirmationScope::WorkspaceOperation {
                     project: membership.0,
                 },
+                Some((&owned.operations(), operation)),
                 || runtime.archive_scripts_settled(id),
             )
             .await

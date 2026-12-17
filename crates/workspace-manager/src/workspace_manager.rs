@@ -19,6 +19,34 @@ use tracing::{debug, error, info, warn};
 use uuid::Uuid;
 use worktree_manager::{WorktreeCleanup, WorktreeError, WorktreeManager};
 
+#[cfg(feature = "test-support")]
+type RemovalGate = (
+    tokio::sync::oneshot::Sender<()>,
+    tokio::sync::oneshot::Receiver<()>,
+);
+#[cfg(feature = "test-support")]
+static REMOVAL_GATES: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<PathBuf, RemovalGate>>,
+> = std::sync::LazyLock::new(std::sync::Mutex::default);
+
+#[cfg(feature = "test-support")]
+impl WorkspaceManager {
+    pub fn pause_before_removal(
+        path: &Path,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (entered, observed) = tokio::sync::oneshot::channel();
+        let (resume, wait) = tokio::sync::oneshot::channel();
+        REMOVAL_GATES
+            .lock()
+            .unwrap()
+            .insert(path.to_owned(), (entered, wait));
+        (observed, resume)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct RepoWorkspaceInput {
     pub repo: Repo,
@@ -597,6 +625,14 @@ impl WorkspaceManager {
                     path: checkout.worktree_path,
                     source: source.into(),
                 })?;
+        }
+        #[cfg(feature = "test-support")]
+        {
+            let gate = REMOVAL_GATES.lock().unwrap().remove(workspace_dir);
+            if let Some((entered, wait)) = gate {
+                let _ = entered.send(());
+                let _ = wait.await;
+            }
         }
         match tokio::fs::remove_dir_all(workspace_dir).await {
             Ok(()) => Ok(()),

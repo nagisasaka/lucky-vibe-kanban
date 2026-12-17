@@ -68,6 +68,8 @@ impl RepoService {
         display_name: Option<&str>,
     ) -> Result<RepoModel> {
         let normalized_path = self.normalize_path(path)?;
+        // Serialize path validation and registration with archive cleanup.
+        let admission = super::integration_admission::MUTATIONS.lock().await;
         self.validate_git_repo_path(&normalized_path)?;
 
         let name = normalized_path
@@ -78,6 +80,7 @@ impl RepoService {
         let display_name = display_name.unwrap_or(&name);
 
         let repo = RepoModel::find_or_create(pool, &normalized_path, display_name).await?;
+        drop(admission);
         workspace_manager::shared_resources::ensure_repository_memory(pool, &repo).await?;
         Ok(repo)
     }
@@ -110,6 +113,7 @@ impl RepoService {
         }
 
         let normalized_parent = self.normalize_path(parent_path)?;
+        let admission = super::integration_admission::MUTATIONS.lock().await;
         if !normalized_parent.exists() {
             return Err(RepoError::PathNotFound(normalized_parent));
         }
@@ -129,6 +133,7 @@ impl RepoService {
         git.initialize_repo_with_main_branch(&repo_path)?;
 
         let repo = RepoModel::find_or_create(pool, &repo_path, folder_name).await?;
+        drop(admission);
         workspace_manager::shared_resources::ensure_repository_memory(pool, &repo).await?;
         Ok(repo)
     }

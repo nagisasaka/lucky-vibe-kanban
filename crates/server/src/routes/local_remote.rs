@@ -1799,6 +1799,10 @@ async fn delete_project_preserving_design_history(
     pool: &sqlx::SqlitePool,
     project_id: Uuid,
 ) -> Result<Vec<Uuid>, ApiError> {
+    // Project deletion can cascade through links of an archive in progress.
+    let _admission = services::services::integration_admission::MUTATIONS
+        .lock()
+        .await;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let issues = sqlx::query_scalar("SELECT id FROM local_issues WHERE project_id=?")
         .bind(project_id)
@@ -1970,6 +1974,7 @@ pub(crate) async fn delete_local_issue_outcome(
     issue_id: Uuid,
     project_id: Option<Uuid>,
 ) -> Result<IssueDeletion, IssueMutationError> {
+    let _issue = issue_archive::lock_issue(issue_id).await;
     let mut tx = pool.begin().await?;
     let deleted =
         sqlx::query("DELETE FROM local_issues WHERE id = ? AND (? IS NULL OR project_id = ?)")
@@ -1983,6 +1988,7 @@ pub(crate) async fn delete_local_issue_outcome(
     db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::All)
         .await
         .map_err(issue_commit_failure)?;
+    drop(_issue);
     let attachment_cleanup_completed = if deleted || project_id.is_none() {
         use db::models::file::AttachmentOwner;
         use services::services::file::FileService;
