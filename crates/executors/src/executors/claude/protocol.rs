@@ -273,12 +273,13 @@ impl ProtocolPeer {
         if value.get("behaviors") != Some(&serde_json::Value::Null) {
             return Err(ExecutorError::Io(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
-                "CLI did not confirm skipped usage behaviors",
+                "Expected null behaviors in get_usage response",
             )));
         }
         let usage: super::usage::Usage = serde_json::from_value(value)?;
         if !usage.validate() {
-            return Err(ExecutorError::Io(std::io::Error::other(
+            return Err(ExecutorError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
                 "Incompatible usage response",
             )));
         }
