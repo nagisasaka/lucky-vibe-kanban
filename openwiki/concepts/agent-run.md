@@ -5,7 +5,7 @@ description: Session 内の実行依頼と試行、状態の関係。
 tags: [agent-run, session, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:33:27.549Z
+    at: 2026-12-17T12:09:38.765Z
 sources:
   - id: openwiki-source-48aa34129d88c623c7df9e47
     resource: repo://assets/instructions/workspace/issue.md

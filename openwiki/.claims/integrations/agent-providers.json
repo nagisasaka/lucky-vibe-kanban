@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:748a9676d75f29dcbe0d03aa690572c1c331775a410fa66b15ca345191514173",
+  "pageVersion": "sha256:ea434e9f97fc0e5d29f785c77fcf75795d59a32fc9ab4e2f30516dd71f761abe",
   "claims": [
     {
       "id": "claim_437d0468ecb443e4a2cf098fadcd1517",
@@ -87,7 +87,7 @@
       "statement": "Claudeのpassive利用枠取得は同時一つ・開始間隔5秒で制限し、閉じたゲートはcleanup_unconfirmed、取得中はin_progressとして区別する。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/claude/usage.rs#L115-L148",
+          "resource": "repo://crates/executors/src/executors/claude/usage.rs#L116-L149",
           "version": "repo-lines-v1:sha256:f7b8f78e15e7c79071a02889ee5240d2bd5332e1b66706f8aee3bbfc1204d1ba:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE2MDgxZTJkYjY3ZmM2ODYyZDM0OWFiODQ2MGI2NjcyY2ExODViMGMxMThiZGYzM2M3NjM5NzFmNWUzYzVjZWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI0N2VkOWI3ZDY3ZWZlZjBhZGU4N2Q1OTNiZWU1YzFiYTM1NGU1NWY1YzM5YmIxYWM0ZWZmMDdjOTIyNTYyYjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjczOTE0NTY3ZmZmMzM0OThjMzI1MTM0ZDgwZTgxNWRiNWI1NDQ4ZGNkMDZhMWVhMDUxYmI0ODA2MmM2ZWY3MmYifQ"
         }
       ]
@@ -97,12 +97,8 @@
       "statement": "Claudeの利用枠取得は所有プロセス回収失敗や制御リーダー終了未確認でSLOTを閉じ、以後の取得を停止する。閉じたSLOTを自動再開しない。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/claude/usage.rs#L225-L255",
-          "version": "repo-lines-v1:sha256:fd34152337d1bc00ac324d94180f049601eb7adb7eb7b6af41b9a31006ca5183:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImViZjZhNzcyMTlkZDQ1ZDAzY2FhZDM1ZmFkY2NiM2Q0N2YyY2IzZGQ2MWY0ZGFmNTVjNDBkNzFhZDNiY2VhYjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkzYjA1OTc4OTYyMWM0YjJhYTk2NTk3ZGJkNTQ0MWY1MjEwNmU0OWY1YmZiN2FiZjVlNzdjODlhNDQ0M2VjMDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwM2UxYjRkYzQ0ZjNhZWJmY2JlY2U3MTNjNzBmY2Y4ODhhNmIyZDA4ZjUxMWYxMzc3Yjk5NDlmMWUxNjc3YWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEzNGEwNWFkY2U1M2VkMDRiYzIzOWJhMTY1MDBkMDMyMzNjNzQ1MDA1NmE2NWUyMjY4ODExN2ViNzlhNTQyNDIifQ"
-        },
-        {
-          "resource": "repo://crates/executors/src/executors/claude/usage.rs#L335-L354",
-          "version": "repo-lines-v1:sha256:c4f83b8f5b752b043f0af9ad31b47707fa538e8dabef452e398bbd63b2c3eb4b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2YzY1M2ViMGNiNDBhMGFhNTkzMjUwMTEwNWQ0MDdlZDY3YWQ4NjRlMmQxZmVjY2M5ZGM0NzQwMmQzNGFkZGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVjNDljYWZlOTc5YmJjYTIxMDU2NGQxOTVkM2ZiYTNhNGRlN2FkY2QzOTIwMTZjMGViMmM1OTk0YmQ5NzhlYTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEyYzY5NjIzYWMzNTAyMmI4YjcyY2ZiYTlhYzFlMGRhNGRkMmEyMmY3YTcxYmJiOWZiOGIxZTczMDc1NjIzYjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjliYWRmODhkZDkwZWQ5ZTM3ZDg1OWZmMzZhY2MyZDUwZDhmMjY5MjI3MGRhNDJhZjMwYmFmOTI1Mjc2MWIzMzMifQ"
+          "resource": "repo://crates/executors/src/executors/claude/usage.rs#L186-L244",
+          "version": "repo-lines-v1:sha256:097b1d739d4ad0f50d15004f88a06da09e139206481b7e32b772136699c077f9:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkODU4NGU3Y2Y0YmUxNzE3OTc5ODBkMzVhMzM1NTVhMThhYTU3YzU1ZTYwMjc0ZmQzZDcwOGI0NDNjYTI1ZmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkzYjA1OTc4OTYyMWM0YjJhYTk2NTk3ZGJkNTQ0MWY1MjEwNmU0OWY1YmZiN2FiZjVlNzdjODlhNDQ0M2VjMDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhNWZjYTRhZTgxYjcxZTMwNjU2MWE3NGIzZGQyZjQwYzA4MTA4Y2ViYTEyZTU4YTU2MjhlYzNiNmI3NjE1YTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEzNGEwNWFkY2U1M2VkMDRiYzIzOWJhMTY1MDBkMDMyMzNjNzQ1MDA1NmE2NWUyMjY4ODExN2ViNzlhNTQyNDIifQ"
         }
       ]
     },
@@ -303,10 +299,48 @@
           "version": "repo-lines-v1:sha256:ff195c7224153049d438ff88aa9514898182f83fc545e433ef053eb586066702:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVjMjFkYzZlNzJmNGU5YTEzYTcwNmYxMTBmNjc1NGY4NTRmYTNhZTFkNjc3N2U5ODY5NGMzNjU3NWU4Y2UzZWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1NTBjNzUzMDY4M2Y5NWZlNTQ2YmJjMjEwOTlhMzQwYjk0NTJjNmFjYmVjNDM2M2Q1YjIzMTBhNGU2ODg0OWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAzNWRmNGQ1ZjMxNWE2NWNiZWNmMDk4YjYxYTBhZmU1OGIxMWU5NGFkYTRmOTIxNWYwYWRiYTNiMGYxNzA3NWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI1YWEzMjJmZmFhNTY2MTI0ZGU4MTZlMmMzZmU2MDcwZjZjN2JjZjYyZWEwN2YwYzY0ZDBlYzQ5YzU0ZDhlY2UifQ"
         }
       ]
+    },
+    {
+      "id": "claim_daa6944cfab94b3a8829e18ae8554a65",
+      "statement": "Claudeの利用枠照会は専用のバージョン照会をせず、短命接続のinitializeとget_usageの応答で成否を判定する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/executors/src/executors/claude/usage.rs#L157-L213",
+          "version": "repo-lines-v1:sha256:52226678f15a128784e5d6ebe2eb1deb7493edfc6a0bda05379285e6a5e24f19:eyJzZWxlY3RlZExpbmVDb3VudCI6NTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk3ZjRiNjUzYjNlMDA4NzAzNzVhMzE4ZTE3YzhiZTM1OTAxYjA4ZTM4ZDliNjdiMjkxMzIyODBlNDQ1MTJhYTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2YWIwM2FkOTNlZTI4MmY3MjAwYmNkYjJkYzMxMmIyNDIxYjcyNjAyY2Q5MzhmYWFkN2M4YmMxYjY2OGE4MTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJiNDA1MjhiNWQzMGFjNjZmOTQ1NzA2OTdhZTQ2MTY5MDAxMzU3YjA1M2FjZDBlMDU5YTNhZTk4MmQzYTFjNmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxODk1NzJhZDU2YzczYjRjMGNmZjU5YTMzZTFmOWVkZGIyMzIyYTc3ZTQyOGJlYWVhY2QzZTBiYmU0MDc1YmYifQ"
+        },
+        {
+          "resource": "repo://crates/executors/src/executors/claude/usage.rs#L246-L277",
+          "version": "repo-lines-v1:sha256:9a54b250ecb3a3d3e2970006a9982d8c900b7ddb065e9c181b3aa61b726ca4fe:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzMjkxNWIyMWQ4YzgzNDQ3NGU0NzY4YjE0ZTE3NDEyNmFmZTk5ZTU1ZDFlNTJmNWRlNzgwYzE2ZDQzYjc1MWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFiMDljYjBmMjU4MjFhZWY4ODg5ZDhmMjY1N2QxZGU4M2MyMGRlZWMzZjkzN2ZkMmM1MWMwOTA0NmRhMDJkZDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_403f862a7a634daca747b1146b5ab5f4",
+      "statement": "get_usageはskip_behaviors=trueを指定し、behaviorsが明示的にnullであることと利用枠の型・値を検証する。返されたnullからCLI内部の履歴参照の有無は判断できない。",
+      "evidence": [
+        {
+          "resource": "repo://crates/executors/src/executors/claude/protocol.rs#L267-L287",
+          "version": "repo-lines-v1:sha256:80c181babcd997569ceedc853f51f02ae83e33e37281ae959ea6a72a089d13ba:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzZjJiZDgwODViMmQ5NWI1ZWRkOWJlMzY2YTI1MTAzYjE0Nzg3OGVmMjM2OGJkYTBkODMzOTFmZGZiNTIxNDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYwMDU3NWMyMjk0ZTBmMmI4ZjkxZTcwNDdmODliOGRiMjY3NWUxZWI5NDA5ZWQyZTAwYjAxOWMzOGJkYjQzMzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQxZDE3NTg1NjBjNGIxMGNmNWZmYTJmN2Y1ZTFmN2EyYjM2ODBhOWUyMTBhMTllZmZiNGU1Mzc1ZGFkMGY1MmYifQ"
+        },
+        {
+          "resource": "repo://crates/executors/src/executors/claude/usage.rs#L1-L8",
+          "version": "repo-lines-v1:sha256:c4e971f073a2ca316cea2e37fe127fbbb25a74f89fc362f49dba54d0dfb58eff:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGY1MDk5Mjc4MjZiYThiYzcxOWI0ZWM5NDc0YjQ3ZjI1NzRhZDEzODNhZTdlMmQzNmRhOGY0ZWI5ZTYwNDRhZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMmYzMmE4Nzg2NDhhZTM5NzQ0NTliNzlhMTE4NmM4ODMyMzRmMDhlZTIwNDc1MjY4NDA0OTJkNDEyOGYxNTYxMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjAwODY1YjhhNTUxOTRhZjhlNjk3ZmM0MjE3YmU3NTUxMmIzZjE5YzNiNWIyYjNiYTlkNmUxZTZjNjc1NWI2OCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_5b333ab8d82f4994a714b1fc71ff5f98",
+      "statement": "Claude利用枠照会はcontrolの拒否をunsupported、形式・値の不正や応答前の切断をunavailableとして扱う。利用枠の欠損はnullのまま部分結果として返す。",
+      "evidence": [
+        {
+          "resource": "repo://crates/executors/src/executors/claude/usage.rs#L246-L277",
+          "version": "repo-lines-v1:sha256:9a54b250ecb3a3d3e2970006a9982d8c900b7ddb065e9c181b3aa61b726ca4fe:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzMjkxNWIyMWQ4YzgzNDQ3NGU0NzY4YjE0ZTE3NDEyNmFmZTk5ZTU1ZDFlNTJmNWRlNzgwYzE2ZDQzYjc1MWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFiMDljYjBmMjU4MjFhZWY4ODg5ZDhmMjY1N2QxZGU4M2MyMGRlZWMzZjkzN2ZkMmM1MWMwOTA0NmRhMDJkZDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-17T09:33:27.549Z"
+    "at": "2026-12-17T12:09:38.765Z"
   }
 }

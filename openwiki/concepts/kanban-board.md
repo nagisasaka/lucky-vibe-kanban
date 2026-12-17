@@ -5,7 +5,7 @@ description: Project の Issue を状態別に表示し、Run 観測をカード
 tags: [kanban, board, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:57:16.058Z
+    at: 2026-12-17T12:09:38.765Z
 sources:
   - id: openwiki-source-d4b59302fe37af3fa1b0f2c4
     resource: repo://crates/db/src/models/active_question_attempts.sql
@@ -67,7 +67,7 @@ sources:
     resource: repo://tests/kanban/run-speech-lifetime.mjs
   - id: openwiki-source-eece9c51da74bcdb3fe07f45
     resource: repo://tests/speech-synthesis/settings.spec.ts
-generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
+generated: { by: "codex", at: "2026-12-17T12:09:38.765Z" }
 ---
 
 # Kanban board
@@ -121,7 +121,7 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 
 正本は既存の Run 観測 API が返す `pending` snapshot である。`needs_async_answer` が真の項目を `workspace_id` で集約し、その Workspace に一件でも残れば表示する。複数 Run・Session の一部だけに回答しても残りがあれば継続し、最後の質問が解消されると解除する。同じ Project の未回答状態は [Pet の手振り](pets.md#承認待ちの表示範囲と正本)にも渡す。[集約](../../packages/web-core/src/features/kanban/ui/usePendingAsyncQuestions.ts)・[行への接続](../../packages/web-core/src/features/kanban/ui/KanbanContainer.tsx)
 
-サーバーは対象 Project の活動中 Run と最新 Attempt に属する Codex の `async_questions` を確認する。schema version 1・配列形式・文字列の message ID・空でない title を満たす質問を回答可能とする。回答済みの判定は [質問 ID による照合](../architecture/agent-runtime.md#監査と表示の経路) を Session と共用し、確定済み回答、配送済みコマンド、同じ attempt の対応する後続 user event を除外する。通常の入力待ち・承認待ちは `needs_async_answer` を真にしないため、既存の音声用 pending と視覚的な質問表示を混同しない。[回答可能性](../../crates/server/src/routes/board_run_events.rs)
+サーバーは対象 Project の活動中 Run と最新 Attempt に属する Codex の `async_questions` を確認する。schema version 1・配列形式・文字列の message ID・空でない title を満たす質問を回答可能とする。回答済みの判定は [質問 ID による照合](../architecture/agent-runtime.md#監査と表示の経路) を Session と共用し、質問 ID・Run・Attempt が一致する配送成功が確定した質問を除外する。通常の入力待ち・承認待ちは `needs_async_answer` を真にしないため、既存の音声用 pending と視覚的な質問表示を混同しない。[回答可能性](../../crates/server/src/routes/board_run_events.rs)
 
 行と Pet は `RunObservationHub` の snapshot を受動購読する。専用ポーリングや音声キューを正本とする別ストアは追加しない。表示中ボードの既存購読が音声オフでも動き、再読み込み・再接続の基準snapshotから未回答の現況を復元する。取得失敗や最後の能動購読の終了時はsnapshotを空にし、古い質問表示を保持し続けない。[観測の寿命](../../packages/web-core/src/features/kanban/model/runObservationPolling.ts)
 

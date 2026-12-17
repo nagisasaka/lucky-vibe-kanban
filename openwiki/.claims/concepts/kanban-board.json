@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a78a732b15d2174aa498ac89444062c5c9437df1952cf1443e7e60aa1f6f5a09",
+  "pageVersion": "sha256:d95e6d8904fe1f2c83310bf6a4fed9903ab0c74523f42ea303ad165855517c44",
   "claims": [
     {
       "id": "claim_1a06ab5b68f54bd48f9f3ec08e4d4f96",
@@ -42,7 +42,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/routes/board_run_events.rs",
-          "version": "repo-file-v1:sha256:ce8c39424ccfbd2fdab42e270f7f2df1ce991bc9c040400e494ab0722dd107c2"
+          "version": "repo-file-v1:sha256:99ed5005e03efeabb6e3408fc2cb97db8a7738e246e6a0038817130627572538"
         },
         {
           "resource": "repo://packages/web-core/src/features/kanban/model/runObservationPolling.ts",
@@ -56,7 +56,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/routes/board_run_events.rs",
-          "version": "repo-file-v1:sha256:ce8c39424ccfbd2fdab42e270f7f2df1ce991bc9c040400e494ab0722dd107c2"
+          "version": "repo-file-v1:sha256:99ed5005e03efeabb6e3408fc2cb97db8a7738e246e6a0038817130627572538"
         },
         {
           "resource": "repo://packages/web-core/src/features/kanban/model/runSpeechQueue.ts",
@@ -274,7 +274,7 @@
         },
         {
           "resource": "repo://crates/db/src/models/pending_async_questions.sql",
-          "version": "repo-file-v1:sha256:8bdcdff7848afa0e2d157a7b119df23c0e3a860151aa2da745a2694141148753"
+          "version": "repo-file-v1:sha256:00c830bc5fcc4b246701c9f10df427b8b07b68d99aa6bc357cd2188f76ef58df"
         },
         {
           "resource": "repo://crates/server/src/routes/board_run_events.rs#L59-L99",
@@ -282,7 +282,7 @@
         },
         {
           "resource": "repo://crates/server/src/routes/sessions/questions.rs",
-          "version": "repo-file-v1:sha256:c44faa4a30e510c2248745489c9da68676698f5c708e599021c5bc722966be41"
+          "version": "repo-file-v1:sha256:6755088863c70ecab6ba24b287dc8f206076d25441a481da8cee5d000a5a3940"
         }
       ]
     },
@@ -447,6 +447,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-17T09:57:16.058Z"
+    "at": "2026-12-17T12:09:38.765Z"
   }
 }

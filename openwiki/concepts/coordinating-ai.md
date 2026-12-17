@@ -5,7 +5,7 @@ description: MCP から仕様相談、委任と進捗確認を行う AI の役�
 tags: [orchestration, mcp, agent]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:33:27.549Z
+    at: 2026-12-17T12:09:38.765Z
 sources:
   - id: openwiki-source-e2c7a649f3ab6be373c73099
     resource: repo://assets/instructions/interaction.yaml
@@ -27,7 +27,7 @@ sources:
     resource: repo://skills/lvk-orchestration/SKILL.md
   - id: openwiki-source-630402d061002575990cdcf9
     resource: repo://tests/review-mode/review.spec.ts
-generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
+generated: { by: "codex", at: "2026-12-17T12:09:38.765Z" }
 ---
 
 # 上位AI
@@ -47,6 +47,8 @@ Ready への起票や移動は着手許可と分ける。同じ依頼で起票�
 ## 配布 Skill
 
 LVK Orchestration は上位AIと Workspace 内のエージェントが共用する。配布用の Skill を変更するときは正本から `python3 scripts/claude-marketplace.py --sync` で同期し、`--check --ref HEAD` でコミット済みの一致を確かめる。標準の `pnpm run check` にも作業ツリーの一致検査が含まれる。実際に利用される規則の版は、接続先に導入された Skill で確認する。[正本](../../skills/lvk-orchestration/SKILL.md)・[同期と検証](../../scripts/claude-marketplace.py)・[標準チェック](../../package.json)
+
+ユーザーに求めた判断は回答が来るまで追跡する。未回答なら、その判断に依存する作業に入る前など、会話の関連する時点で再提示する。返答がない間は判断を未確定として扱う。[ユーザー判断の扱い](../../skills/lvk-orchestration/SKILL.md)
 
 ## PLAN を委任する
 

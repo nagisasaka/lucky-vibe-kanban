@@ -5,12 +5,14 @@ description: Agent Run の監査、投影、プロセス回収と回復の責任
 tags: [agent-runtime, audit, persistence, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:57:16.058Z
+    at: 2026-12-17T12:09:38.765Z
 sources:
   - id: openwiki-source-8c2c8577d3d8514bfb82a583
     resource: repo://assets/instructions/workspace/mode.md
   - id: openwiki-source-b79632d9ae9fa9c391fda80a
     resource: repo://crates/db/migrations/20261212000000_converge_agent_runtime.sql
+  - id: openwiki-source-d07e13d806905a3241e93c00
+    resource: repo://crates/db/migrations/20261217100807_async_answer_commands.sql
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
   - id: openwiki-source-5ef57e2a3d9af0fcdc7694e6
@@ -61,7 +63,9 @@ sources:
     resource: repo://crates/utils/src/process/owned_group.rs
   - id: openwiki-source-f133883544522a7fa5fc57b2
     resource: repo://packages/web-core/src/features/workspace-chat/model/canonicalAgentControls.ts
-generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
+  - id: openwiki-source-c660f319d4127c632b5eab6a
+    resource: repo://packages/web-core/src/features/workspace-chat/model/hooks/useSessionAsyncQuestions.ts
+generated: { by: "codex", at: "2026-12-17T12:09:38.765Z" }
 ---
 
 # Agent Runtime の起動・観測・回復
@@ -92,7 +96,11 @@ Agent Runtime は [Session 内の Agent Run](../concepts/session-and-agent-run.m
 
 Run の入力は request の input、attempt の使用量は snapshot の event_json に保存する。UI は最新 attempt の snapshot を native_sequence 順で扱い、canonical cursor を進めない。観測がなければ前の attempt の値を引き継がない。累積使用量と圧縮で減る context 占有量は別に表示する。
 
-非同期質問は attempt ID、message ID、質問の位置から作る質問 ID で識別する。Session、Board、Push、MCP は同じ判定で未回答を抽出する。同名質問への回答は独立する。配送済みコマンドまたは対応する後続 user event の末尾を、質問 ID とコマンド UUID で照合する。末尾はバイト単位で比較し、回答に NUL や Unicode を含んでも配送を認識できる。後続メッセージは同じ Attempt の未解決質問のうち最初の出現位置から一度だけ検索し、部分インデックスを使う。配送失敗や未確定の予約は、追加の配送証拠が得られるまで保全する。[回答の照合](../../crates/db/src/models/pending_async_questions.sql)
+非同期質問は attempt ID、message ID、質問の位置から作る質問 ID で識別する。Session、Board、Push、MCP は同じ判定で未回答を抽出する。同名質問への回答は独立する。配送成功の根拠は、質問 ID・Run・Attempt が一致する `agent_run_commands` の `delivered` である。配送命令には初回も明示再送も同じ `question_id` を記録し、個別のコマンド ID を使う。エージェントへ送る本文は質問と回答で構成する。旧形式の本文照合は移行時の質問 ID 補完に限り、既存の受付と配送状態を保全する。[回答の判定](../../crates/db/src/models/pending_async_questions.sql)・[移行](../../crates/db/migrations/20261217100807_async_answer_commands.sql)
+
+Host が非同期 Steer の成功を返した後、会話メッセージと `delivered` を同じトランザクションで確定する。交代済み Attempt への遅着は元の命令の結果だけを確定する。後続の Host イベント反映は独立している。[配送の確定](../../crates/db/src/models/agent_runtime.rs)・[Host 応答処理](../../crates/local-deployment/src/agent_run_port.rs)
+
+Session の画面はサーバーの未回答一覧を使い、ブラウザーには下書きを保持する。回答要求が成功したら、元の Session の取得中の一覧をキャンセルしてキャッシュから対象の質問を除く。その後に取得した一覧で表示を更新する。[Session の未回答一覧](../../packages/web-core/src/features/workspace-chat/model/hooks/useSessionAsyncQuestions.ts)
 
 Host 接続・再接続・死亡 Host の回復は Protocol 2 を使い、Native Audit 済みの frame を `Projected` として渡す。通信の Protocol 1 と `Mapped` は撤去済みである。保存済み Host journal の batch version 1 は保存形式の識別子として扱う。[Host 通信](../../crates/local-deployment/src/process_host.rs)・[復旧](../../crates/local-deployment/src/agent_run_port.rs)
 
@@ -140,7 +148,7 @@ Codex client は親スレッドと実行中のターンの ID が一致する `t
 
 制御命令の配送試行は新規命令につき最大1回。同じ要求 ID と入力の再到着は記録済み結果を返し、対象・入力が異なる ID の使い回しは拒否する。起動時は保存済み命令を配送せず、未試行の `pending` は未配送、試行済みの `pending` と `delivering` は配送未確認に分類する。確定済みの `delivered` と `failed`、診断、試行回数は保全する。受理済みの取消は Attempt の状態と停止証拠から回復する。[配送記録](../../crates/db/src/models/agent_runtime.rs)・[制御サービス](../../crates/services/src/services/agent_runtime.rs)・[停止の回復](../../crates/local-deployment/src/agent_run_port.rs)
 
-質問回答・承認・拒否の再操作は有効な対象への新規命令である。対象と先行命令を再取得し、新しい要求 ID と `retry_of` を使う。配送未確認では重複の可能性を表示して明示確認を求める。受付は対象の有効性と先行命令の状態を照合する。旧データの配送命令を伴わない回答受付には同一 ID の再操作を防げない例外がある。DB の書込み競合で結果保存に失敗した `delivering` は新規操作も拒否し得る。旧 Server の終了後に再起動して配送未確認と照合し、対象が有効なら明示再操作する。[非同期回答](../../crates/server/src/routes/sessions/questions.rs)・[制御の受付](../../crates/db/src/models/agent_runtime.rs)・[単一 Server の運用](../operations/server-container.md#公開配置と永続化)
+質問回答・承認・拒否の再操作は有効な対象への新規命令である。対象と先行命令を再取得し、新しい要求 ID と `retry_of` を使う。配送未確認では重複の可能性を表示して明示確認を求める。受付は対象の有効性と先行命令の状態を照合する。SQLite の一時的な書込み競合では、非同期回答・ブロッキング回答・承認・拒否を扱う元の配送タスクが送信権の取得や結果保存を再試行する。送信前は対象がまだ有効かを再確認し、送信後は受け取った結果を保持して DB に保存する。Host 送信の試行は増やさない。結果の確定前に Server が終了した場合は、次回起動時に中断した命令を整理する。[非同期回答](../../crates/server/src/routes/sessions/questions.rs)・[制御の受付](../../crates/db/src/models/agent_runtime.rs)・[単一 Server の運用](../operations/server-container.md#公開配置と永続化)
 
 承認や質問の waiter は provider を所有する host に置く。回答受付、元の native request への配送、実際の操作結果は別の証拠である。取消や接続終了では待機を解放する。[承認](../../crates/local-deployment/src/process_host/approvals.rs)・[Codex client](../../crates/executors/src/executors/codex/client.rs)
 

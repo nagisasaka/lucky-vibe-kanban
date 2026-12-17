@@ -5,12 +5,14 @@ description: browser ごとの同意、配送、失敗と会話への復帰。
 tags: [notifications, web-push]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:33:27.549Z
+    at: 2026-12-17T12:09:38.765Z
 sources:
+  - id: openwiki-source-5ef57e2a3d9af0fcdc7694e6
+    resource: repo://crates/db/src/models/pending_async_questions.sql
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
-  - id: openwiki-source-504f17189efb4179d3186c68
-    resource: repo://crates/server/src/routes/sessions/active_question_attempts.sql
+  - id: openwiki-source-4d617b0e2fa188c6ad63ae56
+    resource: repo://crates/server/src/routes/sessions/questions.rs
   - id: openwiki-source-fb97b52f99c4e6667bfbcfa7
     resource: repo://crates/server/src/routes/web_push.rs
   - id: openwiki-source-41801e26dd95561c76eac7ea
@@ -21,7 +23,7 @@ sources:
     resource: repo://crates/server/src/routes/web_push/worker.rs
   - id: openwiki-source-10897c55284ee23ee2d4e388
     resource: repo://packages/local-web/src/app/auth/pushReturn.ts
-generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
+generated: { by: "codex", at: "2026-12-17T12:09:38.765Z" }
 ---
 
 # Web Push と通知
@@ -52,7 +54,7 @@ Run・質問・承認の対象 event は正本 commit 後に[外向け通知](ou
 
 配送直前に購読と権限、Attempt、質問や承認の有効性を再確認する。回答済み、取消中、終端後または前の Attempt の質問は、回答可能な対象から外れていれば未送信通知を抑える。ケアが必要な過去の要求を受け取る外向け通知とは用途が異なる。一時障害は初回を含め最大3回、発生から1時間の範囲で試行し、期限切れ endpoint は削除する。TTL はサービスへの保持要求で、配送保証や回答期限とは独立する。送信と受信の間で応答が失われる場合に備え、Service Worker も配送タグで重複を抑える。[送信判定](../../crates/server/src/routes/web_push.rs)・[Service Worker](../../packages/public/lvk-push-sw.js)
 
-ロック画面の文面にはイベント名、Issue の番号とタイトルを表示する。イベント名は購読単位で保存した言語の辞書を使い、一致しなければ英語を使う。質問やコマンドの本文は LVK 内で読む。通知をタップすると、必要に応じて認証を経て対象 Session／Run と質問・承認を開く。回答や失効が先に起きた場合は現在の状態を表示する。[通知先](../../packages/web-core/src/shared/components/web-push/pushTarget.ts)・[認証からの復帰](../../packages/local-web/src/app/auth/pushReturn.ts)
+ロック画面の文面にはイベント名、Issue の番号とタイトルを表示する。イベント名は購読単位で保存した言語の辞書を使い、一致しなければ英語を使う。質問やコマンドの本文は LVK 内で読む。通知をタップすると、必要に応じて認証を経て対象 Session／Run と質問・承認を開く。回答や失効が先に起きた場合は現在の状態を表示する。非同期質問の判定には、Session と同じ[配送成功の記録](../architecture/agent-runtime.md#監査と表示の経路)を使う。[通知先](../../packages/web-core/src/shared/components/web-push/pushTarget.ts)・[認証からの復帰](../../packages/local-web/src/app/auth/pushReturn.ts)
 
 実機確認は同意済み端末と隔離 HTTPS 環境で行い、ロック、タブ閉鎖、通知タップ、再登録、通信断と省電力を区別して記録する。Apple の subject が拒否された場合は明示設定を確認し、旧署名の再利用期間が終わってから新規イベントで再試行する。[実機手順](../../deploy/INSTANCE.md#mobile-verification)
 

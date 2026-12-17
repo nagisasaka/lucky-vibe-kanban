@@ -5,7 +5,7 @@ description: provider の認証、利用枠取得、profile、能力と MCP の�
 tags: [providers, codex, claude, mcp]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:33:27.549Z
+    at: 2026-12-17T12:09:38.765Z
 sources:
   - id: openwiki-source-70da521f2a76cd78ae162a26
     resource: repo://crates/executors/Cargo.toml
@@ -45,7 +45,7 @@ sources:
     resource: repo://scripts/test-codex-app-server.py
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
+generated: { by: "codex", at: "2026-12-17T12:09:38.765Z" }
 ---
 
 # Agent provider・設定・MCP・Skill
@@ -70,6 +70,8 @@ Claude の `CLAUDE_CONFIG_DIR` を使う場合も同一環境で CLI の login�
 ## Claude の利用枠取得と回収失敗
 
 Claude の利用枠取得は、通常の Run とは別の passive CLI 経路である。公式 CLI と互換性のある認証・起動設定を要求し、同時取得は一つ、開始間隔は5秒以上とする。既に取得中なら `in_progress`、短時間の再要求なら `rate_limited` を返し、重複プロセスを起動しない。[取得と受付](../../crates/executors/src/executors/claude/usage.rs)
+
+利用枠照会の対応可否は短命の接続で `initialize`、`get_usage` の順に送り、実際の応答から判断する。`get_usage` に `skip_behaviors=true` を指定し、応答の `behaviors` が明示的に `null` であることと、利用枠の型・値を検証する。要求の拒否は `unsupported`、形式や値の不正・応答前の切断は `unavailable` として扱う。利用枠を取得できない部分は `partial` とし、欠損値は `null` にする。`behaviors: null` は CLI 内部での履歴参照の有無を示さない。[利用枠照会](../../crates/executors/src/executors/claude/usage.rs)・[control 応答の検証](../../crates/executors/src/executors/claude/protocol.rs)
 
 `cleanup_unconfirmed` は、利用枠取得に使うプロセスや制御リーダーの回収を確認できず、そのサーバープロセス内の取得用ゲートが閉じた状態である。ログイン失敗や利用枠残量ゼロを意味しない。通常の Claude Run が動くことも、このゲートが開いている証拠にはならない。回収の失敗や制御リーダーの終了未確認ではゲートを閉じ、以後の取得を停止する。自動で開き直す経路は設けていない。[停止ガード](../../crates/executors/src/executors/claude/usage.rs)
 
@@ -134,7 +136,7 @@ MCP の設定・資格情報は provider の実行環境と権限に依存する
 
 検証の境界: Codex の approval 継承・Code/Plan/Review/Goal・start/resume は adapter 試験で、再開 discovery は services 試験で扱う。[隔離 native 設定試験](../../scripts/test-codex-approval-config.py)と[offline MCP fixture](../../scripts/test-codex-mcp-readonly.py)は実 CLI を使えるが、外部モデルや実アカウントの end-to-end 成功とは別である。
 
-利用枠の受付・cleanup の Rust 回帰はローカルのゲートと所有プロセス処理を検証する。実認証、実アカウントの残量取得、稼働サーバーの停止ガード解除を証明するものではない。
+利用枠の試験は隔離した模擬 CLI で専用のバージョン照会がないこと、control 要求と応答の検証、回収を確認する。実 CLI の各バージョンの動作、実アカウントの残量取得、CLI 内部の履歴参照の有無は試験範囲外である。
 
 次 Run の表示・継続送信・選択時照会は [ブラウザ fixture](../../tests/run-selection/selection.spec.ts)、[遅延・逆順応答 fixture](../../tests/run-selection/demand.spec.ts)、provider の記録 stub 試験で検証する。[非推論 native probe](../../tests/run-selection/native-probe.py)は設定読取と新規 thread 応答を扱うが、実モデル応答後の会話継続 E2E は証明しない。
 
