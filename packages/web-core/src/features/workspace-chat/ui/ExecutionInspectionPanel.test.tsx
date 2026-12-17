@@ -48,6 +48,7 @@ vi.mock('@/features/workspace-chat/model/canonicalAgentControls', () => ({
 }));
 vi.mock('@/shared/lib/agentRunApi', () => ({ agentRunsApi: {} }));
 vi.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
   useQuery: () => ({ data: fixture.host }),
   useMutation: () => ({ mutate: fixture.response, isPending: false }),
 }));
@@ -178,9 +179,11 @@ describe('active execution controls', () => {
       agentRunId: 'run',
       inputId: 'input',
       prompt: 'Choose a destination',
+      notice: 'Delivery unconfirmed. Repeating may duplicate delivery.',
     };
     expect(render()).toContain('Owner request response');
     expect(render()).toContain('Choose a destination');
+    expect(render()).toContain('Repeating may duplicate delivery.');
     expect(render()).not.toContain('New session');
   });
 });

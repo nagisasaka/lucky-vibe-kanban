@@ -1,4 +1,4 @@
-import { agentRunsApi } from '@/shared/lib/agentRunApi';
+import { agentRunsApi, type ResponseTarget } from '@/shared/lib/agentRunApi';
 import type { AgentGoalStatus, QuestionAnswer } from 'shared/types';
 
 export interface CanonicalAgentControlClient {
@@ -11,15 +11,10 @@ export interface CanonicalAgentControlClient {
   ): Promise<unknown>;
   clearGoal(agentRunId: string): Promise<unknown>;
   submitInput(
-    agentRunId: string,
-    inputId: string,
-    content: string
+    ...args: Parameters<typeof agentRunsApi.submitInput>
   ): Promise<unknown>;
   resolveApproval(
-    agentRunId: string,
-    approvalId: string,
-    approved: boolean,
-    reason?: string
+    ...args: Parameters<typeof agentRunsApi.resolveApproval>
   ): Promise<unknown>;
 }
 
@@ -37,14 +32,20 @@ export function createCanonicalAgentControls(
       update: { objective?: string; status?: AgentGoalStatus }
     ) => client.updateGoal(agentRunId, update),
     clearGoal: (agentRunId: string) => client.clearGoal(agentRunId),
-    submitInput: (agentRunId: string, inputId: string, content: string) =>
-      client.submitInput(agentRunId, inputId, content),
-    approve: (agentRunId: string, approvalId: string) =>
-      client.resolveApproval(agentRunId, approvalId, true),
-    deny: (agentRunId: string, approvalId: string, reason?: string) =>
+    submitInput: (...args: Parameters<typeof client.submitInput>) =>
+      client.submitInput(...args),
+    approve: (agentRunId: string, approvalId: string, target: ResponseTarget) =>
+      client.resolveApproval(agentRunId, approvalId, target, true),
+    deny: (
+      agentRunId: string,
+      approvalId: string,
+      target: ResponseTarget,
+      reason?: string
+    ) =>
       client.resolveApproval(
         agentRunId,
         approvalId,
+        target,
         false,
         reason?.trim() || undefined
       ),

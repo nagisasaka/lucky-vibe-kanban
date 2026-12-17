@@ -94,6 +94,9 @@ impl LocalDeployment {
         let filesystem = FilesystemService::new();
 
         let db = DBService::new().await?;
+        // One server manages this DB. Finish recovery before any observer,
+        // worker or HTTP handler can admit a new command.
+        db::models::agent_runtime::AgentRunCommandRecord::close_interrupted(&db.pool).await?;
         let startup_resource = initialize(db.pool.clone()).await?;
         let events = EventService::new(db.clone()).await?;
 

@@ -1,7 +1,7 @@
 //! Read-only execution details and the owner's existing Stop, not a second job API.
 use axum::{Extension, Json, extract::State};
 use db::models::{
-    agent_runtime::AgentRunRecord,
+    agent_runtime::{AgentRunRecord, CommandTarget},
     integration::IntegrationRun,
     repo::Repo,
     repository_state::RepositoryMemoryStore,
@@ -15,7 +15,6 @@ use executors::runtime::{
 };
 use serde::Serialize;
 use services::services::agent_runtime::AgentRunCommandService;
-use sha2::{Digest, Sha256};
 use ts_rs::TS;
 use utils::response::ApiResponse;
 use uuid::Uuid;
@@ -85,12 +84,22 @@ pub async fn describe(
                 view.status.as_str(),
                 "succeeded" | "failed" | "cancelled" | "blocked"
             );
-            view.stop_requested = run.cancel_requested;
-            view.can_stop = !run.cancel_requested
-                && matches!(
-                    view.status.as_str(),
-                    "queued" | "preparing" | "integrating" | "validating"
-                );
+            // A persisted owner intent alone does not prove the worker
+            // accepted cancellation. Permit a fresh Stop after interruption.
+            let retry = run.cancel_requested && sqlx::query_scalar::<_,bool>(
+                "SELECT EXISTS(SELECT 1 FROM agent_runs r WHERE r.id=?
+                 AND r.status IN ('pending','starting','running','awaiting_input','awaiting_approval')
+                 AND coalesce((SELECT c.delivery_status FROM agent_run_commands c WHERE c.agent_run_id=r.id
+                      AND json_extract(c.command_envelope,'$.command.type')='cancel'
+                      ORDER BY c.rowid DESC LIMIT 1),'failed')='failed')"
+            ).bind(run.agent_run_id).fetch_one(pool).await?;
+            view.stop_requested = run.cancel_requested && !retry;
+            view.can_stop = retry
+                || (!run.cancel_requested
+                    && matches!(
+                        view.status.as_str(),
+                        "queued" | "preparing" | "integrating" | "validating"
+                    ));
             view.published = run.payload.published;
             view.error = run.error;
         }
@@ -192,8 +201,26 @@ pub async fn list(
 }
 
 pub async fn stop(deployment: &DeploymentImpl, workspace: &Workspace) -> Result<(), ApiError> {
+    stop_with_command(deployment, workspace, None).await
+}
+
+pub(crate) async fn stop_with_command(
+    deployment: &DeploymentImpl,
+    workspace: &Workspace,
+    supplied: Option<(AgentRunPortCommandEnvelope, CommandTarget)>,
+) -> Result<(), ApiError> {
     let view = describe(deployment, workspace).await?;
     if view.terminal || view.stop_requested {
+        if supplied.is_some()
+            && view
+                .owner
+                .as_ref()
+                .is_some_and(|owner| owner.kind == INTEGRATION)
+        {
+            return Err(error(
+                "Owner cancellation is already in progress or complete",
+            ));
+        }
         return Ok(());
     }
     if !view.can_stop {
@@ -208,7 +235,7 @@ pub async fn stop(deployment: &DeploymentImpl, workspace: &Workspace) -> Result<
     let id = owner.run_id.ok_or_else(|| error("Owner is unbound"))?;
     match owner.kind.as_str() {
         INTEGRATION => {
-            IntegrationRun::request_cancel(&deployment.db().pool, id).await?;
+            super::super::integrations::request_cancel(deployment, id, supplied).await?;
         }
         OPENWIKI_SYNC => {
             let store = owner_store(deployment, owner)
@@ -232,32 +259,36 @@ pub async fn stop(deployment: &DeploymentImpl, workspace: &Workspace) -> Result<
             if run.status.is_terminal() {
                 return Ok(());
             }
-            // Preserve the command identity of already accepted maintenance stops across upgrades.
-            let mut digest = Sha256::new();
-            digest.update(id.as_bytes());
-            digest.update(id.as_bytes());
-            digest.update(0_i64.to_le_bytes());
-            digest.update(b"workspace-owner-stop");
-            let mut command_id = [0; 16];
-            command_id.copy_from_slice(&digest.finalize()[..16]);
-            AgentRunCommandService::new(&deployment.db().pool, deployment.agent_run_port())
-                .dispatch(AgentRunPortCommandEnvelope {
-                    schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
-                    command_id: Uuid::from_bytes(command_id),
-                    idempotency_key: format!("workspace-owner-stop:{id}"),
-                    agent_run_id: id,
-                    correlation_id: run.correlation_id,
-                    created_at: run.created_at,
-                    command: AgentRunPortCommand::Cancel {
-                        reason: match state.active_operation {
-                            utils::repository_memory::RepositoryWikiOperation::Sync => {
-                                "OpenWiki Sync cancelled by the user"
+            // An explicit Workspace Stop has no client ID. A direct Run
+            // cancellation must retain the caller's identity and Attempt.
+            let (command, target) = supplied.unwrap_or_else(|| {
+                let command_id = Uuid::new_v4();
+                (
+                    AgentRunPortCommandEnvelope {
+                        schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
+                        command_id,
+                        idempotency_key: format!("workspace-owner-stop:{id}:{command_id}"),
+                        agent_run_id: id,
+                        correlation_id: run.correlation_id,
+                        created_at: chrono::Utc::now(),
+                        command: AgentRunPortCommand::Cancel {
+                            reason: match state.active_operation {
+                                utils::repository_memory::RepositoryWikiOperation::Sync => {
+                                    "OpenWiki Sync cancelled by the user"
+                                }
+                                _ => "OpenWiki generation cancelled by the user",
                             }
-                            _ => "OpenWiki generation cancelled by the user",
-                        }
-                        .into(),
+                            .into(),
+                        },
                     },
-                })
+                    CommandTarget::default(),
+                )
+            });
+            if command.agent_run_id != id {
+                return Err(error("Maintenance run changed; stop rejected"));
+            }
+            AgentRunCommandService::new(&deployment.db().pool, deployment.agent_run_port())
+                .dispatch_targeted(command, target)
                 .await
                 .map_err(error)?;
         }

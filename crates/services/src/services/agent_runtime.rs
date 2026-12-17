@@ -1,11 +1,13 @@
 use chrono::{DateTime, Utc};
 use db::models::agent_runtime::{
     AgentEventRecord, AgentRunCommandRecord, AgentRunStateRecord, AgentRuntimePersistenceError,
+    CommandAdmission, CommandTarget,
 };
 use executors::{
     profile::ExecutionMode,
     runtime::{
-        AgentEventEnvelope, AgentRunPort, AgentRunPortCommandEnvelope, AgentRunPortError, RunState,
+        AgentEventEnvelope, AgentRunPort, AgentRunPortCommand, AgentRunPortCommandEnvelope,
+        AgentRunPortError, RunState,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -66,15 +68,12 @@ pub enum AgentRunCommandError {
     Persistence(#[from] AgentRuntimePersistenceError),
     #[error(transparent)]
     Port(#[from] AgentRunPortError),
-    #[error("AgentRun command {0} is already being delivered")]
-    DeliveryInProgress(Uuid),
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct AgentRunCommandReconciliationReport {
-    pub recovered_inflight: u64,
-    pub delivered: u64,
-    pub failed: u64,
+    #[error("AgentRun command {id} is {status}. {detail}")]
+    Recorded {
+        id: Uuid,
+        status: String,
+        detail: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -93,7 +92,7 @@ pub struct AgentRunCommandService<'a, P> {
 
 impl<'a, P> AgentRunCommandService<'a, P>
 where
-    P: AgentRunPort,
+    P: AgentRunPort + Clone + 'static,
 {
     pub const fn new(pool: &'a SqlitePool, port: &'a P) -> Self {
         Self { pool, port }
@@ -103,76 +102,98 @@ where
         &self,
         command: AgentRunPortCommandEnvelope,
     ) -> Result<(), AgentRunCommandError> {
-        self.dispatch_checked(command, None).await
+        self.dispatch_targeted(command, CommandTarget::default())
+            .await
     }
 
-    pub async fn dispatch_for_attempt(
-        &self,
-        command: AgentRunPortCommandEnvelope,
-        expected_attempt: Uuid,
-    ) -> Result<(), AgentRunCommandError> {
-        self.dispatch_checked(command, Some(expected_attempt)).await
-    }
-
-    async fn dispatch_checked(
-        &self,
-        command: AgentRunPortCommandEnvelope,
-        expected: Option<Uuid>,
-    ) -> Result<(), AgentRunCommandError> {
-        let (record, admitted_attempt) =
-            AgentRunCommandRecord::enqueue_for_attempt(self.pool, &command, expected).await?;
+    fn result(record: AgentRunCommandRecord) -> Result<(), AgentRunCommandError> {
         if record.delivery_status == "delivered" {
             return Ok(());
         }
-        self.deliver(record.command_id, admitted_attempt).await
+        Err(AgentRunCommandError::Recorded {
+            id: record.command_id,
+            status: record.delivery_status,
+            detail: record.last_error.unwrap_or_default(),
+        })
     }
 
-    pub async fn reconcile_startup(
+    pub async fn recorded(
         &self,
-    ) -> Result<AgentRunCommandReconciliationReport, AgentRunCommandError> {
-        let mut report = AgentRunCommandReconciliationReport {
-            recovered_inflight: AgentRunCommandRecord::reconcile_inflight(self.pool).await?,
-            ..AgentRunCommandReconciliationReport::default()
-        };
-        for (command_id, attempt) in AgentRunCommandRecord::startup_deliveries(self.pool).await? {
-            match self.deliver(command_id, attempt).await {
-                Ok(()) => report.delivered += 1,
-                Err(error) => {
-                    report.failed += 1;
-                    tracing::warn!(
-                        %command_id, %attempt,
-                        %error,
-                        "durable AgentRun command remains pending after startup reconciliation"
-                    );
-                }
-            }
+        command: &AgentRunPortCommandEnvelope,
+        target: &CommandTarget,
+    ) -> Result<bool, AgentRunCommandError> {
+        let mut conn = self
+            .pool
+            .acquire()
+            .await
+            .map_err(AgentRuntimePersistenceError::from)?;
+        if let Some(record) = AgentRunCommandRecord::recorded(&mut conn, command, target).await? {
+            Self::result(record)?;
+            return Ok(true);
         }
-        Ok(report)
+        Ok(false)
+    }
+
+    pub async fn dispatch_targeted(
+        &self,
+        command: AgentRunPortCommandEnvelope,
+        target: CommandTarget,
+    ) -> Result<(), AgentRunCommandError> {
+        // A disconnected HTTP caller must not abandon a native response
+        // reservation. The task owns both admission and the final receipt.
+        if matches!(
+            command.command,
+            AgentRunPortCommand::SubmitInput { .. } | AgentRunPortCommand::ResolveApproval { .. }
+        ) {
+            let pool = self.pool.clone();
+            let port = self.port.clone();
+            return tokio::spawn(async move {
+                AgentRunCommandService::new(&pool, &port)
+                    .deliver(command, target)
+                    .await
+            })
+            .await
+            .map_err(|_| AgentRunPortError::Unavailable("Response task interrupted".into()))?;
+        }
+        self.deliver(command, target).await
     }
 
     async fn deliver(
         &self,
-        command_id: Uuid,
-        admitted_attempt: Uuid,
+        command: AgentRunPortCommandEnvelope,
+        target: CommandTarget,
     ) -> Result<(), AgentRunCommandError> {
-        let Some(command) = AgentRunCommandRecord::claim(self.pool, command_id).await? else {
-            return Err(AgentRunCommandError::DeliveryInProgress(command_id));
+        let admission = AgentRunCommandRecord::admit(self.pool, &command, target).await?;
+        self.deliver_admitted(admission).await
+    }
+
+    pub async fn deliver_admitted(
+        &self,
+        admission: CommandAdmission,
+    ) -> Result<(), AgentRunCommandError> {
+        let fresh = match admission {
+            CommandAdmission::Existing(record) => return Self::result(*record),
+            CommandAdmission::New(fresh) => fresh,
         };
-        match self
-            .port
-            .control(command.command_envelope.0, admitted_attempt)
-            .await
-        {
-            Ok(()) => {
-                AgentRunCommandRecord::mark_delivered(self.pool, command_id).await?;
-                Ok(())
-            }
+        let attempt = fresh.attempt;
+        let command = fresh.claim(self.pool).await?;
+        let command_id = command.command_id;
+        let outcome = self.port.control(command, attempt).await;
+        let saved = match &outcome {
+            Ok(()) => AgentRunCommandRecord::mark_delivered(self.pool, command_id).await?,
             Err(error) => {
                 AgentRunCommandRecord::mark_failed(self.pool, command_id, &error.to_string())
-                    .await?;
-                Err(error.into())
+                    .await?
             }
+        };
+        if !saved {
+            return Err(AgentRuntimePersistenceError::IdentityConflict {
+                entity: "command completion",
+                key: command_id.to_string(),
+            }
+            .into());
         }
+        outcome.map_err(Into::into)
     }
 }
 

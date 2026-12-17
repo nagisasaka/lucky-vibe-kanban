@@ -204,59 +204,49 @@ pub(super) async fn cancel(
         !run.payload.publication_intent,
         "Publication boundary passed; cancellation cannot undo Git"
     );
-    run.status = "cancelling".into();
-    run.agent_run_id = sqlx::query_scalar(
-        "SELECT id FROM agent_runs WHERE session_id=? ORDER BY created_at DESC,id DESC LIMIT 1",
+    // A prepared worker UUID can survive a rejected launch. Cancellation
+    // fences further registration, so only a persisted Run can own a stop.
+    let worker = sqlx::query_as::<_, db::models::agent_runtime::AgentRunRecord>(
+        "SELECT * FROM agent_runs WHERE session_id=? ORDER BY created_at DESC,id DESC LIMIT 1",
     )
     .bind(run.session_id)
     .fetch_optional(&deployment.db().pool)
     .await?;
-    run.save(&deployment.db().pool).await?;
-    stop_scripts(deployment, &run).await?;
-    if let Some(agent) = run.agent_run_id {
-        let accepted =
-            db::models::agent_runtime::AgentRunRecord::find(&deployment.db().pool, agent)
-                .await?
-                .context("Accepted Agent disappeared")?;
+    if let Some(accepted) = &worker {
         ensure!(
             accepted.workspace_id == run.workspace_id.context("Missing workspace")?
                 && Some(accepted.session_id) == run.session_id
                 && accepted.correlation_id == run.id,
             "Cancellation worker ownership mismatch"
         );
-        services::services::agent_runtime::AgentRunCommandService::new(
-            &deployment.db().pool,
-            deployment.agent_run_port(),
-        )
-        .dispatch(executors::runtime::AgentRunPortCommandEnvelope {
-            schema_version: executors::runtime::AGENT_RUN_COMMAND_SCHEMA_VERSION,
-            command_id: Uuid::from_u128(agent.as_u128() ^ 0x269fcd3f937a48a087adbc4ee766ac0e),
-            idempotency_key: format!("integration:{}:cancel-worker:{agent}", run.id),
-            agent_run_id: agent,
-            correlation_id: run.id,
-            created_at: accepted.request_envelope.created_at,
-            command: executors::runtime::AgentRunPortCommand::Cancel {
-                reason: "Auto-merge cancellation requested".into(),
-            },
-        })
-        .await?;
+    }
+    let registered = worker.as_ref().map(|r| r.id);
+    if run.status != "cancelling" || run.agent_run_id != registered {
+        run.status = "cancelling".into();
+        run.agent_run_id = registered;
+        run.save(&deployment.db().pool).await?;
+    }
+    stop_scripts(deployment, &run).await?;
+    if let Some(accepted) = worker {
+        // Cancelling is owned by the Attempt observer. A failed or lost
+        // command receipt cannot establish (or disprove) process exit.
+        if !accepted.status.is_terminal()
+            || !sqlx::query_scalar::<_, bool>(
+                "SELECT status IN ('succeeded','failed','cancelled','crashed','audit_failed')
+             FROM agent_run_attempts WHERE agent_run_id=? ORDER BY attempt_number DESC LIMIT 1",
+            )
+            .bind(accepted.id)
+            .fetch_optional(&deployment.db().pool)
+            .await?
+            .unwrap_or(false)
+        {
+            return Ok(());
+        }
     }
     if let Some(ws) = run.workspace_id {
         admission::idle(deployment, ws).await?;
     }
-    run.status = if run.error.is_some()
-        && !sqlx::query_scalar::<_, bool>(
-            "SELECT cancel_requested FROM integration_runs WHERE id=?",
-        )
-        .bind(run.id)
-        .fetch_one(&deployment.db().pool)
-        .await?
-    {
-        "blocked"
-    } else {
-        "cancelled"
-    }
-    .into();
+    run.status = "cancelled".into();
     run.save(&deployment.db().pool).await?;
     admission::release(&deployment.db().pool, run.id).await?;
     if let Some(workspace_id) = run.workspace_id {
@@ -293,6 +283,10 @@ pub(super) async fn hold(
                 Ok(())
             }
         };
+    }
+    if conversation.cancel_requested {
+        // Keep the reservation and let the next tick recheck stop evidence.
+        return Ok(());
     }
     super::conversation::stop(deployment, conversation, error).await
 }

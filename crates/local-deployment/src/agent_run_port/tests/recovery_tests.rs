@@ -287,11 +287,11 @@ async fn restart_releases_unsent_once_and_only_with_launch_evidence() {
         );
         let released:bool=sqlx::query_scalar("SELECT registry_status='released' AND launch_requested=0 AND host_instance_id=? AND pid IS NULL AND observed_exited_at IS NULL AND exit_code IS NULL FROM agent_process_registry").bind(instance.to_string()).fetch_one(&port.db.pool).await.unwrap();
         assert!(released);
-        assert!(
-            AgentRunCommandRecord::startup_deliveries(&port.db.pool)
+        assert_eq!(
+            AgentRunCommandRecord::close_interrupted(&port.db.pool)
                 .await
-                .unwrap()
-                .is_empty()
+                .unwrap(),
+            1
         );
         let restarted = LocalAgentRunPort::new(port.db.clone());
         restarted.reconcile_process_hosts().await;

@@ -10,9 +10,12 @@ use axum::{
     extract::{Path, Query, State},
     routing::{get, post},
 };
-use db::models::integration::{IntegrationRun, IntegrationSelection};
+use db::models::{
+    agent_runtime::CommandTarget,
+    integration::{IntegrationRun, IntegrationSelection},
+};
 use deployment::Deployment;
-use executors::profile::ExecutorConfig;
+use executors::{profile::ExecutorConfig, runtime::AgentRunPortCommandEnvelope};
 pub(crate) use runtime::reserve_action;
 pub use runtime::spawn_monitor;
 use serde::Deserialize;
@@ -187,8 +190,42 @@ pub(crate) async fn cancel(
     // Publishing is past the cancellation boundary. Never attach Git undo to a
     // Card reopening or to a late duplicate cancel.
     Ok(Json(ApiResponse::success(for_api(
-        IntegrationRun::request_cancel(&deployment.db().pool, id).await?,
+        request_cancel(&deployment, id, None).await?,
     ))))
+}
+
+/// Only explicit requests create a worker Cancel. The monitor observes the
+/// accepted Attempt and never reconstructs a command from the owner ID.
+pub(crate) async fn request_cancel(
+    deployment: &DeploymentImpl,
+    id: Uuid,
+    supplied: Option<(AgentRunPortCommandEnvelope, CommandTarget)>,
+) -> Result<IntegrationRun, ApiError> {
+    // SQLite may commit even after its waiter disappears. Own admission,
+    // delivery and the final receipt before the first cancellation DB await.
+    let deployment = deployment.clone();
+    let cancel = async move {
+        let pool = &deployment.db().pool;
+        let (run, delivery) = IntegrationRun::request_cancel(pool, id, supplied)
+            .await
+            .map_err(|e| super::agent_runs::command_api_error(e.into()))?;
+        if let Some(admission) = delivery {
+            services::services::agent_runtime::AgentRunCommandService::new(
+                pool,
+                deployment.agent_run_port(),
+            )
+            .deliver_admitted(admission)
+            .await
+            .map_err(super::agent_runs::command_api_error)?;
+        }
+        Ok(run)
+    };
+    let task = match server_access::ACTOR.try_with(Clone::clone) {
+        Ok(actor) => tokio::spawn(server_access::ACTOR.scope(actor, cancel)),
+        Err(_) => tokio::spawn(cancel),
+    };
+    task.await
+        .map_err(|_| ApiError::BadGateway("Cancellation task interrupted".into()))?
 }
 
 async fn recover(

@@ -220,7 +220,7 @@ async fn observation_indexes_apply_on_fresh_database() {
         "EXPLAIN QUERY PLAN ",
         include_str!("../src/models/question_commands.sql"),
         ", question_runs AS (SELECT id,status FROM agent_runs WHERE session_id=?) ",
-        include_str!("../../server/src/routes/sessions/active_question_attempts.sql"),
+        include_str!("../src/models/active_question_attempts.sql"),
         include_str!("../src/models/pending_async_questions.sql"),
         "SELECT id FROM pending_async_questions WHERE title IS NOT NULL",
     ))

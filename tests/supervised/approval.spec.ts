@@ -110,7 +110,7 @@ test("real approval UI and backend wait, accept, deny, cancel, and preserve full
           .toBe(count);
         const pending = (await events()).find(
           (e: any) => e.payload.type === "approval_requested",
-        ).payload.data;
+        );
         expect(nativeResponses()).toHaveLength(before);
         await page.goto(`/workspaces/${created.workspace.id}`);
         await page.keyboard.press("Escape");
@@ -171,15 +171,13 @@ test("real approval UI and backend wait, accept, deny, cancel, and preserve full
           headers,
           data: {
             ...identity(),
-            approval_id: pending.approval_id,
+            approval_id: pending.payload.data.approval_id,
+            event_id: pending.event_id,
             approved: true,
           },
         });
-        // Commands may be accepted durably then rejected by the host worker.
-        if (late.ok())
-          await expect
-            .poll(async () => nativeResponses().length)
-            .toBe(before + (action === "cancel" ? 0 : count));
+        expect(late.status()).toBe(409);
+        expect(nativeResponses()).toHaveLength(before + (action === "cancel" ? 0 : count));
         const history = await events();
         expect(
           history.filter((e: any) => e.payload.type === "approval_requested"),

@@ -16,8 +16,8 @@ use sqlx::{FromRow, SqliteConnection, SqlitePool, types::Json};
 use thiserror::Error;
 use uuid::Uuid;
 
-// Wakeups are hints only: consumers must repair from the durable cursor even
-// when notifications are lost, lagged, or produced by another server process.
+// Consumers must catch up from the durable cursor after missed notifications
+// or a server restart.
 static AGENT_EVENT_CHANGES: LazyLock<tokio::sync::broadcast::Sender<Uuid>> =
     LazyLock::new(|| tokio::sync::broadcast::channel(256).0);
 
@@ -164,6 +164,10 @@ pub struct AgentRunCommandRecord {
     pub command_envelope: Json<AgentRunPortCommandEnvelope>,
     pub delivery_status: String,
     pub delivery_attempts: i64,
+    pub admitted_attempt_id: Option<Uuid>,
+    pub target_event_id: Option<Uuid>,
+    pub retry_of: Option<Uuid>,
+    pub failure_kind: Option<String>,
     pub delivered_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
     pub created_at: DateTime<Utc>,
@@ -380,7 +384,9 @@ impl AgentRunRecord {
                           AND json_extract(resolved.event_envelope, '$.payload.data.approval_id') =
                               json_extract(e.event_envelope, '$.payload.data.approval_id'))
                     AND NOT EXISTS (SELECT 1 FROM agent_run_commands command
-                        WHERE command.agent_run_id = ar.id
+                        WHERE command.agent_run_id = ar.id AND command.delivery_status!='failed'
+                          AND (command.target_event_id=e.event_id OR
+                               (command.target_event_id IS NULL AND julianday(command.created_at)>=julianday(e.created_at)))
                           AND json_extract(command.command_envelope, '$.command.type') = 'resolve_approval'
                           AND json_extract(command.command_envelope, '$.command.data.approval_id') =
                               json_extract(e.event_envelope, '$.payload.data.approval_id'))
@@ -807,164 +813,384 @@ pub async fn check_issue_run_mode(
     Ok(())
 }
 
+#[derive(Debug, Clone)]
+pub struct AsyncAnswer {
+    pub receipt_id: Uuid,
+    pub session_id: Uuid,
+    pub question_id: String,
+    pub actor: String,
+    pub answer: String,
+}
+
+impl AsyncAnswer {
+    /// Before atomic admission an interrupted request could leave only
+    /// a receipt. Readers ignore it, but only a new admission can replace it.
+    pub async fn unstarted<'e>(
+        db: impl sqlx::SqliteExecutor<'e>,
+        session: Uuid,
+        question: &str,
+    ) -> sqlx::Result<Option<Uuid>> {
+        sqlx::query_scalar(concat!(
+            include_str!("question_commands.sql"),
+            "SELECT request_id FROM agent_question_answers a
+             WHERE a.session_id=? AND a.question_id=? AND a.result IS NULL
+               AND NOT EXISTS(SELECT 1 FROM question_commands c
+                              WHERE c.session_id=a.session_id AND c.question_id=a.question_id)"
+        ))
+        .bind(session)
+        .bind(question)
+        .fetch_optional(db)
+        .await
+    }
+
+    async fn reserve(
+        &self,
+        db: &mut SqliteConnection,
+        command: &AgentRunPortCommandEnvelope,
+        retry_of: Option<Uuid>,
+    ) -> Result<(), AgentRuntimePersistenceError> {
+        let conflict = || AgentRuntimePersistenceError::IdentityConflict {
+            entity: "Async answer owner",
+            key: self.question_id.clone(),
+        };
+        if !matches!(command.command, AgentRunPortCommand::Steer { .. })
+            || command.idempotency_key
+                != format!("question:{}:{}", self.question_id, command.command_id)
+        {
+            return Err(conflict());
+        }
+        if retry_of.is_some() {
+            let original: Option<String> = sqlx::query_scalar(
+                "SELECT answer FROM agent_question_answers
+                 WHERE session_id=? AND question_id=? AND request_id=? AND result IS NULL",
+            )
+            .bind(self.session_id)
+            .bind(&self.question_id)
+            .bind(self.receipt_id)
+            .fetch_optional(db)
+            .await?;
+            return if original.as_deref().map(str::trim) == Some(self.answer.trim()) {
+                Ok(())
+            } else {
+                Err(conflict())
+            };
+        }
+        if self.receipt_id != command.command_id {
+            return Err(conflict());
+        }
+        if let Some(orphan) = Self::unstarted(&mut *db, self.session_id, &self.question_id).await? {
+            sqlx::query("DELETE FROM agent_question_answers WHERE session_id=? AND question_id=? AND request_id=?")
+                .bind(self.session_id).bind(&self.question_id).bind(orphan).execute(&mut *db).await?;
+        }
+        let inserted = sqlx::query(
+            "INSERT INTO agent_question_answers(question_id,session_id,request_id,actor,answer)
+             VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING",
+        )
+        .bind(&self.question_id)
+        .bind(self.session_id)
+        .bind(command.command_id)
+        .bind(&self.actor)
+        .bind(&self.answer)
+        .execute(db)
+        .await?;
+        if inserted.rows_affected() != 1 {
+            return Err(conflict());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct CommandTarget {
+    pub answer: Option<AsyncAnswer>,
+    pub attempt: Option<Uuid>,
+    pub event: Option<Uuid>,
+    pub retry_of: Option<Uuid>,
+}
+
+/// Only the inserting caller receives authority to start delivery. No lookup
+/// by command ID, including a lookup of an unstarted command, grants it.
+pub enum CommandAdmission {
+    Existing(Box<AgentRunCommandRecord>),
+    New(NewCommand),
+}
+
+pub struct NewCommand {
+    command: Box<AgentRunPortCommandEnvelope>,
+    pub attempt: Uuid,
+}
+
+impl NewCommand {
+    pub async fn claim(
+        self,
+        pool: &SqlitePool,
+    ) -> Result<AgentRunPortCommandEnvelope, AgentRuntimePersistenceError> {
+        AgentRunCommandRecord::claim(pool, self.command.command_id).await?;
+        Ok(*self.command)
+    }
+}
+
 impl AgentRunCommandRecord {
     pub async fn enqueue(
         pool: &SqlitePool,
         command: &AgentRunPortCommandEnvelope,
-    ) -> Result<(Self, Uuid), AgentRuntimePersistenceError> {
-        Self::enqueue_for_attempt(pool, command, None).await
+    ) -> Result<CommandAdmission, AgentRuntimePersistenceError> {
+        Self::admit(pool, command, CommandTarget::default()).await
     }
 
-    pub async fn enqueue_for_attempt(
+    pub async fn recorded(
+        db: &mut SqliteConnection,
+        command: &AgentRunPortCommandEnvelope,
+        target: &CommandTarget,
+    ) -> Result<Option<Self>, AgentRuntimePersistenceError> {
+        let record = sqlx::query_as::<_, Self>(
+            "SELECT * FROM agent_run_commands WHERE command_id=? OR idempotency_key=? LIMIT 1",
+        )
+        .bind(command.command_id)
+        .bind(&command.idempotency_key)
+        .fetch_optional(db)
+        .await?;
+        if let Some(row) = &record {
+            let stored = &row.command_envelope;
+            // Request timestamps are transport metadata and may be regenerated.
+            if row.command_id != command.command_id
+                || row.agent_run_id != command.agent_run_id
+                || row.idempotency_key != command.idempotency_key
+                || stored.command != command.command
+                || stored.correlation_id != command.correlation_id
+                || stored.schema_version != command.schema_version
+                || target.attempt.is_some() && target.attempt != row.admitted_attempt_id
+                || row.target_event_id != target.event
+                || row.retry_of != target.retry_of
+            {
+                return Err(AgentRuntimePersistenceError::IdempotencyConflict {
+                    entity: "AgentRun command",
+                    key: command.command_id.to_string(),
+                });
+            }
+        }
+        Ok(record)
+    }
+
+    pub async fn admit(
         pool: &SqlitePool,
         command: &AgentRunPortCommandEnvelope,
-        expected: Option<Uuid>,
-    ) -> Result<(Self, Uuid), AgentRuntimePersistenceError> {
+        target: CommandTarget,
+    ) -> Result<CommandAdmission, AgentRuntimePersistenceError> {
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let admission = Self::admit_in(&mut tx, command, target).await?;
+        tx.commit().await?;
+        Ok(admission)
+    }
+
+    pub(super) async fn admit_in(
+        tx: &mut SqliteConnection,
+        command: &AgentRunPortCommandEnvelope,
+        target: CommandTarget,
+    ) -> Result<CommandAdmission, AgentRuntimePersistenceError> {
         command.validate_current()?;
         if matches!(command.command, AgentRunPortCommand::Create { .. }) {
             return Err(AgentRuntimePersistenceError::InvalidDirectCommand);
         }
-        let command_json = serde_json::to_string(command)?;
-        // Bind this invocation to the attempt at admission, including the interval
-        // before claim. An old outbox row carries no durable Attempt identity.
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-        let (attempt, number): (Uuid, i64) = sqlx::query_as("SELECT id, attempt_number FROM agent_run_attempts WHERE agent_run_id=? ORDER BY attempt_number DESC LIMIT 1")
+        if let Some(record) = Self::recorded(tx, command, &target).await? {
+            return Ok(CommandAdmission::Existing(Box::new(record)));
+        }
+        let (attempt, workspace): (Uuid, Uuid) = sqlx::query_as(
+            "SELECT a.id,r.workspace_id FROM agent_run_attempts a JOIN agent_runs r ON r.id=a.agent_run_id
+             WHERE r.id=? ORDER BY a.attempt_number DESC LIMIT 1")
             .bind(command.agent_run_id).fetch_one(&mut *tx).await?;
-        if expected.is_some_and(|id| id != attempt) {
+        if target.attempt.is_some_and(|id| id != attempt) {
             return Err(AgentRuntimePersistenceError::IdentityConflict {
                 entity: "command attempt",
                 key: command.agent_run_id.to_string(),
             });
         }
-        let inserted = sqlx::query(
-            r#"
-            INSERT INTO agent_run_commands (
-                command_id, agent_run_id, idempotency_key,
-                command_schema_version, command_envelope
-            ) VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(idempotency_key) DO NOTHING
-            "#,
-        )
-        .bind(command.command_id)
-        .bind(command.agent_run_id)
-        .bind(&command.idempotency_key)
-        .bind(i64::from(command.schema_version))
-        .bind(command_json)
-        .execute(&mut *tx)
-        .await?;
-        let record =
-            sqlx::query_as::<_, Self>("SELECT * FROM agent_run_commands WHERE idempotency_key = ?")
-                .bind(&command.idempotency_key)
-                .fetch_one(&mut *tx)
-                .await?;
-        // Existing outbox rows cannot prove which Attempt admitted them.
-        // Interrupt maps to Cancel, and clearing or completing a goal can
-        // end a keepalive turn. Only a fresh request may stop a later Attempt.
-        let may_stop = matches!(
-            command.command,
-            AgentRunPortCommand::Cancel { .. }
-                | AgentRunPortCommand::InterruptTurn
-                | AgentRunPortCommand::GoalClear
-                | AgentRunPortCommand::GoalUpdate {
-                    status: Some(executors::runtime::AgentGoalStatus::Complete),
-                    ..
-                }
-        );
-        if record.command_envelope.0 != *command
-            || (number > 1
-                && inserted.rows_affected() == 0
-                && may_stop
-                && record.delivery_status != "delivered")
-        {
-            return Err(AgentRuntimePersistenceError::IdempotencyConflict {
-                entity: "AgentRun command",
-                key: command.idempotency_key.clone(),
-            });
+        let control = match &command.command {
+            AgentRunPortCommand::SubmitInput { input_id, .. } => {
+                Some(("input_requested", input_id))
+            }
+            AgentRunPortCommand::ResolveApproval { approval_id, .. } => {
+                Some(("approval_requested", approval_id))
+            }
+            _ => None,
+        };
+        if let Some((kind, id)) = control {
+            let event = sqlx::query(concat!(
+                include_str!("pending_controls.sql"),
+                " AND q.agent_run_id=? AND q.run_attempt_id=? AND q.kind=? AND q.control_id=?
+                  AND q.event_id=? AND c.command_id IS ?"
+            ))
+            .bind(workspace)
+            .bind(command.command_id)
+            .bind(command.agent_run_id)
+            .bind(attempt)
+            .bind(kind)
+            .bind(id)
+            .bind(target.event.map(|v| v.to_string()))
+            .bind(target.retry_of)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if event.is_none() {
+                return Err(AgentRuntimePersistenceError::IdentityConflict {
+                    entity: "Question or approval changed, reserved, delivered, resolved or expired",
+                    key: id.clone(),
+                });
+            }
         }
-        tx.commit().await?;
-        Ok((record, attempt))
+        if let Some(answer) = &target.answer {
+            answer.reserve(tx, command, target.retry_of).await?;
+        }
+        // Host events can change the question while the Session is locked.
+        // Recheck the target and predecessor in the reservation transaction.
+        if matches!(command.command, AgentRunPortCommand::Steer { .. })
+            && command.idempotency_key.starts_with("question:")
+        {
+            let open: bool = sqlx::query_scalar(concat!(
+                include_str!("question_commands.sql"),
+                ", question_runs AS (SELECT id,status FROM agent_runs WHERE id=?) ",
+                include_str!("active_question_attempts.sql"),
+                include_str!("pending_async_questions.sql"),
+                include_str!("async_question_history.sql"),
+                "SELECT EXISTS(
+                    SELECT 1 FROM pending_async_questions q
+                    LEFT JOIN history h ON h.question=q.id
+                    LEFT JOIN agent_run_commands c ON c.rowid=h.latest
+                    WHERE q.run_attempt_id=? AND length(trim(q.title))>0
+                      AND ?='question:' || q.id || ':' || ?
+                      AND (q.request_id=? OR h.latest IS NOT NULL)
+                      AND NOT coalesce(h.busy,0) AND c.command_id IS ?)"
+            ))
+            .bind(command.agent_run_id)
+            .bind(attempt)
+            .bind(&command.idempotency_key)
+            .bind(command.command_id.to_string())
+            .bind(command.command_id)
+            .bind(target.retry_of)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !open {
+                return Err(AgentRuntimePersistenceError::IdentityConflict {
+                    entity: "Async question or previous answer changed",
+                    key: command.command_id.to_string(),
+                });
+            }
+        }
+        sqlx::query(
+            "INSERT INTO agent_run_commands (command_id, agent_run_id, idempotency_key,
+               command_schema_version, command_envelope, admitted_attempt_id, target_event_id, retry_of)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        ).bind(command.command_id).bind(command.agent_run_id).bind(&command.idempotency_key)
+         .bind(i64::from(command.schema_version)).bind(Json(command)).bind(attempt)
+         .bind(target.event).bind(target.retry_of).execute(&mut *tx).await?;
+        Ok(CommandAdmission::New(NewCommand {
+            command: Box::new(command.clone()),
+            attempt,
+        }))
     }
 
-    pub async fn claim(
+    /// Share the existing answer evidence with event publication and the
+    /// pre-Host check. An earlier answer can arrive while waiting on the Run.
+    pub async fn pending_async_delivery(
+        db: &mut SqliteConnection,
+        command: Uuid,
+    ) -> sqlx::Result<Option<(Uuid, String)>> {
+        sqlx::query_as(concat!(
+            include_str!("question_commands.sql"),
+            ", delivery AS (SELECT * FROM question_commands WHERE command_id=? AND delivery_status='delivering'),
+             question_attempts AS (SELECT a.* FROM agent_run_attempts a JOIN delivery d ON d.run_attempt_id=a.id) ",
+            include_str!("pending_async_questions.sql"),
+            "SELECT q.run_attempt_id,q.id FROM pending_async_questions q
+              JOIN delivery d ON d.question_id=q.id AND d.run_attempt_id=q.run_attempt_id
+              WHERE length(trim(q.title))>0"
+        ))
+        .bind(command)
+        .fetch_optional(db)
+        .await
+    }
+
+    /// A queued control may have expired while another provider write held the lock.
+    pub async fn response_open(
+        pool: &SqlitePool,
+        workspace: Uuid,
+        command: Uuid,
+    ) -> sqlx::Result<bool> {
+        Ok(sqlx::query(concat!(
+            include_str!("pending_controls.sql"),
+            " AND EXISTS(SELECT 1 FROM agent_run_commands own WHERE own.command_id=?
+                  AND own.agent_run_id=q.agent_run_id AND own.admitted_attempt_id=q.run_attempt_id
+                  AND lower(hex(own.target_event_id))=replace(q.event_id,'-','')
+                  AND own.delivery_status='delivering' AND own.retry_of IS c.command_id)"
+        ))
+        .bind(workspace)
+        .bind(command)
+        .bind(command)
+        .fetch_optional(pool)
+        .await?
+        .is_some())
+    }
+
+    async fn claim(
         pool: &SqlitePool,
         command_id: Uuid,
-    ) -> Result<Option<Self>, AgentRuntimePersistenceError> {
-        let mut transaction = pool.begin().await?;
-        let record = sqlx::query_as::<_, Self>(
-            r#"
-            UPDATE agent_run_commands
-            SET delivery_status = 'delivering',
-                delivery_attempts = delivery_attempts + 1,
-                updated_at = ?
-            WHERE command_id = ? AND delivery_status IN ('pending', 'failed')
-            RETURNING *
-            "#,
+    ) -> Result<(), AgentRuntimePersistenceError> {
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let question: Option<bool> = sqlx::query_scalar(
+            "SELECT idempotency_key LIKE 'question:%' FROM agent_run_commands
+             WHERE command_id=? AND delivery_status='pending' AND delivery_attempts=0",
         )
-        .bind(Utc::now())
         .bind(command_id)
-        .fetch_optional(&mut *transaction)
+        .fetch_optional(&mut *tx)
         .await?;
-        // A question reservation cannot be delivered to a closed or replaced attempt.
-        if let Some(command) = &record
-            && command.idempotency_key.starts_with("question:")
-            && !events::claim_allowed(&mut transaction, command_id).await?
-        {
-            sqlx::query("UPDATE agent_run_commands SET delivery_status='failed', last_error='question attempt closed' WHERE command_id=?")
-                .bind(command_id).execute(&mut *transaction).await?;
-            transaction.commit().await?;
+        let allowed = match question {
+            Some(true) => events::claim_allowed(&mut tx, command_id).await?,
+            Some(false) => true,
+            None => false,
+        };
+        if !allowed {
+            sqlx::query(
+                "UPDATE agent_run_commands SET delivery_status='failed',failure_kind='undelivered',
+                         last_error='Question attempt closed before delivery',updated_at=?
+                         WHERE command_id=? AND delivery_status='pending' AND delivery_attempts=0",
+            )
+            .bind(Utc::now())
+            .bind(command_id)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
             return Err(AgentRuntimePersistenceError::IdentityConflict {
-                entity: "closed question attempt",
+                entity: "closed command or question attempt",
                 key: command_id.to_string(),
             });
         }
-        transaction.commit().await?;
-        Ok(record)
+        sqlx::query(
+            "UPDATE agent_run_commands SET delivery_status='delivering', delivery_attempts=1,
+                     updated_at=? WHERE command_id=?",
+        )
+        .bind(Utc::now())
+        .bind(command_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
-    pub async fn reconcile_inflight(
-        pool: &SqlitePool,
-    ) -> Result<u64, AgentRuntimePersistenceError> {
-        let mut recovered = sqlx::query(
-            "UPDATE agent_run_commands SET delivery_status='pending', updated_at=?
-             WHERE delivery_status='delivering' AND idempotency_key NOT LIKE 'question:%'",
+    /// Startup only, after the previous server has exited and before any
+    /// producers or Host observers start. Never call the port.
+    pub async fn close_interrupted(pool: &SqlitePool) -> sqlx::Result<u64> {
+        let result = sqlx::query(
+            "UPDATE agent_run_commands SET delivery_status='failed', updated_at=?,
+             failure_kind=CASE WHEN delivery_status='pending' AND delivery_attempts=0
+                THEN 'undelivered' ELSE 'unconfirmed' END,
+             last_error=CASE WHEN delivery_status='pending' AND delivery_attempts=0
+                THEN 'Interrupted before delivery'
+                ELSE 'Delivery unconfirmed after interruption; repeating may duplicate it' END
+                || coalesce(' — ' || last_error,'')
+             WHERE delivery_status IN ('pending','delivering')",
         )
         .bind(Utc::now())
         .execute(pool)
-        .await?
-        .rows_affected();
-        let interrupted = sqlx::query_scalar(
-            "SELECT command_id FROM agent_run_commands WHERE delivery_status='delivering'
-             AND idempotency_key LIKE 'question:%'",
-        )
-        .fetch_all(pool)
         .await?;
-        for command in interrupted {
-            recovered +=
-                u64::from(Self::mark_failed(pool, command, "answer delivery interrupted").await?);
-        }
-        Ok(recovered)
-    }
-
-    /// The outbox has no Attempt binding. A command is attributable only
-    /// while the Run has a single Attempt, or when reconciling the receipt
-    /// of the Retry that created the current Attempt. Pin the result even
-    /// across other deliveries in this startup pass. Cancelling already has
-    /// its own durable, Attempt-scoped receipt.
-    pub async fn startup_deliveries(
-        pool: &SqlitePool,
-    ) -> Result<Vec<(Uuid, Uuid)>, AgentRuntimePersistenceError> {
-        Ok(sqlx::query_as(
-            "SELECT c.command_id, a.id FROM agent_run_commands c
-             JOIN agent_run_attempts a ON a.agent_run_id=c.agent_run_id
-             JOIN agent_process_registry p ON p.run_attempt_id=a.id AND p.registry_status!='released'
-             WHERE c.delivery_status IN ('pending','failed') AND c.idempotency_key NOT LIKE 'question:%'
-               AND json_extract(c.command_envelope,'$.command.type') != 'cancel'
-               AND (a.attempt_number=1 OR (json_extract(c.command_envelope,'$.command.type')='retry'
-                    AND a.request_id=c.command_id))
-               AND NOT EXISTS (SELECT 1 FROM agent_run_attempts newer
-                    WHERE newer.agent_run_id=a.agent_run_id AND newer.attempt_number>a.attempt_number)
-             ORDER BY c.created_at,c.command_id",
-        ).fetch_all(pool).await?)
+        Ok(result.rows_affected())
     }
 
     pub async fn mark_delivered(
@@ -995,13 +1221,15 @@ impl AgentRunCommandRecord {
         };
         let now = Utc::now();
         let result = sqlx::query(
-            "UPDATE agent_run_commands SET delivery_status=?, delivered_at=?, last_error=?, updated_at=?
+            "UPDATE agent_run_commands SET delivery_status=?, delivered_at=?, last_error=?, updated_at=?,
+             failure_kind=CASE WHEN ? THEN 'unconfirmed' END
              WHERE command_id=? AND delivery_status='delivering'",
         )
         .bind(if error.is_none() { "delivered" } else { "failed" })
         .bind(error.is_none().then_some(now))
         .bind(error)
         .bind(now)
+        .bind(error.is_some())
         .bind(command_id)
         .execute(&mut *tx)
         .await?;
@@ -2558,6 +2786,12 @@ mod tests {
         .execute(pool)
         .await
         .expect("create runtime schema");
+        sqlx::raw_sql(include_str!(
+            "../../migrations/20261216000100_single_delivery_commands.sql"
+        ))
+        .execute(pool)
+        .await
+        .unwrap();
         sqlx::raw_sql(include_str!(
             "../../migrations/20261026180000_agent_starting_recovery.sql"
         ))

@@ -412,11 +412,10 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         notifiedState?.projection_status === 'current' &&
         notifiedControl === null;
 
-  // Use approval_id as scratch key when pending approval exists to avoid
-  // prefilling approval response with queued follow-up message
+  // Provider control IDs may recur in a later Attempt. Scope the response draft to its event.
   const scratchId = useMemo(() => {
     if (pendingApproval) {
-      return pendingApproval.controlId;
+      return pendingApproval.eventId;
     }
     return isNewSessionMode
       ? (workspaceId ?? consultation?.draftScopeId)
@@ -470,6 +469,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     isApproving,
     isDenying,
     isAnswering,
+    approveError,
     denyError,
     answerError,
   } = useApprovalMutation();
@@ -751,7 +751,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     async (
       question: AsyncAgentQuestion,
       answer: string,
-      retryUnconfirmed: boolean
+      retryOf?: string | null
     ) => {
       if (!sessionId || !isSessionConfigReady || !executorConfig) {
         throw new Error(t('common:asyncQuestions.sendFailed'));
@@ -761,7 +761,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
           sessionId,
           question.id,
           answer,
-          retryUnconfirmed
+          retryOf
         );
       } finally {
         await queryClient.invalidateQueries({
@@ -1212,7 +1212,11 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
 
   // Handle approve action
   const handleApprove = useCallback(async () => {
-    if (pendingApproval?.kind !== 'approval') return;
+    if (
+      pendingApproval?.kind !== 'approval' ||
+      !pendingApproval.confirmResponse()
+    )
+      return;
 
     // Exit feedback mode if active
     feedbackContext?.exitFeedbackMode();
@@ -1221,6 +1225,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       await approveAsync({
         approvalId: pendingApproval.approvalId,
         agentRunId: pendingApproval.agentRunId,
+        target: pendingApproval.target,
       });
 
       // Invalidate workspace summary cache to update sidebar
@@ -1239,7 +1244,12 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
 
   // Handle request changes (deny with feedback)
   const handleRequestChanges = useCallback(async () => {
-    if (pendingApproval?.kind !== 'approval' || !localMessage.trim()) return;
+    if (
+      pendingApproval?.kind !== 'approval' ||
+      !localMessage.trim() ||
+      !pendingApproval.confirmResponse()
+    )
+      return;
     const submission = {
       ...currentDraft.current,
       revision: getDraftRevision(),
@@ -1249,6 +1259,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       await denyAsync({
         approvalId: pendingApproval.approvalId,
         agentRunId: pendingApproval.agentRunId,
+        target: pendingApproval.target,
         reason: localMessage.trim(),
       });
       if (!isCurrentSubmission(submission)) return;
@@ -1282,7 +1293,11 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   // does not require the composer to be non-empty — this powers the mobile
   // approval footer's dedicated Deny button.
   const handleDeny = useCallback(async () => {
-    if (pendingApproval?.kind !== 'approval') return;
+    if (
+      pendingApproval?.kind !== 'approval' ||
+      !pendingApproval.confirmResponse()
+    )
+      return;
     const submission = {
       ...currentDraft.current,
       revision: getDraftRevision(),
@@ -1292,6 +1307,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       await denyAsync({
         approvalId: pendingApproval.approvalId,
         agentRunId: pendingApproval.agentRunId,
+        target: pendingApproval.target,
         reason: localMessage,
       });
       if (!isCurrentSubmission(submission)) return;
@@ -1325,11 +1341,16 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   // Handle AskUserQuestion answer submission
   const handleAnswerQuestion = useCallback(
     async (answers: Array<{ question: string; answer: string[] }>) => {
-      if (pendingApproval?.kind !== 'input') return;
+      if (
+        pendingApproval?.kind !== 'input' ||
+        !pendingApproval.confirmResponse()
+      )
+        return;
 
       try {
         await answerAsync({
           agentRunId: pendingApproval.agentRunId,
+          target: pendingApproval.target,
           inputId: pendingApproval.inputId,
           answers,
         });
@@ -1768,6 +1789,11 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
           onAnswer={handleAsyncAnswer}
         />
       )}
+      {pendingApproval?.notice && (
+        <p role="alert" className="text-sm text-warning">
+          {pendingApproval.notice}
+        </p>
+      )}
       <SessionChatBox<BaseCodingAgent>
         status={status}
         isMobile={isMobile}
@@ -1891,9 +1917,10 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
                 onDeny: handleDeny,
                 isSubmitting: isApproving || isDenying,
                 isTimedOut: isApprovalTimedOut,
-                error: denyError
-                  ? `${t('tasks:approval.responseUnconfirmed')} ${denyError}`
-                  : null,
+                error:
+                  approveError || denyError
+                    ? `${t('tasks:approval.responseUnconfirmed')} ${approveError ?? denyError}`
+                    : null,
               }
             : undefined
         }
@@ -1901,6 +1928,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
           pendingApproval?.kind === 'input'
             ? {
                 isActive: true,
+                eventId: pendingApproval.eventId,
                 questions: pendingApproval.questions,
                 onSubmitAnswers: handleAnswerQuestion,
                 isSubmitting: isAnswering,

@@ -188,6 +188,7 @@ interface ApprovalModeProps {
 }
 
 interface AskQuestionModeProps {
+  eventId: string;
   isActive: boolean;
   questions: AskUserQuestionItem[];
   onSubmitAnswers: (answers: QuestionAnswer[]) => void;
@@ -847,7 +848,7 @@ export function SessionChatBox<TExecutor extends string = string>({
     if (isInAskQuestionMode && askQuestionMode) {
       banners.push(
         <AskUserQuestionBanner
-          key="ask-question"
+          key={askQuestionMode.eventId}
           ref={askQuestionBannerRef}
           questions={askQuestionMode.questions}
           onSubmitAnswers={askQuestionMode.onSubmitAnswers}

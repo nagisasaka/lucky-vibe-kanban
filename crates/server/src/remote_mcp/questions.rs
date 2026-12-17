@@ -66,9 +66,22 @@ pub(super) struct Question {
     source_identity: Value,
     pub event_id: Option<Uuid>,
     pub delivery_status: Option<String>,
+    pub retry_of: Option<Uuid>,
 }
 
 impl Question {
+    fn delivery_note(&self) -> Option<&'static str> {
+        match self.delivery_status.as_deref() {
+            Some("unconfirmed") => Some(
+                "Delivery unconfirmed. A new request may duplicate delivery. Inspect the Session and explicitly supply retry_of only if authorized.",
+            ),
+            Some("undelivered") => {
+                Some("Interrupted before delivery. Use a new request_id and retry_of to respond.")
+            }
+            Some("in_progress") => Some("Delivery in progress. Refresh before responding."),
+            _ => None,
+        }
+    }
     fn cursor(&self) -> String {
         format!(
             "{}:{}:{}",
@@ -85,6 +98,7 @@ impl Question {
                     self.cursor(),
                     self.content,
                     self.delivery_status,
+                    self.retry_of,
                     self.source_identity
                 ])
                 .to_string()
@@ -150,7 +164,7 @@ impl Remote {
         for question in service::pending(&self.pool, session).await.map_err(|_| {
             anyhow::anyhow!("Question state unavailable; inspect this Session in LVK")
         })? {
-            questions.push(Question { event_id: None, source_identity: Value::Null, id:question.id,run:question.agent_run_id,kind:Kind::AsyncSpecification,content:json!({"title":question.title,"options":question.options,"free_text_allowed":true}),delivery_status:question.delivery_status });
+            questions.push(Question { retry_of:question.retry_of, event_id: None, source_identity: Value::Null, id:question.id,run:question.agent_run_id,kind:Kind::AsyncSpecification,content:json!({"title":question.title,"options":question.options,"free_text_allowed":true}),delivery_status:question.delivery_status });
         }
         for event in service::pending_blocking(&self.pool, workspace).await? {
             if event["session_id"] != json!(session) {
@@ -176,7 +190,8 @@ impl Remote {
                 } else {
                     data.clone()
                 },
-                delivery_status: None,
+                delivery_status: event["delivery_status"].as_str().map(str::to_owned),
+                retry_of: event["retry_of"].as_str().and_then(|id| id.parse().ok()),
             });
         }
         questions.sort_by_key(Question::cursor);
@@ -228,7 +243,7 @@ impl Remote {
                     .or_else(|| question.content["prompt"].as_str())
                     .or_else(|| question.content["tool_name"].as_str())
                     .unwrap_or("Execution approval");
-                items.push(json!({"question_id":question.id,"kind":question.kind,"run_id":question.run,"session_id":session,"workspace_id":workspace,"issue_id":issue,"project_id":project,"scope":question.content["scope"],"state":question.content["state"],"title_preview":title.chars().take(500).collect::<String>(),"preview_truncated":title.chars().count()>500,"revision":question.revision(),"delivery_status":question.delivery_status,"requires_lvk":question.content["requires_lvk"]==true,"url":self.workspace_link(project,issue,workspace)}));
+                items.push(json!({"question_id":question.id,"kind":question.kind,"run_id":question.run,"session_id":session,"workspace_id":workspace,"issue_id":issue,"project_id":project,"scope":question.content["scope"],"state":question.content["state"],"title_preview":title.chars().take(500).collect::<String>(),"preview_truncated":title.chars().count()>500,"revision":question.revision(),"delivery_status":question.delivery_status,"retry_of":question.retry_of,"delivery_note":question.delivery_note(),"requires_lvk":question.content["requires_lvk"]==true,"url":self.workspace_link(project,issue,workspace)}));
                 last = Some(key);
             }
         }
@@ -283,7 +298,7 @@ impl Remote {
         );
         let end = (args.offset as usize + limit as usize).min(total);
         Ok(
-            json!({"approval_status":state,"question_id":question.id,"kind":question.kind,"run_id":question.run,"session_id":args.session_id,"workspace_id":args.workspace_id,"project_id":(!args.project_id.is_nil()).then_some(args.project_id),"revision":revision,"format":"json","content":text.chars().skip(args.offset as usize).take(limit as usize).collect::<String>(),"offset":args.offset,"has_more":end<total,"next_offset":if end<total {Some(end)} else {None},"requires_lvk":question.content["requires_lvk"]==true,"delivery_status":question.delivery_status,"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}),
+            json!({"approval_status":state,"question_id":question.id,"kind":question.kind,"run_id":question.run,"session_id":args.session_id,"workspace_id":args.workspace_id,"project_id":(!args.project_id.is_nil()).then_some(args.project_id),"revision":revision,"format":"json","content":text.chars().skip(args.offset as usize).take(limit as usize).collect::<String>(),"offset":args.offset,"has_more":end<total,"next_offset":if end<total {Some(end)} else {None},"requires_lvk":question.content["requires_lvk"]==true,"delivery_status":question.delivery_status,"retry_of":question.retry_of,"delivery_note":question.delivery_note(),"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}),
         )
     }
 }
