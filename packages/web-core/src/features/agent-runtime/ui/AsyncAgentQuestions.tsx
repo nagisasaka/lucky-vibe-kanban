@@ -2,35 +2,23 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AsyncAgentQuestion } from '../model/asyncAgentQuestions';
 
-interface SavedAnswers {
-  drafts: Record<string, string>;
-  answered: string[];
-}
+type Drafts = Record<string, string>;
 
-function readAnswers(key: string): SavedAnswers {
+function readDrafts(key: string): Drafts {
   try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? 'null');
-    if (
-      saved &&
-      typeof saved.drafts === 'object' &&
-      saved.drafts !== null &&
-      Array.isArray(saved.answered)
-    ) {
-      return {
-        drafts: Object.fromEntries(
-          Object.entries(saved.drafts).filter(
-            (entry) => typeof entry[1] === 'string'
-          )
-        ) as Record<string, string>,
-        answered: saved.answered.filter(
-          (value: unknown): value is string => typeof value === 'string'
-        ),
-      };
+    // Older entries may also list answered IDs. Only the Server knows what is pending.
+    const drafts = JSON.parse(localStorage.getItem(key) ?? 'null')?.drafts;
+    if (drafts && typeof drafts === 'object') {
+      return Object.fromEntries(
+        Object.entries(drafts).filter(
+          (entry): entry is [string, string] => typeof entry[1] === 'string'
+        )
+      );
     }
   } catch {
     /* Storage is optional; answering must still work. */
   }
-  return { drafts: {}, answered: [] };
+  return {};
 }
 
 /** Mount with a session/host key so late answers cannot alter another inbox. */
@@ -45,58 +33,47 @@ export function AsyncAgentQuestions({
   notifiedQuestionIds?: readonly string[];
   scope: string;
   disabled: boolean;
-  onAnswer: (
-    question: AsyncAgentQuestion,
-    answer: string,
-    retryOf?: string | null
-  ) => Promise<void>;
+  onAnswer: (question: AsyncAgentQuestion, answer: string) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation('common');
   const storageKey = `lvk:async-questions:${scope}`;
-  const [saved, setSaved] = useState(() => readAnswers(storageKey));
-  const savedRef = useRef(saved);
+  const [drafts, setDrafts] = useState(() => readDrafts(storageKey));
+  const draftsRef = useRef(drafts);
   const [expandedByUser, setExpanded] = useState<boolean>();
   const [submitting, setSubmitting] = useState<string | null>(null);
   const submissionLock = useRef(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
-  const pending = questions.filter(
-    (question) => !saved.answered.includes(question.id)
-  );
 
   const notified = new Set(notifiedQuestionIds);
-  const ordered = pending.toSorted(
+  const ordered = questions.toSorted(
     (a, b) => Number(notified.has(b.id)) - Number(notified.has(a.id))
   );
   const expanded =
     expandedByUser ?? ordered.some((question) => notified.has(question.id));
 
-  const save = (next: SavedAnswers) => {
-    savedRef.current = next;
-    setSaved(next);
+  const saveDraft = (id: string, value: string) => {
+    const next = { ...draftsRef.current };
+    if (value) next[id] = value;
+    else delete next[id];
+    draftsRef.current = next;
+    setDrafts(next);
     try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
+      localStorage.setItem(storageKey, JSON.stringify({ drafts: next }));
     } catch {
       /* In-memory fallback. */
     }
   };
   const submit = async (question: AsyncAgentQuestion) => {
-    const answer = savedRef.current.drafts[question.id]?.trim();
+    const answer = draftsRef.current[question.id]?.trim();
     if (!answer || disabled || submissionLock.current) return;
     submissionLock.current = true;
     setSubmitting(question.id);
     setUnconfirmed(false);
     setErrorDetail(null);
     try {
-      await onAnswer(question, answer, question.retry_of);
-      // Only an accepted delivery consumes a question. Failed sends retain the draft.
-      const next = {
-        ...savedRef.current,
-        drafts: { ...savedRef.current.drafts },
-        answered: [...savedRef.current.answered, question.id],
-      };
-      delete next.drafts[question.id];
-      save(next);
+      await onAnswer(question, answer);
+      saveDraft(question.id, '');
     } catch (error) {
       setErrorDetail(error instanceof Error ? error.message : String(error));
       setUnconfirmed(true);
@@ -106,7 +83,7 @@ export function AsyncAgentQuestions({
     }
   };
 
-  if (!pending.length) return null;
+  if (!questions.length) return null;
   return (
     <section
       className="rounded-sm border border-border bg-panel text-normal"
@@ -119,10 +96,10 @@ export function AsyncAgentQuestions({
         onClick={() => setExpanded(!expanded)}
       >
         {t('asyncQuestions.pending', {
-          count: pending.length,
+          count: questions.length,
           formattedCount: new Intl.NumberFormat(
             i18n.resolvedLanguage || i18n.language
-          ).format(pending.length),
+          ).format(questions.length),
         })}
       </button>
       {expanded && (
@@ -155,17 +132,9 @@ export function AsyncAgentQuestions({
                     type="button"
                     key={index}
                     className="rounded-sm border border-border px-base py-half text-sm hover:bg-secondary"
-                    aria-pressed={saved.drafts[question.id] === option}
+                    aria-pressed={drafts[question.id] === option}
                     disabled={submitting === question.id}
-                    onClick={() =>
-                      save({
-                        ...savedRef.current,
-                        drafts: {
-                          ...savedRef.current.drafts,
-                          [question.id]: option,
-                        },
-                      })
-                    }
+                    onClick={() => saveDraft(question.id, option)}
                   >
                     {option}
                   </button>
@@ -175,17 +144,9 @@ export function AsyncAgentQuestions({
                 id={`async-answer-${question.id}`}
                 className="w-full rounded-sm border border-border bg-primary p-half"
                 placeholder={t('asyncQuestions.placeholder')}
-                value={saved.drafts[question.id] ?? ''}
+                value={drafts[question.id] ?? ''}
                 disabled={submitting === question.id}
-                onChange={(event) =>
-                  save({
-                    ...savedRef.current,
-                    drafts: {
-                      ...savedRef.current.drafts,
-                      [question.id]: event.target.value,
-                    },
-                  })
-                }
+                onChange={(event) => saveDraft(question.id, event.target.value)}
               />
               <button
                 type="button"
@@ -194,7 +155,7 @@ export function AsyncAgentQuestions({
                   disabled ||
                   question.delivery_status === 'in_progress' ||
                   submitting !== null ||
-                  !saved.drafts[question.id]?.trim()
+                  !drafts[question.id]?.trim()
                 }
                 onClick={() => void submit(question)}
               >

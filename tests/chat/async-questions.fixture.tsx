@@ -13,18 +13,18 @@ void i18n
 
 function Fixture() {
   const [status, setStatus] = useState<string | null>(null);
-  const [expired, setExpired] = useState(false);
+  const [closed, setClosed] = useState(false);
   const [calls, setCalls] = useState<
     Array<{ answer: string; retry: string | null }>
   >([]);
   return (
     <main>
-      <button onClick={() => setExpired(true)}>Expire</button>
+      <button onClick={() => setClosed(true)}>Expire</button>
       <AsyncAgentQuestions
         scope="fixture"
         disabled={false}
         questions={
-          expired
+          closed
             ? []
             : [
                 {
@@ -36,12 +36,13 @@ function Fixture() {
                 },
               ]
         }
-        onAnswer={async (_question, answer, retry) => {
+        onAnswer={async ({ retry_of: retry }, answer) => {
           setCalls((current) => [...current, { answer, retry: retry ?? null }]);
           if (!retry) {
             setStatus("unconfirmed");
             throw new Error("unknown");
           }
+          setClosed(true);
         }}
       />
       <output>{JSON.stringify(calls)}</output>

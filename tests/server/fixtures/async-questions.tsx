@@ -1,44 +1,14 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { AgentEventEnvelope } from "shared/types";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AsyncAgentQuestions } from "@/features/agent-runtime/ui/AsyncAgentQuestions";
-import { collectAsyncAgentQuestions } from "@/features/agent-runtime/model/asyncAgentQuestions";
-import { agentRunsApi } from "@/shared/lib/agentRunApi";
+import { useSessionAsyncQuestions } from "@/features/workspace-chat/model/hooks/useSessionAsyncQuestions";
 
-const event: AgentEventEnvelope = {
-  schema_version: 1,
-  payload_version: 1,
-  event_id: "async-test",
-  session_id: "test",
-  agent_run_id: "test",
-  turn_id: "test",
-  run_attempt_id: "test",
-  run_attempt_number: 1,
-  sequence: 1n,
-  correlation_id: "test",
-  timestamp: "2026-10-08T00:00:00Z",
-  native_refs: [],
-  payload: {
-    type: "provider_extension",
-    data: {
-      provider_namespace: "codex",
-      provider_event: "async_questions",
-      payload: {
-        schema_version: 1,
-        message_id: "test-message",
-        questions: [
-          { title: "Which colour?", options: ["Blue", "Green"] },
-          { title: "Any constraints?", options: [] },
-        ],
-      },
-    },
-  },
-};
-const questions = collectAsyncAgentQuestions([event]);
-
-function Harness() {
+function Harness({ notified }: { notified?: string }) {
   const [progress, setProgress] = useState(0);
   const [session, setSession] = useState("a");
+  const { pendingAsyncQuestions, answerQuestion } =
+    useSessionAsyncQuestions(session);
   return (
     <section aria-label="Async question regression">
       <label>
@@ -53,29 +23,30 @@ function Harness() {
       <AsyncAgentQuestions
         key={session}
         scope={`regression:${session}`}
-        questions={questions}
+        questions={pendingAsyncQuestions ?? []}
+        notifiedQuestionIds={notified ? [notified] : []}
         disabled={false}
-        onAnswer={async (question, answer, retryOf) => {
-          await agentRunsApi.answerQuestion(
-            session,
-            question.id,
-            answer,
-            retryOf,
-          );
-        }}
+        onAnswer={answerQuestion}
       />
     </section>
   );
 }
 
-export function mount() {
+export function mount(notified?: string) {
   const host = document.createElement("div");
   host.className = "new-design";
   host.style.cssText =
     "position:fixed;inset:40px;z-index:99999;background:white;padding:24px;overflow:auto";
   document.body.append(host);
   const root = createRoot(host);
-  root.render(<Harness />);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  root.render(
+    <QueryClientProvider client={client}>
+      <Harness notified={notified} />
+    </QueryClientProvider>,
+  );
   return () => {
     root.unmount();
     host.remove();

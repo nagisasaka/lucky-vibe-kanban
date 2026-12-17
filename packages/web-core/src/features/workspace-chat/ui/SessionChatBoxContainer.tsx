@@ -7,10 +7,9 @@ import { ExecutionApprovalDetails } from '@vibe/ui/components/ExecutionApprovalD
 import { FollowUpQueue } from './FollowUpQueue';
 import { useTranslation } from 'react-i18next';
 import { AsyncAgentQuestions } from '@/features/agent-runtime/ui/AsyncAgentQuestions';
-import { type AsyncAgentQuestion } from '@/features/agent-runtime/model/asyncAgentQuestions';
+import { useSessionAsyncQuestions } from '../model/hooks/useSessionAsyncQuestions';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { agentRunsApi } from '@/shared/lib/agentRunApi';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useDropzone } from 'react-dropzone';
 import {
   BaseAgentCapability,
@@ -303,12 +302,8 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   const { entries } = useEntries();
   const { timeline: canonicalTimeline } = useCanonicalAgentSession();
   const tokenUsageInfo = latestTokenUsage(canonicalTimeline);
-  const { data: pendingAsyncQuestions } = useQuery({
-    queryKey: ['agent-questions', sessionId],
-    queryFn: () => agentRunsApi.pendingQuestions(sessionId!),
-    enabled: !!sessionId,
-    refetchInterval: 3000,
-  });
+  const { pendingAsyncQuestions, answerQuestion } =
+    useSessionAsyncQuestions(sessionId);
   const asyncQuestions = pendingAsyncQuestions ?? [];
   const activeAgentRun = canonicalTimeline?.activeRun ?? null;
   const latestAgentRun = canonicalTimeline?.latestRun ?? null;
@@ -746,31 +741,6 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   const [consultationQueueError, setConsultationQueueError] =
     useState<string>();
   const consultationQueuePending = useRef(false);
-
-  const handleAsyncAnswer = useCallback(
-    async (
-      question: AsyncAgentQuestion,
-      answer: string,
-      retryOf?: string | null
-    ) => {
-      if (!sessionId || !isSessionConfigReady || !executorConfig) {
-        throw new Error(t('common:asyncQuestions.sendFailed'));
-      }
-      try {
-        await agentRunsApi.answerQuestion(
-          sessionId,
-          question.id,
-          answer,
-          retryOf
-        );
-      } finally {
-        await queryClient.invalidateQueries({
-          queryKey: ['agent-questions', sessionId],
-        });
-      }
-    },
-    [sessionId, isSessionConfigReady, executorConfig, queryClient, t]
-  );
 
   const currentDraft = useRef<SessionDraftSubmission>({
     scope: '',
@@ -1786,7 +1756,12 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
             (activeAgentRunState !== null &&
               activeAgentRunState.status !== 'running')
           }
-          onAnswer={handleAsyncAnswer}
+          onAnswer={async (question, answer) => {
+            if (!isSessionConfigReady || !executorConfig) {
+              throw new Error(t('common:asyncQuestions.sendFailed'));
+            }
+            await answerQuestion(question, answer);
+          }}
         />
       )}
       {pendingApproval?.notice && (
