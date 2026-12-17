@@ -3850,6 +3850,7 @@ async fn isolated_tag_definition_web_remote_and_stdio_roundtrip() -> anyhow::Res
 
 #[tokio::test]
 async fn change_manifests_remote_read() -> anyhow::Result<()> {
+    use api_types::issue_search_mcp::IssueQueryFailure;
     let (remote, auth, provider) = fixture().await;
     let pool = &remote.pool;
     sqlx::raw_sql(include_str!(
@@ -3859,7 +3860,7 @@ async fn change_manifests_remote_read() -> anyhow::Result<()> {
     .await?;
     sqlx::query("CREATE TABLE local_issues(id BLOB PRIMARY KEY,project_id BLOB,simple_id TEXT,archived BOOLEAN)").execute(pool).await?;
     sqlx::raw_sql(include_str!(
-        "../../../db/migrations/20261216000000_manifest_search.sql"
+        "../../../db/migrations/20261217080804_manifest_search.sql"
     ))
     .execute(pool)
     .await?;
@@ -3894,6 +3895,16 @@ async fn change_manifests_remote_read() -> anyhow::Result<()> {
             .execute(pool)
             .await?;
     }
+    // A Run in the excluded Project must look like an unknown Run.
+    let hidden = Uuid::new_v4();
+    let private_issue = Uuid::new_v4();
+    sqlx::query("INSERT INTO local_issues VALUES(?,?,'P106-1',0)")
+        .bind(private_issue)
+        .bind(Uuid::from_u128(106))
+        .execute(pool)
+        .await?;
+    sqlx::query("INSERT INTO repository_change_manifests SELECT repository_id,?,workspace_id,json_set(payload,'$.event_id',?,'$.task_id',?) FROM repository_change_manifests LIMIT 1")
+        .bind(hidden).bind(hidden.to_string()).bind(private_issue.to_string()).execute(pool).await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let url = format!("http://{}/mcp", listener.local_addr()?);
     // Exercise both dispatch modes against the very same rows and read grant.
@@ -3918,6 +3929,55 @@ async fn change_manifests_remote_read() -> anyhow::Result<()> {
         async move { req.send().await.unwrap().json::<Value>().await.unwrap()["result"].take() }
     };
     let call = |args| request(&url, args);
+    let validation = |result: Value| {
+        assert_eq!(result["isError"], true);
+        let error = &result["structuredContent"]["error"];
+        assert_eq!(error["category"], "validation");
+        assert_eq!(result["content"][0]["text"], error["message"]);
+        error["message"].as_str().unwrap().to_owned()
+    };
+    let missing = Uuid::new_v4();
+    let message = validation(call(json!({"run_ids":[missing]})).await);
+    assert!(message.contains("Retry with an explicit project_id"));
+    assert_eq!(validation(call(json!({"run_ids":[hidden]})).await), message);
+    for run in [hidden, missing] {
+        let result = call(json!({"project_id":"P1","run_ids":[run]})).await;
+        assert_eq!(json_result(&result)["items"], json!([]));
+    }
+    for (args, field) in [
+        (json!({"issue_ids":[]}), "issue_ids"),
+        (json!({"run_ids":[]}), "run_ids"),
+        (json!({"limit":0}), "limit"),
+        (json!({"operator":"and"}), "keywords"),
+        (json!({"commit_sha":"private-marker"}), "commit_sha"),
+        (
+            json!({"since":"2026-12-11T00:00:00Z","until":"2026-12-10T00:00:00Z"}),
+            "since",
+        ),
+    ] {
+        let message = validation(call(args).await);
+        assert!(
+            message.contains(field) && !message.contains("private-marker"),
+            "{message}"
+        );
+    }
+    for (args, failure) in [
+        (
+            json!({"project_id":"P1","keywords":["変"]}),
+            IssueQueryFailure::InvalidKeyword,
+        ),
+        (
+            json!({"project_id":"P1","cursor":"private-marker"}),
+            IssueQueryFailure::InvalidCursor,
+        ),
+    ] {
+        for endpoint in [&url, &format!("{url}/stdio")] {
+            assert_eq!(
+                validation(request(endpoint, args.clone()).await),
+                failure.message()
+            );
+        }
+    }
     let mut args = json!({"run_ids":[event],"include_details":true,"keywords":["adopt","CAFE\u{301}"],
         "since":"2026-12-10T01:02:03.000001Z","until":"2026-12-10T01:02:03.000002Z"});
     for (index, repo) in repos.iter().rev().enumerate() {
@@ -3939,7 +3999,10 @@ async fn change_manifests_remote_read() -> anyhow::Result<()> {
         if index == 0 {
             let mut changed = args.clone();
             changed["repository_id"] = json!(repo);
-            assert_eq!(call(changed).await["isError"], true);
+            assert_eq!(
+                validation(call(changed).await),
+                IssueQueryFailure::InvalidCursor.message()
+            );
         }
     }
     let result=call(json!({"issue_ids":["p1-7"],"workspace_id":workspace,"changed_path":"_path%","commit_sha":"AAA","limit":2})).await;

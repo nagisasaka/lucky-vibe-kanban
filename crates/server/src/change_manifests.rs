@@ -2,7 +2,7 @@
 //! A Run, current Workspace link or publication is not a prerequisite for history.
 use std::collections::BTreeSet;
 
-use api_types::issue_search_mcp::KeywordOperator;
+use api_types::issue_search_mcp::{IssueQueryFailure, KeywordOperator};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
 use db::{
@@ -207,31 +207,53 @@ struct Candidate {
     simple_id: String,
 }
 
-pub(crate) async fn search(
-    conn: &mut SqliteConnection,
-    project_id: Uuid,
-    mut q: ManifestQuery,
-    selection: Selection,
-) -> Result<ManifestPage, ApiError> {
-    let limit = q.limit.unwrap_or(20).min(50) as usize;
-    if limit == 0
-        || q.issue_ids.as_ref().is_some_and(Vec::is_empty)
-        || selection.runs.as_ref().is_some_and(Vec::is_empty)
-        || selection.records.as_ref().is_some_and(Vec::is_empty)
-        || q.operator.is_some() && q.keywords.is_none()
-        || q.commit_sha
-            .as_ref()
-            .is_some_and(|s| s.is_empty() || !s.bytes().all(|b| b.is_ascii_hexdigit()))
-        || q.since.zip(q.until).is_some_and(|(a, b)| a >= b)
-    {
-        return Err("Invalid history filters".into());
+// Only validation returns public, static diagnostics. Storage and consistency
+// failures stay on the normal ApiError path.
+pub(crate) fn validate_filters(
+    q: &ManifestQuery,
+    selection: &Selection,
+) -> Result<Option<String>, &'static str> {
+    if q.limit == Some(0) {
+        return Err(IssueQueryFailure::InvalidLimit.message());
     }
-    let terms = q
-        .keywords
+    if q.issue_ids.as_ref().is_some_and(Vec::is_empty) {
+        return Err("Supply at least one Issue in issue_ids or omit issue_ids.");
+    }
+    if selection.runs.as_ref().is_some_and(Vec::is_empty) {
+        return Err("Supply at least one Run in run_ids or omit run_ids.");
+    }
+    if selection.records.as_ref().is_some_and(Vec::is_empty) {
+        return Err("Supply at least one record in manifests or omit manifests.");
+    }
+    if q.operator.is_some() && q.keywords.is_none() {
+        return Err("Supply keywords when using operator or omit operator.");
+    }
+    if q.commit_sha
+        .as_ref()
+        .is_some_and(|s| s.is_empty() || !s.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err("Use a non-empty hexadecimal prefix of source_commit for commit_sha.");
+    }
+    if q.since.zip(q.until).is_some_and(|(a, b)| a >= b) {
+        return Err("since must be earlier than until.");
+    }
+    q.keywords
         .as_ref()
         .map(|terms| keyword_match(terms, matches!(q.operator, Some(KeywordOperator::Or))))
         .transpose()
-        .map_err(|_| "Keywords require at least two normalized characters")?;
+        .map_err(|_| IssueQueryFailure::InvalidKeyword.message())
+}
+
+pub(crate) struct PageBoundary {
+    scope: [u8; 32],
+    after: Option<Position>,
+}
+
+pub(crate) fn page_boundary(
+    project_id: Uuid,
+    q: &mut ManifestQuery,
+    selection: &Selection,
+) -> Result<PageBoundary, &'static str> {
     let cursor = q.cursor.take();
     let scope: [u8; 32] =
         Sha256::digest(serde_json::to_vec(&(project_id, &q, &selection)).expect("history filters"))
@@ -244,9 +266,32 @@ pub(crate) async fn search(
                 .and_then(|bytes| serde_json::from_slice::<Cursor>(&bytes).ok())
                 .filter(|c| c.scope == scope)
                 .map(|c| c.after)
-                .ok_or("Invalid history cursor")
+                .ok_or(IssueQueryFailure::InvalidCursor.message())
         })
         .transpose()?;
+    Ok(PageBoundary { scope, after })
+}
+
+pub(crate) async fn search(
+    conn: &mut SqliteConnection,
+    project_id: Uuid,
+    mut q: ManifestQuery,
+    selection: Selection,
+) -> Result<ManifestPage, ApiError> {
+    let terms = validate_filters(&q, &selection)?;
+    let boundary = page_boundary(project_id, &mut q, &selection)?;
+    search_page(conn, project_id, q, selection, terms, boundary).await
+}
+
+pub(crate) async fn search_page(
+    conn: &mut SqliteConnection,
+    project_id: Uuid,
+    q: ManifestQuery,
+    selection: Selection,
+    terms: Option<String>,
+    PageBoundary { scope, after }: PageBoundary,
+) -> Result<ManifestPage, ApiError> {
+    let limit = q.limit.unwrap_or(20).min(50) as usize;
     let columns = if selection.issues_only {
         "SELECT DISTINCT i.id"
     } else {

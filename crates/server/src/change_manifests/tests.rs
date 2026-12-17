@@ -5,7 +5,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use super::*;
 
 const PROJECT: Uuid = Uuid::from_u128(1);
-const MIGRATION: &str = include_str!("../../../db/migrations/20261216000000_manifest_search.sql");
+const MIGRATION: &str = include_str!("../../../db/migrations/20261217080804_manifest_search.sql");
 
 async fn fixture(dir: &tempfile::TempDir) -> anyhow::Result<SqlitePool> {
     let pool = SqlitePoolOptions::new()

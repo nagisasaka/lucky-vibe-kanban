@@ -36,12 +36,19 @@ impl RepositoryMemoryStore {
         workspace: Uuid,
         json: &str,
     ) -> io::Result<ChangeManifest> {
-        let event: ChangeManifest = serde_json::from_str(json).map_err(invalid)?;
-        Self::validate_event(repository_id, &event, id)?;
-        if workspace != event.workspace_id {
-            return Err(invalid("Manifest Workspace identity mismatch"));
-        }
-        Ok(event)
+        // Serde errors can quote payload values. Only log the trusted row keys.
+        serde_json::from_str::<ChangeManifest>(json)
+            .map_err(|_| invalid("Invalid Manifest payload"))
+            .and_then(|event| {
+                Self::validate_event(repository_id, &event, id)?;
+                if workspace != event.workspace_id {
+                    return Err(invalid("Manifest Workspace identity mismatch"));
+                }
+                Ok(event)
+            })
+            .inspect_err(|_| {
+                tracing::warn!(%repository_id, event_id = %id, "Failed to decode finalized Manifest");
+            })
     }
 
     async fn event_on(
