@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:57:16.058Z
+    at: 2026-12-17T20:29:18.846Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -83,6 +83,8 @@ sources:
     resource: repo://crates/server/src/remote_mcp/usage_read/query/page.rs
   - id: openwiki-source-0ce0e179a46d5c36c5f05ecf
     resource: repo://crates/server/src/remote_mcp/workspace_archive.rs
+  - id: openwiki-source-044c1a309edb203d2c4c162b
+    resource: repo://crates/server/src/remote_mcp/workspace_archive/tests.rs
   - id: openwiki-source-36b26a652a392f23cff08ab1
     resource: repo://crates/server/src/remote_mcp/workspace_delete.rs
   - id: openwiki-source-c2a90e9f4831c81c2d73af54
@@ -117,7 +119,7 @@ sources:
     resource: repo://docs/changes/2026-12-11-LOCAL-648-26613678.md
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
+generated: { by: "codex", at: "2026-12-17T20:29:18.846Z" }
 ---
 
 # 外部アクセス・MCP
@@ -171,6 +173,8 @@ mutation は principal、安定 request ID、入力に結び付いた durable re
 `archive_workspace` は Workspace の記録、Session・Run の履歴、Git ブランチ、添付原本を保持し、LVK 管理の作業ディレクトリの削除を試みる。receipt の `archived`、`worktree_deleted`、`deletion_error` を確認する。`unarchive_workspace` は必要に応じて作業環境を再構築する。未コミットの変更、作業ディレクトリ内だけにあったファイル、削除済み原本は復元できない。[Workspace のアーカイブ操作](../../crates/server/src/remote_mcp/workspace_archive.rs)・[Workspace](../concepts/workspace.md)
 
 `archive_issue` は現在のカラムのままアーカイブし、本文・履歴・添付原本を保持する。`archive_workspaces: false` は配下をそのままにし、`true` は配下に `archive_workspace` と同じ処理を適用する。`unarchive_issue` は元のカラムに戻し、配下 Workspace のアーカイブ状態を保持する。削除済み原本は解除後も削除済みのままになる。[Issue のアーカイブ操作](../../crates/server/src/remote_mcp/issue_archive.rs)・[添付原本の寿命](../concepts/issue-collaboration.md#添付と通知)
+
+Workspace を伴うアーカイブでは、操作記録の `targets.archive_commit_confirmed` と `targets.workspace_ids` が[論理確定](../concepts/workspace.md#アーカイブの確定順)と対象を示す。この時点で物理削除が済んだとは限らない。応答を失ったら `get_operation` または同じ `request_id` と入力で元の記録を確認する。同一要求の再送では削除を繰り返さない。[操作記録](../../crates/server/src/remote_mcp/operations.rs)
 
 管理 worktree の削除が未完了なら、元の操作の結果と現在の対象を確認する。再度実行する場合は現在の対象で承認を確認して新しい要求を送る。[物理削除失敗時の手順](../operations/workspace-inspection.md#物理削除に失敗したとき)
 

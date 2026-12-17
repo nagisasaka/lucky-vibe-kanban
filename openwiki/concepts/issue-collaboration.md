@@ -5,7 +5,7 @@ description: コメント、レビュー、関係と添付の境界。
 tags: [issue, collaboration, review, attachments]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T12:25:58.609Z
+    at: 2026-12-17T20:29:18.846Z
 sources:
   - id: openwiki-source-f5f659b5e0c86d185f07d584
     resource: repo://crates/db/migrations/20261201140100_owned_attachments.sql
@@ -31,7 +31,7 @@ sources:
     resource: repo://crates/server/src/routes/workspaces/core.rs
   - id: openwiki-source-4294e32943918c50b31813b6
     resource: repo://crates/services/src/services/file.rs
-generated: { by: "codex", at: "2026-12-13T12:25:58.609Z" }
+generated: { by: "codex", at: "2026-12-17T20:29:18.846Z" }
 ---
 
 # Issue のコメント・レビュー・添付・通知
@@ -64,7 +64,7 @@ Assignee と Follower は Issue と user の別々の関連である。Follower 
 
 [Issue 原本の添付 MCP](../integrations/remote-access.md#issue-原本を添付参照する) は Issue 詳細と同じ原本を保存・参照する。MCP のアップロードは原本の登録で完了し、Issue の仕様版と [Run 開始前の作業コピー](../operations/workspace-inspection.md#workspace-の添付) はそれぞれの既存経路で扱う。[共通保存と参照](../../crates/server/src/remote_mcp/attachments.rs)
 
-Issue と Workspace のアーカイブは、単独・連鎖・自動のいずれでも添付原本・メタデータ・履歴を保持する。Issue 単独なら配下の作業コピーも残る。Workspace のアーカイブでは管理対象の作業ディレクトリとその作業コピーを削除する。履歴からの原本参照には引き続き認可が必要で、解除後は通常の配置規則で原本を再利用できる。[Issue のアーカイブ](../../crates/server/src/routes/local_remote/issue_archive.rs)・[Workspace のアーカイブ](../../crates/server/src/routes/workspaces/archive.rs)
+Issue と Workspace のアーカイブは、単独・連鎖・自動のいずれでも添付原本・メタデータ・履歴を保持する。Issue 単独なら配下の作業コピーも残る。管理 Workspace の作業コピーは、[論理確定後の物理削除](workspace.md#物理削除の再試行)が成功すると作業ディレクトリとともに消える。削除未確認のときはコピーの有無を断定できない。履歴からの原本参照には引き続き認可が必要で、解除後は通常の配置規則で原本を再利用できる。[Issue のアーカイブ](../../crates/server/src/routes/local_remote/issue_archive.rs)・[Workspace のアーカイブ](../../crates/server/src/routes/workspaces/archive.rs)
 
 完全削除で消える原本は削除対象の所有者に属するものに限る。Issue 完全削除の応答では `attachment_cleanup_completed` を Issue と各削除対象 Workspace について確認する。失敗した原本の削除は cleanup 記録から再試行される。アーカイブ時に新しい原本削除を登録せず、解除時にも確定済みの削除を取り消さない。[Issue の完全削除](../../crates/server/src/routes/local_remote/issue_delete.rs)・[Workspace の完全削除](../../crates/server/src/routes/workspaces/core.rs)・[cleanup](../../crates/local-deployment/src/lib.rs)
 

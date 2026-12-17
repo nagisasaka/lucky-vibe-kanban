@@ -5,7 +5,7 @@ description: 作業場所、Repository、所有権と履歴の寿命。
 tags: [workspace, repository, worktree]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:42:07.793Z
+    at: 2026-12-17T20:29:18.846Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -29,14 +29,26 @@ sources:
     resource: repo://crates/server/src/remote_mcp/usage_read/workspace.rs
   - id: openwiki-source-4f90d37fb90b7f5198b7b293
     resource: repo://crates/server/src/routes/frontend.rs
+  - id: openwiki-source-24838d7108e2888a7fdc2714
+    resource: repo://crates/server/src/routes/local_remote/issue_archive.rs
+  - id: openwiki-source-7d4ba91114a7f1fd0e142dac
+    resource: repo://crates/server/src/routes/local_remote/issue_archive/tests/split.rs
+  - id: openwiki-source-d83950a9a869ea7c9c41259c
+    resource: repo://crates/server/src/routes/local_remote/issue_delete.rs
+  - id: openwiki-source-c1a5c9bda8d34af222d811c1
+    resource: repo://crates/server/src/routes/repo.rs
   - id: openwiki-source-15fe6957ffd50a6292794c19
     resource: repo://crates/server/src/routes/workspaces/archive.rs
+  - id: openwiki-source-bdb4dae5722fe76ec5e44001
+    resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-38de6ae4b89edddb12325c18
     resource: repo://crates/server/src/routes/workspaces/links.rs
   - id: openwiki-source-42c7cffe07ec2d2c0ed4cc9d
     resource: repo://crates/server/src/routes/workspaces/workspace_summary.rs
   - id: openwiki-source-b04f793d57fd8b570d4984e3
     resource: repo://crates/services/src/services/diff_stream.rs
+  - id: openwiki-source-b0780c07a7ef9f6fc3b5886b
+    resource: repo://crates/services/src/services/repo.rs
   - id: openwiki-source-2a2f483b690a2eb00cd79616
     resource: repo://crates/services/src/services/workspace_lifecycle.rs
   - id: openwiki-source-d98456ec60951213ad83559f
@@ -45,18 +57,20 @@ sources:
     resource: repo://crates/workspace-manager/src/shared_resources.rs
   - id: openwiki-source-965b490de6f8364cb7695944
     resource: repo://crates/workspace-manager/src/workspace_manager.rs
+  - id: openwiki-source-08b3f4dcb1a91c97b6d127f8
+    resource: repo://crates/worktree-manager/src/worktree_manager.rs
   - id: openwiki-source-2e5b20d15413ea57cfb12a9e
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.test.tsx
   - id: openwiki-source-3f4f76b473cff31732d54424
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.tsx
-generated: { by: "codex", at: "2026-12-17T09:42:07.793Z" }
+generated: { by: "codex", at: "2026-12-17T20:29:18.846Z" }
 ---
 
 # Workspace と Repository
 
 Workspace は作業場所、branch、接続 Repo と複数の [Session](session.md) を束ねる実施環境である。Issue と関連付けられるが、同一ではない。[操作の段階](../quickstart.md#操作の段階)を区別する。Repo は登録された source と既定設定、WorkspaceRepo はその Workspace で使う Repo と target branch を表す。複数 Repo は共通 root の子 worktree にあり Git 履歴と操作は各 Repo で独立する。root 自体は Git Repo ではない。[Workspace](../../crates/db/src/models/workspace.rs)・[Repo](../../crates/db/src/models/repo.rs)・[接続](../../crates/db/src/models/workspace_repo.rs)
 
-Worktree は LVK 管理の場所、DirectFolder は利用者が選んだ既存ディレクトリを使う。物理削除の可否は kind だけでなく ownership で決まり、External container path は削除しない。DirectFolder は Git root や Repo 内の子 directory を拒否し、通常の自動 commit や Repo Memory の対象にしない。[所有権](../../crates/db/src/models/workspace.rs)・[作成](../../crates/server/src/routes/workspaces/create.rs)
+Worktree は LVK 管理の場所、DirectFolder は利用者が選んだ既存ディレクトリを使う。物理削除の可否は kind だけでなく ownership で決まり、External のパス自体はその Workspace の削除対象にしない。ただし[別の管理 Workspace 内にある場合](#管理-workspace-の専用領域)はその親とともに消え得る。DirectFolder は Git root や Repo 内の子 directory を拒否し、通常の自動 commit や Repo Memory の対象にしない。[所有権](../../crates/db/src/models/workspace.rs)・[作成](../../crates/server/src/routes/workspaces/create.rs)
 
 | 作業場所 | 選ぶ場面 |
 | --- | --- |
@@ -66,6 +80,16 @@ Worktree は LVK 管理の場所、DirectFolder は利用者が選んだ既存�
 通常の管理 Workspace は、Repository が1件の場合も共通 root の子に worktree を用意する。準備や欠損時の復元では、保存済みの worktree 名（未設定なら Repository 名）を使う。共通 root 自体を worktree にしていた旧式の単一 Repository 配置は自動移行を廃止した。旧式配置が残っていれば、その worktree と資料を残したまま準備が失敗し得る。[配置](../../crates/db/src/models/repo.rs)・[準備と復元](../../crates/workspace-manager/src/workspace_manager.rs)・[採用時の意図](../../docs/changes/2026-12-04-LOCAL-622-58417540.md)
 
 上位AIによる直接編集は [Runtime access のファイル境界](runtime-access.md#ファイルと管理-workspace)に従う。
+
+## 管理 Workspace の専用領域
+
+既定の `worktrees/`、または指定した配置先直下の `.vibe-kanban-workspaces/` は LVK 専用である。指定先の他のフォルダは引き続き使える。設定変更後も管理中の Workspace に記録された作業パスは専用のまま扱う。
+
+**割り当てられたディレクトリは中身ごと廃棄できる。** 必要なデータや他の作業の唯一の Git 履歴を置かない。内部を DirectFolder や Repository として別途登録しても保存は保証されない。外部にある共有領域の実体はこの廃棄範囲に含まれない。
+
+DirectFolder 登録と Repository 登録・初期化には専用領域との重複による追加の拒否や削除待ちを設けない。元の Repository の登録解除は、削除結果を記録するまで紐付けを保つため待機する。削除未確認だけでは解除を禁止しない。解除後に外部 Git 管理情報が自動修復される保証はない。
+
+新規割り当ては同名の衝突を減らすため UUID 先頭の16進8桁と正規化名を使う。既存の4桁パスは移動せず、ブランチ名も変えない。再試行・完全削除の所有確認では接頭辞全体を4桁または8桁で照合する。同名で8桁も一致する衝突は防げない。[配置](../../crates/local-deployment/src/container.rs)・[所有確認](../../crates/server/src/routes/local_remote/issue_delete.rs)
 
 ## 操作用途と実行所有者
 
@@ -93,7 +117,17 @@ Git author／committer は LVK の actor や provider の identity と別であ�
 
 [Project shared storage](repository-shared-storage.md) の persistent/cache は同じ Project の Workspace 間で使い、入口を共通 root に置く。`.lvk/local/` は同じ Workspace の Session 間だけの作業領域で、Run・Session の完了や通常再起動では消えず、管理 Workspace の実体削除で消える。必要な結果は削除前に保持先へ移す。Project 未確定時は共有なしとし、Repository 登録先から推測しない。実機・DB の共有は worktree 分離とは別であり、必要に応じて環境や作業順序を分ける。
 
-archive は明示操作で、忙しい処理や所有中の環境を確認する。archive 状態と worktree 物理削除は別の結果であり、削除失敗や filesystem 操作後の DB 失敗では実状態と receipt を確認する。履歴閲覧は worktree を再生成せず、未 commit 内容が削除後に復元される保証はない。明示削除は process や監査ログも削除対象になり得る。[archive](../../crates/server/src/routes/workspaces/archive.rs)・[削除](../../crates/workspace-manager/src/workspace_manager.rs)・[確認手順](../operations/workspace-inspection.md)
+### アーカイブの確定順
+
+Workspace を伴う Issue、Workspace 単体、OpenWiki 単独同期が生成した環境の自動アーカイブは同じ順序で処理する。
+
+1. 全対象を検査し、論理変更を一括確定する。削除する管理パスは `archived=true`、`worktree_deleted=false` で始まる。確定を確認できなければ削除しない。通知は初回の論理遷移に限る。
+2. SQLite の書き込み権と接続を返し、Git の排他待ちとディレクトリ削除を一件ずつ行う。この間も別接続で無関係な Issue 更新や Run 記録を確定できる。
+3. 削除成功時だけ ID・状態・パスを照合し、個別に `worktree_deleted=true` を保存する。物理削除失敗は警告して次へ進む。結果保存の失敗や確定不明では後続を止め、確定済みの変更は戻さない。
+
+手動操作は結果まで待つ。切断後も処理中は大域排他 `MUTATIONS` と対象の排他を維持するため、別 Workspace の変更や Auto-merge 受付も待つことがある。OpenWiki の自動処理中に Issue の解除を要求しても、排他待ちとなり取消を保証しない。[Issue と自動処理](../../crates/server/src/routes/local_remote/issue_archive.rs)
+
+archive 状態と worktree 物理削除は別の結果であり、削除失敗や filesystem 操作後の DB 失敗では実状態と receipt を確認する。履歴閲覧は worktree を再生成せず、未 commit 内容が削除後に復元される保証はない。明示削除は process や監査ログも削除対象になり得る。[archive](../../crates/server/src/routes/workspaces/archive.rs)・[削除](../../crates/workspace-manager/src/workspace_manager.rs)・[確認手順](../operations/workspace-inspection.md)
 
 管理 Workspace の archive と削除は LVK が管理する Run、実行プロセス、統合や Wiki の書き込みの収束を確認する。管理外のプロセスが worktree を参照していても、それだけでは拒否しない。developer-runtime を使わない debug server では、実際に配信している `dist` が対象の配下にある場合は削除を拒否する。[稼働判定](../../crates/services/src/services/workspace_lifecycle.rs)・[archive の確認](../../crates/server/src/routes/workspaces/archive.rs)・[配信元の保護](../../crates/server/src/routes/frontend.rs)
 

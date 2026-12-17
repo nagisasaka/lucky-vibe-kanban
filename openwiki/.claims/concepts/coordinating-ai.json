@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:55efd128abbae549cf050bd69b23566faddc5697d4459a594b253a953283a939",
+  "pageVersion": "sha256:c46553c0804ad2d14c6060542e75539e27fd060fd2c4bd22410487dc2eb55ded",
   "claims": [
     {
       "id": "claim_5368a2043403431c8481d6dd6a6126bb",
@@ -17,7 +17,7 @@
       "statement": "共通 Skill は Issue・Notes・コメントなどの図に GitHub 互換の Mermaid を使うよう案内する。",
       "evidence": [
         {
-          "resource": "repo://skills/lvk-orchestration/SKILL.md#L429-L457",
+          "resource": "repo://skills/lvk-orchestration/SKILL.md#L435-L463",
           "version": "repo-lines-v1:sha256:0a8534c6654d9b9f108f2cf9f412830c487719ed536a7681c9be61dc07fb950d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZlMTNiOWIwYTMyNWMwYzlmMTAzNDQ5MmYwMGY2MGQwNDAyNzgyYjQzOWJmZTEyNmVjMzUzY2FlM2E2NDFkNDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhNTVlYWYyZWIwMmQ0ZDdiOWRkOTM1ZGFmOGRmNTRiNWNiMjY3ODdmZDkyOWEyNmE2ZmQzMTMwNDNlMDA3YWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI3YzBkNDc0NGJhZWUzZWY4YjkyNjE5ZWY1ZDBiNzY3ZTZjNGRiNWQyMGE2YmM0ODNlODU2YThmNDI5MjhlYzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYyODk2MTgxMDNjZmRiOGJmNzRjODVkYzM1ZjgzYzRhMDRjMGFmOWI5NTBlNDgxNzA3NGU0MmFmNjBjMmQ0NzQifQ"
         }
       ]
@@ -27,7 +27,7 @@
       "statement": "共通 Skill では Ready を仕様が整った状態とし、実装開始の指示と区別する。",
       "evidence": [
         {
-          "resource": "repo://skills/lvk-orchestration/SKILL.md#L111-L126",
+          "resource": "repo://skills/lvk-orchestration/SKILL.md#L113-L128",
           "version": "repo-lines-v1:sha256:6c24019b32ca976302379606facd49e7661864b20a58fdd17a72ccec668c1399:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFiMWI5NmZmOWExNGQwY2Q0YjVmNmQ4MjdiMGE3YzUzNWRhMjEyMGFlY2U5ZTk2YTkwNDcwYTYwZWJiMzk1MjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM0ZjViNjllMGE4MTVlZGU2NTM3Y2NlYzNlYzdiODk5MmU2N2UwNjI0YTczNDA1MGNjNTNkOGRlZTM4OWZhYjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY3ZGUzMjJiMzNmNTRhMDYyMTQ3NjgxMmE5ODUxNWE4MmUzZjAwZjA0YTc0ZjVmMTVmYjVhM2UxYWNkZWMzNTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE2ZDAxMDc1OThmOWUzNDNlNzUzNmJmZDdlZmI1MTRiNzhiZTdkZDE2NWY3MWI4YjMxOGE4NDkzMWFkZjFlNjQifQ"
         }
       ]
@@ -69,7 +69,7 @@
       "statement": "PLAN の質問に回答すると同じ Run を続ける。実装は明示した CODE または GOAL の後続 Run で始める。",
       "evidence": [
         {
-          "resource": "repo://skills/lvk-orchestration/SKILL.md#L140-L159",
+          "resource": "repo://skills/lvk-orchestration/SKILL.md#L146-L165",
           "version": "repo-lines-v1:sha256:b093dc180ad45fdd7967c0d130903421cd1e3824909a63d5afe44c5188ef7256:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFmNTRhNWVjNmY1YjhlNGM3ZjNhZWFmM2NjNTk2MzQ3NTEzYzAyMDVjMjFkYjcxYWU3YmVkZGJhNDA4YTA2ZWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMyNGUxMTM2MGEzMTQ5YTgzN2ZiZGQwYmE5ZTM5ZWVkMjIyZGEyYjAxMThmNjdiMGE1YTU1M2FhZGVmY2EzODciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBkOGZkZTkzNmY3MWNmMjAxOWQ4NzZkZjVlN2JiZTI4M2FlNmIxYWZlZDc3YWYxNmU4OTBkOTA5M2VjNGM0N2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU1OThiZTMwNGVkYTM2NWQzYzk3Zjg2YjIyZTllNDI3ZjdhYWU2ODI3YTMzY2Y1NjZhMTJhNWZkYzQ4YjQyYjMifQ"
         },
         {
@@ -87,7 +87,7 @@
           "version": "repo-file-v1:sha256:98d556453214328015c24ed5a22b0da7a9cc0a31503b9affe0ca4a7070c8f39e"
         },
         {
-          "resource": "repo://skills/lvk-orchestration/SKILL.md#L245-L274",
+          "resource": "repo://skills/lvk-orchestration/SKILL.md#L251-L280",
           "version": "repo-lines-v1:sha256:623efb063c514e9eff18378de9806014cd18b4ab8fbcdfa98920520e0170d66f:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM0ZjEwYjMxNDJiZmI0ODI3NjlhOWE0ODRlODE0ZWM1MmFhZDFjNTM5OTUyNmRiNTA1ZjlmYjgyNjQ2ZWQwNzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ2OWI2YTIxODQ2MTEwZmY1ZDIyNjc4MDhhMzY1NWJlYTQ1ODM2MDYzZTMxZTMyNjM4NTRlYjk1NjA0MDMwMGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI1ZjdlYjZkMzk5Y2M4YzIzMDM1NTA0ZDI3ZTUwNDI5Mjc5ODM2NmMxNTI0OTAzZWRjMGU3Nzk0ZTU2MjNiZTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlmZjZhOTkwNjZkOWViNzRkNDgzNzgyN2NiZWRhZjhhNDZiY2FiMmMyNTQzZDYyZThkYTQ0M2M2MmVmNGM1ZWIifQ"
         }
       ]
@@ -102,7 +102,7 @@
         },
         {
           "resource": "repo://skills/lvk-orchestration/SKILL.md",
-          "version": "repo-file-v1:sha256:0d326173b9a3e1791fcbea0d9382927aaf3a763b6db6d2b3e15256fa39c45ace"
+          "version": "repo-file-v1:sha256:14b8703ed6bee5c00e868fd3290a5372389d2bcc1d2061a5f581e18dc16821fc"
         }
       ]
     },
@@ -111,7 +111,7 @@
       "statement": "上位AI は作業時間、実行環境、依頼された後続処理とユーザーの希望に応じ、待機、委任後の会話継続、イベント再開を選ぶ。",
       "evidence": [
         {
-          "resource": "repo://skills/lvk-orchestration/SKILL.md#L189-L201",
+          "resource": "repo://skills/lvk-orchestration/SKILL.md#L195-L207",
           "version": "repo-lines-v1:sha256:eef445e95e8cfece065a636a47b4e895c4058f03ce90797f84a017ef23f42bb0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkMWM5NTdhMmQ3ZWFjYWQ5YjNhMGUwNzU2MjJhMWNjOWU0OGQ5OGFlNzk3NmUzMGM1M2FhZTM2NDZlYjY1NTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjMTcyNWYyY2QxYzlmMDUwY2FkMGRjYzMxMTg1ZDZmNzNjYzQyN2E3NzE5Y2ZmZTE1OTQyZjcyMjhkNjE3ZDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjY2ZjOWJmNmExZTZiYjc1NzliODE3NGQzOTkzM2RiNmZkODZiZmEyYmFiZTA0MGEwODA1MmMzMTgxMDJiODkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ4OTczYWUwMjdlMDQ4MTAwOGVlNjExOWY4MGJhMDBlNWMwNWY1ZDg0MzAyNDExNmM3NjIzYjJiNzUxOTU4N2YifQ"
         }
       ]
@@ -125,7 +125,7 @@
           "version": "repo-lines-v1:sha256:edbac071eed2ee430ef39f4eec61ba6ec1e708ac62ad04f203260cba221a0753:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1NDczMzRiMGQxOGY2ZDc0ZTk0NzExYTRkNWRkNDY1YjcxNzRmNTIyZWM0YmQ1M2NkNDIyOWI1NjUyMWE3OTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcwYzRlZjg3NzU2YjhhNzI3OGM5NWQ5ODRiMGI4MWRhZGNlOWI1YjBjZGNjNTgwMDJjNWZjMzhiMTI3M2Y3ZDIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY4NTgyNDFlZTk5NmM2NTJjNDk0NTA4MzBiOTVkYTk4MjMzZTNhNjIzZjlkNjIwMmFmOTQ2NzY3OWU3MDZkOWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBkNGU0NTI5NGFkNzBjNjhlMWJhNDg3MWIyYzE3MzQ3ZTZmNzFmODE2MWFiNjA3MDA1MTYzNjMzYzhjYTE1ZjAifQ"
         },
         {
-          "resource": "repo://skills/lvk-orchestration/SKILL.md#L203-L223",
+          "resource": "repo://skills/lvk-orchestration/SKILL.md#L209-L229",
           "version": "repo-lines-v1:sha256:959677777529bc967a249f678bc4d4151805ebc376fd39e689765700327f73ab:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQwNzM1ZTU2YmQyYjZkOTgwMjZjY2UzOTdjNWI1OTM0YjJhMmQ3Y2YxZGQxOTZlNzFkYmU0NzU0Y2Q4YTg4MmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkNDAyMmY0MzlkMjViZTYyZDU2ZGNhN2FkZDczMDcwMDgzN2M3NjAxMDk4OTQ0NTQ4NDVhZTNiNzhmYmZkYzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFkYzMxNWZiOGMwMmM2NjJiYmMzMDc5YjlkYzA5MjE0MTJlZDFkYmM3YjE3M2MyNDE5MGQ3NWQwMmNjMzQ2YjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI1YmJmMzg0YzE4M2ViZTE3MmQxZGViNTQwY2MyMGNlNmU0MDU5YzQ1NzYzOTlkODIzYmExYjY3YzNiNWMxN2EifQ"
         }
       ]
@@ -135,7 +135,7 @@
       "statement": "Run の報告は各通知を契機に監視対象全体の Run 履歴と報告済み内容を照合し、未報告の結果を完了順にまとめる。",
       "evidence": [
         {
-          "resource": "repo://skills/lvk-orchestration/SKILL.md#L215-L227",
+          "resource": "repo://skills/lvk-orchestration/SKILL.md#L221-L233",
           "version": "repo-lines-v1:sha256:4d460d644dc60cbdbf2d5fbee088dfea6e9b0e4432eb9e7992de1ec1da9c65a9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5ZWJmNDE2Y2UyYjJlYWY5MTM5MWJiODZiMmJkZjY4MjAzMWI1MGMxODkwZWY0ZmMyMDFjMTA1NTVhMTdkYjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZjZmY5YTUyMjQ2ODIxOGM0YTMzZTdlNTNmYzhhM2I1NjZhNTZmYTQyNDRhMTMxM2EwNWNhYzg3Zjc0ZWU1Y2YiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNjZTJjZjg5NWQyZjBmYjg5ZTJjZGFmMzRkZWM4MmQwMTBlZmRlZWM1YWNkMzNiNDBhMjA2N2FmYzIxMjdjM2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ3YjgwMDVmMGNiNTMxZWVkMWI3MWJjMWVkZWNlMjFiOWM3Yjg2N2YxZTA3NGEwOTE5ZThkY2IwYzNjZDAzOGEifQ"
         }
       ]
@@ -149,10 +149,30 @@
           "version": "repo-lines-v1:sha256:f7d576e0d374e0e77af64fb0062e03662dcde55a1d2f642d7179a7786f8a6e35:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYmVhZDMxNWQ2ZWY4YWQwOWZlMTkzYzFlYzE2OWMzZmQwNTljNzM2MWQ4ZjVkYjkxMTIyMjYwOWU3NDdjNjJiYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjM0OTFjOTczOTFiMzc5NGNkNGQ2NWE5YmE0ZmVlZGZiYmY1MjZkNzczNjc1YjZiN2Q0NDA4YzFhMmJmMTVjMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZThmZTg4ZDRkZDM4ZTk1YWUyNTE5YWEyYjM4MzY2YTk1NDdmZWUwZTE4NmU0OWJlYWNmMjBiNmNiMjc2M2UzNSJ9"
         }
       ]
+    },
+    {
+      "id": "claim_dd954458edc841cea0737081eb4721bb",
+      "statement": "共通 Skill は MCP の呼び出し前と次の判断前に指示を確認し、応答加工時にも Post を保持するよう求める。",
+      "evidence": [
+        {
+          "resource": "repo://skills/lvk-orchestration/SKILL.md#L68-L72",
+          "version": "repo-lines-v1:sha256:4782c6008f2d6735e342601d3f6d05b733bb587e952fececb680a3a0c16aa913:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTNjOTdmODBjMTJmMjdhZjI0M2NmNDE5NTlmODVkNTQ1ODhjYzljMTkwOThjMDI0ZGY5MmFhYTY0NTU1OWZmYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTA0M2Q0ODVmMzc0ZjI2NzYzMTJiZTBhNTZkNmIyNDRjN2YwYTBhZDU1MTViMDFhMzQ0MzM0NTY3ZmQwZTA1NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmZjNWE1NDA3Y2Q0NGQ5NmVjZTQ3ZDM5N2ViMWI3NWViZmMyN2MzNmJhNTk0YWUwYmNmZjM4MmUzNDQ1MmMxNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDg5NTlmOWExZjQ5MjI3NTJkNDQyZTYyYzczMWRhODAxOWRiYWYxNWIwYjQxYTdjYjZjZWZjNWY1ODUzNWJhZiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_0732dd7b89c6475e8d10c82720aa3b03",
+      "statement": "独立した作業の並列化は明示的な制約を優先する推奨で、Auto-merge の許可を含まない。",
+      "evidence": [
+        {
+          "resource": "repo://skills/lvk-orchestration/SKILL.md#L140-L145",
+          "version": "repo-lines-v1:sha256:b8b30831207903adbeebe0629b9af0892ab295a6461369ce114028f03685fee2:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzQyNzBjMTc0MGJiZjA1MWYxNTM5NzM2YmQyZjc0MjI4ZGRiYzZiYjBkMzM5OTI5MDQ4MjViMzAyOTM1MzY0NCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2U3NTU3ZjlmNTA2YzQ4NjVlMjVlZGUyNmFhMWJjNzM4MTU4NGUyMGIyMzYwYjI2ZmQzYjQ0MWIyYjg4YWQwMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNGE2MjljMmU5NDBlMzExZDkxOWVmODY5Mzg2MTM0ZWZjY2UwMDdjOGRjMDE5MDhiZjU1MTAwYjExNjdkN2YwNSJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-17T12:09:38.765Z"
+    "at": "2026-12-17T20:29:18.846Z"
   }
 }
