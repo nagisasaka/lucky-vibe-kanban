@@ -127,7 +127,7 @@
         "deleteError": "Error al eliminar el espacio de trabajo",
         "deleteDialog": {
           "title": "Eliminar espacio de trabajo",
-          "description": "¿Eliminar este espacio de trabajo y los originales de sus adjuntos? Esta acción no se puede deshacer.",
+          "description": "¿Eliminar este espacio de trabajo, los originales de sus adjuntos y los Change Manifests definitivos de todas sus ejecuciones y repositorios? Esta acción no se puede deshacer.",
           "deleteBranchLabel": "Eliminar rama",
           "cannotDeleteOpenPr": "No se puede eliminar la rama mientras el PR está abierto",
           "unlinkFromIssueLabel": "También desvincular del issue"
@@ -1709,6 +1709,10 @@
         "openBrowser": "Open in browser",
         "addressHint": "This address belongs to the server. On a remote host or WSL, use a reachable application URL or forward its port with an SSH tunnel. Running does not prove application readiness.",
         "failed": "Failed"
+      },
+      "issueDelete": {
+        "warning": "Se eliminarán los espacios seleccionados, sus conversaciones, el historial de ejecución, los adjuntos originales y los Change Manifests definitivos de todas sus ejecuciones y repositorios. Se perderán los worktrees gestionados por LVK, incluidos los archivos sin confirmar o sin seguimiento. Los espacios excluidos conservarán sus manifiestos. Esta acción es irreversible.",
+        "issueOnly": "Se eliminarán la incidencia y sus adjuntos originales. Se conservarán los espacios vinculados, sus Change Manifests definitivos, procesos, archivos de los worktrees y adjuntos originales."
       }
     }
   }

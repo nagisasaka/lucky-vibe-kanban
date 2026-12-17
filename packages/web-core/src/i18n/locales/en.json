@@ -158,7 +158,7 @@
         "textLineCounts": "Text lines added/removed; binary files are excluded from line counts.",
         "deleteDialog": {
           "title": "Delete Workspace",
-          "description": "Delete this Workspace and its attachment originals? This action cannot be undone.",
+          "description": "Delete this Workspace, its attachment originals and all its finalized Change Manifests across all Runs and Repositories? This cannot be undone.",
           "deleteBranchLabel": "Delete branch",
           "cannotDeleteOpenPr": "Cannot delete branch while PR is open",
           "unlinkFromIssueLabel": "Also unlink from issue"
@@ -4408,8 +4408,8 @@
         "title": "Delete Issue",
         "description": "Delete this Issue, its description, comments, attachment originals and related records. This cannot be undone. Child Issues are not deleted.",
         "includeWorkspaces": "Also delete linked Workspaces",
-        "warning": "The directly linked Workspaces listed below, their conversations, execution history and Workspace-owned attachment originals will be deleted. LVK-managed worktrees, including uncommitted and untracked files, will be lost. This cannot be undone.",
-        "issueOnly": "The Issue and its attachment originals are deleted. Linked Workspaces, running processes, worktree files and Workspace-owned attachment originals are kept.",
+        "warning": "The Workspaces selected for deletion will lose their conversations, execution history, original attachments and all finalized Change Manifests across all Runs and Repositories. LVK-managed worktrees, including uncommitted and untracked files, will be lost. Excluded Workspaces keep their manifests. This cannot be undone.",
+        "issueOnly": "The Issue and its attachment originals are deleted. Linked Workspaces, their finalized Change Manifests, running processes, worktree files and Workspace-owned attachment originals are kept.",
         "preserved": "Git branches, source repositories, external folders and shared storage are kept. External-folder Workspaces and their history are excluded.",
         "count": "Workspaces to delete: {{count}}",
         "loading": "Checking directly linked Workspaces…",

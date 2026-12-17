@@ -118,7 +118,7 @@ struct Cursor {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 // Use the timeline in order for normal pages. For keyword searches drive
 // rowid lookups from FTS hits, including for very selective or absent terms.

@@ -473,6 +473,11 @@ pub(crate) async fn prepare_for_pool(
     tx.rollback().await?;
     let token = Uuid::new_v4();
     let mut response = json!({"issue_id":issue,"project_id":project,"delete_workspaces":delete_workspaces,"history":snapshot.history,"deletes_issue_history":true,"confirmation_token":token,"deletes_issue_attachment_originals":true,"workspaces":snapshot.targets,"expires_at":chrono::Utc::now()+chrono::Duration::minutes(10)});
+    response["change_manifests_warning"] = json!(if delete_workspaces {
+        "Delete all finalized Change Manifests across all Runs and Repositories of the Workspaces being deleted. Excluded Workspaces keep their manifests."
+    } else {
+        "Keep all finalized Change Manifests of the linked Workspaces."
+    });
     response["delete_branches"] = json!(delete_branches);
     response["branches"] = if delete_branches {
         json!(snapshot.branch_targets())
@@ -827,6 +832,12 @@ mod tests {
         .await
         .unwrap();
         let ws = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
+        // A Run may have records in multiple repositories without a live Run row.
+        let event = Uuid::new_v4();
+        for repository in [repo.id, Uuid::new_v4()] {
+            crate::change_manifests::tests::publish_fixture(&pool, repository, ws.id, issue, event)
+                .await;
+        }
         Fixture {
             root,
             pool,
@@ -849,6 +860,12 @@ mod tests {
         )
         .await
         .unwrap();
+        assert!(
+            p["change_manifests_warning"]
+                .as_str()
+                .unwrap()
+                .contains("Excluded Workspaces")
+        );
         Confirm {
             project_id: f.project,
             confirmation_token: serde_json::from_value(p["confirmation_token"].clone()).unwrap(),
@@ -869,7 +886,20 @@ mod tests {
         )
         .await
     }
+    async fn assert_manifests(f: &Fixture, expected: i64) {
+        let counts: (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM repository_change_manifests WHERE workspace_id=?1),
+                    (SELECT count(*) FROM manifest_search WHERE workspace_id=?1),
+                    (SELECT count(*) FROM manifest_search_fts)",
+        )
+        .bind(f.ws.id)
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+        assert_eq!(counts, (expected, expected, expected));
+    }
     async fn kept(f: &Fixture) {
+        assert_manifests(f, 2).await;
         assert!(
             Workspace::find_by_id(&f.pool, f.ws.id)
                 .await
@@ -1133,6 +1163,7 @@ mod tests {
         let request = prepare(&f).await;
         let result = run(&f, &request).await.unwrap();
         assert_eq!(result["issue_deleted"], true);
+        assert_manifests(&f, 0).await;
         assert_eq!(result["workspaces"][0]["cleanup_completed"], true);
         assert!(
             Workspace::find_by_id(&f.pool, f.ws.id)
@@ -1205,6 +1236,13 @@ mod tests {
         assert_eq!(preview["branches"], json!([]));
         let result = run(&f, &request).await.unwrap();
         assert_eq!(result["issue_deleted"], true);
+        assert_manifests(&f, 2).await;
+        assert!(
+            preview["change_manifests_warning"]
+                .as_str()
+                .unwrap()
+                .starts_with("Keep all finalized Change Manifests")
+        );
         assert_eq!(result["workspaces"], json!([]));
         assert!(
             Workspace::find_by_id(&f.pool, f.ws.id)
@@ -1227,6 +1265,7 @@ mod tests {
         let request = prepare(&f).await;
         let result = run(&f, &request).await.unwrap();
         assert_eq!(result["excluded"][0]["reason"], "external");
+        assert_manifests(&f, 2).await;
         assert!(result["workspaces"].as_array().unwrap().is_empty());
         assert!(
             Workspace::find_by_id(&f.pool, f.ws.id)
@@ -1491,7 +1530,9 @@ mod tests {
             .await
             .unwrap();
         let request = prepare(&f).await;
+        assert_manifests(&f, 2).await;
         let result = run(&f, &request).await.unwrap();
+        assert_manifests(&f, 0).await;
         assert_eq!(result["workspaces"][0]["cleanup_completed"], true);
         assert!(
             Session::find_by_id(&f.pool, f.session.id)

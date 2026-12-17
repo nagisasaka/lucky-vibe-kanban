@@ -15,6 +15,11 @@ async fn fixture() -> (tempfile::TempDir, SqlitePool, RepositoryMemoryStore) {
         .await
         .unwrap();
     crate::run_migrations(&pool).await.unwrap();
+    sqlx::query("INSERT INTO workspaces(id,branch) VALUES(?,'fixture')")
+        .bind(Uuid::from_u128(1))
+        .execute(&pool)
+        .await
+        .unwrap();
     let files = files::RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
     let store = RepositoryMemoryStore::with_artifacts(&pool, Uuid::new_v4(), files);
     (temp, pool, store)
@@ -25,7 +30,7 @@ fn event(store: &RepositoryMemoryStore, id: Uuid) -> ChangeManifest {
         version: 1,
         event_id: id,
         repository_id: store.repository_id,
-        workspace_id: Uuid::new_v4(),
+        workspace_id: Uuid::from_u128(1),
         task_id: None,
         created_at: chrono::Utc::now(),
         base_commit: "a".repeat(40),

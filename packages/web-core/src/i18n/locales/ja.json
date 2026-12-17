@@ -151,7 +151,7 @@
         "textLineCounts": "テキストの追加・削除行数です。バイナリファイルは行数に含みません。",
         "deleteDialog": {
           "title": "ワークスペースを削除",
-          "description": "このWorkspaceとその添付原本を削除しますか？この操作は取り消せません。",
+          "description": "このWorkspaceと添付原本、全Run・全Repositoryの確定済みChange Manifestを削除しますか？この操作は取り消せません。",
           "deleteBranchLabel": "ブランチを削除",
           "cannotDeleteOpenPr": "PRがオープン中はブランチを削除できません",
           "unlinkFromIssueLabel": "イシューからもリンク解除する"
@@ -4363,8 +4363,8 @@
         "title": "Issueを削除",
         "description": "Issueの本文・コメント・添付原本・関連記録を削除します。取り消せません。子Issueは削除しません。",
         "includeWorkspaces": "配下のWorkspaceも削除",
-        "warning": "以下の直接紐付くWorkspaceと、その会話・実行履歴・Workspace所有の添付原本を削除します。LVK管理のworktreeと未コミット・未追跡ファイルも失われます。取り消せません。",
-        "issueOnly": "Issueとその添付原本を削除します。関連Workspace、プロセス、worktree内のファイル、Workspace所有の添付原本は保持します。",
+        "warning": "削除対象のWorkspaceと、その会話・実行履歴・添付原本・全Runおよび全Repositoryの確定済みChange Manifestを削除します。LVK管理のworktreeと未コミット・未追跡ファイルも失われます。除外されたWorkspaceの記録は保持します。取り消せません。",
+        "issueOnly": "Issueとその添付原本を削除します。関連Workspaceとその確定済みChange Manifest、プロセス、worktree内のファイル、Workspace所有の添付原本は保持します。",
         "preserved": "Git branch・リポジトリ本体・外部フォルダ・共有領域は保持します。外部フォルダのWorkspaceと履歴は削除対象から除外します。",
         "count": "削除対象Workspace：{{count}}件",
         "loading": "直接紐付くWorkspaceを確認中…",

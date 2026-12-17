@@ -304,6 +304,12 @@ pub async fn delete_workspace_record_in_transaction(
     // These deletes are intentionally explicit. The workspace foreign key on
     // agent_runs remains RESTRICT so accidental workspace deletion cannot erase
     // audit history without going through this lifecycle-aware path.
+    // Imported manifests may have no Run. Only permanent Workspace deletion
+    // removes them, including their trigger-maintained search entries.
+    sqlx::query("DELETE FROM repository_change_manifests WHERE workspace_id = ?")
+        .bind(workspace_id)
+        .execute(&mut *connection)
+        .await?;
     sqlx::query("DELETE FROM agent_runs WHERE workspace_id = ?")
         .bind(workspace_id)
         .execute(&mut *connection)
@@ -691,6 +697,7 @@ mod tests {
                 id BLOB PRIMARY KEY,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE repository_change_manifests (workspace_id BLOB NOT NULL);
             CREATE TABLE sessions (
                 id BLOB PRIMARY KEY,
                 workspace_id BLOB NOT NULL,

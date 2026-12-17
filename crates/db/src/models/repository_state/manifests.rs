@@ -138,6 +138,20 @@ impl RepositoryMemoryStore {
     pub async fn publish_event(&self, event: &ChangeManifest) -> io::Result<()> {
         let mut conn = self.connection().await?;
         let mut tx = conn.begin_with("BEGIN IMMEDIATE").await.map_err(invalid)?;
+        // Serialize publication with permanent deletion. Historical reads and
+        // imports remain independent of the live Workspace and Run tables.
+        if !self.fixture
+            && !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=?)")
+                .bind(event.workspace_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(invalid)?
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "Manifest Workspace no longer exists",
+            ));
+        }
         self.publish_event_on(&mut tx, event).await?;
         tx.commit().await.map_err(invalid)
     }
