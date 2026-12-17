@@ -1,9 +1,6 @@
 //! Manual Issue body versions. Viewing and editing never launch or steer runs.
 use anyhow::ensure;
-use api_types::{
-    issue::UpdateIssueRequest,
-    issue_search_mcp::{McpDiffIssueVersionsArgs, McpGetIssueVersionArgs},
-};
+use api_types::issue_search_mcp::{McpDiffIssueVersionsArgs, McpGetIssueVersionArgs};
 use axum::{Json, http::StatusCode};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
@@ -47,13 +44,13 @@ struct CreateArgs {
     edit_token: String,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct CloneRequest {
     project_id: Uuid,
     issue_id: Uuid,
     request_id: Uuid,
     source_version_id: Uuid,
-    expected_current: Option<(Uuid, i64)>,
+    expected_current: Option<EditObservation>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -69,7 +66,7 @@ struct SetAcceptanceResultArgs {
     acceptance_result: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, sqlx::FromRow)]
 pub(super) struct EditObservation {
     pub project: Uuid,
     pub issue: Uuid,
@@ -84,7 +81,11 @@ impl EditObservation {
         URL_SAFE_NO_PAD.encode(serde_json::to_vec(&self).expect("Issue edit observation"))
     }
 
-    fn decode(value: &str, project: Uuid, issue: Uuid) -> Result<(Self, DateTime<Utc>), ApiError> {
+    pub(super) fn decode(
+        value: &str,
+        project: Uuid,
+        issue: Uuid,
+    ) -> Result<(Self, DateTime<Utc>), ApiError> {
         let invalid =
             || ApiError::BadRequest("Read this Issue again and pass its edit_token".into());
         if value.len() > 2048 {
@@ -102,18 +103,18 @@ impl EditObservation {
         Ok((observation, revision))
     }
 
-    pub(super) fn current_patch(
-        token: &str,
-        project: Uuid,
-        issue: Uuid,
-        changes: &mut UpdateIssueRequest,
-    ) -> Result<DateTime<Utc>, ApiError> {
-        let (observation, revision) = Self::decode(token, project, issue)?;
-        if changes.description.is_some() || changes.acceptance_criteria.is_some() {
-            changes.expected_version_id = Some(observation.version);
-            changes.expected_version_revision = Some(observation.spec_revision);
-        }
-        Ok(revision)
+    // Read raw timestamps exactly as get_issue does. Always use the writer's connection.
+    pub(super) async fn current_on(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+    ) -> Result<Self, ApiError> {
+        Ok(sqlx::query_as(
+            "SELECT i.project_id AS project, i.id AS issue, v.id AS version,
+                    v.revision AS spec_revision, v.acceptance_result_updated_at AS result_time,
+                    i.updated_at AS issue_revision
+             FROM local_issues i JOIN issue_versions v ON v.issue_id=i.id AND v.id=i.current_version_id
+             WHERE i.project_id=? AND i.id=?"
+        ).bind(self.project).bind(self.issue).fetch_one(conn).await?)
     }
 }
 
@@ -133,7 +134,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         definition::<CreateArgs>(
             "create_issue_version",
-            "Copy the saved body and acceptance criteria of source_version_id into a new current version with an empty acceptance result. The previous current version becomes read-only, including its acceptance result. Record any required evaluation before creating the version. Pass the current edit_token from get_issue. Does not start execution. Reuse the same request_id and input after response loss. Receipt contains metadata only.",
+            "Copy the saved body and acceptance criteria of source_version_id into a new current version with an empty acceptance result. The previous current version becomes read-only, including its acceptance result. Record any required evaluation before creating the version. Pass the current edit_token from get_issue. Does not start execution. Reuse the same request_id and input after response loss. Use result.edit_token for the next update_issue. If omitted, re-read get_issue and review intervening changes first.",
         ),
         definition::<SetAcceptanceResultArgs>(
             "set_issue_acceptance_result",
@@ -204,7 +205,7 @@ async fn execute(
                 issue_id: issue,
                 request_id: args.request_id,
                 source_version_id: args.source_version_id,
-                expected_current: Some((observed.version, observed.spec_revision)),
+                expected_current: Some(observed),
             };
             clone_receipt(store, principal, request, input).await?
         }
@@ -246,7 +247,7 @@ async fn execute(
                             edit.commit(&owned.pool, tx, search_changed)
                                 .await
                                 .map_err(crate::routes::local_remote::issue_commit_failure)?;
-                            Ok(state)
+                            Ok(value)
                         }
                         .await;
                         version_result(result)
@@ -260,13 +261,10 @@ async fn execute(
 }
 
 fn version_result(
-    result: Result<versions::VersionState, crate::routes::local_remote::IssueMutationError>,
+    result: Result<Value, crate::routes::local_remote::IssueMutationError>,
 ) -> (&'static str, Value) {
     match result {
-        Ok(state) => (
-            "succeeded",
-            json!({"state": state.metadata(), "implementation_started": false}),
-        ),
+        Ok(value) => ("succeeded", value),
         Err(error) => super::issue_mutations::domain_failure(error),
     }
 }
@@ -278,7 +276,7 @@ async fn commit_clone(
     process: Uuid,
     args: CloneRequest,
     id: Uuid,
-) -> Result<versions::VersionState, crate::routes::local_remote::IssueMutationError> {
+) -> Result<Value, crate::routes::local_remote::IssueMutationError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     // Recovery uses the same writer lock to close the receipt. A delayed worker
     // must pass this check in the very transaction that would create the version.
@@ -295,16 +293,26 @@ async fn commit_clone(
     }
     let edit =
         crate::routes::local_remote::issue_events::Edit::begin(pool, &mut tx, args.issue_id).await;
+    let observed = args.expected_current;
+    let fully_observed = match &observed {
+        Some(token) => token.current_on(&mut tx).await? == *token,
+        None => false, // Board clones have no MCP observation.
+    };
     let state = versions::clone_on(
         &mut tx,
         args.project_id,
         args.issue_id,
         args.source_version_id,
         id,
-        args.expected_current,
+        observed
+            .as_ref()
+            .map(|token| (token.version, token.spec_revision)),
     )
     .await?;
-    let result = json!({"state": state.metadata(), "implementation_started": false});
+    let mut result = json!({"state": state.metadata(), "implementation_started": false});
+    if let Some(token) = observed.filter(|_| fully_observed) {
+        result["edit_token"] = json!(token.current_on(&mut tx).await?.encode());
+    }
     sqlx::query_scalar::<_, Uuid>(
         "UPDATE remote_mcp_operations SET status='succeeded',result=?,
          updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? RETURNING id",
@@ -316,7 +324,7 @@ async fn commit_clone(
     edit.commit(pool, tx, true)
         .await
         .map_err(crate::routes::local_remote::issue_commit_failure)?;
-    Ok(state)
+    Ok(result)
 }
 
 async fn clone_receipt(
@@ -671,11 +679,14 @@ mod tests {
             expected_current: None,
             request_id: Uuid::new_v4(),
         };
-        let input = |args: CloneRequest| {
+        let input = |args: &CloneRequest| {
             json!({
                 "project_id": args.project_id, "issue_id": args.issue_id,
                 "source_version_id": args.source_version_id, "request_id": args.request_id
             })
+        };
+        let submit = |store, args: &CloneRequest| {
+            clone_receipt(store, "clone-fixture".into(), args.clone(), input(args))
         };
         let admit = |args: CloneRequest, atomic| {
             let owner = owner.clone();
@@ -686,7 +697,7 @@ mod tests {
                         args.request_id,
                         args.project_id,
                         "create_issue_version",
-                        &input(args),
+                        &input(&args),
                         &json!({"issue_id": args.issue_id, "atomic_clone": atomic}),
                     )
                     .await
@@ -696,10 +707,8 @@ mod tests {
                 receipt.id
             }
         };
-        let delayed_id = admit(args, true).await;
-        let pending = clone_receipt(owner.clone(), "clone-fixture".into(), args, input(args))
-            .await
-            .unwrap();
+        let delayed_id = admit(args.clone(), true).await;
+        let pending = submit(owner.clone(), &args).await.unwrap();
         assert_eq!(pending.status, "running");
         let uncertain = recovering
             .by_request("clone-fixture", args.request_id)
@@ -712,14 +721,7 @@ mod tests {
                 .status,
             "uncertain"
         );
-        let retry = || {
-            clone_receipt(
-                recovering.clone(),
-                "clone-fixture".into(),
-                args,
-                input(args),
-            )
-        };
+        let retry = || submit(recovering.clone(), &args);
         let (recovered, parallel) = tokio::join!(retry(), retry());
         let (recovered, parallel) = (recovered.unwrap(), parallel.unwrap());
         assert_eq!(recovered.result, parallel.result);
@@ -730,43 +732,42 @@ mod tests {
             CLONE_NOT_CREATED
         );
         assert!(
-            commit_clone(&owner.pool, owner.process_instance, args, delayed_id)
-                .await
-                .is_err()
+            commit_clone(
+                &owner.pool,
+                owner.process_instance,
+                args.clone(),
+                delayed_id
+            )
+            .await
+            .is_err()
         );
         let current_state = versions::list(&owner.pool, issue).await.unwrap();
         assert_eq!(current_state.versions.len(), 1);
         assert_eq!(current_state.current_version_id, current);
-        let replay = clone_receipt(owner.clone(), "clone-fixture".into(), args, input(args))
-            .await
-            .unwrap();
+        let replay = submit(owner.clone(), &args).await.unwrap();
         assert_eq!(replay.status, "failed");
         let wrong = CloneRequest {
             source_version_id: Uuid::new_v4(),
-            ..args
+            ..args.clone()
         };
-        assert!(
-            clone_receipt(owner.clone(), "clone-fixture".into(), wrong, input(wrong))
-                .await
-                .is_err()
-        );
+        assert!(submit(owner.clone(), &wrong).await.is_err());
 
         // Recovery observed uncertainty before this writer committed. On obtaining
         // the writer lock it must return the durable success, including its UUID.
         let new_args = CloneRequest {
             request_id: Uuid::new_v4(),
-            ..args
+            ..args.clone()
         };
-        let committed_id = admit(new_args, true).await;
+        let committed_id = admit(new_args.clone(), true).await;
         let observed = recovering
             .by_request("clone-fixture", new_args.request_id)
             .await
             .unwrap();
         assert_eq!(observed.status, "uncertain");
-        let state = commit_clone(&owner.pool, owner.process_instance, new_args, committed_id)
+        let result = commit_clone(&owner.pool, owner.process_instance, new_args, committed_id)
             .await
             .unwrap();
-        let (_, result) = version_result(Ok(state));
+        assert!(result.get("edit_token").is_none());
         owner
             .finish(committed_id, "succeeded", &result)
             .await
@@ -798,16 +799,9 @@ mod tests {
         .unwrap();
         let rollback = CloneRequest {
             request_id: Uuid::new_v4(),
-            ..args
+            ..args.clone()
         };
-        let failed = clone_receipt(
-            owner.clone(),
-            "clone-fixture".into(),
-            rollback,
-            input(rollback),
-        )
-        .await
-        .unwrap();
+        let failed = submit(owner.clone(), &rollback).await.unwrap();
         assert_eq!(failed.status, "failed");
         let state = versions::list(&owner.pool, issue).await.unwrap();
         assert_eq!(state.current_version_id, committed_id);
@@ -817,10 +811,8 @@ mod tests {
             request_id: Uuid::new_v4(),
             ..args
         };
-        admit(legacy, false).await;
-        let legacy = clone_receipt(recovering, "clone-fixture".into(), legacy, input(legacy))
-            .await
-            .unwrap();
+        admit(legacy.clone(), false).await;
+        let legacy = submit(recovering, &legacy).await.unwrap();
         assert_eq!(legacy.status, "uncertain");
     }
 
@@ -1093,6 +1085,7 @@ mod tests {
             (b, a)
         };
         assert_eq!(winner["status"], "succeeded");
+        assert!(winner["result"].get("edit_token").is_none());
         assert_eq!(loser["error"]["category"], "conflict");
         assert_eq!(read().await.unwrap()["version_number"], 3);
     }
@@ -1161,6 +1154,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(next["status"], "succeeded");
+        assert!(next["result"].get("edit_token").is_none());
         assert_eq!(
             set_result(&first_result, "").await.unwrap()["error"]["category"],
             "conflict"
@@ -1220,6 +1214,7 @@ mod tests {
             json!({"project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),"source_version_id":old_id,"edit_token":initial["edit_token"]}),
         ).await.unwrap();
         assert_eq!(cloned["status"], "succeeded", "{cloned}");
+        assert!(cloned["result"].get("edit_token").is_none());
         let current = read().await.unwrap();
         let current_id = &current["current_version_id"];
         assert_ne!(old_id, current_id);

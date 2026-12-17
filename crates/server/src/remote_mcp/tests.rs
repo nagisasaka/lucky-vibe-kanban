@@ -2411,6 +2411,39 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
                 cloned["result"]["structuredContent"]["status"], "succeeded",
                 "{face}: {cloned}"
             );
+            assert!(
+                cloned["result"]["structuredContent"]["result"]
+                    .get("edit_token")
+                    .is_none()
+            );
+            let refreshed = call("get_issue", json!({"issue_id":"FIX-1"})).await;
+            let full = call(
+                "update_issue",
+                json!({
+                    "issue_id":"FIX-1", "request_id":Uuid::new_v4(),
+                    "edit_token":refreshed["result"]["structuredContent"]["edit_token"],
+                    "description":"before", "acceptance_criteria":"check"
+                }),
+            )
+            .await;
+            let partial = call(
+                "update_issue",
+                json!({
+                    "issue_id":"FIX-1", "request_id":Uuid::new_v4(),
+                    "edit_token":full["result"]["structuredContent"]["result"]["edit_token"],
+                    "description_edits":[{"old_text":"before","new_text":"after"}],
+                    "acceptance_criteria_edits":[{"old_text":"check","new_text":"checked"}]
+                }),
+            )
+            .await;
+            let saved = call("get_issue", json!({"issue_id":"FIX-1"})).await;
+            let saved = &saved["result"]["structuredContent"];
+            assert_eq!(saved["description_page"], "after", "{face}: {partial}");
+            assert_eq!(saved["acceptance_criteria_page"], "checked");
+            assert_eq!(
+                partial["result"]["structuredContent"]["result"]["edit_token"],
+                saved["edit_token"]
+            );
         }
         for (name, expected) in [
             ("get_token_usage", BTreeSet::from(["cursor", "run_ids"])),
