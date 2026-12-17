@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:8a008805e5b40c66c99e707e9126d51feb2ebae941f97eee83a3ee5d3f90825c",
+  "pageVersion": "sha256:e2363fc782b25f782da3fcbfdda92444eb8b516692e0c833737d163e4eec4db7",
   "claims": [
     {
       "id": "claim_ca95919679ac4cc897fed6ae0d11c36e",
@@ -32,7 +32,7 @@
         },
         {
           "resource": "repo://packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx",
-          "version": "repo-file-v1:sha256:79dad61ae26fdfd394fb13f691f38890f1933360b8d45dab51ced78aa5952e7d"
+          "version": "repo-file-v1:sha256:1768d8adf28eeffa8146dbce4afde0409ff4f3d85677924283cf40604fe018bb"
         }
       ]
     },
@@ -41,11 +41,11 @@
       "statement": "起票フォームは画面から指定された列を初期値に使い、指定がない場合は固定 TODO を使う。各列の追加ボタンからはその列の ID を渡す。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1144-L1155",
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1156-L1167",
           "version": "repo-lines-v1:sha256:0f62cf4d3574eee2395ad0537cb137e89f2bd63ab6e6f2f1043c36c8039193f1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjMmEyMWY5YWNkYWY3OWJhOGIxNjQzYzM0ZGQ0YWFlMGJjNzU1YmFlNmM2NWNhOWNiYTZhMDFjY2IzZDQzOWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1ZWYwMWJjMDhkYmMzYjYzZTRlNzVlYTNkMjZhNWI5NDE4OTE4NzdlMjdhZDg5MTMyOWM4NDExZDdkOGRjNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYwMzI4ZTRiNTEwZjUzYWVkMTQ0ZDk0OWIwMTA1ZjZhODk5YjJmMDkxNTNlMDQ1MzlhNGE0Y2UwNWM4NmFhYTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE0M2Y1Y2QwNDJmOWU1OTE2MzI2OGM0ZDU2ZGU3ZTA3NjM2N2U2ZTk4NjIyZjEwOGY5NTdlZWI2Yzg2ODJmM2MifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1585-L1593",
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1622-L1630",
           "version": "repo-lines-v1:sha256:2db3cb4857a1935104e54f6f6cbc98112751d5c228e5054f06bdbfe3ba0cc204:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGIzMGQ0ZjUxNWFhY2MzZGNmM2RlYmNhYTZlNmYxZDI5YjQ3MThkNWMyODNlZDM2MmM1NzQ2ZDFjMDg3OWFlZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTE5OTdmZTUzOTc1YzA3MDIyM2ZjZWU2OGI1MzJiYWJhODI4N2NkY2M1Yzg5OTBkYWFiOTgxMzA3MGJiYTE4MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzE3ZWU1ZjY2NTgyYTAyNjU2MzRlYzc2MDI2MWUwOWNhY2M0YjIxZDA4NTc5NjZmZDc3ZjU3ZDU5NTBhYjIzZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGEyNzE0NjIxOTRkMTgzYmJlOTVmZWViY2JmY2RjMDZhYzk1YTQ2NDg3OGJiMzc1MDdjMzE0ODBlOGI5NjkyZiJ9"
         },
         {
@@ -60,11 +60,11 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/remote_mcp/goals.rs",
-          "version": "repo-file-v1:sha256:c28f80d3bee60411ebf793fabda05aec838aec596461f792bd4f2568d1c81c98"
+          "version": "repo-file-v1:sha256:36dda05084161c30a47cd19eaeac4b11b42d29f08402c3230418225016482351"
         },
         {
           "resource": "repo://crates/server/src/routes/sessions/agent_run.rs",
-          "version": "repo-file-v1:sha256:acbf2ad87bef4bc1e3ce6a26ce178bb3a853adb7a83ac3a334cf8ca996005d57"
+          "version": "repo-file-v1:sha256:24398f3ec03b6979bc321ee5e66ebbf7aebb04d58fa1f67a349487d1ebd17e31"
         }
       ]
     },
@@ -73,18 +73,28 @@
       "statement": "管理者は Interaction Editor で一般 MCP 関数の呼び出し前後に提示する補足を設定できる。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/interaction_settings.rs#L185-L264",
+          "resource": "repo://crates/server/src/remote_mcp/interaction_settings.rs#L200-L279",
           "version": "repo-lines-v1:sha256:fbb87924ffafc4de3666491edb5bddc0bf412ff3664baa0c27b83f98c17ad932:eyJzZWxlY3RlZExpbmVDb3VudCI6ODAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxMjQ1MmY0YWZmMjgyMmI4Njk3ZjdhOWIwY2NhN2UwYTQ3Y2ZiNjU2YTMzODBhYjJlODg3NTA0NDhmMTExZjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZiYzU5ZjAxNzEyNjg5OTYyNDIzYmUwNGNiZGRkMTFiOWI3ZTY1OWE0ZDliMjllNjhmODNlMTEzMTVmNDBlOTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ1OWM4NzdkM2M0MGIzMjFkNjdmZTY3NjI0ZTlhNzY5N2IzNDMzMTZhNjQ0YWY1MGRkZjBhYjFlZWRiMDk0ZTIifQ"
         },
         {
           "resource": "repo://packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx",
-          "version": "repo-file-v1:sha256:79dad61ae26fdfd394fb13f691f38890f1933360b8d45dab51ced78aa5952e7d"
+          "version": "repo-file-v1:sha256:1768d8adf28eeffa8146dbce4afde0409ff4f3d85677924283cf40604fe018bb"
+        }
+      ]
+    },
+    {
+      "id": "claim_da6e6fefe8f34f17965efeafe6b3ec9f",
+      "statement": "「ホストとペット」の設定から実行ホストを管理できる。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/shared/dialogs/settings/settings/HostPetSettingsSection.tsx#L174-L182",
+          "version": "repo-lines-v1:sha256:4d7b5c44a51dabc58e8c727541a0e049c1348ce9350974f142937beabb296dcc:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjI2MDJkMjU5NTY4OTY3YmFmZGI3YmFkYTUzNWU4NjQ0MjY0YjE3ODkyMDczYmMxY2I5NmFhZWQ1YzAxZDQ1MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWYyNTFiNDJjYmY1OWIzN2U2MGU0M2IyMDM5ZjUxOGFmMzViNWI3Y2IxNzdmY2U4ZDQ1MzUwNjNiOTY0N2E3MCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTMxOTBjYzNlMjg2NGY1YmNhYTExYTA0NzlhNzY3NmI0YjZiYWI4OTRjMzMzOTJmMTg3OWJhYjZjMWU0ODAxMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmQ0YWE5YTBkOGVkZmMzNzNlMzIyMTdiZDRlOWRkNzI2YTRlNGFmZjkzMmY0YmMxOTQwMDVlMmMyNThkOTMxNCJ9"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-13T20:09:47.865Z"
+    "at": "2026-12-17T20:46:44.127Z"
   }
 }

@@ -488,6 +488,28 @@ impl Operations {
             .bind(id).bind(self.process_instance).execute(&self.pool).await?.rows_affected() == 1)
     }
 
+    /// Commit the archive evidence with the logical change. Keep the receipt
+    /// running until cleanup settles. finish() only replaces the result.
+    pub(crate) async fn archive_in(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        id: Uuid,
+        workspaces: &[Uuid],
+    ) -> sqlx::Result<()> {
+        sqlx::query_scalar::<_, Uuid>(
+            "UPDATE remote_mcp_operations SET targets=json_set(targets,
+             '$.archive_commit_confirmed',json('true'),'$.workspace_ids',json(?)),
+             updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE id=? AND process_instance=? AND status='running' RETURNING id",
+        )
+        .bind(sqlx::types::Json(workspaces))
+        .bind(id)
+        .bind(self.process_instance)
+        .fetch_one(conn)
+        .await?;
+        Ok(())
+    }
+
     /// Record a successful short Board mutation in its own domain transaction.
     pub(crate) async fn succeed_in(
         &self,

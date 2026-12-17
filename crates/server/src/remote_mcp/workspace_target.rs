@@ -179,6 +179,7 @@ mod tests {
             process_instance: Uuid::new_v4(),
             launch: None,
             runtime: None,
+            hosts: None,
             environment: None,
         };
         let principal = Principal {

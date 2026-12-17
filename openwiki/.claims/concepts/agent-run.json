@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:824fe95d32f29b1b5a0023a76cf6ef998257f2d047e44673e55563116d40ef86",
+  "pageVersion": "sha256:a901daca4db6c424df084399574dd97184f1e233e69e17356453f95eef26a816",
   "claims": [
     {
       "id": "claim_1edd5ed31a114174a87e7f7cc83aeddd",
@@ -255,12 +255,12 @@
       "statement": "Codex Goal の並列設定はネイティブ subagent に適用し、未指定・無効・正の上限を区別する。別 Workspace の実行は LVK の権限と実行枠に従う。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/codex.rs#L1194-L1212",
+          "resource": "repo://crates/executors/src/executors/codex.rs#L1209-L1227",
           "version": "repo-lines-v1:sha256:9245739e85a7adfee00d4378b608573a5156ea52e7240814030987cdc85aad62:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIzM2RkOGJlMDljMzQwMGNkNTE0N2NkNzlhZWRkMzM4MjNkNzFmZjE0ZDg0MmNmNGZhNGJiMjkwYTFkMGZlNGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJlMzA0ZDE4YzRjODBkZDU2OGY3MzUxMjc4OWRjN2U4ZDU0MGE5NWE2MzEyNDAzZjM2NWIwMmEwYWViNDUyOWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ4ZjRlZGJmY2NhNjAzODhjYTRjMjcyYTQwNjk1NDQ5Njc5MTIyOTQ0ZGE0MzliNDQwZThkZTUwYWRmYzJhYzAifQ"
         },
         {
           "resource": "repo://skills/lvk-orchestration/SKILL.md",
-          "version": "repo-file-v1:sha256:0d326173b9a3e1791fcbea0d9382927aaf3a763b6db6d2b3e15256fa39c45ace"
+          "version": "repo-file-v1:sha256:14b8703ed6bee5c00e868fd3290a5372389d2bcc1d2061a5f581e18dc16821fc"
         }
       ]
     },
@@ -274,7 +274,7 @@
         },
         {
           "resource": "repo://crates/server/src/routes/sessions/executor_config.rs",
-          "version": "repo-file-v1:sha256:7e678f73b2b9348c25957fe9f1d41fea8128a3389af08619dca79922f5f832cc"
+          "version": "repo-file-v1:sha256:188057f7cc05129149ca38c11fef0b8f84d324d9f7ef924726ad4f06c68d5a1e"
         }
       ]
     },
@@ -343,6 +343,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-17T12:09:38.765Z"
+    "at": "2026-12-17T20:46:44.127Z"
   }
 }

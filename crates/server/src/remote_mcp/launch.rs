@@ -250,8 +250,10 @@ struct BranchArgs {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ModelCandidatesArgs {
-    /// Omit to use the configured default engine/profile.
+    /// Omit for the Main configured default, or Claude Code on a Worker.
     engine: Option<Engine>,
+    /// Omit for Main or pass a Worker UUID from list_execution_hosts.
+    execution_host_id: Option<String>,
 }
 
 #[async_trait]
@@ -775,6 +777,14 @@ pub(super) async fn call(
         "list_repository_branches" => return remote.branches(arguments(input)?).await,
         "list_models" => {
             let args: ModelCandidatesArgs = arguments(input)?;
+            if let Some(id) = super::execution_hosts::worker(args.execution_host_id.as_deref())? {
+                use executors::{account_usage::Provider, host_query::Query};
+                let engine = match args.engine.unwrap_or(Engine::ClaudeCode) {
+                    Engine::Codex => Provider::Codex,
+                    Engine::ClaudeCode => Provider::ClaudeCode,
+                };
+                return remote.query_worker(id, Query::Models { engine }).await;
+            }
             let cwd = tempfile::tempdir().map_err(|_| {
                 super::errors::rejection_with_message(
                     Category::Unavailable,
@@ -792,7 +802,7 @@ pub(super) async fn call(
                 .map_err(|_| {
                     super::errors::rejection_with_message(
                         Category::Unavailable,
-                        "Model discovery unavailable; check the selected provider CLI",
+                        "Model discovery unavailable; check the selected provider CLI and update if unsupported",
                     )
                 });
         }

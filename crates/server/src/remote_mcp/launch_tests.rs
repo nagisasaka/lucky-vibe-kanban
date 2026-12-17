@@ -308,6 +308,7 @@ async fn model_catalog_uses_neutral_cwd_and_only_read_scope() {
     principal.scopes.retain(|scope| scope == "lvk:read");
     for (input, engine, variant) in [
         (json!({}), "CODEX", json!("SAVED")),
+        (json!({"execution_host_id":"main"}), "CODEX", json!("SAVED")),
         (json!({"engine":"CODEX"}), "CODEX", json!("SAVED")),
         (json!({"engine":"CLAUDE_CODE"}), "CLAUDE_CODE", Value::Null),
     ] {

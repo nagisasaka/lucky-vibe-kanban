@@ -5,7 +5,7 @@ description: Workspace の状態、ファイル、差分と実行を確認する
 tags: [workspace, files, inspection]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:57:16.058Z
+    at: 2026-12-17T20:29:18.846Z
 sources:
   - id: openwiki-source-a72a7581cf97c90cae7862d3
     resource: repo://crates/db/src/models/file.rs
@@ -33,6 +33,8 @@ sources:
     resource: repo://crates/server/src/repository_read.rs
   - id: openwiki-source-b393e75029374eaf9cba5f7d
     resource: repo://crates/server/src/routes/integrations/runtime.rs
+  - id: openwiki-source-7d4ba91114a7f1fd0e142dac
+    resource: repo://crates/server/src/routes/local_remote/issue_archive/tests/split.rs
   - id: openwiki-source-ff720f92402319bc9a7731c7
     resource: repo://crates/server/src/routes/local_remote/issue_attachments.rs
   - id: openwiki-source-15fe6957ffd50a6292794c19
@@ -45,8 +47,6 @@ sources:
     resource: repo://crates/utils/src/assets.rs
   - id: openwiki-source-965b490de6f8364cb7695944
     resource: repo://crates/workspace-manager/src/workspace_manager.rs
-  - id: openwiki-source-421d43a906fe5d0b0295abc6
-    resource: repo://docs/changes/2026-12-06-LOCAL-590-5c2324b1.md
   - id: openwiki-source-25553b508ee8f5da5e6dbb67
     resource: repo://packages/web-core/src/features/workspace-files/model/markdownFrontmatter.ts
   - id: openwiki-source-a37c8f73174e9393571f496d
@@ -57,7 +57,7 @@ sources:
     resource: repo://scripts/poc-788/README.md
   - id: openwiki-source-f5f89af07a1ae1969b3d636c
     resource: repo://scripts/poc-788/run.py
-generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
+generated: { by: "codex", at: "2026-12-17T20:29:18.846Z" }
 ---
 
 # Workspace の閲覧と操作
@@ -84,9 +84,11 @@ Workspace 内の作業資料を扱うときは、そのパスを起点に `.lvk/
 
 ## 物理削除に失敗したとき
 
-1. 対象 Workspace の ID、管理種別、receipt、`archived`、`worktree_deleted`、`deletion_error` を照合する。 `archived=true` かつ `worktree_deleted=false` なら、Git checkout が消えていても共通 root に実体が残り得る。サーバーログの削除段階、対象パス、OS エラーから原因を確認する。[削除結果](../../crates/server/src/routes/workspaces/archive.rs)・[remote receipt](../integrations/remote-access.md#受付と-receipt)
-2. 旧 `0500` のビルドディレクトリが原因の場合は、対象の管理 UID、所有範囲、実体、mount、他 Workspace・共有領域・稼働中の配備からの参照を読み取りで確認する。個別承認を得た場合に限り、管理者が必要な旧成果物ディレクトリに所有者の書き込み権限を足す。LVK の標準 cleanup は権限を自動調整しない。Git 所有証明を失った checkout が残る場合は再試行が拒否されるため、管理者の個別判断が必要になる。[削除実装](../../crates/workspace-manager/src/workspace_manager.rs)・[採用時の運用方針](../../docs/changes/2026-12-06-LOCAL-590-5c2324b1.md)
-3. archive 済みの対象は現在の状態を確認し、利用者の承認後に単体の archive を再試行する。画面では確認を取り直し、MCP は `archive_workspace` に新しい request ID を使う。`worktree_deleted=true` と `deletion_error` の有無を確認する。未 archive の Workspace を削除する判断は個別に行う。[MCP と確認の流れ](../integrations/remote-access.md#受付と-receipt)・[所有境界](../concepts/workspace.md#物理削除の再試行)
+再操作の前に、[管理 Workspace の専用領域](../concepts/workspace.md#管理-workspace-の専用領域)に残したいデータがあれば、許可された外部の保持先に退避する。内部を別登録していてもディレクトリごと消える可能性がある。
+
+1. 対象 Workspace の ID、管理種別、receipt、`archived`、`worktree_deleted`、`deletion_error` を照合する。管理パスの `archived=true` かつ `worktree_deleted=false` は削除未確認を表す。処理中なら完了を待つ。中断後は一部が残った場合も、削除後の記録前に止まり実体がない場合もある。自動再削除は行わない。サーバーログの削除段階、対象パス、OS エラーから原因を確認する。[削除結果](../../crates/server/src/routes/workspaces/archive.rs)・[remote receipt](../integrations/remote-access.md#受付と-receipt)
+2. 旧 `0500` のビルドディレクトリが原因の場合は、対象の管理 UID、所有範囲、実体、mount、他 Workspace・共有領域・稼働中の配備からの参照を読み取りで確認する。個別承認を得た場合に限り、管理者が必要な旧成果物ディレクトリに所有者の書き込み権限を足す。LVK の標準 cleanup は権限を自動調整しない。Git 所有証明を失った checkout が残る場合は再試行が拒否されるため、管理者の個別判断が必要になる。[削除実装](../../crates/workspace-manager/src/workspace_manager.rs)・[確認と再試行](../../crates/server/src/routes/workspaces/archive.rs)
+3. archive 済みの対象は現在の状態を確認し、利用者の承認後に単体の archive を再試行する。画面では確認を取り直し、MCP は `archive_workspace` に新しい request ID を使う。`worktree_deleted=true` と `deletion_error` の有無を確認する。OpenWiki 単独同期の後片付けに失敗しても同期成功と更新済み Wiki は維持される。未 archive の Workspace を削除する判断は個別に行う。[MCP と確認の流れ](../integrations/remote-access.md#受付と-receipt)・[所有境界](../concepts/workspace.md#物理削除の再試行)
 
 ## ファイル・差分と Wiki
 

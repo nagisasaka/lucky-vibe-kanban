@@ -331,6 +331,7 @@ pub(super) async fn fixture_with_pool(
         fail_after_delivery: Default::default(),
     });
     let remote = Remote {
+        hosts: None,
         environment: None,
         launch: None,
         pool,
@@ -1800,6 +1801,7 @@ async fn reopened_database_preserves_work_questions_and_uncertain_operation_iden
     // New adapter generation and a newly opened file-backed DB, with no runtime
     // dispatcher installed: these reads cannot resume or create model work.
     let restarted = Remote {
+        hosts: None,
         environment: None,
         pool: SqlitePool::connect_with(options).await.unwrap(),
         process_instance: Uuid::new_v4(),

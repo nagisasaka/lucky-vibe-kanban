@@ -25,15 +25,21 @@ export function resourceTone(value: number | null) {
         ? 'text-orange-500'
         : 'text-success';
 }
-export function resourceView(data: unknown, unavailable: boolean, now: number) {
+// Host history has an explicit observation time and a separate past flag.
+// Only live panels should discard older measurements on a wall-clock timer.
+export function resourceView(
+  data: unknown,
+  unavailable: boolean,
+  now: number | 'snapshot'
+) {
   const root = record(data);
   const timestamp =
     typeof root.timestamp === 'string' ? Date.parse(root.timestamp) : NaN;
   const stale =
     unavailable ||
     !Number.isFinite(timestamp) ||
-    now - timestamp >= RESOURCE_STALE_MS ||
-    timestamp > now + 5000;
+    (now !== 'snapshot' &&
+      (now - timestamp >= RESOURCE_STALE_MS || timestamp > now + 5000));
   const system = record(root.system_visible);
   const total = known(system.memory_total_bytes);
   const available = known(system.memory_available_bytes);
@@ -64,8 +70,25 @@ export function resourceView(data: unknown, unavailable: boolean, now: number) {
     diskUsed <= diskTotal &&
     diskPercent !== null &&
     Math.abs(diskPercent - (diskUsed / diskTotal) * 100) < 0.000001;
+  const availableBytes = number(disk.available_bytes);
+  const cgroup = record(root.cgroup);
+  const limit = (field: unknown) =>
+    stale
+      ? null
+      : record(field).status === 'unlimited'
+        ? ('unlimited' as const)
+        : known(field);
   return {
     stale,
+    cpuCount: stale ? null : known(system.online_cpu_count),
+    cpuLimit: limit(cgroup.cpu_quota_cores),
+    memoryLimit: limit(cgroup.memory_max_bytes),
+    availableBytes:
+      validDisk &&
+      availableBytes !== null &&
+      availableBytes <= diskTotal - diskUsed
+        ? availableBytes
+        : null,
     timestamp: Number.isFinite(timestamp)
       ? new Date(timestamp).toISOString()
       : 'unknown',

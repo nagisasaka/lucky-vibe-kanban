@@ -12,6 +12,7 @@ import {
   useSettingsMachineClient,
 } from './SettingsHostContext';
 import { useSettingsDirty } from './SettingsDirtyContext';
+import { ExecutionHostSettings } from './ExecutionHostSettings';
 
 export function HostPetSettingsSection() {
   const host = useSettingsHost();
@@ -177,6 +178,7 @@ function HostPetSettingsContent() {
           )}
         </div>
       </SettingsCard>
+      <ExecutionHostSettings />
       <SettingsSaveBar
         show={dirty}
         saving={busy}

@@ -67,6 +67,8 @@ Knowledge and guidance on how to operate individual capabilities, choose between
 
 Pre-call Instructions and Post-call Instructions may also provide decision-making knowledge and recommended practices for use before and after MCP calls.
 
+Before each MCP call, read any Pre-call Instructions in the function description. Before deciding what to do next, read any Post-call Instructions in the result. When code filters, transforms, or summarizes a response, preserve any `post_call_instructions` for separate review even if you only need the body. If instructions are disabled or absent, you need not supply defaults.
+
 LVK provides standard decision-making knowledge and recommended practices, but users can modify or disable them according to their own development philosophy and collaboration preferences through the Interaction Editor in the settings section for interaction with the orchestrating AI.
 
 LVK's standard instructions are recommendations that support AI judgment, not workflows enforced by the product. Users can change the content and strength of the instructions, but doing so does not extend technical permissions.
@@ -136,6 +138,10 @@ Work can be resumed by unarchiving. Original attachments are retained when archi
 Permanent deletion removes the records themselves from LVK and is distinct from archiving.
 
 ## Execution Model
+
+When parts of an implementation can proceed independently, actively consider running them in parallel. You can use native subagents, multiple Workspaces, child Issues, or a combination. Automatic merging can reduce the effort of integrating parallel changes, but this recommendation does not authorize a merge.
+
+Explicit user instructions, applicable Pre-call and Post-call Instructions, and the target Repository's `AGENTS.md` take precedence over this recommendation. Even when Pre-call and Post-call Instructions are disabled, consider parallel work within any explicit limits.
 
 LVK provides four execution modes for Workspace agents: REVIEW, PLAN, CODE, and GOAL.
 

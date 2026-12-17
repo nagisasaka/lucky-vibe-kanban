@@ -1,42 +1,25 @@
 //! Shared stdio/HTTP MCP account read boundary. No execution records or logs.
 use anyhow::ensure;
 pub use executors::account_usage::{Provider, Request};
-use executors::{
-    executors::{BaseCodingAgent, CodingAgent},
-    profile::{ExecutorConfigs, ExecutorProfileId},
-};
-use serde_json::{Value, json};
+use executors::profile::{ExecutorConfigs, ExecutorProfileId};
+use serde_json::Value;
 use sqlx::SqlitePool;
 
 pub async fn read(pool: &SqlitePool, request: Request, authorized: bool) -> anyhow::Result<Value> {
     ensure!(authorized, "Authorized server account context required");
-    let base = match request.engine {
-        Provider::Codex => BaseCodingAgent::Codex,
-        Provider::ClaudeCode => BaseCodingAgent::ClaudeCode,
-    };
-    let profile = ExecutorProfileId::new(base);
+    let profile = request.engine.profile_id();
     let native_id = resolve_native(pool, &request, &profile).await?;
     let agent = ExecutorConfigs::get_cached()
         .get_coding_agent(&profile)
         .ok_or_else(|| anyhow::anyhow!("Server default provider profile unavailable"))?;
-    let scope = if native_id.is_some() {
-        "account_quota_and_existing_session_usage"
-    } else {
-        "account"
-    };
-    let result = match agent {
-        CodingAgent::Codex(agent) => agent.read_account(native_id, request.include_usage).await,
-        CodingAgent::ClaudeCode(agent) => {
-            agent
-                .read_account_usage(native_id.is_some(), request.include_usage)
-                .await
-        }
-        #[cfg(feature = "qa-mode")]
-        CodingAgent::QaMock(_) => anyhow::bail!("Provider profile mismatch"),
-    };
-    Ok(
-        json!({"provider":request.engine,"account_context":"server_default","scope":scope,"source":"official_cli_control","result":result,"semantics":{"observedAt":"time observed, not provider accounting time or immediate posting guarantee","quota":"account scope; never summed across workers","usage":"cumulative provider snapshot, not added to Workspace tokens; parent/child inclusion unknown","money":"provider estimates; micros are millionths; not subscription invoice amounts","remaining":"if displayed, derived as 100 minus matching usedPercent"}}),
+    Ok(executors::host_query::read_usage(
+        agent,
+        request.engine,
+        request.include_usage,
+        native_id,
+        "server_default",
     )
+    .await)
 }
 
 pub(crate) async fn resolve_native(

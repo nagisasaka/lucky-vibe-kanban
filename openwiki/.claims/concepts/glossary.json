@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7af0d957f73264bcb64ba8851e1dd2f8690261d5cd6b27c8ae4dc56f5c4dad74",
+  "pageVersion": "sha256:3c4288dda5a71d483c65c810bc51f31b8e165db517961e595decadc03848a511",
   "claims": [
     {
       "id": "claim_9122f1660700429ebae861bfce936065",
@@ -17,12 +17,12 @@
       "statement": "Session は Workspace に属し、Run は Session と試行を持つ。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/models/agent_runtime.rs#L45-L108",
-          "version": "repo-lines-v1:sha256:3eb6196f5b63094ad2330e8607c3a399d12f07f48501c1620764604cfa127fcf:eyJzZWxlY3RlZExpbmVDb3VudCI6NjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzMjk4ZWIwMTIzMjAyZjRmNTI0YjI1MzhmYjM0ZjBlODQ5YWE0ZTljNmU3MTlkODRhNWQwZTgyOGM2ZGU3ZTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVmODU0ZWIwOTgxNDVkMDZjYzY2MzE0Nzc5M2I1YmMwMWZmZTg0NzRkNzk4Njc2ZGRhNWM2OWUzNTVlMjc1YmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVmODU0ZWIwOTgxNDVkMDZjYzY2MzE0Nzc5M2I1YmMwMWZmZTg0NzRkNzk4Njc2ZGRhNWM2OWUzNTVlMjc1YmUifQ"
+          "resource": "repo://crates/db/src/models/agent_runtime.rs#L45-L109",
+          "version": "repo-lines-v1:sha256:fd19ea3414e2415ec3940c9d5a57e965ec4391225b0ce7b6946201f828df3aea:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdlZDhhODMyNmRiMmU2ZWIwYjc0ZmM5MzQ2NWQ2NjdkNDcxMzg4ZTI4ZWU2YWE1MGRlMjQ0MTViYjZhZDVmZWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVmODU0ZWIwOTgxNDVkMDZjYzY2MzE0Nzc5M2I1YmMwMWZmZTg0NzRkNzk4Njc2ZGRhNWM2OWUzNTVlMjc1YmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZiMmE0YmQyNDVmNDdiODkwOWJhODcwN2I4ZmI2MTBjMjQ0NjY0MTQzZjE1ZWJjMjYzNGYyZjcyM2M0YmYzMzYifQ"
         },
         {
           "resource": "repo://crates/db/src/models/session.rs",
-          "version": "repo-file-v1:sha256:1a99a0c1abc51619092f8e09f21d0396746a9293ced8259b3aa375f516043577"
+          "version": "repo-file-v1:sha256:92b64c9ed0495d9546b6a8925f3ea96e00a85ad8da7048dad622b36c93328aa0"
         }
       ]
     },
@@ -31,12 +31,16 @@
       "statement": "現行の標準共有はProject単位のpersistent/cacheで、Workspace localは同じWorkspaceのSession間だけで使い、管理Workspaceの物理削除で消える。共有tmpはない。",
       "evidence": [
         {
-          "resource": "repo://crates/utils/src/path.rs#L38-L40",
-          "version": "repo-lines-v1:sha256:839c8a6c4745d75880bfdea8551790ca9d50876732185f0fa8f995f9bf179aa6:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmVkMjAyZjNmMWNmODg1YWEyODJiNjFmZmM3N2ZjYzQwMzI4NzhkZDVhN2U4N2YxNjI1ZDM0ZDdiMzI2NjliNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDI4MjcwYjg5NWY4NjYwYjg3NmFmYjRkZDMxNjRhZTU3MWY3MWNiMWY1Y2ZjMmE2ODU1NzE0Njg1ZDY3MjAyZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGFlZjFhMTM2NDQ4ZTY1MjBhMDczMTg0MGYwMDFhNjFhOTBlZDhlYjhlZGMzNWEzNGEwZDZmMDgyMGE4YTM0MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWMxOTQ2ZTRmN2E2ZWExYTEzNjI1YjJhYWEwMGQwMDQwZjQyYjQzMmNhYjI3YzZiNGU5Zjk4ODM3MGNmN2UyNiJ9"
+          "resource": "repo://assets/instructions/workspace/local-storage.md",
+          "version": "repo-file-v1:sha256:16f60dac0f1ab3a080de377a7fe98a4b3515f033988f59ccc5a88787f1faecd8"
         },
         {
-          "resource": "repo://crates/workspace-manager/src/shared_resources.rs#L13-L21",
-          "version": "repo-lines-v1:sha256:69a1d08a31b62977c4d100d0e71a5a5e525d2cb856e4c073253df75ee18fcb3e:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjg1MjA5OTVlMTk2YTk5MDA0YzM5ZWIxMGJjNDc5ZGUzMjIwY2NmZDJjZmI3ODRiYzU1NGY1NGQ3NGZhN2NkNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGJlMTFjZmU2YzJkN2M5OTY0YzEzOWM1OWE2OGM1YmRkYjdkYjc3ODFiZDFlNjcyZmY1ZTkxYmM1ZDkwNzU4ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjllMzVhMzkwOWY4NjEyOWE1ZGU4MTM1Yjg5MzEzZjNkNmNkMjljNzY4YTkwZDdiMWNmMDk1MDc4OTNhNjNhZCJ9"
+          "resource": "repo://assets/instructions/workspace/project-storage.md",
+          "version": "repo-file-v1:sha256:02a4c9c099595ace0e82cd54c2aadf3e9400ad1d6edd1244c64168ee6c89e8e7"
+        },
+        {
+          "resource": "repo://crates/workspace-manager/src/shared_resources.rs",
+          "version": "repo-file-v1:sha256:aa3ab0ca0ef6018973f6c2c3561bd0ea0b1837ce34c5d8b514930414a3251a61"
         }
       ]
     },
@@ -49,14 +53,24 @@
           "version": "repo-lines-v1:sha256:59bb468081c5eb393f30d91506163ef61148273eee7964717ba6cc25096c9aa5:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjY2Q1Y2MwNzQ1OGNlNzcyMzc4NzhlZTRkZjE2MDhjMTY5YzE5NzRmZDY3NGJiNjFlZTQyY2M2MjI4ZGEyM2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyYTJjYjI1YTEyMmI0NDIyMWE2MjM0ZWM2NjBhN2I1ZmI3ZjliZGU3YjNiOWUyYjNjNTU5YTBkOTZmYWM3MzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE2YWUxNzk0MDc2YzA1ZjQ0MWZmNGM1ZjY2ZDA3M2M3ZWFlNmQ4ZThkMGRiMmU4OGRjNjQxNjFhOWE1NTg4OWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L168-L222",
+          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L170-L224",
           "version": "repo-lines-v1:sha256:e52613af769920230669e556b49a766dea378de5076aa658952482856bcb5814:eyJzZWxlY3RlZExpbmVDb3VudCI6NTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1NDFlZmU2MTljNWZhMmU4NmMxOGY1MTZkNDEzNWVmYWFlODQ5YTY5Y2IzNDg3YTRhNWUwYjJjNGI1MTBiNTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ0YzIwNTYxODBmNDhhYmI5OTE1NzQ1OWZmMjJiYTUxOTRiZjEzYjc0NWMyMWRlMWNlNTllNGQwNTZmODdkNjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA0YTJjMTI1N2EwYjViNzQyNmEzNDBkNGQ5ODg3NmYwZTY3ZjkxMWRhNzYyMmQ3ZWYyZjM2NmUxZjYxNGY3YTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVkNzE0YmI1OTc3YTQxMTk5MmZjZTY3YTRiNmY1MzFkZWVhZWMyOGY0Mjk2ODNkNTc4Y2NlMWEyNjM1ZDkzM2MifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_eff365f2078c4f9a91f3a70e848a2a22",
+      "statement": "Main と登録した Worker は別々の ID で照会できる。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/execution_hosts/web.rs#L166-L209",
+          "version": "repo-lines-v1:sha256:4e010ac7e943b463269f3a6d80119f9938727a1b7479d48256ecee9b81c579ce:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjYTExNTE2Y2ZiOTMxN2NjNTgxMTUwYWRjYmViYWJhZGE4MzhlMDZjOGI4MGE2N2FkMGMwYTkyNGZhOWFmOGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhhMWIzNmY4OTVlODc3YTY4NjhkNGUxYWZjYjdjMThhYmUzZGNlMzAyMmQ5OTBjNWEwNDA5NTQ2YmRlNTQ2YjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T17:08:26.153Z"
+    "at": "2026-12-17T20:46:44.127Z"
   }
 }

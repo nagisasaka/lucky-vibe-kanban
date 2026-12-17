@@ -227,12 +227,10 @@ pub(crate) fn owned_container_path(ws: &Workspace, repos: &[Repo], base: &Path) 
         return None;
     }
     // Only one immediate, UUID-labelled managed container; never its parent/shared store.
-    if physical.parent()? != base
-        || !path
-            .file_name()?
-            .to_str()?
-            .starts_with(&format!("{}-", utils::text::short_uuid(&ws.id)))
-    {
+    let (prefix, _) = path.file_name()?.to_str()?.split_once('-')?;
+    let id = ws.id.simple().to_string();
+    // Match the entire label, including all eight digits on newer paths.
+    if physical.parent()? != base || (prefix != &id[..4] && prefix != &id[..8]) {
         return None;
     }
     for repo in repos {

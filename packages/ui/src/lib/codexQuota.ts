@@ -10,8 +10,12 @@ export function quotaView(data: unknown, unavailable: boolean, now: number) {
   const quota = record(result.quota);
   const observed =
     typeof quota.observedAt === 'string' ? Date.parse(quota.observedAt) : NaN;
+  const failed =
+    unavailable ||
+    result.status === 'unavailable' ||
+    quota.status === 'unavailable';
   const fresh =
-    !unavailable &&
+    !failed &&
     quota.status === 'fresh' &&
     Number.isFinite(observed) &&
     observed <= now &&
@@ -103,7 +107,7 @@ export function quotaView(data: unknown, unavailable: boolean, now: number) {
     hasDefault && values.length && values.length === present
       ? Math.min(...values)
       : null;
-  const status = unavailable
+  const status = failed
     ? 'error'
     : !data
       ? 'pending'

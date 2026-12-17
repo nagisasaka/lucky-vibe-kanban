@@ -305,6 +305,7 @@ mod tests {
         let mut config = super::super::tests::config();
         config.project_ids.insert(project);
         let remote = Remote {
+            hosts: None,
             environment: None,
             launch: None,
             runtime: Some(Arc::new(super::super::runtime_write::ExistingRuntime(

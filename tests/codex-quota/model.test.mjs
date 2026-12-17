@@ -56,6 +56,17 @@ test('unknown, unsupported, stale, errors and expired reset never become zero/fu
   f.result.quota.data.rateLimits.primary.resetsAt = now / 1000;
   assert.equal(quotaView(f, false, now).remaining, null);
 });
+test('unavailable results and failed quota reads differ from expired samples', () => {
+  for (const result of [
+    { status: 'unavailable' },
+    { quota: { status: 'unavailable' } },
+  ]) {
+    assert.equal(quotaView({ result }, false, now).status, 'error');
+  }
+  const expired = quotaView(fixture(), false, now + CODEX_STALE_MS);
+  assert.equal(expired.status, 'stale');
+  assert.equal(expired.remaining, null);
+});
 test('invalid percentages, missing observations and disallowed ordinary usage', () => {
   for (const used of [-1, 101, NaN, Infinity, null, '20']) {
     const f = fixture();

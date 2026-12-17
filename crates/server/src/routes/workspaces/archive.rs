@@ -13,7 +13,6 @@ use db::models::{
     repo::Repo,
     repository_state::RepositoryMemoryStore,
     workspace::{ContainerOwnership, Workspace, WorkspaceKind},
-    workspace_assignment::{Assignment, Intent},
     workspace_repo::WorkspaceRepo,
 };
 use deployment::Deployment;
@@ -69,15 +68,6 @@ pub struct ArchiveResult {
 // admission barrier. Persisted unfinished host work also counts as busy after
 // its AgentRun ends; usage alone never determines whether work is active.
 pub(crate) async fn check_idle(conn: &mut SqliteConnection, id: Uuid) -> Result<(), ApiError> {
-    // Local manual, bulk Issue and generated archives share this barrier.
-    // They cannot stand in for an authenticated Worker deletion observation.
-    if Assignment::is_mirror(&mut *conn, id).await? {
-        return Err(ApiError::Conflict("Workerでの削除確認が必要です。".into()));
-    }
-    check_quiescent(conn, id).await
-}
-
-async fn check_quiescent(conn: &mut SqliteConnection, id: Uuid) -> Result<(), ApiError> {
     if crate::routes::openwiki::preparation::is_active(id) {
         return Err(ApiError::Conflict(
             "使用中のWorkspaceはarchiveできません。".into(),
@@ -280,7 +270,7 @@ where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<bool, ApiError>>,
 {
-    archive_scoped_observed(pool, id, token, scope, settled)
+    archive_scoped_observed(pool, id, token, scope, None, settled)
         .await
         .map_err(|failure| failure.source)
 }
@@ -341,76 +331,8 @@ pub(crate) async fn archive_scoped_observed<F, Fut>(
     id: Uuid,
     token: impl Into<Option<Uuid>>,
     scope: ConfirmationScope,
+    operation: Option<(&crate::remote_mcp::operations::Operations, Uuid)>,
     settled: F,
-) -> Result<ArchiveResult, ArchiveFailure>
-where
-    F: FnOnce() -> Fut,
-    Fut: std::future::Future<Output = Result<bool, ApiError>>,
-{
-    finish(pool, id, token.into(), scope, settled, None).await
-}
-
-/// Record intent before dispatch. Neither a connection loss nor an unexpected
-/// missing checkout is evidence of an archive request. Reconnect only probes
-/// for absence; a new explicit request is needed to rerun a script.
-pub async fn begin_remote_archive(
-    pool: &SqlitePool,
-    target: &Assignment,
-    request: Uuid,
-    online: bool,
-) -> Result<Assignment, ApiError> {
-    if !online {
-        return Err(ApiError::Conflict("Worker is offline".into()));
-    }
-    let _admission = services::services::integration_admission::MUTATIONS
-        .lock()
-        .await;
-    let _guard = services::services::workspace_lifecycle::lock(target.workspace_id).await;
-    let ws = Workspace::find_by_id(pool, target.workspace_id)
-        .await?
-        .ok_or_else(|| ApiError::BadRequest("Workspace missing".into()))?;
-    if ws.archived || ws.worktree_deleted || !ws.is_managed_container() {
-        return Err(ApiError::Conflict("Workspace unavailable".into()));
-    }
-    check_quiescent(&mut *pool.acquire().await?, ws.id).await?;
-    check_debug_frontend_dist(ws.container_ref.as_deref())?;
-    Ok(target.begin(pool, Intent::Archive { request }).await?)
-}
-
-/// Called with the admitted operation and the result of Worker::absent.
-/// The existing final checks, cleanup and history/event transaction still run.
-pub async fn reconcile_remote_archive(
-    pool: &SqlitePool,
-    target: &Assignment,
-    absent: bool,
-) -> Result<ArchiveResult, ApiError> {
-    if !absent || !matches!(target.pending, Some(Intent::Archive { .. })) {
-        return Err(ApiError::Conflict(
-            "Worker archive incomplete or not requested".into(),
-        ));
-    }
-    let _admission = services::services::integration_admission::MUTATIONS
-        .lock()
-        .await;
-    finish(
-        pool,
-        target.workspace_id,
-        None,
-        ConfirmationScope::Local,
-        || async { Ok(true) },
-        Some(target),
-    )
-    .await
-    .map_err(|e| e.source)
-}
-
-async fn finish<F, Fut>(
-    pool: &SqlitePool,
-    id: Uuid,
-    token: Option<Uuid>,
-    scope: ConfirmationScope,
-    settled: F,
-    remote: Option<&Assignment>,
 ) -> Result<ArchiveResult, ArchiveFailure>
 where
     F: FnOnce() -> Fut,
@@ -429,7 +351,7 @@ where
         None
     };
     let _lifecycle = services::services::workspace_lifecycle::lock(id).await;
-    let confirmation = if let Some(token) = token {
+    let confirmation = if let Some(token) = token.into() {
         let mut confirmations = CONFIRMATIONS.lock().await;
         if !confirmations.get(&token).is_some_and(|value| {
             value.workspace_id == id && value.scope == scope && value.expires > Instant::now()
@@ -465,49 +387,18 @@ where
     {
         return Err(ApiError::Conflict("Workspace changed; confirm again".into()).into());
     }
-    if let Some(target) = remote {
-        check_quiescent(&mut tx, id).await?;
-        target.finish_archive(&mut tx).await?;
-    } else {
-        check_idle(&mut tx, id).await?;
-    }
+    check_idle(&mut tx, id).await?;
     let repos = WorkspaceRepo::find_repos_for_workspace(&mut *tx, id).await?;
-    if workspace.archived || remote.is_some() {
+    if workspace.archived {
         let root = retry_root_identity(&mut tx, &workspace, &repos).await?;
         if confirmation.as_ref().is_some_and(|c| c.retry_root != root) {
             return Err(ApiError::Conflict("Workspace changed; confirm again".into()).into());
         }
     }
     check_debug_frontend_dist(workspace.container_ref.as_deref())?;
-    let mut physical_effects_possible = false;
-    let deletion_error =
-        archive_checked_observed(&mut tx, &workspace, &repos, &mut physical_effects_possible)
-            .await
-            .map_err(|error| {
-                if physical_effects_possible {
-                    ArchiveFailure::unknown(error, true, false)
-                } else {
-                    error.into()
-                }
-            })?;
-    if let Some(target) = remote {
-        if let Some(error) = deletion_error.as_ref() {
-            return Err(ArchiveFailure::unknown(
-                ApiError::Conflict(error.clone()),
-                true,
-                false,
-            ));
-        }
-        let store = services::services::remote_workspace::store_path(target);
-        if let Err(error) = tokio::fs::remove_dir_all(store).await
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            return Err(ArchiveFailure::unknown(
-                ApiError::Conflict("Snapshot cleanup incomplete".into()),
-                true,
-                false,
-            ));
-        }
+    archive_checked(&mut tx, &workspace).await?;
+    if let Some((store, operation)) = operation {
+        store.archive_in(&mut tx, operation, &[id]).await?;
     }
     let events = if workspace.archived {
         vec![]
@@ -520,16 +411,18 @@ where
         )
         .await
     };
-    db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces)
+    commit_archive(tx, pool, events).await.map_err(|error| {
+        if db::commit_definitely_rejected(&error) {
+            ArchiveFailure::from(ApiError::from(error))
+        } else {
+            ArchiveFailure::unknown(ApiError::from(error), false, false)
+        }
+    })?;
+    let physical_effects_possible =
+        workspace.can_delete_container_path() && workspace.container_ref.is_some();
+    let deletion_error = cleanup_archived(pool, &workspace, &repos)
         .await
-        .map_err(|error| {
-            if !physical_effects_possible && db::commit_definitely_rejected(&error) {
-                ArchiveFailure::from(ApiError::from(error))
-            } else {
-                ArchiveFailure::unknown(ApiError::from(error), physical_effects_possible, false)
-            }
-        })?;
-    db::domain_events::publish(pool, events);
+        .map_err(|error| ArchiveFailure::unknown(error.into(), true, true))?;
     Ok(ArchiveResult {
         workspace: Workspace::find_by_id(pool, id)
             .await
@@ -547,54 +440,76 @@ where
     })
 }
 
-/// Called only after *all* targets passed the common admission checks, with
-/// lifecycle guards and the SQLite write transaction held by the caller.
+/// Called after admission for the whole set. A confirmed retry is already
+/// archived and unverified. A managed Workspace without a path has no cleanup.
 pub(crate) async fn archive_checked(
     conn: &mut SqliteConnection,
     workspace: &Workspace,
-    repos: &[db::models::repo::Repo],
-) -> Result<Option<String>, ApiError> {
-    archive_checked_observed(conn, workspace, repos, &mut false).await
-}
-
-pub(crate) async fn archive_checked_observed(
-    conn: &mut SqliteConnection,
-    workspace: &Workspace,
-    repos: &[db::models::repo::Repo],
-    physical_effects_possible: &mut bool,
-) -> Result<Option<String>, ApiError> {
-    let id = workspace.id;
-    sqlx::query("UPDATE workspaces SET archived=1, updated_at=datetime('now','subsec') WHERE id=? AND archived=0")
-        .bind(id)
-        .execute(&mut *conn)
-        .await?;
-    let deletion = if workspace.can_delete_container_path() {
-        if let Some(path) = workspace.container_ref.as_deref() {
-            *physical_effects_possible = true;
-            WorkspaceManager::cleanup_workspace_strict(std::path::Path::new(path), repos).await
+) -> sqlx::Result<()> {
+    if !workspace.archived {
+        let deleted = if workspace.can_delete_container_path() {
+            workspace.container_ref.is_none()
         } else {
-            Ok(())
-        }
-    } else {
-        Ok(())
-    };
-    let deletion_error = deletion.err().map(|error| {
-        tracing::warn!(
-            workspace_id = %id,
-            path = workspace.container_ref.as_deref(),
-            %error,
-            "Workspace physical deletion failed"
-        );
-        "ワークツリーの物理削除に失敗しました。対象の状態を確認してください。".to_owned()
-    });
-    if workspace.can_delete_container_path() {
-        sqlx::query("UPDATE workspaces SET worktree_deleted=?1, updated_at=datetime('now','subsec') WHERE id=?2 AND worktree_deleted!=?1")
-            .bind(deletion_error.is_none())
-            .bind(id)
-            .execute(&mut *conn)
+            workspace.worktree_deleted
+        };
+        sqlx::query_scalar::<_, Uuid>("UPDATE workspaces SET archived=1, worktree_deleted=?, updated_at=datetime('now','subsec') WHERE id=? AND archived=0 RETURNING id")
+            .bind(deleted)
+            .bind(workspace.id)
+            .fetch_one(conn)
             .await?;
     }
-    Ok(deletion_error)
+    Ok(())
+}
+
+pub(crate) async fn commit_archive(
+    tx: sqlx::Transaction<'static, sqlx::Sqlite>,
+    pool: &SqlitePool,
+    events: Vec<db::domain_events::Event>,
+) -> sqlx::Result<()> {
+    db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
+    #[cfg(test)]
+    tests::checkpoint(tests::Phase::LogicalCommit)?;
+    db::domain_events::publish(pool, events);
+    Ok(())
+}
+
+/// Caller still holds admission and lifecycle guards, but no DB connection.
+/// A cleanup warning leaves the committed false flag intact. A DB error
+/// after cleanup must stop the batch, even if the write may have committed.
+pub(crate) async fn cleanup_archived(
+    pool: &SqlitePool,
+    workspace: &Workspace,
+    repos: &[Repo],
+) -> sqlx::Result<Option<String>> {
+    let Some(path) = workspace
+        .container_ref
+        .as_deref()
+        .filter(|_| workspace.can_delete_container_path())
+    else {
+        return Ok(None);
+    };
+    let id = workspace.id;
+    if let Err(error) = WorkspaceManager::cleanup_workspace_strict(Path::new(path), repos).await {
+        tracing::warn!(workspace_id = %id, path, %error, "Workspace physical deletion failed");
+        return Ok(Some(
+            "ワークツリーの物理削除に失敗しました。対象の状態を確認してください。".to_owned(),
+        ));
+    }
+    #[cfg(test)]
+    tests::checkpoint(tests::Phase::Removed(id))?;
+    let mut tx = pool.begin().await?;
+    sqlx::query_scalar::<_, Uuid>(
+        "UPDATE workspaces SET worktree_deleted=1, updated_at=datetime('now','subsec')
+        WHERE id=? AND archived=1 AND worktree_deleted=0 AND container_ref=? RETURNING id",
+    )
+    .bind(id)
+    .bind(path)
+    .fetch_one(&mut *tx)
+    .await?;
+    db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
+    #[cfg(test)]
+    tests::checkpoint(tests::Phase::ResultCommit(id))?;
+    Ok(None)
 }
 
 async fn check_project(
@@ -625,6 +540,26 @@ pub(crate) mod tests {
 
     use super::*;
 
+    #[derive(Clone, Copy, PartialEq)]
+    pub(crate) enum Phase {
+        LogicalCommit,
+        Removed(Uuid),
+        ResultCommit(Uuid),
+    }
+
+    tokio::task_local! {
+        pub(crate) static INTERRUPT: Phase;
+    }
+
+    pub(super) fn checkpoint(phase: Phase) -> sqlx::Result<()> {
+        if INTERRUPT.try_with(|stop| *stop == phase).unwrap_or(false) {
+            return Err(sqlx::Error::Protocol(
+                "Injected loss of acknowledgement".into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn git(path: &Path, args: &[&str]) {
         let output = std::process::Command::new("git")
             .arg("-C")
@@ -639,7 +574,9 @@ pub(crate) mod tests {
         );
     }
 
-    pub(crate) async fn fixture() -> (tempfile::TempDir, SqlitePool, Workspace, Repo, Session) {
+    pub(crate) type Fixture = (tempfile::TempDir, SqlitePool, Workspace, Repo, Session);
+
+    pub(crate) async fn fixture() -> Fixture {
         fixture_in(None).await
     }
 
@@ -674,16 +611,18 @@ pub(crate) mod tests {
         base
     }
 
-    async fn fixture_in(
-        base: Option<&Path>,
-    ) -> (tempfile::TempDir, SqlitePool, Workspace, Repo, Session) {
-        let root = tempfile::tempdir().unwrap();
+    pub(crate) async fn fixture_in(base: Option<&Path>) -> Fixture {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")
             .await
             .unwrap();
         sqlx::migrate!("../db/migrations").run(&pool).await.unwrap();
+        fixture_on(pool, base).await
+    }
+
+    pub(crate) async fn fixture_on(pool: SqlitePool, base: Option<&Path>) -> Fixture {
+        let root = tempfile::tempdir().unwrap();
         let source = root.path().join("repo");
         std::fs::create_dir(&source).unwrap();
         git(&source, &["init", "-b", "main"]);
@@ -760,91 +699,6 @@ pub(crate) mod tests {
             .unwrap()
             .unwrap();
         (root, pool, workspace, repo, session)
-    }
-
-    #[tokio::test]
-    #[cfg(target_os = "linux")]
-    async fn remote_mirror_archive_requires_requested_worker_deletion() {
-        if !in_retry_test_instance() {
-            return;
-        }
-        let (_tmp, pool, ws, repo, session) = fixture_in(Some(&retry_base())).await;
-        let placing = Assignment::assign(&pool, ws.id, Uuid::new_v4(), Uuid::new_v4())
-            .await
-            .unwrap();
-        placing.synced(&pool).await.unwrap();
-        let target = Assignment::find(&pool, ws.id).await.unwrap().unwrap();
-        let root = Path::new(ws.container_ref.as_deref().unwrap());
-        let head = git::bundle::head(&repo.worktree_dir(root), &ws.branch).unwrap();
-        let tree = git::GitCli::new()
-            .git(&repo.path, ["rev-parse", "HEAD^{tree}"])
-            .unwrap();
-        target
-            .begin(
-                &pool,
-                Intent::Relocate {
-                    request: Uuid::new_v4(),
-                    target: None,
-                },
-            )
-            .await
-            .unwrap()
-            .complete(
-                &pool,
-                tree.trim(),
-                &std::collections::BTreeMap::from([(repo.id, head.clone())]),
-            )
-            .await
-            .unwrap();
-        let store = services::services::remote_workspace::store_path(&target);
-        std::fs::create_dir_all(&store).unwrap();
-        assert!(prepare_for_pool(&pool, &ws).await.is_err());
-        assert!(
-            begin_remote_archive(&pool, &target, Uuid::new_v4(), false)
-                .await
-                .is_err()
-        );
-        assert!(
-            reconcile_remote_archive(&pool, &target, true)
-                .await
-                .is_err()
-        );
-        assert!(root.exists() && store.exists());
-        let pending = begin_remote_archive(&pool, &target, Uuid::new_v4(), true)
-            .await
-            .unwrap();
-        assert!(
-            reconcile_remote_archive(&pool, &pending, false)
-                .await
-                .is_err()
-        );
-        let after_restart = Assignment::find(&pool, ws.id).await.unwrap().unwrap();
-        assert_eq!(pending, after_restart);
-        assert!(root.exists() && store.exists());
-        let result = reconcile_remote_archive(&pool, &after_restart, true)
-            .await
-            .unwrap();
-        assert!(result.workspace.archived && result.workspace.worktree_deleted);
-        assert!(!root.exists() && !store.exists());
-        let receipt = services::services::remote_workspace::verified_collection(&pool, &target)
-            .await
-            .unwrap();
-        assert_eq!(receipt.heads[&repo.id], head);
-        assert!(
-            Session::find_by_id(&pool, session.id)
-                .await
-                .unwrap()
-                .is_some()
-        );
-        git(
-            &repo.path,
-            &["show-ref", "--verify", "refs/heads/archive-fixture"],
-        );
-        assert!(
-            reconcile_remote_archive(&pool, &after_restart, true)
-                .await
-                .is_err()
-        );
     }
 
     async fn busy(pool: &SqlitePool, session: &Session, reason: &str) {
@@ -1420,6 +1274,81 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn managed_archive_paths_separate_new_names_and_reuse_legacy_paths() -> anyhow::Result<()>
+    {
+        use crate::routes::local_remote::issue_delete::owned_container_path;
+
+        if !in_retry_test_instance() {
+            return Ok(());
+        }
+        let shutdown = tokio_util::sync::CancellationToken::new();
+        let d = DeploymentImpl::new(shutdown.clone()).await?;
+        let base = retry_base();
+        let (_root, pool, legacy, repo, _) = fixture_on(d.db().pool.clone(), Some(&base)).await;
+        let mut targets = vec![legacy.clone()];
+        for (prefix, create) in [(0x00ab1234, true), (0x00ab5678, false)] {
+            let id = Uuid::from_fields(prefix, 0, 0, &[0; 8]);
+            let branch = d
+                .container()
+                .git_branch_from_workspace(&id, "Same Name!")
+                .await;
+            assert_eq!(branch.rsplit('/').next(), Some("00ab-same-name"));
+            let ws = Workspace::create(
+                &pool,
+                &CreateWorkspace {
+                    name: Some("Same Name!".into()),
+                    branch: format!("fixture-{prefix}"),
+                },
+                id,
+            )
+            .await?;
+            WorkspaceRepo::create_many(
+                &pool,
+                id,
+                &[CreateWorkspaceRepo {
+                    repo_id: repo.id,
+                    target_branch: "main".into(),
+                }],
+            )
+            .await?;
+            let path = if create {
+                d.container().create(&ws).await?
+            } else {
+                d.container().ensure_container_exists(&ws).await?
+            };
+            assert_eq!(
+                Path::new(&path),
+                base.join(format!("{prefix:08x}-same-name"))
+            );
+            targets.push(Workspace::find_by_id(&pool, id).await?.unwrap());
+        }
+        let mut wrong = targets[1].clone();
+        wrong.container_ref = targets[2].container_ref.clone();
+        assert!(owned_container_path(&wrong, &[], &base).is_none());
+
+        for ws in targets {
+            let path = Path::new(ws.container_ref.as_ref().unwrap());
+            assert!(repo.worktree_dir(path).is_dir());
+            Workspace::set_archived(&pool, ws.id, true).await?;
+            let stored = Workspace::find_by_id(&pool, ws.id).await?.unwrap();
+            let token = prepare_for_pool(&pool, &stored).await?.confirmation_token;
+            let result = archive_for_pool(&pool, ws.id, token, || async { Ok(true) }).await?;
+            assert!(result.workspace.worktree_deleted && !path.exists());
+        }
+        let reused = d.container().ensure_container_exists(&legacy).await?;
+        assert_eq!(Some(reused), legacy.container_ref);
+        assert_eq!(
+            Workspace::find_by_id(&pool, legacy.id)
+                .await?
+                .unwrap()
+                .container_ref,
+            legacy.container_ref
+        );
+        shutdown.cancel();
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn manual_archive_retry_rechecks_absent_root_and_other_workspace_claims() {
         if !in_retry_test_instance() {
             return;
@@ -1664,6 +1593,7 @@ pub(crate) mod tests {
             ws.id,
             Uuid::new_v4(),
             ConfirmationScope::Local,
+            None,
             || async { Ok(true) },
         )
         .await
@@ -1677,12 +1607,13 @@ pub(crate) mod tests {
         );
         assert!(Path::new(ws.container_ref.as_ref().unwrap()).exists());
         let prepared = prepare_for_pool(&pool, &ws).await.unwrap();
-        sqlx::query("CREATE TRIGGER injected_archive_failure BEFORE UPDATE OF worktree_deleted ON workspaces BEGIN SELECT RAISE(ABORT, 'secret /private/database SELECT token'); END").execute(&pool).await.unwrap();
+        sqlx::query("CREATE TRIGGER injected_archive_failure BEFORE UPDATE OF worktree_deleted ON workspaces WHEN NEW.worktree_deleted=1 BEGIN SELECT RAISE(ABORT, 'secret /private/database SELECT token'); END").execute(&pool).await.unwrap();
         let failure = match archive_scoped_observed(
             &pool,
             ws.id,
             prepared.confirmation_token,
             ConfirmationScope::Local,
+            None,
             || async { Ok(true) },
         )
         .await
@@ -1695,10 +1626,10 @@ pub(crate) mod tests {
             utils::mcp_error::Outcome::Unknown
         );
         assert!(failure.physical_deletion_may_have_occurred);
-        assert!(!failure.archive_commit_confirmed);
+        assert!(failure.archive_commit_confirmed);
         assert!(!Path::new(ws.container_ref.as_ref().unwrap()).exists());
         assert!(
-            !Workspace::find_by_id(&pool, ws.id)
+            Workspace::find_by_id(&pool, ws.id)
                 .await
                 .unwrap()
                 .unwrap()

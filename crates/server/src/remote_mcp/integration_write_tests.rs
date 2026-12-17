@@ -42,6 +42,7 @@ pub(crate) async fn exercise_cancel(
     let mut config = super::tests::config();
     config.project_ids = [run.project_id].into();
     let remote = Remote {
+        hosts: None,
         environment: None,
         runtime: None,
         launch: Some(Arc::new(ExistingLaunch(deployment.clone()))),
