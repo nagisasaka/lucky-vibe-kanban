@@ -2661,6 +2661,7 @@ async fn isolated_http_command_fixture() -> anyhow::Result<()> {
         "save-first",
         "registered",
         "commit-crossing",
+        "disconnected",
     ] {
         let cancel_first = order == "cancel-first";
         let ws = Uuid::new_v4();
@@ -2718,7 +2719,7 @@ async fn isolated_http_command_fixture() -> anyhow::Result<()> {
             .oneshot(
                 Request::post(format!("/integrations/{integration}/cancel")).body(Body::empty())?,
             );
-        let registered = matches!(order, "registered" | "commit-crossing");
+        let registered = matches!(order, "registered" | "commit-crossing" | "disconnected");
         if registered {
             use db::models::agent_runtime::AgentRunRecord;
             let writer = sqlx::sqlite::SqlitePoolOptions::new()
@@ -2763,7 +2764,30 @@ async fn isolated_http_command_fixture() -> anyhow::Result<()> {
             } else {
                 AgentRunRecord::persist_identity_with_launch(&writer, &request, &attempt, true)
                     .await?;
-                assert_eq!(cancel.await?.status(), 200);
+                if order == "disconnected" {
+                    // Drop the HTTP caller while admission is still waiting for the
+                    // writer. The server must finish this same Cancel on its own.
+                    let lock = writer.begin_with("BEGIN IMMEDIATE").await?;
+                    assert!(
+                        tokio::time::timeout(std::time::Duration::from_millis(150), cancel)
+                            .await
+                            .is_err()
+                    );
+                    lock.rollback().await?;
+                    // Observe acceptance before starting the integration monitor.
+                    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                        while !IntegrationRun::find(pool, integration)
+                            .await?
+                            .cancel_requested
+                        {
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                        }
+                        anyhow::Ok(())
+                    })
+                    .await??;
+                } else {
+                    assert_eq!(cancel.await?.status(), 200);
+                }
             }
             queued.push((integration, ws, Some(worker)));
             continue;
