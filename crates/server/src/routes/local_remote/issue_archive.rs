@@ -51,6 +51,8 @@ pub(crate) async fn lock_issue(issue: Uuid) -> tokio::sync::OwnedMutexGuard<()> 
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Target {
+    #[serde(default)]
+    pub generation: Option<i64>,
     pub workspace_id: Uuid,
     pub path: Option<String>,
     pub branch: String,
@@ -126,12 +128,13 @@ async fn snapshot(
             "Issue archive state changed; refresh and confirm again",
         ));
     }
-    let rows = sqlx::query("SELECT w.id,w.container_ref,w.branch,w.archived,w.worktree_deleted FROM local_workspace_links l JOIN workspaces w ON w.id=l.workspace_id WHERE l.issue_id=? AND l.project_id=? ORDER BY w.id")
+    let rows = sqlx::query("SELECT w.id,w.container_ref,w.branch,w.archived,w.worktree_deleted,(SELECT generation FROM workspace_assignments WHERE workspace_id=w.id) AS generation FROM local_workspace_links l JOIN workspaces w ON w.id=l.workspace_id WHERE l.issue_id=? AND l.project_id=? ORDER BY w.id")
         .bind(issue).bind(project).fetch_all(&mut *conn).await?;
     let targets = rows
         .iter()
         .map(|r| {
             Ok(Target {
+                generation: r.try_get("generation")?,
                 workspace_id: r.try_get("id")?,
                 path: r.try_get("container_ref")?,
                 branch: r.try_get("branch")?,
@@ -200,6 +203,7 @@ where
     if request.archive_workspaces {
         for target in before.targets.iter().filter(|t| !t.archived) {
             archive::check_idle(&mut tx, target.workspace_id).await?;
+            archive::check_remote(pool, &mut tx, target.workspace_id).await?;
             check_debug_frontend_dist(target.path.as_deref())?;
         }
     }
@@ -351,6 +355,11 @@ where
     for (ws, _) in &workspaces {
         archive::check_idle(&mut tx, ws.id).await?;
         check_debug_frontend_dist(ws.container_ref.as_deref())?;
+    }
+    let ids = workspaces.iter().map(|(ws, _)| ws.id).collect::<Vec<_>>();
+    let mut tx = archive::remove_remote(pool, tx, &ids).await?;
+    if snapshot(&mut tx, project, issue, false).await? != before {
+        return Err(failure("Workspace links or targets changed; confirm again"));
     }
     sqlx::query("UPDATE local_issues SET archived=1,updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=?")
         .bind(issue).bind(project).execute(&mut *tx).await?;

@@ -20,6 +20,7 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>(hosts: Hosts) -> Router<S
         .route("/execution-hosts/{id}/query", post(query))
         .route("/worker/register", post(register))
         .route("/worker/connect", get(connect))
+        .route("/worker/transfer", get(rpc::transfer).post(rpc::transfer))
         .layer(DefaultBodyLimit::max(4096))
         .with_state(hosts)
 }

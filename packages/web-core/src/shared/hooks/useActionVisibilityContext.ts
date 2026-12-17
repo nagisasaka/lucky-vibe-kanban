@@ -1,3 +1,7 @@
+import {
+  useWorkspaceExecutionHost,
+  inspectionOnly,
+} from './useWorkspaceExecutionHost';
 import { useMemo } from 'react';
 import { useParams } from '@tanstack/react-router';
 import {
@@ -38,6 +42,10 @@ export function useActionVisibilityContext(
   options?: ActionVisibilityOptions
 ): ActionVisibilityContext {
   const { workspace, workspaceId, isCreateMode, repos } = useWorkspaceContext();
+  const { data: execution } = useWorkspaceExecutionHost(
+    workspaceId ?? undefined
+  );
+  const blocked = inspectionOnly(execution);
   // Use workspace-specific panel state (pass undefined when in create mode)
   const panelState = useWorkspacePanelState(
     isCreateMode ? undefined : workspaceId
@@ -135,8 +143,11 @@ export function useActionVisibilityContext(
       isRightSidebarVisible: panelState.isRightSidebarVisible,
       isCreateMode,
       hasWorkspace: !!workspace,
+      hasCheckout: !!workspace?.container_ref,
       workspaceArchived: workspace?.archived ?? false,
-      workspaceReadOnly: !!workspaceId && workspace?.usage !== 'interactive',
+      workspaceReadOnly:
+        blocked || (!!workspaceId && workspace?.usage !== 'interactive'),
+      archiveBlocked: blocked,
       hasDiffs: diffPathsSet.size > 0,
       diffViewMode,
       isAllDiffsExpanded,
@@ -164,6 +175,7 @@ export function useActionVisibilityContext(
     isCreateMode,
     workspace,
     workspaceId,
+    blocked,
     repos,
     diffPathsSet,
     diffViewMode,

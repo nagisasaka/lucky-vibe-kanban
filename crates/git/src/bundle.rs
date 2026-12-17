@@ -160,27 +160,61 @@ pub fn head(worktree: &Path, branch: &str) -> Result<String> {
         .to_string())
 }
 
-/// Only called under the Main Workspace mutation lock after validating
-/// membership and the linked worktree's owner. A retry also repairs the index
-/// if interrupted between the CAS and read-tree. No worktree files are written.
-pub fn accept_head(worktree: &Path, branch: &str, sha: &str) -> Result<()> {
-    let old = head(worktree, branch)?;
-    ensure!(healthy(worktree, sha), "Collected history incomplete");
+/// Main owns only a dedicated branch. Never touch an index or a worktree.
+/// A force-pushed Worker HEAD is accepted under the Workspace lock.
+pub fn accept_head(repo: &Path, branch: &str, sha: &str) -> Result<()> {
     let cli = GitCli::new();
+    let reference = format!("refs/heads/{branch}");
+    cli.git(repo, ["check-ref-format", &reference])?;
+    ensure!(
+        !cli.list_worktrees(repo)?
+            .iter()
+            .any(|entry| entry.branch.as_deref() == Some(branch)),
+        "Workspace branch is checked out"
+    );
+    let git = git2::Repository::open(repo)?;
+    let old = git
+        .find_reference(&reference)?
+        .target()
+        .context("Expected direct Workspace branch")?;
+    ensure!(healthy(repo, sha), "Collected history incomplete");
+    if old.to_string() == sha {
+        return Ok(());
+    }
     cli.git(
-        worktree,
+        repo,
         [
             "update-ref",
             "--no-deref",
-            &format!("refs/heads/{branch}"),
+            &reference,
             sha,
-            &old,
+            &old.to_string(),
         ],
     )?;
-    cli.git(worktree, ["read-tree", "--reset", sha])?;
-    ensure!(
-        head(worktree, branch)? == sha,
-        "Workspace branch changed during collection"
-    );
     Ok(())
+}
+
+/// Filter the disposable extras staging area against the exact commit being
+/// checked out. Sending a tracked file could resurrect an uncommitted deletion
+/// when the move overlays its snapshot before installing the new extras.
+pub fn exclude_checkout_files(repo: &Path, sha: &str, staging: &Path) -> Result<()> {
+    fn visit(tree: &git2::Tree<'_>, root: &Path, dir: &Path) -> Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if entry.file_type()?.is_dir() {
+                visit(tree, root, &path)?;
+            } else {
+                match tree.get_path(path.strip_prefix(root)?) {
+                    Ok(_) => fs::remove_file(path)?,
+                    Err(error) if error.code() == git2::ErrorCode::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        Ok(())
+    }
+    let repo = git2::Repository::open(repo)?;
+    let tree = repo.find_commit(sha.parse()?)?.tree()?;
+    visit(&tree, staging, staging)
 }

@@ -16,6 +16,8 @@ use sqlx::{FromRow, SqliteConnection, SqlitePool, types::Json};
 use thiserror::Error;
 use uuid::Uuid;
 
+use super::workspace_assignment::Assignment;
+
 // Consumers must catch up from the durable cursor after missed notifications
 // or a server restart.
 static AGENT_EVENT_CHANGES: LazyLock<tokio::sync::broadcast::Sender<Uuid>> =
@@ -298,12 +300,19 @@ impl AgentRunRecord {
             r#"
             UPDATE agent_process_registry
             SET last_host_event_sequence = MAX(last_host_event_sequence, ?), updated_at = ?
-            WHERE run_attempt_id = ?
+            WHERE run_attempt_id = ? AND EXISTS (
+                SELECT 1 FROM agent_run_attempts a JOIN agent_runs r ON r.id=a.agent_run_id
+                LEFT JOIN workspace_assignments w ON w.workspace_id=r.workspace_id
+                WHERE a.id=agent_process_registry.run_attempt_id AND a.agent_run_id=?
+                AND (a.worker_id IS NULL OR (a.worker_id=w.worker_id AND a.assignment_generation=w.generation AND NOT w.revoked AND a.remote_terminal IS NULL))
+                AND NOT EXISTS(SELECT 1 FROM agent_run_attempts later WHERE later.agent_run_id=r.id AND later.attempt_number>a.attempt_number)
+            )
             "#,
         )
         .bind(host_event_sequence)
         .bind(state.updated_at)
         .bind(run_attempt_id)
+        .bind(agent_run_id)
         .execute(&mut *transaction)
         .await?;
         if cursor_update.rows_affected() != 1 {
@@ -750,6 +759,10 @@ pub enum AgentRuntimePersistenceError {
     UnknownLaunchMode,
     #[error("create commands must use AgentRunPort::create")]
     InvalidDirectCommand,
+    #[error("A successful Run cannot be retried. Continue in a new Run.")]
+    SuccessfulRun,
+    #[error("The remote Run has stopped and is awaiting collection.")]
+    AwaitingCollection,
 }
 
 pub const TODO_RUN_REJECTION: &str = "TODO Issues can start only REVIEW Runs. Select REVIEW to investigate, or move the Issue to Ready before starting implementation.";
@@ -1035,10 +1048,18 @@ impl AgentRunCommandRecord {
         if let Some(record) = Self::recorded(tx, command, &target).await? {
             return Ok(CommandAdmission::Existing(Box::new(record)));
         }
-        let (attempt, workspace): (Uuid, Uuid) = sqlx::query_as(
-            "SELECT a.id,r.workspace_id FROM agent_run_attempts a JOIN agent_runs r ON r.id=a.agent_run_id
+        let (attempt, workspace, status, collecting): (Uuid, Uuid, AgentRunStatus, bool) = sqlx::query_as(
+            "SELECT a.id,r.workspace_id,r.status,a.remote_terminal IS NOT NULL FROM agent_run_attempts a JOIN agent_runs r ON r.id=a.agent_run_id
              WHERE r.id=? ORDER BY a.attempt_number DESC LIMIT 1")
             .bind(command.agent_run_id).fetch_one(&mut *tx).await?;
+        if status == AgentRunStatus::Succeeded
+            && matches!(command.command, AgentRunPortCommand::Retry { .. })
+        {
+            return Err(AgentRuntimePersistenceError::SuccessfulRun);
+        }
+        if collecting {
+            return Err(AgentRuntimePersistenceError::AwaitingCollection);
+        }
         if target.attempt.is_some_and(|id| id != attempt) {
             return Err(AgentRuntimePersistenceError::IdentityConflict {
                 entity: "command attempt",
@@ -1571,13 +1592,15 @@ impl AgentRunRecord {
         let execution_mode = enum_string("execution_mode", execution_mode)?;
         let workspace_mode = enum_string("workspace_mode", request.workspace.mode)?;
         let intent = enum_string("agent_run_intent", request.intent)?;
-        let attempt_mode = enum_string("run_attempt_mode", attempt.mode)?;
-        let transport = enum_string("agent_transport_kind", attempt.transport)?;
         let request_json = serde_json::to_string(request)?;
-        let attempt_json = serde_json::to_string(attempt)?;
-        let capabilities_json = serde_json::to_string(&attempt.capability_snapshot)?;
         let state = RunState::pending(request);
         let state_json = serde_json::to_string(&state)?;
+        let assignment = Self::check_assignment(
+            &mut transaction,
+            request.workspace.workspace_id,
+            request.session_id,
+        )
+        .await?;
         let process_registry_id = Uuid::new_v4();
         sqlx::query(
             r#"
@@ -1622,43 +1645,13 @@ impl AgentRunRecord {
         .execute(&mut *transaction)
         .await?;
 
-        sqlx::query(
-            r#"
-            INSERT INTO agent_run_attempts (
-                id, agent_run_id, turn_id, request_id, idempotency_key,
-                attempt_number, mode, transport, schema_version, payload_version,
-                capability_snapshot, request_envelope, status, projection_status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            "#,
+        Self::reserve_attempt(
+            &mut transaction,
+            attempt,
+            process_registry_id,
+            launch_requested,
+            assignment,
         )
-        .bind(attempt.run_attempt_id)
-        .bind(request.agent_run_id)
-        .bind(request.turn_id)
-        .bind(attempt.request_id)
-        .bind(&attempt.idempotency_key)
-        .bind(i64::from(attempt.attempt_number))
-        .bind(attempt_mode)
-        .bind(transport)
-        .bind(i64::from(attempt.schema_version))
-        .bind(i64::from(attempt.payload_version))
-        .bind(capabilities_json)
-        .bind(attempt_json)
-        .bind(AgentRunStatus::Pending)
-        .bind(ProjectionStatus::Current)
-        .execute(&mut *transaction)
-        .await?;
-
-        sqlx::query(
-            r#"
-            INSERT INTO agent_process_registry (id, run_attempt_id, registry_status, updated_at, launch_requested)
-            VALUES (?, ?, 'reserved', ?, ?)
-            "#,
-        )
-        .bind(process_registry_id)
-        .bind(attempt.run_attempt_id)
-        .bind(Utc::now())
-        .bind(launch_requested)
-        .execute(&mut *transaction)
         .await?;
 
         sqlx::query(
@@ -1670,7 +1663,7 @@ impl AgentRunRecord {
             ) VALUES (?, ?, ?, NULL, 0, 0, ?, ?, ?)
             "#,
         )
-        .bind(request.agent_run_id)
+        .bind(attempt.agent_run_id)
         .bind(i64::from(state.state_schema_version))
         .bind(i64::from(state.reducer_version))
         .bind(state.status)
@@ -1743,14 +1736,17 @@ impl AgentRunRecord {
             return Ok(existing.into());
         }
 
-        let existing_request: Json<AgentRunRequestEnvelope> =
-            sqlx::query_scalar("SELECT request_envelope FROM agent_runs WHERE id = ?")
+        let (existing_request, status): (Json<AgentRunRequestEnvelope>, AgentRunStatus) =
+            sqlx::query_as("SELECT request_envelope,status FROM agent_runs WHERE id = ?")
                 .bind(request.agent_run_id)
                 .fetch_optional(&mut *transaction)
                 .await?
                 .ok_or(AgentRuntimePersistenceError::MissingState(
                     request.agent_run_id,
                 ))?;
+        if status == AgentRunStatus::Succeeded {
+            return Err(AgentRuntimePersistenceError::SuccessfulRun);
+        }
         if existing_request.0 != *request {
             return Err(AgentRuntimePersistenceError::IdempotencyConflict {
                 entity: "agent run",
@@ -1773,24 +1769,78 @@ impl AgentRunRecord {
             )
             .await?;
         }
-        let attempt_mode = enum_string("run_attempt_mode", attempt.mode)?;
-        let transport = enum_string("agent_transport_kind", attempt.transport)?;
-        let attempt_json = serde_json::to_string(attempt)?;
-        let capabilities_json = serde_json::to_string(&attempt.capability_snapshot)?;
+        let assignment = Self::check_assignment(
+            &mut transaction,
+            request.workspace.workspace_id,
+            request.session_id,
+        )
+        .await?;
         let process_registry_id = Uuid::new_v4();
+        Self::reserve_attempt(
+            &mut transaction,
+            attempt,
+            process_registry_id,
+            true,
+            assignment,
+        )
+        .await?;
+        transaction.commit().await?;
+        Ok(PersistedAgentRunIdentity {
+            agent_run_id: request.agent_run_id,
+            turn_id: request.turn_id,
+            run_attempt_id: attempt.run_attempt_id,
+            process_registry_id,
+        })
+    }
 
+    async fn check_assignment(
+        transaction: &mut SqliteConnection,
+        workspace: Uuid,
+        session: Uuid,
+    ) -> Result<Option<Assignment>, sqlx::Error> {
+        // Bind the attempt once, in the same writer snapshot as the Run.
+        let assignment = Assignment::find(&mut *transaction, workspace).await?;
+        let pinned: Option<i64> = sqlx::query_scalar(
+            "SELECT assignment_generation FROM sessions WHERE id=? AND workspace_id=?",
+        )
+        .bind(session)
+        .bind(workspace)
+        .fetch_one(&mut *transaction)
+        .await?;
+        if pinned != assignment.as_ref().map(|a| a.generation) {
+            return Err(sqlx::Error::Protocol(
+                "Start a new Session after relocating a Workspace".into(),
+            ));
+        }
+        if let Some(a) = &assignment {
+            a.check_next_run(transaction).await?;
+        }
+        Ok(assignment)
+    }
+
+    async fn reserve_attempt(
+        transaction: &mut SqliteConnection,
+        attempt: &RunAttemptRequest,
+        process_registry_id: Uuid,
+        launch_requested: bool,
+        assignment: Option<Assignment>,
+    ) -> Result<(), AgentRuntimePersistenceError> {
+        let capabilities_json = serde_json::to_string(&attempt.capability_snapshot)?;
+        let attempt_json = serde_json::to_string(attempt)?;
+        let transport = enum_string("agent_transport_kind", attempt.transport)?;
+        let attempt_mode = enum_string("run_attempt_mode", attempt.mode)?;
         sqlx::query(
             r#"
             INSERT INTO agent_run_attempts (
                 id, agent_run_id, turn_id, request_id, idempotency_key,
                 attempt_number, mode, transport, schema_version, payload_version,
-                capability_snapshot, request_envelope, status, projection_status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                capability_snapshot, request_envelope, status, projection_status, worker_id,assignment_generation
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
         .bind(attempt.run_attempt_id)
-        .bind(request.agent_run_id)
-        .bind(request.turn_id)
+        .bind(attempt.agent_run_id)
+        .bind(attempt.turn_id)
         .bind(attempt.request_id)
         .bind(&attempt.idempotency_key)
         .bind(i64::from(attempt.attempt_number))
@@ -1802,25 +1852,25 @@ impl AgentRunRecord {
         .bind(attempt_json)
         .bind(AgentRunStatus::Pending)
         .bind(ProjectionStatus::Current)
+        .bind(assignment.as_ref().map(|a|a.worker_id))
+        .bind(assignment.map(|a|a.generation))
         .execute(&mut *transaction)
         .await?;
 
         sqlx::query(
-            "INSERT INTO agent_process_registry (id, run_attempt_id, registry_status, updated_at, launch_requested) VALUES (?, ?, 'reserved', ?, 1)",
+            r#"
+            INSERT INTO agent_process_registry (id, run_attempt_id, registry_status, updated_at, launch_requested)
+            VALUES (?, ?, 'reserved', ?, ?)
+            "#,
         )
         .bind(process_registry_id)
         .bind(attempt.run_attempt_id)
         .bind(Utc::now())
+        .bind(launch_requested)
         .execute(&mut *transaction)
         .await?;
 
-        transaction.commit().await?;
-        Ok(PersistedAgentRunIdentity {
-            agent_run_id: request.agent_run_id,
-            turn_id: request.turn_id,
-            run_attempt_id: attempt.run_attempt_id,
-            process_registry_id,
-        })
+        Ok(())
     }
 
     pub async fn mark_process_started(
@@ -2132,6 +2182,8 @@ pub enum ProcessSettlement {
         observed_at: DateTime<Utc>,
     },
     Released,
+    /// Explicit human rescue. Never implies an observed exit on the old Worker.
+    Abandoned,
 }
 
 pub struct HostSettlement {
@@ -2183,20 +2235,25 @@ impl AgentEventRecord {
         // Serialize the snapshot with command claim and settlement. A deferred
         // read upgraded after another writer commits can fail with BUSY_SNAPSHOT.
         let mut transaction = pool.begin_with("BEGIN IMMEDIATE").await?;
-        let persisted_identity: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
+        let abandoned = exit.is_some_and(|e| matches!(e.process, ProcessSettlement::Abandoned));
+        let persisted_identity: Option<(Uuid, Uuid, bool,bool)> = sqlx::query_as(
             r#"
-            SELECT attempts.agent_run_id, runs.session_id,
+            SELECT attempts.agent_run_id, runs.session_id, attempts.worker_id IS NOT NULL,
                 EXISTS(SELECT 1 FROM agent_run_attempts newer
                   WHERE newer.agent_run_id=runs.id AND newer.attempt_number>attempts.attempt_number)
             FROM agent_run_attempts attempts
             JOIN agent_runs runs ON runs.id = attempts.agent_run_id
             WHERE attempts.id = ?
+              AND ((attempts.worker_id IS NULL AND NOT ?2) OR EXISTS(
+                SELECT 1 FROM workspace_assignments w WHERE w.workspace_id=runs.workspace_id
+                AND w.worker_id=attempts.worker_id AND w.generation=attempts.assignment_generation AND w.revoked=?2))
             "#,
         )
-        .bind(run_attempt_id)
+        .bind(run_attempt_id).bind(abandoned)
         .fetch_optional(&mut *transaction)
         .await?;
-        let Some((persisted_run_id, persisted_session_id, replaced)) = persisted_identity else {
+        let Some((persisted_run_id, persisted_session_id, remote, replaced)) = persisted_identity
+        else {
             return Err(AgentRuntimePersistenceError::IdentityConflict {
                 entity: "host batch run attempt",
                 key: run_attempt_id.to_string(),
@@ -2219,7 +2276,23 @@ impl AgentEventRecord {
                 events: vec![],
             });
         }
+        let mut remote_start = None;
+        if remote && exit.is_none() && !events.is_empty() {
+            remote_start =
+                events::first_start(pool, &mut transaction, run_attempt_id, events[0].timestamp)
+                    .await;
+        }
         if let Some(exit) = exit {
+            if remote {
+                let cleared=sqlx::query("UPDATE agent_run_attempts SET remote_terminal=NULL,collection_error=NULL
+                    WHERE id=? AND (? OR (remote_terminal IS NOT NULL AND EXISTS(
+                        SELECT 1 FROM workspace_collections c WHERE c.workspace_id=(SELECT workspace_id FROM agent_runs WHERE id=agent_run_attempts.agent_run_id)
+                        AND c.request_id=agent_run_attempts.id AND c.generation=agent_run_attempts.assignment_generation)))")
+                    .bind(run_attempt_id).bind(abandoned).execute(&mut *transaction).await?;
+                if cleared.rows_affected() != 1 {
+                    return Err(AgentRuntimePersistenceError::AwaitingCollection);
+                }
+            }
             if let Some(manifest) = &exit.manifest {
                 if (
                     manifest.run_attempt_id,
@@ -2244,11 +2317,11 @@ impl AgentEventRecord {
                     )
                     .await?;
                 }
-                ProcessSettlement::Released => {
+                ProcessSettlement::Released | ProcessSettlement::Abandoned => {
                     let release = sqlx::query(
                         "UPDATE agent_process_registry SET registry_status='released', launch_requested=0, updated_at=?
-                         WHERE run_attempt_id=? AND registry_status='reserved' AND pid IS NULL AND host_instance_id IS NOT NULL"
-                    ).bind(Utc::now()).bind(run_attempt_id).execute(&mut *transaction).await?;
+                         WHERE run_attempt_id=? AND registry_status='reserved' AND pid IS NULL AND (host_instance_id IS NOT NULL OR ?)"
+                    ).bind(Utc::now()).bind(run_attempt_id).bind(remote).execute(&mut *transaction).await?;
                     if release.rows_affected() != 1 {
                         return Err(AgentRuntimePersistenceError::IdentityConflict {
                             entity: "unsent host reservation",
@@ -2543,7 +2616,17 @@ impl AgentEventRecord {
             .await?;
         }
 
-        let notices = notices.finish(&mut transaction).await;
+        let mut notices = notices.finish(&mut transaction).await;
+        if abandoned {
+            // This is the human's decision to revoke the old assignment.
+            // Do not announce an execution result for an uncollected Attempt.
+            notices.retain(|event| {
+                !matches!(event.detail, crate::domain_events::Detail::RunFailed { .. })
+            });
+        }
+        if let Some(start) = remote_start {
+            notices.insert(0, start);
+        }
         crate::ui_changes::commit(transaction, pool, crate::ui_changes::UiChange::Workspaces)
             .await?;
         if !inserted.is_empty() {
@@ -2961,6 +3044,12 @@ mod tests {
         .execute(pool)
         .await
         .expect("create runtime schema");
+        sqlx::raw_sql(include_str!(
+            "../../migrations/20261217160216_workspace_assignments.sql"
+        ))
+        .execute(pool)
+        .await
+        .unwrap();
         sqlx::raw_sql(include_str!(
             "../../migrations/20261216000100_single_delivery_commands.sql"
         ))

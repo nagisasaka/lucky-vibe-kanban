@@ -1,222 +1,91 @@
-//! A handle is retained for the duration of an assignment. Reconnection
-//! uses the same queue; only the Peer adapter changes.
+//! A single lane per Workspace serializes progress, collection and relocation.
+//! Deadlines are in-memory only. The public Git ref is the sole transfer cursor.
 use std::{
-    collections::HashMap,
-    sync::{Arc, LazyLock, Mutex, Weak},
+    sync::{Arc, LazyLock, Mutex},
     time::Duration,
 };
 
-use anyhow::{Result, ensure};
-use db::models::workspace_assignment::{Assignment, Intent};
+use dashmap::DashMap;
+use db::models::workspace_assignment::Assignment;
 use sqlx::SqlitePool;
-use tokio::{
-    sync::{Mutex as AsyncMutex, mpsc, watch},
-    time::Instant,
-};
+use tokio::{sync::Mutex as AsyncMutex, time::Instant};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Peer, exchange};
-use crate::services::workspace_lifecycle;
-
-const PERIOD: Duration = Duration::from_secs(60);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Activity {
-    Setup,
-    Cleanup,
-    Run { run: Uuid, attempt: Uuid },
+#[derive(Default)]
+pub struct Lane {
+    pub lock: AsyncMutex<()>,
+    clock: Mutex<Option<(Instant, &'static str)>>,
+}
+static LANES: LazyLock<DashMap<Uuid, Arc<Lane>>> = LazyLock::new(DashMap::new);
+pub fn lane(id: Uuid) -> Arc<Lane> {
+    LANES.entry(id).or_default().clone()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Trigger {
-    Periodic(Activity),
-    Baseline,
-    Explicit,
-    RunFinished { run: Uuid, attempt: Uuid },
-    BeforeRelocation { request: Uuid },
-    Reconnect,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Status {
-    Pending,
-    Syncing,
-    Synced,
-    Failed,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Clock {
-    next: Instant,
-    status: Status,
-}
-
-pub struct Schedule {
-    workspace: Uuid,
-    lane: AsyncMutex<()>,
-    published: mpsc::UnboundedSender<Uuid>,
-    clock: Mutex<Clock>,
-}
-
-static QUEUES: LazyLock<Mutex<HashMap<Uuid, Weak<Schedule>>>> = LazyLock::new(Default::default);
-
-impl Schedule {
-    pub fn for_workspace(workspace: Uuid, published: mpsc::UnboundedSender<Uuid>) -> Arc<Self> {
-        let mut queues = QUEUES.lock().unwrap();
-        if let Some(schedule) = queues.get(&workspace).and_then(Weak::upgrade) {
-            return schedule;
-        }
-        queues.retain(|_, weak| weak.strong_count() > 0);
-        let schedule = Arc::new(Self {
-            workspace,
-            published,
-            lane: AsyncMutex::new(()),
-            clock: Mutex::new(Clock {
-                next: Instant::now() + PERIOD,
-                status: Status::Pending,
-            }),
-        });
-        queues.insert(workspace, Arc::downgrade(&schedule));
-        schedule
+impl Lane {
+    pub fn state(&self) -> Option<&'static str> {
+        self.clock.lock().unwrap().map(|(_, s)| s)
     }
-
-    pub fn status(&self) -> Status {
-        self.clock.lock().unwrap().status
+    pub fn mark(&self, status: &'static str) {
+        *self.clock.lock().unwrap() = Some((Instant::now() + Duration::from_secs(60), status));
     }
-
-    /// The Run/Setup/Cleanup owner signals idle by sending false or closing
-    /// the channel. Stop waiting immediately, but let accepted transfers finish.
-    /// Completion of a concurrent explicit request moves the deadline.
-    pub async fn while_active(
-        &self,
-        pool: &SqlitePool,
-        target: &Assignment,
-        peer: &impl Peer,
-        activity: Activity,
-        mut active: watch::Receiver<bool>,
-    ) -> Result<()> {
-        loop {
-            let next = self.clock.lock().unwrap().next;
-            let _lane = tokio::select! {
-                biased;
-                _=active.wait_for(|active|!*active)=> return Ok(()),
-                lane=async {tokio::time::sleep_until(next).await;self.lane.lock().await} => lane,
-            };
-            if self.clock.lock().unwrap().next > Instant::now() {
-                continue;
-            }
-            target.check(pool).await?;
-            self.perform(pool, target, peer, Trigger::Periodic(activity))
-                .await?;
-        }
-    }
-
-    pub async fn synchronize(
-        &self,
-        pool: &SqlitePool,
-        target: &Assignment,
-        peer: &impl Peer,
-        trigger: Trigger,
-    ) -> Result<()> {
-        ensure!(
-            target.workspace_id == self.workspace && peer.online(target.worker_id),
-            "Worker offline or wrong Workspace"
-        );
-        // Persist the confirmed end before waiting behind a transfer. No
-        // network or lane wait may hold the Workspace lifecycle guard.
-        let mut admitted = target.clone();
-        let relocation = match trigger {
-            Trigger::RunFinished { run, attempt } => {
-                let _guard = workspace_lifecycle::lock(self.workspace).await;
-                admitted = target.begin(pool, Intent::Run { run, attempt }).await?;
-                None
-            }
-            Trigger::BeforeRelocation { request } => Some(target.relocation(pool, request).await?),
-            _ => {
-                target.check(pool).await?;
-                None
-            }
-        };
-        let _lane = self.lane.lock().await;
-        if let Some(intent) = relocation {
-            let _guard = workspace_lifecycle::lock(self.workspace).await;
-            admitted = target.begin(pool, intent).await?;
-        }
-        self.perform(pool, &admitted, peer, trigger).await
-    }
-
-    async fn perform(
-        &self,
-        pool: &SqlitePool,
-        target: &Assignment,
-        peer: &impl Peer,
-        trigger: Trigger,
-    ) -> Result<()> {
-        {
-            let _guard = workspace_lifecycle::lock(self.workspace).await;
-            let authority = super::publication::authority(pool, target).await?;
-            authority.check(pool).await?;
-            match (trigger, target.pending) {
-                (Trigger::Periodic(Activity::Run { run, attempt }), None) => {
-                    authority.check_run(pool, run, attempt).await?;
-                }
-                (Trigger::Explicit | Trigger::Periodic(_), None)
-                | (Trigger::Baseline, Some(Intent::Place { .. }))
-                | (Trigger::RunFinished { .. }, Some(Intent::Run { .. }))
-                | (Trigger::BeforeRelocation { .. }, Some(Intent::Relocate { .. }))
-                | (Trigger::Reconnect, None | Some(Intent::Run { .. } | Intent::Relocate { .. })) =>
-                    {}
-                _ => anyhow::bail!("Unexpected synchronization request"),
-            }
-        }
-        let recovery = trigger == Trigger::Reconnect || self.status() == Status::Failed;
-        self.clock.lock().unwrap().status = Status::Syncing;
-        // Also mark an interrupted future for full reconciliation on retry.
-        let mut completion = Completion {
-            queue: self,
-            success: false,
-        };
-        ensure!(
-            target.workspace_id == self.workspace && peer.online(target.worker_id),
-            "Worker offline or wrong Workspace"
-        );
-        let changed = exchange(pool, target, peer, trigger, recovery).await?;
-        if changed && self.published.send(self.workspace).is_err() {
-            tracing::warn!(workspace_id=%self.workspace,"Workspace diff sampler stopped");
-        }
-        completion.success = true;
-        Ok(())
-    }
-}
-
-struct Completion<'a> {
-    queue: &'a Schedule,
-    success: bool,
-}
-impl Drop for Completion<'_> {
-    fn drop(&mut self) {
-        *self.queue.clock.lock().unwrap() = Clock {
-            next: Instant::now() + PERIOD,
-            status: if self.success {
-                Status::Synced
-            } else {
-                Status::Failed
-            },
-        };
-    }
-}
-
-#[cfg(test)]
-impl Schedule {
-    pub(super) fn make_due(&self) {
-        self.clock.lock().unwrap().next = Instant::now();
-    }
-
-    pub(super) fn until_due(&self) -> Duration {
+    fn due(&self) -> bool {
         self.clock
             .lock()
             .unwrap()
-            .next
-            .saturating_duration_since(Instant::now())
+            .get_or_insert_with(|| (Instant::now() + Duration::from_secs(60), "unsynced"))
+            .0
+            <= Instant::now()
     }
+}
+
+pub fn start(
+    pool: SqlitePool,
+    worker: Uuid,
+    published: impl Fn(Uuid) + Send + Sync + Clone + 'static,
+    shutdown: CancellationToken,
+) {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(2));
+        loop {
+            tokio::select! {_=shutdown.cancelled()=>break,_=interval.tick()=>{}}
+            let active=sqlx::query_as::<_,Assignment>(
+                "SELECT w.* FROM workspace_assignments w WHERE w.worker_id=? AND w.pending IS NULL AND w.revoked=0 AND (
+                 EXISTS (SELECT 1 FROM agent_runs r JOIN agent_run_attempts a ON a.agent_run_id=r.id WHERE r.workspace_id=w.workspace_id
+                  AND a.assignment_generation=w.generation AND a.remote_terminal IS NULL AND a.status IN ('starting','running','awaiting_input','awaiting_approval','cancelling'))
+                 OR EXISTS (SELECT 1 FROM execution_processes e JOIN sessions s ON e.session_id=s.id WHERE s.workspace_id=w.workspace_id
+                   AND s.assignment_generation=w.generation AND e.status='running' AND e.run_reason IN ('setupscript','cleanupscript')))"
+            ).bind(worker).fetch_all(&pool).await;
+            let active = match active {
+                Ok(a) => a,
+                Err(error) => {
+                    tracing::warn!(%error,"Cannot schedule Worker sync");
+                    continue;
+                }
+            };
+            for assignment in active {
+                let id = assignment.workspace_id;
+                let lane = lane(id);
+                if !lane.due() {
+                    continue;
+                }
+                let Ok(guard) = lane.lock.try_lock() else {
+                    continue;
+                };
+                lane.mark("syncing");
+                drop(guard);
+                let pool = pool.clone();
+                let published = published.clone();
+                tokio::spawn(async move {
+                    match super::progress(&pool, &assignment).await {
+                        Ok(true) => {
+                            published(id);
+                        }
+                        Ok(false) => {}
+                        Err(error) => tracing::warn!(%id,%error,"Periodic Workspace sync failed"),
+                    }
+                });
+            }
+        }
+    });
 }

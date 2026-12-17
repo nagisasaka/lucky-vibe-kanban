@@ -40,6 +40,9 @@ pub enum CreateWorkspaceMode {
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct CreateAndStartWorkspaceRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub execution_host_id: Option<String>,
     /// Set only by the dedicated MCP goal_objective argument.
     #[serde(skip)]
     #[ts(skip)]

@@ -116,6 +116,7 @@ pub(super) fn receipt_diagnostic(
             | "workspace_scope_changed",
         ) => Category::Permission,
         Some("target_validation_failed" | "admission_validation_failed") => Category::Validation,
+        Some("worker_unavailable") => Category::Unavailable,
         Some("target_unavailable" | "repository_unavailable") => Category::NotFound,
         _ => Category::Internal,
     };

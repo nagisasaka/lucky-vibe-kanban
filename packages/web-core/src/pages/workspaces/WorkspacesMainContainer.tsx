@@ -1,4 +1,8 @@
 import {
+  useWorkspaceExecutionHost,
+  inspectionOnly,
+} from '@/shared/hooks/useWorkspaceExecutionHost';
+import {
   forwardRef,
   useCallback,
   useEffect,
@@ -16,6 +20,7 @@ import {
   ConversationList,
   type ConversationListHandle,
 } from '@/features/workspace-chat/ui/ConversationListContainer';
+import { WorkspaceExecutionHost } from '@/shared/components/WorkspaceExecutionHost';
 import { SessionChatBoxContainer } from '@/features/workspace-chat/ui/SessionChatBoxContainer';
 import { useWorkspacePendingApproval } from '@/features/workspace-chat/model/hooks/useWorkspacePendingApproval';
 import { ContextBarContainer } from './ContextBarContainer';
@@ -126,6 +131,8 @@ export const WorkspacesMainContainer = forwardRef<
   },
   ref
 ) {
+  const { data: execution } = useWorkspaceExecutionHost(selectedWorkspace?.id);
+  const blocked = !selectedWorkspace?.archived && inspectionOnly(execution);
   const containerRef = useRef<HTMLElement>(null);
   const conversationListRef = useRef<ConversationListHandle>(null);
 
@@ -236,18 +243,34 @@ export const WorkspacesMainContainer = forwardRef<
       onSelectSession={onSelectSession}
     />
   ) : selectedWorkspace.usage === 'interactive' ? (
-    <WorkspaceChatBox
-      session={session}
-      workspaceId={workspaceWithSession?.id}
-      isNewSessionMode={isNewSessionMode}
-      sessions={sessions}
-      onSelectSession={onSelectSession}
-      onStartNewSession={onStartNewSession}
-      onScrollToPreviousMessage={handleScrollToPreviousMessage}
-      onScrollToBottom={handleScrollToBottom}
-      onScrollToUserMessage={handleScrollToUserMessage}
-      getActiveTurnPatchKey={handleGetActiveTurnPatchKey}
-    />
+    <div className="flex min-w-0 w-chat max-w-full flex-col">
+      {selectedWorkspace.workspace_kind === 'worktree' &&
+        !selectedWorkspace.archived && (
+          <WorkspaceExecutionHost
+            key={selectedWorkspace.id}
+            workspaceId={selectedWorkspace.id}
+            onMoved={onSelectSession}
+            localCheckout={Boolean(selectedWorkspace.container_ref)}
+          />
+        )}
+      <div
+        className={blocked ? 'opacity-60' : undefined}
+        {...(blocked ? { inert: '' } : {})}
+      >
+        <WorkspaceChatBox
+          session={session}
+          workspaceId={workspaceWithSession?.id}
+          isNewSessionMode={isNewSessionMode}
+          sessions={sessions}
+          onSelectSession={onSelectSession}
+          onStartNewSession={onStartNewSession}
+          onScrollToPreviousMessage={handleScrollToPreviousMessage}
+          onScrollToBottom={handleScrollToBottom}
+          onScrollToUserMessage={handleScrollToUserMessage}
+          getActiveTurnPatchKey={handleGetActiveTurnPatchKey}
+        />
+      </div>
+    </div>
   ) : null;
 
   const contextBarContent = workspaceWithSession ? (

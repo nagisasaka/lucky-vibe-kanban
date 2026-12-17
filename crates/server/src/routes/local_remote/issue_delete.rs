@@ -354,12 +354,18 @@ async fn snapshot(
         if !excluded && protected_refs {
             reason = Some("protected".into());
         }
-        let physical = if excluded {
+        // The local deletion flow cannot establish Worker ownership, including
+        // while a relocation still has a local source checkout.
+        let remote =
+            db::models::workspace_assignment::Assignment::is_remote(&mut *conn, id).await?;
+        let physical = if excluded || remote {
             None
         } else {
             owned_path(&ws, &repos, base)
         };
-        if !excluded && physical.is_none() {
+        if remote {
+            reason = Some("busy".into());
+        } else if !excluded && physical.is_none() {
             reason = Some("ownership".into());
         }
         if let Some(path) = &physical
@@ -907,7 +913,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn remote_mirror_cannot_be_deleted_with_its_issue() {
+    async fn remote_assignment_cannot_be_deleted_with_its_issue() {
         let f = fixture().await;
         let request = prepare(&f).await;
         db::models::workspace_assignment::Assignment::assign(

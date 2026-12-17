@@ -9,6 +9,11 @@ import {
 import { useTranslation } from 'react-i18next';
 import { FolderOpenIcon } from '@phosphor-icons/react';
 import { useCreateMode } from '@/features/create-mode/model/useCreateMode';
+import {
+  ExecutionHostPicker,
+  useHosts,
+  hostAvailable,
+} from './WorkspaceExecutionHost';
 import { AgentIcon } from '@/shared/components/AgentIcon';
 import { useUserSystem } from '@/shared/hooks/useUserSystem';
 import WYSIWYGEditor from '@/shared/components/WYSIWYGEditor';
@@ -119,6 +124,8 @@ export function CreateChatBoxContainer({
   const [workspaceMode, setWorkspaceMode] =
     useState<WorkspaceCreateMode>('worktree');
 
+  const [executionHost, setExecutionHost] = useState('main');
+  const remote = workspaceMode === 'worktree' && executionHost !== 'main';
   const selectedRepo = repos[0] ?? null;
   const hasDirectFolderPath = directFolderPath.trim().length > 0;
   const selectedTargetBranch = selectedRepo
@@ -134,6 +141,8 @@ export function CreateChatBoxContainer({
     hasConfirmedWorkspaceTarget && hasValidWorkspaceTarget;
   const showTargetPickerStep = !hasWorkspaceTarget;
   const showChatStep = hasWorkspaceTarget;
+  const hosts = useHosts(showChatStep && workspaceMode === 'worktree');
+  const unavailable = remote && !hostAvailable(hosts, executionHost);
 
   const scratchConfig = useMemo(() => {
     if (!hasInitialValue) return undefined; // still loading
@@ -197,6 +206,7 @@ export function CreateChatBoxContainer({
   const needsGoalChoice =
     canUseIssueGoal && issuePrefill === undefined && !!message.trim();
   const canSubmit =
+    !unavailable &&
     hasValidWorkspaceTarget &&
     (message.trim().length > 0 || canUseIssueGoal) &&
     effectiveExecutor !== null;
@@ -301,17 +311,18 @@ export function CreateChatBoxContainer({
 
   useEffect(() => {
     setStagedResumeSession(null);
-  }, [resumeScopePath, workspaceMode]);
+  }, [resumeScopePath, workspaceMode, executionHost]);
 
-  const resumePickerNode = effectiveExecutor ? (
-    <AgentSessionResumePicker
-      scopePath={resumeScopePath}
-      executor={effectiveExecutor}
-      selectedSessionId={stagedResumeSession?.agent_session_id}
-      disabled={createWorkspace.isPending || !resumeScopePath}
-      onSelect={setStagedResumeSession}
-    />
-  ) : undefined;
+  const resumePickerNode =
+    effectiveExecutor && !remote ? (
+      <AgentSessionResumePicker
+        scopePath={resumeScopePath}
+        executor={effectiveExecutor}
+        selectedSessionId={stagedResumeSession?.agent_session_id}
+        disabled={createWorkspace.isPending || !resumeScopePath}
+        onSelect={setStagedResumeSession}
+      />
+    ) : undefined;
 
   const modelSelectorNode =
     effectiveExecutor || stagedResumeSession ? (
@@ -401,6 +412,7 @@ export function CreateChatBoxContainer({
         !stagedResumeSession;
       const data = {
         mode: workspaceMode,
+        ...(remote ? { execution_host_id: executionHost } : {}),
         executor_config: executorConfig,
         name: title || linkedIssue?.title || null,
         prompt: useIssueGoal || useSavedIssuePrompt ? '' : prompt,
@@ -427,7 +439,7 @@ export function CreateChatBoxContainer({
             ? selectedSkills
             : undefined,
         resume_session_id: stagedResumeSession?.agent_session_id,
-        resume_scope_path: resumeScopePath,
+        resume_scope_path: remote ? undefined : resumeScopePath,
       };
       const linkToIssue = linkedIssue
         ? {
@@ -510,6 +522,14 @@ export function CreateChatBoxContainer({
                 {t('createMode.headings.chatStep')}
               </h2>
 
+              {workspaceMode === 'worktree' && (
+                <ExecutionHostPicker
+                  hosts={hosts}
+                  value={executionHost}
+                  onChange={setExecutionHost}
+                  disabled={createWorkspace.isPending}
+                />
+              )}
               {needsGoalChoice && (
                 <div className="flex flex-wrap items-center gap-base">
                   <p className="text-sm text-low">
@@ -566,7 +586,7 @@ export function CreateChatBoxContainer({
                     />
                   }
                   onSend={() => void handleSubmit()}
-                  sendDisabled={needsGoalChoice}
+                  sendDisabled={needsGoalChoice || unavailable}
                   allowEmptyPrompt={canUseIssueGoal}
                   isSending={createWorkspace.isPending}
                   disabled={!hasWorkspaceTarget}

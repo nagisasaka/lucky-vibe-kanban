@@ -5,8 +5,6 @@
 //! replays observations after its persisted host-event cursor.
 
 use std::{
-    collections::HashMap,
-    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -14,26 +12,27 @@ use std::{
     time::Duration,
 };
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
+#[cfg(test)]
 use executors::{
-    actions::SelectedSkill,
-    env::{ExecutionEnv, RepoContext},
+    executors::provider_adapter::DirectIntent,
+    profile::ExecutorConfig,
+    runtime::{CanonicalMessage, NativeAuditMetadata},
+};
+use executors::{
     executors::{
         CancellationToken, ExecutorControl, ExecutorExitResult, SpawnedChild,
         provider_adapter::{
-            DirectControl, DirectIntent, DirectProvider, DirectProviderLaunchRequest,
+            DirectControl, DirectProvider, DirectProviderLaunchRequest,
             ProviderFrameClassification, launch_direct_provider,
         },
     },
-    profile::ExecutorConfig,
     runtime::{
-        AgentEventEnvelope, AgentLiveEvent, AgentRunStatus, AgentRuntimeError, CanonicalMessage,
-        NativeAuditChannel, NativeAuditDirection, NativeAuditFrame, NativeAuditIntegrityStatus,
-        NativeAuditManifest, NativeAuditMetadata, NativeAuditReference, NativeAuditWriter,
-        ProviderSessionReference,
+        AgentEventEnvelope, AgentLiveEvent, AgentRunStatus, AgentRuntimeError, NativeAuditChannel,
+        NativeAuditDirection, NativeAuditFrame, NativeAuditIntegrityStatus, NativeAuditReference,
+        NativeAuditWriter,
     },
 };
-use serde::{Deserialize, Serialize};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
@@ -41,190 +40,15 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::transport::{TransportError, read_json_frame, write_json_frame};
-
 mod approvals;
 #[cfg(test)]
 pub(crate) use approvals::tests::native_round_trip;
-pub(crate) mod journal;
+pub(crate) use executors::aph::*;
 use journal::HostJournal;
-
-pub(crate) const HOST_PROTOCOL_VERSION: u16 = 3;
 const HOST_FLUSH_INTERVAL: Duration = Duration::from_millis(50);
-const HOST_STREAM_HEARTBEAT: Duration = Duration::from_secs(10);
-
-pub(crate) fn host_journal_path(attempt: Uuid, host: Uuid) -> PathBuf {
-    utils::assets::asset_dir()
-        .join("runtime")
-        .join("host-events")
-        .join(format!("{attempt}-{host}.v1.jsonl"))
-}
-
-const HOST_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(2);
-const HOST_CONTROL_COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
-const HOST_LAUNCH_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const PROCESS_OUTPUT_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 const PROVIDER_CANCEL_GRACE: Duration = Duration::from_secs(2);
 const HOST_TERMINAL_ACK_GRACE_PERIOD: Duration = Duration::from_secs(35);
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct HostBootstrap {
-    pub protocol_version: u16,
-    pub run_attempt_id: Uuid,
-    pub host_instance_id: Uuid,
-    pub auth_token: String,
-    pub requested_endpoint: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct HostReady {
-    pub protocol_version: u16,
-    pub endpoint: String,
-    pub host_pid: u32,
-    pub host_instance_id: Uuid,
-    #[serde(default)]
-    pub start_identity: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct HostLaunchRequest {
-    pub run_attempt_id: Uuid,
-    pub provider: DirectProvider,
-    pub executor_config: ExecutorConfig,
-    pub intent: DirectIntent,
-    pub prompt: String,
-    pub provider_session: Option<ProviderSessionReference>,
-    pub reset_to_message_id: Option<String>,
-    pub selected_skills: Vec<SelectedSkill>,
-    pub current_dir: PathBuf,
-    pub env: HostExecutionEnv,
-    pub audit_metadata: NativeAuditMetadata,
-    pub canonical_input: CanonicalMessage,
-    pub correlation_id: Uuid,
-    pub audited_launch_payload: Vec<u8>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct HostExecutionEnv {
-    pub vars: HashMap<String, String>,
-    pub workspace_root: PathBuf,
-    pub repo_names: Vec<String>,
-}
-
-impl From<&ExecutionEnv> for HostExecutionEnv {
-    fn from(env: &ExecutionEnv) -> Self {
-        Self {
-            vars: env.vars.clone(),
-            workspace_root: env.repo_context.workspace_root.clone(),
-            repo_names: env.repo_context.repo_names.clone(),
-        }
-    }
-}
-
-impl HostExecutionEnv {
-    fn into_execution_env(self) -> ExecutionEnv {
-        let mut env = ExecutionEnv::new(RepoContext::new(self.workspace_root, self.repo_names));
-        env.vars = self.vars;
-        env
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", content = "data", rename_all = "snake_case")]
-pub(crate) enum HostCommand {
-    Launch(Box<HostLaunchRequest>),
-    /// Compete with Launch for this reservation, without affecting a launch in progress.
-    ReleaseIfIdle,
-    Subscribe {
-        after_sequence: u64,
-    },
-    Control {
-        bytes: Vec<u8>,
-        control: Option<DirectControl>,
-        cancel: bool,
-        after_sequence: u64,
-    },
-    AckTerminal {
-        through_sequence: u64,
-    },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct AuthenticatedHostCommand {
-    pub auth_token: String,
-    pub command: HostCommand,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct HostResponse {
-    pub host_instance_id: Uuid,
-    pub events: Vec<HostEvent>,
-    pub terminal: bool,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct HostEvent {
-    pub sequence: u64,
-    pub event_id: Uuid,
-    pub timestamp: DateTime<Utc>,
-    pub payload: HostEventPayload,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", content = "data", rename_all = "snake_case")]
-pub(crate) enum HostEventPayload {
-    Started {
-        provider_pid: u32,
-        process_group_id: Option<u32>,
-        executable: String,
-        canonical_input_ref: NativeAuditReference,
-        audit_manifest: NativeAuditManifest,
-    },
-    /// Provider-neutral projection of one already-audited native frame. Empty
-    /// vectors are meaningful: the frame was intentionally audit-only.
-    Projected {
-        durable_events: Vec<AgentEventEnvelope>,
-        live_events: Vec<AgentLiveEvent>,
-        native_ref: NativeAuditReference,
-    },
-    Terminal {
-        observations: HostObservations,
-        audit_manifest: NativeAuditManifest,
-    },
-}
-
-/// Independent facts about this process. A provider result can precede OS
-/// exit, and a later audit failure must not erase failed cleanup evidence.
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
-pub(crate) struct HostObservations {
-    pub process_exited: bool,
-    /// Exit was observed before the Host initiated cleanup.
-    pub natural_exit: bool,
-    pub exit_code: Option<i64>,
-    pub group_stopped: bool,
-    pub descendants_stopped: bool,
-    pub provider_success: Option<bool>,
-    pub provider_error: Option<AgentRuntimeError>,
-    pub launch_error: Option<AgentRuntimeError>,
-    pub protocol_error: Option<String>,
-    pub stop_error: Option<String>,
-    pub audit_error: Option<String>,
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum ProcessHostError {
-    #[error("host protocol error: {0}")]
-    Protocol(String),
-    #[error("host transport error: {0}")]
-    Transport(#[from] TransportError),
-    #[error("host I/O error: {0}")]
-    Io(#[from] std::io::Error),
-    #[error("provider launch failed: {0}")]
-    Launch(String),
-    #[error("Native Audit failed: {0}")]
-    Audit(#[from] executors::runtime::NativeAuditError),
-}
 
 struct SharedHost {
     run_attempt_id: Uuid,
@@ -353,6 +177,7 @@ impl SharedHost {
         // Started is a synchronous journal commit. The prepared adapter owns an
         // unpolled startup future, so no error path here can send the prompt.
         self.append_event(HostEventPayload::Started {
+            provider_start_identity: process_start_identity(provider_pid).ok().flatten(),
             provider_pid,
             process_group_id: Some(provider_pid),
             executable: launch.provider.versions().executable.to_string(),
@@ -421,7 +246,7 @@ impl SharedHost {
         // Waiting for a terminal ACK would delay that very recovery.
         let handoff = observations.stop_error.is_some() || observations.audit_error.is_some();
         self.append_event(HostEventPayload::Terminal {
-            observations,
+            observations: Box::new(observations),
             audit_manifest,
         })
         .await?;
@@ -800,7 +625,13 @@ fn spawn_stderr_reader(
     });
 }
 
-impl HostObservations {
+trait ObserveProvider {
+    fn provider_result(&mut self, success: bool);
+    fn stop_failed(&mut self, error: impl std::fmt::Display);
+    async fn observe_output(&mut self, host: &SharedHost, notice: OutputNotice) -> bool;
+}
+
+impl ObserveProvider for HostObservations {
     fn provider_result(&mut self, success: bool) {
         // A drained success cannot erase an earlier failure.
         self.provider_success = Some(success && self.provider_success != Some(false));
@@ -1038,17 +869,19 @@ async fn monitor_process(
     // Codex's control peer owns a writer to the audited output pipe.
     drop(control);
     let deadline = tokio::time::Instant::now() + PROCESS_OUTPUT_DRAIN_TIMEOUT;
-    while output_open {
-        match tokio::time::timeout_at(deadline, notices.recv()).await {
-            Ok(Some(notice)) => {
-                observed.observe_output(&host, notice).await;
-            }
-            Ok(None) => break,
-            Err(_) => {
-                tracing::warn!(
-                    "provider output streams did not close before the audit drain deadline"
-                );
-                break;
+    if output_open {
+        loop {
+            match tokio::time::timeout_at(deadline, notices.recv()).await {
+                Ok(Some(notice)) => {
+                    observed.observe_output(&host, notice).await;
+                }
+                Ok(None) => break,
+                Err(_) => {
+                    tracing::warn!(
+                        "provider output streams did not close before the audit drain deadline"
+                    );
+                    break;
+                }
             }
         }
     }
@@ -1056,83 +889,6 @@ async fn monitor_process(
         tracing::error!(%error, "terminal journal commit failed");
         host.shutdown.notify_one();
     }
-}
-
-pub(crate) async fn send_host_command(
-    endpoint: &str,
-    auth_token: &str,
-    command: HostCommand,
-) -> Result<HostResponse, TransportError> {
-    let timeout = match &command {
-        HostCommand::Launch(_) => HOST_LAUNCH_COMMAND_TIMEOUT,
-
-        HostCommand::Control { cancel: false, .. } => HOST_CONTROL_COMMAND_TIMEOUT,
-        HostCommand::Control { cancel: true, .. }
-        | HostCommand::ReleaseIfIdle
-        | HostCommand::Subscribe { .. }
-        | HostCommand::AckTerminal { .. } => HOST_HANDSHAKE_TIMEOUT,
-    };
-    send_host_command_with_timeout(endpoint, auth_token, command, timeout).await
-}
-
-pub(crate) async fn subscribe_host_events(
-    endpoint: &str,
-    token: &str,
-    after_sequence: u64,
-) -> Result<TcpStream, TransportError> {
-    tokio::time::timeout(HOST_HANDSHAKE_TIMEOUT, async {
-        let mut stream = TcpStream::connect(endpoint)
-            .await
-            .map_err(|error| TransportError::TemporarilyUnavailable(error.to_string()))?;
-        write_json_frame(
-            &mut stream,
-            &AuthenticatedHostCommand {
-                auth_token: token.into(),
-                command: HostCommand::Subscribe { after_sequence },
-            },
-        )
-        .await?;
-        Ok(stream)
-    })
-    .await
-    .map_err(|_| TransportError::TemporarilyUnavailable("host subscription timed out".into()))?
-}
-
-pub(crate) async fn read_host_subscription(
-    stream: &mut TcpStream,
-) -> Result<HostResponse, TransportError> {
-    tokio::time::timeout(HOST_STREAM_HEARTBEAT * 3, read_json_frame(stream))
-        .await
-        .map_err(|_| TransportError::TemporarilyUnavailable("host heartbeat timed out".into()))?
-}
-
-async fn send_host_command_with_timeout(
-    endpoint: &str,
-    auth_token: &str,
-    command: HostCommand,
-    timeout: Duration,
-) -> Result<HostResponse, TransportError> {
-    tokio::time::timeout(timeout, async {
-        let mut stream = TcpStream::connect(endpoint)
-            .await
-            .map_err(|error| TransportError::TemporarilyUnavailable(error.to_string()))?;
-        write_json_frame(
-            &mut stream,
-            &AuthenticatedHostCommand {
-                auth_token: auth_token.to_string(),
-                command,
-            },
-        )
-        .await?;
-        read_json_frame(&mut stream).await
-    })
-    .await
-    .map_err(|_| {
-        TransportError::TemporarilyUnavailable(format!(
-            "process-host command timed out after {} ms",
-            timeout.as_millis()
-        ))
-    })?
 }
 
 #[cfg(test)]
@@ -1735,7 +1491,7 @@ mod tests {
         else {
             panic!("no terminal")
         };
-        observations
+        *observations
     }
 
     fn test_payload(host: &SharedHost) -> HostEventPayload {

@@ -1,4 +1,4 @@
-//! Only the prepared Workspace is an Archive source. The transfer is temporary,
+//! The source is a staging directory containing only the extras. The transfer is temporary,
 //! never a recovery copy. Explicit ignored files go to the Worker once.
 use std::{
     collections::HashSet,
@@ -117,8 +117,9 @@ fn allowed(p: &Placement, path: &Path) -> bool {
 }
 
 /// Never use tar's bulk extraction. Pin the parent of each admitted member
-/// and replace the leaf itself, including on retries of an interrupted install.
-pub(super) fn restore(p: &Placement, root: &Path, archive: &Path) -> Result<()> {
+/// without following or replacing anything already in the checkout.
+pub fn unpack_extras(p: &Placement, root: &Path, archive: &Path) -> Result<()> {
+    p.validate()?;
     let mut tar = tar::Archive::new(File::open(archive)?);
     let mut seen = HashSet::new();
     for item in tar.entries()? {
@@ -128,28 +129,40 @@ pub(super) fn restore(p: &Placement, root: &Path, archive: &Path) -> Result<()> 
             allowed(p, &path) && seen.insert(path.clone()),
             "Unexpected Archive path"
         );
-        let parent = open_dir(root, path.parent().unwrap(), true)?;
-        let dir = anchor(&parent);
-        let dst = dir.join(path.file_name().unwrap());
         let kind = item.header().entry_type();
-        if kind.is_symlink() {
-            let target = item.link_name()?.context("Missing symlink target")?;
-            let temporary = tempfile::tempdir_in(&dir)?;
-            let src = temporary.path().join("link");
-            symlink(target, &src)?;
-            fs::rename(src, dst)?;
-        } else {
-            ensure!(kind.is_file(), "Unsupported Archive entry");
-            let mut tmp = NamedTempFile::new_in(&dir)?;
-            let size = item.size();
-            ensure!(
-                io::copy(&mut item, &mut tmp)? == size,
-                "Truncated Archive entry"
-            );
-            let mode = item.header().mode()? & 0o777;
-            tmp.as_file()
-                .set_permissions(Permissions::from_mode(mode))?;
-            tmp.persist(dst)?;
+        ensure!(
+            kind.is_symlink() || kind.is_file(),
+            "Unsupported Archive entry"
+        );
+        let mut install = || -> Result<()> {
+            let parent = open_dir(root, path.parent().unwrap(), true)?;
+            let dir = anchor(&parent);
+            let dst = dir.join(path.file_name().unwrap());
+            if !super::missing(&dst)? {
+                return Ok(());
+            }
+            if kind.is_symlink() {
+                let target = item.link_name()?.context("Missing symlink target")?;
+                symlink(target, dst)?;
+            } else {
+                let mut tmp = NamedTempFile::new_in(&dir)?;
+                let size = item.size();
+                ensure!(
+                    io::copy(&mut item, &mut tmp)? == size,
+                    "Truncated Archive entry"
+                );
+                let mode = item.header().mode()? & 0o777;
+                tmp.as_file()
+                    .set_permissions(Permissions::from_mode(mode))?;
+                tmp.persist_noclobber(dst)?;
+            }
+            Ok(())
+        };
+        if let Err(error) = install() {
+            if !p.repos.iter().any(|r| path.starts_with(&r.worktree_name)) {
+                return Err(error);
+            }
+            tracing::warn!(?path, %error, "Skipping Workspace copy");
         }
     }
     // The tar reader accepts EOF at any entry boundary. Our Builder writes

@@ -79,6 +79,7 @@ fn accepts_request_key(name: &str) -> bool {
                 | "unarchive_workspace"
                 | "confirm_workspace_delete"
                 | "change_workspace_target_branch"
+                | "relocate_workspace"
                 | "start_session"
                 | "update_session"
                 | "continue_session"

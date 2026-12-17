@@ -1281,3 +1281,43 @@ async fn workspace_engine_selection_does_not_silently_accept_claude_modes() {
         "CLAUDE_CODE"
     );
 }
+
+#[tokio::test]
+async fn remote_host_selection_requires_write_scope_and_never_offers_rescue() {
+    let (_directory, remote, launch, _, target, issue, repo) = fixture(false).await;
+    let (_, auth, provider) = super::tests::fixture().await;
+    let http = super::environment_tests::serve(remote.clone(), auth).await;
+    let worker = Uuid::new_v4();
+    let mut start = start_args(&remote, &target, issue, repo).await;
+    start["execution_host_id"] = json!(worker);
+    let mut relocate = json!({
+        "workspace_id":target.workspace_id,"execution_host_id":worker,
+        "request_id":Uuid::new_v4(),"generation":0
+    });
+    for (name, input) in [
+        ("start_workspace", &start),
+        ("relocate_workspace", &relocate),
+    ] {
+        let (status, _) = http
+            .rpc(
+                "read-only",
+                "tools/call",
+                json!({"name":name,"arguments":input}),
+            )
+            .await;
+        assert_eq!(status, 403, "{name}");
+    }
+    relocate["confirm_loss"] = json!(true);
+    let rejected = http.call("runtime", "relocate_workspace", relocate).await;
+    assert_eq!(
+        rejected["structuredContent"]["error"]["category"], "validation",
+        "{rejected}"
+    );
+    let rejected = http.call("runtime", "start_workspace", start).await;
+    assert_eq!(
+        rejected["structuredContent"]["status"], "failed",
+        "{rejected}"
+    );
+    assert!(launch.starts.lock().await.is_empty());
+    provider.abort();
+}

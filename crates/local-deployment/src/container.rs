@@ -62,6 +62,9 @@ use crate::{
     agent_runtime_supervisor, command, copy, process_supervisor,
 };
 
+mod remote_scripts;
+use services::services::remote_workspace;
+
 const WORKSPACE_TOUCH_DEBOUNCE: Duration = Duration::from_mins(2);
 
 fn trace_launch_diagnostic(
@@ -150,6 +153,9 @@ impl LocalContainerService {
         container
             .reconcile_registered_agent_processes("startup")
             .await;
+        if let Err(error) = container.recover_remote_scripts().await {
+            tracing::error!(%error,"Remote scripts recovery failed");
+        }
 
         container
     }
@@ -227,6 +233,11 @@ impl LocalContainerService {
     /// process-group cleanup. Publication/admission must observe both owners,
     /// including the durable process registry after a service restart.
     async fn scripts_settled_inner(&self, workspace: Uuid) -> Result<bool, ContainerError> {
+        if db::models::workspace_assignment::Assignment::is_remote(&self.db.pool, workspace).await?
+        {
+            return Ok(sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM execution_processes p JOIN sessions s ON p.session_id=s.id WHERE s.workspace_id=? AND p.status='running')")
+                .bind(workspace).fetch_one(&self.db.pool).await?);
+        }
         let ids: Vec<Uuid> = sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=?")
             .bind(workspace).fetch_all(&self.db.pool).await?;
         let entries = self.agent_process_registry.entries().await?;
@@ -1022,6 +1033,17 @@ impl LocalContainerService {
         project: Option<Uuid>,
         regular_workspace: bool,
     ) -> Result<(), ContainerError> {
+        Self::write_workspace_instructions(workspace_dir, repos, project, regular_workspace, None)
+            .await
+    }
+
+    async fn write_workspace_instructions(
+        workspace_dir: &Path,
+        repos: &[Repo],
+        project: Option<Uuid>,
+        regular_workspace: bool,
+        staged_branch: Option<&str>,
+    ) -> Result<(), ContainerError> {
         const MARKER: &str = "<!-- LVK WORKSPACE INSTRUCTIONS v2 -->";
         let mut imports = Vec::new();
         let shared = if project.is_some() {
@@ -1048,9 +1070,20 @@ impl LocalContainerService {
         for repo in repos {
             let heading = include_str!("../../../assets/instructions/workspace/repository.md")
                 .replace("{display_name}", &repo.display_name)
-                .replace("{directory}", &repo.worktree_name());
+                .replace("{directory}", repo.worktree_name());
             content.push_str(&format!("\n{heading}\n"));
-            if repo.worktree_dir(workspace_dir).join("AGENTS.md").is_file() {
+            // Staging contains only the extras. Look for the child's own
+            // instructions in the selected commit without checking it out.
+            if repo.worktree_dir(workspace_dir).join("AGENTS.md").is_file()
+                || staged_branch.is_some_and(|branch| {
+                    git::GitCli::new()
+                        .git(
+                            &repo.path,
+                            ["cat-file", "-e", &format!("refs/heads/{branch}:AGENTS.md")],
+                        )
+                        .is_ok()
+                })
+            {
                 let line = format!("@{}/AGENTS.md", repo.worktree_name().replace(' ', "\\ "));
                 imports.push(format!("@{}/AGENTS.md", repo.worktree_name()));
                 content.push_str(&format!("{line}\n"));
@@ -1221,9 +1254,17 @@ impl LocalContainerService {
                 "Workspace was archived; queued follow-up is paused until explicit resume"
             )));
         }
-        let workspace_path = self
-            .ensure_container_exists_locked(&workspace, &lifecycle)
-            .await?;
+        let workspace_path =
+            if db::models::workspace_assignment::Assignment::is_remote(&self.db.pool, workspace.id)
+                .await?
+            {
+                remote_workspace::remote_path(&self.db.pool, workspace.id)
+                    .await
+                    .map_err(ContainerError::Other)?
+            } else {
+                self.ensure_container_exists_locked(&workspace, &lifecycle)
+                    .await?
+            };
         drop(lifecycle);
         let (request, attempt) = build_queued_agent_run_requests(
             session.id,
@@ -1354,6 +1395,9 @@ fn build_queued_agent_run_requests(
 #[async_trait]
 impl ContainerService for LocalContainerService {
     async fn script_running(&self, execution: Uuid) -> Result<Option<bool>, ContainerError> {
+        if let Some(target) = self.remote_script(execution).await? {
+            return Ok(self.remote_script_running(&target, execution).await);
+        }
         use crate::agent_process_registry::RegisteredProcessPresence;
         Ok(
             match self
@@ -1369,6 +1413,9 @@ impl ContainerService for LocalContainerService {
     }
 
     async fn script_settled(&self, execution: Uuid) -> Result<bool, ContainerError> {
+        if self.remote_script(execution).await?.is_some() {
+            return Ok(false);
+        }
         Ok(self.get_child_from_store(&execution).await.is_none()
             && self
                 .agent_process_registry
@@ -1494,21 +1541,20 @@ impl ContainerService for LocalContainerService {
             .to_string())
     }
 
-    #[cfg(target_os = "linux")]
-    async fn create_mirror_checkout(
-        &self,
-        preparation: &services::services::remote_workspace::Preparation<'_>,
-    ) -> Result<(), ContainerError> {
-        let workspace = preparation.workspace();
-        let root = preparation.root();
-        let (repositories, inputs) = self.workspace_repo_inputs(workspace.id).await?;
-        // The unpublished root was cleared. Recreate every checkout from
-        // its reserved branch, creating any branches not yet established.
-        WorkspaceManager::ensure_workspace_exists(root, &inputs, &workspace.branch)
-            .await
-            .map_err(Self::map_workspace_manager_error)?;
-        self.prepare_workspace_content(root, &repositories, workspace)
-            .await
+    async fn stage_extras(&self, workspace: &Workspace, root: &Path) -> Result<(), ContainerError> {
+        let repos = WorkspaceRepo::find_repos_for_workspace(&self.db.pool, workspace.id).await?;
+        for repo in &repos {
+            tokio::fs::create_dir_all(repo.worktree_dir(root)).await?;
+        }
+        self.copy_workspace_project_files(root, workspace).await?;
+        Self::write_workspace_instructions(
+            root,
+            &repos,
+            workspace.shared_project_id(&self.db.pool).await?,
+            true,
+            Some(&workspace.branch),
+        )
+        .await
     }
 
     async fn delete(&self, workspace: &Workspace) -> Result<(), ContainerError> {
@@ -1644,6 +1690,11 @@ impl ContainerService for LocalContainerService {
             )));
         }
 
+        if let Some(target) = self.remote_script(execution_process.id).await? {
+            self.start_remote_script(target, execution_process, executor_action)
+                .await;
+            return Ok(());
+        }
         // Get the worktree path
         let container_ref = workspace
             .container_ref
@@ -1786,6 +1837,19 @@ impl ContainerService for LocalContainerService {
         execution_process: &ExecutionProcess,
         status: ExecutionProcessStatus,
     ) -> Result<(), ContainerError> {
+        if let Some(target) = self.remote_script(execution_process.id).await? {
+            remote_workspace::transport::call(
+                &self.db.pool,
+                &target,
+                "script.stop",
+                serde_json::json!({"id":execution_process.id}),
+                None,
+                None,
+            )
+            .await
+            .map_err(ContainerError::Other)?;
+            return Ok(());
+        }
         let child = self.get_child_from_store(&execution_process.id).await;
         let exit_code = if status == ExecutionProcessStatus::Completed {
             Some(0)
@@ -1899,6 +1963,9 @@ impl ContainerService for LocalContainerService {
         let repositories =
             WorkspaceRepo::find_repos_with_target_branch_for_workspace(&self.db.pool, workspace.id)
                 .await?;
+        let remote =
+            db::models::workspace_assignment::Assignment::is_remote(&self.db.pool, workspace.id)
+                .await?;
         drop(lifecycle);
         if repositories.is_empty() {
             return Err(ContainerError::Other(anyhow!(
@@ -1910,18 +1977,17 @@ impl ContainerService for LocalContainerService {
         let mut streams: Vec<RepoDiffStream> = Vec::with_capacity(repositories.len());
         for entry in repositories {
             let repo = entry.repo;
-            let inspected =
-                services::services::workspace_usage::inspection_worktree(&workspace, &repo);
             let committed = workspace.archived
                 && (workspace.worktree_deleted
                     || workspace.container_ref.as_ref().is_none_or(|root| {
                         matches!(repo.worktree_dir(Path::new(root)).symlink_metadata(),
                         Err(error) if error.kind() == std::io::ErrorKind::NotFound)
                     }));
-            let worktree_path = if committed {
+            let worktree_path = if committed || remote {
                 PathBuf::new()
             } else {
-                inspected.map_err(ContainerError::Other)?
+                services::services::workspace_usage::inspection_worktree(&workspace, &repo)
+                    .map_err(ContainerError::Other)?
             };
             let branch = workspace.branch.clone();
             let target_branch = entry.target_branch;
@@ -2037,6 +2103,11 @@ impl ContainerService for LocalContainerService {
         );
 
         for process in running_processes {
+            // A Main shutdown is not a stop request to a Worker.
+            if self.remote_script(process.id).await?.is_some() {
+                continue;
+            }
+
             tracing::info!(
                 "Killing process: id={}, run_reason={:?}",
                 process.id,
@@ -2071,190 +2142,6 @@ mod tests {
     use sqlx::sqlite::SqlitePoolOptions;
 
     use super::*;
-
-    #[cfg(target_os = "linux")]
-    #[tokio::test]
-    async fn remote_mirror_inspection_never_recreates_missing_content() {
-        use db::models::workspace_repo::CreateWorkspaceRepo;
-        use services::services::remote_workspace;
-
-        // Instance storage and managed worktree paths are process-global.
-        const CHILD: &str = "LVK_REMOTE_PREPARE_TEST";
-        if std::env::var_os(CHILD).is_none() {
-            let tmp = tempfile::tempdir().unwrap();
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .current_dir(tmp.path())
-                .env(CHILD, "1")
-                .env("LVK_INSTANCE_DIR", tmp.path().join("instance"))
-                .env("LVK_REQUIRE_ISOLATED_INSTANCE", "1")
-                .args([
-                    "--exact",
-                    "container::tests::remote_mirror_inspection_never_recreates_missing_content",
-                    "--nocapture",
-                ])
-                .status()
-                .unwrap();
-            assert!(status.success());
-            assert!(tmp.path().join("checked").exists());
-            return;
-        }
-        let tmp = std::env::current_dir().unwrap();
-        assert!(WorkspaceManager::get_workspace_base_dir().starts_with(tmp.join("instance")));
-
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect("sqlite::memory:")
-            .await
-            .unwrap();
-        db::run_migrations(&pool).await.unwrap();
-        let db = DBService { pool: pool.clone() };
-        let config = Arc::new(RwLock::new(Config::default()));
-        let agent = LocalAgentRunPort::with_config(
-            db.clone(),
-            config.clone(),
-            Arc::new(client_info::ClientInfo::new()),
-        );
-        let service = LocalContainerService::new(
-            db,
-            agent,
-            Default::default(),
-            config,
-            GitService::new(),
-            Approvals::new(),
-            QueuedMessageService::new(),
-        )
-        .await;
-        let source = tmp.join("example");
-        std::fs::create_dir(&source).unwrap();
-        std::fs::write(source.join(".env.server"), "dummy").unwrap();
-        std::fs::write(source.join(".gitignore"), ".env.server\n").unwrap();
-        let cli = git::GitCli::new();
-        cli.git(&source, ["init", "-b", "main"]).unwrap();
-        cli.git(&source, ["add", "."]).unwrap();
-        cli.git(
-            &source,
-            [
-                "-c",
-                "user.name=Fixture",
-                "-c",
-                "user.email=f@example.invalid",
-                "commit",
-                "-m",
-                "base",
-            ],
-        )
-        .unwrap();
-
-        let repo = Repo::find_or_create(&pool, &source, "example")
-            .await
-            .unwrap();
-        sqlx::query(
-            "UPDATE repos SET copy_files='.env.server', setup_script='touch setup-ran' WHERE id=?",
-        )
-        .bind(repo.id)
-        .execute(&pool)
-        .await
-        .unwrap();
-        let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO workspaces(id,branch) VALUES(?,'remote')")
-            .bind(id)
-            .execute(&pool)
-            .await
-            .unwrap();
-        WorkspaceRepo::create_many(
-            &pool,
-            id,
-            &[CreateWorkspaceRepo {
-                repo_id: repo.id,
-                target_branch: "main".into(),
-            }],
-        )
-        .await
-        .unwrap();
-
-        let worker = Uuid::new_v4();
-        let request = Uuid::new_v4();
-        let prepare = || remote_workspace::prepare(&service, id, worker, request);
-        let root = WorkspaceManager::get_workspace_base_dir()
-            .join(format!("{}-remote-{id}-{request}", short_uuid(&id)));
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("foreign"), "keep").unwrap();
-        assert!(prepare().await.is_err());
-        assert!(root.join("foreign").exists());
-        std::fs::remove_dir_all(&root).unwrap();
-        // Fail just before Main publishes the prepared location, after
-        // creating the branch, worktree and initial copies.
-        sqlx::query("CREATE TRIGGER cut BEFORE UPDATE OF container_ref ON workspaces BEGIN SELECT RAISE(ABORT, 'placement interrupted'); END")
-            .execute(&pool).await.unwrap();
-        assert!(prepare().await.is_err());
-        sqlx::query("DROP TRIGGER cut")
-            .execute(&pool)
-            .await
-            .unwrap();
-        assert!(repo.worktree_dir(&root).join(".env.server").exists());
-        std::fs::write(root.join("partial"), "stale").unwrap();
-        assert!(
-            remote_workspace::prepare(&service, id, Uuid::new_v4(), request)
-                .await
-                .is_err()
-        );
-        assert!(
-            remote_workspace::prepare(&service, id, worker, Uuid::new_v4())
-                .await
-                .is_err()
-        );
-        assert!(root.join("partial").exists());
-        let preparing = prepare().await.unwrap();
-        assert!(!root.join("partial").exists());
-        // Interruption immediately after publishing the path. The placement
-        // can be retried, with exactly the same initial checkout and copies.
-        std::fs::write(root.join("published"), "keep").unwrap();
-        assert_eq!(prepare().await.unwrap(), preparing);
-        assert!(root.join("published").exists());
-        preparing.synced(&pool).await.unwrap();
-        assert!(prepare().await.is_err());
-        assert!(root.join("published").exists());
-        let ws = Workspace::find_by_id(&pool, id).await.unwrap().unwrap();
-        let root = PathBuf::from(ws.container_ref.as_ref().unwrap());
-        let checkout = repo.worktree_dir(&root);
-        let copied = checkout.join(".env.server");
-        assert_eq!(std::fs::read_to_string(&copied).unwrap(), "dummy");
-        assert!(
-            std::fs::read_to_string(root.join("AGENTS.md"))
-                .unwrap()
-                .contains("Workspace")
-        );
-        assert!(!checkout.join("setup-ran").exists() && ws.setup_completed_at.is_none());
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM execution_processes")
-                .fetch_one(&pool)
-                .await
-                .unwrap(),
-            0
-        );
-        assert!(
-            should_disable_default_commit_for_workspace(&pool, id)
-                .await
-                .unwrap()
-        );
-        std::fs::remove_file(&copied).unwrap();
-        assert_eq!(
-            service.container_for_inspection(&ws).await.unwrap(),
-            root.to_str().unwrap()
-        );
-        assert!(service.ensure_container_exists(&ws).await.is_err());
-        assert!(service.create(&ws).await.is_err());
-        assert!(service.delete(&ws).await.is_err());
-        assert!(root.exists() && !copied.exists());
-        std::fs::remove_dir_all(&root).unwrap();
-        assert!(service.container_for_inspection(&ws).await.is_err());
-        assert!(!root.exists());
-        assert_eq!(
-            std::fs::read_to_string(source.join(".env.server")).unwrap(),
-            "dummy"
-        );
-        std::fs::write(tmp.join("checked"), "ok").unwrap();
-    }
 
     #[tokio::test]
     async fn same_named_repositories_use_persisted_paths_for_instructions_ensure_and_cleanup() {

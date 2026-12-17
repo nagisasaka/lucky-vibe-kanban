@@ -62,11 +62,16 @@ pub(super) fn native_tool(mut tool: Tool) -> Tool {
     tool
 }
 
+pub(super) enum PathContext<'a> {
+    Local(Option<super::native_issue::Binding>, &'a str),
+    Worker(super::native_issue::Binding, execution_host::Target),
+}
+
 pub(super) async fn call(
     remote: &Remote,
     principal: &Principal,
     lease: Option<server_access::Lease>,
-    path_context: Option<(Option<super::native_issue::Binding>, &str)>,
+    path_context: Option<PathContext<'_>>,
     name: &str,
     input: Value,
 ) -> Result<(Value, Option<Content>)> {
@@ -78,17 +83,35 @@ pub(super) async fn call(
     match name {
         UPLOAD => {
             let (args, source) = if input.get("path").is_some() {
-                let (binding, cwd) =
-                    path_context.ok_or_else(|| errors::rejection(Category::Permission))?;
                 let args: StdioUpload = arguments(input)?;
                 let path = args
                     .path
                     .ok_or_else(|| invalid("Supply a Workspace-relative path"))?;
                 let filename = workspace_filename(&path)?;
-                let workspace_id = Workspace::resolve_container_ref_by_prefix(&remote.pool, cwd)
-                    .await
-                    .map_err(|_| errors::rejection(Category::Permission))?
-                    .workspace_id;
+                let (binding, workspace_id, worker) =
+                    match path_context.ok_or_else(|| errors::rejection(Category::Permission))? {
+                        PathContext::Local(binding, cwd) => {
+                            let workspace_id =
+                                Workspace::resolve_container_ref_by_prefix(&remote.pool, cwd)
+                                    .await
+                                    .map_err(|_| errors::rejection(Category::Permission))?
+                                    .workspace_id;
+                            let ws = Workspace::find_by_id(&remote.pool, workspace_id)
+                                .await?
+                                .ok_or_else(|| errors::rejection(Category::NotFound))?;
+                            let root = inspection_root(&ws)
+                                .map_err(|_| errors::rejection(Category::Unavailable))?;
+                            anyhow::ensure!(
+                                Path::new(cwd).is_absolute() && Path::new(cwd).starts_with(&root),
+                                errors::rejection(Category::Permission)
+                            );
+
+                            (binding, workspace_id, None)
+                        }
+                        PathContext::Worker(binding, target) => {
+                            (Some(binding), target.workspace_id, Some(target))
+                        }
+                    };
                 if let Some(binding) = binding {
                     anyhow::ensure!(
                         binding.workspace() == workspace_id
@@ -99,15 +122,6 @@ pub(super) async fn call(
                         errors::rejection(Category::Permission)
                     );
                 }
-                let ws = Workspace::find_by_id(&remote.pool, workspace_id)
-                    .await?
-                    .ok_or_else(|| errors::rejection(Category::NotFound))?;
-                let root =
-                    inspection_root(&ws).map_err(|_| errors::rejection(Category::Unavailable))?;
-                anyhow::ensure!(
-                    Path::new(cwd).is_absolute() && Path::new(cwd).starts_with(&root),
-                    errors::rejection(Category::Permission)
-                );
                 (
                     Upload {
                         project_id,
@@ -118,7 +132,11 @@ pub(super) async fn call(
                         file: args.file,
                         expected_sha256: args.expected_sha256,
                     },
-                    Some(WorkspacePath { workspace_id, path }),
+                    Some(WorkspacePath {
+                        workspace_id,
+                        path,
+                        worker,
+                    }),
                 )
             } else {
                 (arguments::<Upload>(input)?, None)
@@ -171,6 +189,7 @@ async fn require_writable_issue(pool: &SqlitePool, project: Uuid, issue: Uuid) -
 pub(super) struct WorkspacePath {
     pub workspace_id: Uuid,
     pub path: String,
+    worker: Option<execution_host::Target>,
 }
 
 pub(super) fn workspace_filename(path: &str) -> Result<&str> {
@@ -209,7 +228,7 @@ async fn workspace_bytes(
     project: Uuid,
     issue: Uuid,
     source: WorkspacePath,
-) -> Result<(Vec<u8>, String)> {
+) -> Result<(Vec<u8>, Option<String>)> {
     let workspace = Workspace::find_by_id(pool, source.workspace_id)
         .await
         .map_err(|e| errors::rejection(errors::database_category(&e)))?
@@ -235,6 +254,24 @@ async fn workspace_bytes(
             "Use the Workspace's current Project and Issue for path uploads"
         )
     );
+    if let Some(target) = source.worker {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("upload");
+        services::services::remote_workspace::transport::call(
+            pool,
+            &target,
+            "mcp",
+            json!({"path":source.path}),
+            None,
+            Some(&path),
+        )
+        .await
+        .map_err(|_| errors::rejection(Category::Unavailable))?;
+        let bytes = tokio::fs::read(path)
+            .await
+            .map_err(|_| invalid("Worker attachment was not received"))?;
+        return Ok((bytes, None));
+    }
     // Use the existing read-only root for both managed and external Workspaces.
     let root =
         inspection_root(&workspace).map_err(|_| invalid("Workspace files are unavailable"))?;
@@ -243,12 +280,7 @@ async fn workspace_bytes(
     })
     .await
     .map_err(|_| errors::rejection(Category::Internal))??;
-    Ok((
-        bytes,
-        workspace
-            .container_ref
-            .expect("inspection root was available"),
-    ))
+    Ok((bytes, workspace.container_ref))
 }
 
 async fn upload(
@@ -277,11 +309,12 @@ async fn upload(
         );
     }
 
+    let worker = source.as_ref().and_then(|s| s.worker);
     let mut workspace_source = None;
     let bytes = if let Some(source) = source {
         let workspace = source.workspace_id;
         let (bytes, root) = workspace_bytes(pool, project, issue, source).await?;
-        workspace_source = Some((workspace, root));
+        workspace_source = root.map(|root| (workspace, root));
         bytes
     } else if let Some(file) = args.file {
         super::attachment_input::download(&file).await?
@@ -312,6 +345,16 @@ async fn upload(
             let source = workspace_source.as_ref().map(|(workspace, root)| (*workspace, root.as_str()));
             let saved = async {
                 let mut tx = owned.pool.begin_with("BEGIN IMMEDIATE").await?;
+                if let Some(target) = worker {
+                    let current:bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM workspace_assignments a JOIN workspaces w ON w.id=a.workspace_id
+                         JOIN local_workspace_links l ON l.workspace_id=w.id
+                         WHERE w.id=? AND a.worker_id=? AND a.generation=? AND a.revoked=0 AND w.archived=0
+                         AND w.worktree_deleted=0 AND l.project_id=? AND l.issue_id=?)"
+                    ).bind(target.workspace_id).bind(target.worker_id).bind(target.generation)
+                        .bind(project).bind(issue).fetch_one(&mut *tx).await?;
+                    if !current {return Err(FileError::WorkspaceSourceChanged)}
+                }
                 let file = FileService::insert_issue_file(&mut tx, &bytes, &args.original_name, project, issue, source).await?;
                 let result = json!({"attachment_id":file.id, "attachment":AttachmentResponse::from_file(file.clone()),
                     "saved":true,"placed":false,"execution_started":false});

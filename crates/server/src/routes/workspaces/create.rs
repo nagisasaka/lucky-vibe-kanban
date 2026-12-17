@@ -157,6 +157,7 @@ pub(crate) async fn create_and_start_workspace_checked(
         ));
     }
     let CreateAndStartWorkspaceRequest {
+        execution_host_id,
         literal_goal,
         mode,
         name,
@@ -171,6 +172,22 @@ pub(crate) async fn create_and_start_workspace_checked(
         resume_scope_path,
     } = payload;
 
+    let worker = super::remote::host_id(execution_host_id.as_deref().unwrap_or("main"))?;
+    if let Some(worker) = worker {
+        if !matches!(mode, CreateWorkspaceMode::Worktree)
+            || resume_session_id.is_some()
+            || resume_scope_path.is_some()
+        {
+            return Err(ApiError::BadRequest(
+                "Remote execution requires a managed Workspace and a new Session".into(),
+            ));
+        }
+        if !services::services::remote_workspace::transport::online(&deployment.db().pool, worker)
+            .await
+        {
+            return Err(ApiError::Conflict("Worker disconnected".into()));
+        }
+    }
     if let Some(issue) = &linked_issue {
         use db::models::agent_runtime::{
             AgentRuntimePersistenceError, RunIssue, check_issue_run_mode,
@@ -322,11 +339,31 @@ pub(crate) async fn create_and_start_workspace_checked(
         .await?;
     }
 
-    deployment.container().create(&workspace).await?;
+    let path = if let Some(worker) = worker {
+        let path = services::services::remote_workspace::placement::initial(
+            deployment.container(),
+            &workspace,
+            worker,
+        )
+        .await
+        .map_err(super::remote::conflict)?;
+        deployment.refresh_published_workspace_diff(workspace.id);
+        path
+    } else {
+        deployment.container().create(&workspace).await?
+    };
     let workspace = Workspace::find_by_id(&deployment.db().pool, workspace.id)
         .await?
         .ok_or_else(|| ApiError::BadRequest("Created workspace was not found".to_string()))?;
-    if validate_initial {
+    if worker.is_some() {
+        sessions::executor_config::validate_remote_config(
+            &deployment.db().pool,
+            workspace.id,
+            &executor_config,
+        )
+        .await
+        .map_err(|e| ApiError::InitialConfigurationRejected(e.to_string()))?;
+    } else if validate_initial {
         let root = workspace.container_ref.as_deref().ok_or_else(|| {
             ApiError::InitialConfigurationRejected("Workspace root is missing".into())
         })?;
@@ -353,12 +390,7 @@ pub(crate) async fn create_and_start_workspace_checked(
     if !workspace.is_direct_folder()
         && let Some(skills) = selected_skills.as_mut()
     {
-        let root = Path::new(
-            workspace
-                .container_ref
-                .as_deref()
-                .ok_or_else(|| ApiError::BadRequest("Workspace root is missing".into()))?,
-        );
+        let root = Path::new(&path);
         let mappings: Vec<_> = workspace_repos
             .iter()
             .map(|repo| (repo.path.clone(), repo.worktree_dir(root)))

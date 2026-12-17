@@ -1595,6 +1595,33 @@
         "retainedAttribution": "Retained selection metadata / license (not displayed)"
       },
       "executionHosts": {
+        "execution": "Run on",
+        "online": "Connected",
+        "destination": "Destination",
+        "choose": "Choose…",
+        "never": "Never",
+        "lastSync": "Last sync {{time}}",
+        "sync": "Sync now",
+        "refreshBase": "Refresh target",
+        "move": "Move",
+        "collect": "Retry collection",
+        "collecting": "Execution ended. Collecting results…",
+        "collectionFailed": "Result collection failed.",
+        "rescue": "Recover",
+        "rescueWarning": "Last sync {{time}}. Unsynced or uncollected work may be missing. Recover only when the Worker is permanently lost.",
+        "confirmRescue": "Revoke the assignment to “{{name}}” and restore from the history and published files on Main? Last sync {{time}}. Uncollected work may be missing. The old Worker retains its files.",
+        "confirmMove": "Move the stopped workspace and start a new session? Ignored untracked files will be left behind. The original working copy will be deleted after the move.",
+        "status": {
+          "local": "Local",
+          "placing": "Placing",
+          "moving": "Moving",
+          "archiving": "Archiving",
+          "synced": "Synced",
+          "syncing": "Syncing",
+          "failed": "Sync failed",
+          "unsynced": "Unsynced",
+          "revoked": "Revoked"
+        },
         "title": "Execution hosts",
         "scope": "Main and registered Workers. CPU, memory and swap show what Linux can see, which may differ from physical capacity. Storage shows the Workspace destination. A dash means unknown.",
         "show": "View execution hosts",
@@ -2253,7 +2280,7 @@
             },
             "copyFiles": {
               "label": "Copy Files",
-              "helper": "Comma-separated list of files to copy from the original repository directory to the worktree. Useful for environment files like .env. Make sure these are gitignored!",
+              "helper": "Comma-separated files to copy from the original repository. Existing files are skipped. Exclude sensitive files in a committed .gitignore.",
               "placeholder": "File paths or glob patterns (e.g., .env, config/*.json)"
             },
             "devServer": {

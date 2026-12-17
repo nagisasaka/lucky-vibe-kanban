@@ -661,7 +661,7 @@ async fn workspace_diff_stats_finishes_another_workspace_while_first_save_is_blo
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn remote_mirror_stats_use_published_tree_and_new_merge_base() -> anyhow::Result<()> {
+async fn remote_snapshot_stats_use_published_tree_and_new_merge_base() -> anyhow::Result<()> {
     use db::models::workspace_assignment::Assignment;
     use git::workspace_snapshot as snapshot;
     use services::services::remote_workspace::store_path;
@@ -695,9 +695,14 @@ async fn remote_mirror_stats_use_published_tree_and_new_merge_base() -> anyhow::
     std::fs::write(path.join("base.txt"), "base")?;
     git(&["add", "-f", "forced", ".gitignore", "base.txt"]);
     git(&["commit", "-m", "manual"]);
-    let tip = snapshot::capture(&source, None)?;
-    assert!(snapshot::candidate(&main, &tip)?);
-    snapshot::baseline(&main, &tip)?;
+    sqlx::query("UPDATE workspaces SET container_ref=NULL WHERE id=?")
+        .bind(ws)
+        .execute(&pool)
+        .await?;
+    let tip = snapshot::capture(&source, None, false)?;
+    let initial = scratch.path().join("initial");
+    git::bundle::create(&source.store, &tip, &[], &initial)?;
+    snapshot::publish(&main, &tip, Some(&initial), None, false)?;
     placing.synced(&pool).await?;
     let numstat = || {
         let mut counts = (0, 0, 0);
@@ -719,11 +724,10 @@ async fn remote_mirror_stats_use_published_tree_and_new_merge_base() -> anyhow::
     git(&["commit", "-m", "untrack"]);
     sample(&pool, &service, ws, Sample::Published).await?;
     assert_eq!(counts(&pool, ws).await, Some(stats(3, Some(5), Some(1))));
-    let updated = snapshot::capture(&source, None)?;
+    let updated = snapshot::capture(&source, None, false)?;
     let file = scratch.path().join("progress");
     git::bundle::create(&source.store, &updated, &[tip], &file)?;
-    git::bundle::import(&main.store, &updated, &file)?;
-    snapshot::receive(&main, &updated, false)?;
+    snapshot::publish(&main, &updated, Some(&file), None, false)?;
     sample(&pool, &service, ws, Sample::Published).await?;
     assert_eq!(counts(&pool, ws).await, Some(numstat()));
     assert_eq!(numstat(), stats(2, Some(3), Some(1)));

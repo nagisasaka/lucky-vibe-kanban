@@ -109,3 +109,63 @@ pub(super) async fn get(
     tx.commit().await?;
     Ok(value)
 }
+
+/// Dispatch through the same scoped, audited native entry used by local
+/// stdio. Only this authenticated WSS path can supply the Worker binding.
+pub(crate) async fn worker_native(
+    app: axum::Router,
+    hosts: crate::execution_hosts::Hosts,
+    target: execution_host::Target,
+    message: execution_host::NativeRequest,
+) -> anyhow::Result<execution_host::NativeResponse> {
+    use axum::{
+        body::{Body, to_bytes},
+        http::Request,
+    };
+    use services::services::remote_workspace::authorize_transfer;
+    use tower::ServiceExt;
+
+    authorize_transfer(&hosts.pool, &target, "mcp").await?;
+    let (Some(run), Some(attempt)) = (target.run_id, target.attempt_id) else {
+        anyhow::bail!("Missing Worker Agent identity");
+    };
+    let binding = Binding {
+        workspace: target.workspace_id,
+        run,
+        attempt,
+    };
+    binding
+        .linked_issue(&mut *hosts.pool.acquire().await?)
+        .await?;
+
+    let mut request = Request::post(PATH)
+        .header("host", "127.0.0.1")
+        .header("content-type", "application/json")
+        .header("accept", "application/json, text/event-stream")
+        .header("x-lvk-workspace", target.workspace_id.to_string())
+        .header("x-lvk-run", run.to_string())
+        .header("x-lvk-attempt", attempt.to_string())
+        .extension(server_access::WorkerNative)
+        .extension(hosts);
+    if let Some(version) = message.version {
+        request = request.header("mcp-protocol-version", version);
+    }
+    if message.workspace_cwd {
+        request = request.extension(target);
+    }
+    let response = app
+        .oneshot(request.body(Body::from(serde_json::to_vec(&message.body)?))?)
+        .await?;
+    let status = response.status().as_u16();
+    let bytes = to_bytes(
+        response.into_body(),
+        utils::mcp_connection::STDIO_RESPONSE_LIMIT,
+    )
+    .await?;
+    let body = if bytes.is_empty() {
+        None
+    } else {
+        Some(serde_json::from_slice(&bytes)?)
+    };
+    Ok(execution_host::NativeResponse { status, body })
+}

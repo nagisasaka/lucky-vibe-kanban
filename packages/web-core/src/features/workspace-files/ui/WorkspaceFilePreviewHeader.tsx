@@ -127,7 +127,7 @@ export function WorkspaceFilePreviewHeader({
           >
             <Copy className="size-4" />
           </HeaderIconButton>
-          {workspace?.usage === 'interactive' && (
+          {workspace?.usage === 'interactive' && workspace.container_ref && (
             <HeaderIconButton
               label={t('workspaceFiles.open_in_editor')}
               onClick={handleOpenEditor}

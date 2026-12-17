@@ -1,6 +1,6 @@
 //! Run separately with --ignored --nocapture --test-threads=1. Do not
 //! include unrelated tests in the process-wide CPU and I/O samples.
-use std::{thread, time::Instant};
+use std::{io::Write, process::Stdio, thread, time::Instant};
 
 use super::*;
 
@@ -71,10 +71,10 @@ fn run<T: Send>(
 
 fn tick(pairs: &[Pair], name: &str) -> Result<()> {
     let bases = run(pairs, name, "main-offer", |_, pair| {
-        applied(&pair.main, false)
+        published(&pair.main.store)
     })?;
     let tips = run(pairs, name, "worker-scan", |_, pair| {
-        capture(&pair.worker, None)
+        capture(&pair.worker, None, false)
     })?;
     let bundles = run(pairs, name, "worker-bundle", |i, pair| {
         let file = pair.dir.path().join("transfer.bundle");
@@ -90,14 +90,15 @@ fn tick(pairs: &[Pair], name: &str) -> Result<()> {
         }
     })?;
     run(pairs, name, "main-apply", |i, pair| {
-        if bundles[i] > 0 {
-            bundle::import(
-                &pair.main.store,
-                &tips[i],
-                &pair.dir.path().join("transfer.bundle"),
-            )?;
-        }
-        receive(&pair.main, &tips[i], false)?;
+        let file = pair.dir.path().join("transfer.bundle");
+        let (_, changed) = publish(
+            &pair.main,
+            &tips[i],
+            (bundles[i] > 0).then_some(file.as_path()),
+            None,
+            false,
+        )?;
+        assert_eq!(changed, name != "idle");
         if name == "idle" {
             assert_eq!(READS.get(), 0);
         }
@@ -173,11 +174,7 @@ fn fixture(base: &Path) -> Result<Pair> {
         Ok(layout)
     };
     let worker = side("worker")?;
-    let main = side("main")?;
-    let base = capture(&worker, None)?;
-    assert!(candidate(&main, &base)?);
-    baseline(&main, &base)?;
-    Ok(Pair { dir, worker, main })
+    Pair::initial(dir, worker)
 }
 
 #[test]
@@ -224,34 +221,6 @@ fn concurrent_workspaces() -> Result<()> {
     tick(&pairs, "many")?;
     fs::remove_dir_all(pair.worker.root.join(".lvk/local/many"))?;
     tick(&pairs, "delete")?;
-    let request = Uuid::new_v4();
-    let tip = run(&pairs, "final", "worker", |_, pair| {
-        capture(&pair.worker, Some(request))
-    })?
-    .pop()
-    .unwrap();
-    run(&pairs, "final", "main", |_, pair| {
-        assert!(applied(&pair.main, true)?.is_some());
-        assert!(reuse_tree(&pair.main, request, &tip)?);
-        receive_final(&pair.main, &tip, request)
-    })?;
-    let storage = || {
-        for side in [&pair.worker, &pair.main] {
-            let out = Command::new("du")
-                .args(["-sB1", "."])
-                .current_dir(&side.store)
-                .output()
-                .unwrap();
-            println!("bytes {}", String::from_utf8(out.stdout).unwrap().trim());
-        }
-    };
-    storage();
-    run(&pairs, "gc", "both", |_, pair| {
-        let id = compact_tip(&pair.worker, request)?;
-        compact_applied(&pair.main, request, &id)?;
-        collect_garbage(&pair.worker, &id)?;
-        collect_garbage(&pair.main, &id)
-    })?;
-    storage();
+    pair.sync(Some(Uuid::new_v4()), false)?;
     Ok(())
 }

@@ -65,6 +65,7 @@ pub async fn load_workspace_middleware(
         && !owner_stop
         && !remote_status_refresh
         && !request.uri().path().ends_with("/archive/confirm")
+        && !request.uri().path().ends_with("/execution-host")
     {
         Some(
             services::services::integration_admission::MUTATIONS
@@ -122,6 +123,25 @@ async fn load_workspace_from_pool(
         let manual_archive = request.method() == axum::http::Method::POST
             && (original_path == format!("/api/workspaces/{workspace_id}/archive/prepare")
                 || original_path == format!("/api/workspaces/{workspace_id}/archive/confirm"));
+        let location = original_path == format!("/api/workspaces/{workspace_id}/execution-host");
+        let execution = original_path
+            == format!("/api/workspaces/{workspace_id}/attachments/upload")
+            || original_path.starts_with(&format!("/api/workspaces/{workspace_id}/execution/"))
+            || original_path.starts_with(&format!(
+                "/api/workspaces/{workspace_id}/managed-dev-server/"
+            ));
+        if execution
+            && db::models::workspace_assignment::Assignment::is_remote(&pool, workspace_id)
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            && services::services::remote_workspace::active(&pool, workspace_id)
+                .await
+                .is_err()
+        {
+            return Err(StatusCode::CONFLICT);
+        }
+        let manual_archive =
+            manual_archive || (!workspace.is_execution_only() && (location || execution));
         let mut conn = pool
             .acquire()
             .await
@@ -157,10 +177,10 @@ pub(crate) async fn check_workspace_mutation(
         )));
     }
     if !manual_archive
-        && db::models::workspace_assignment::Assignment::is_mirror(&mut *conn, workspace.id).await?
+        && db::models::workspace_assignment::Assignment::is_remote(&mut *conn, workspace.id).await?
     {
         return Err(ApiError::Conflict(
-            "Remote Workspace mirror is read-only".into(),
+            "Remote Workspace is read-only on Main".into(),
         ));
     }
     if !(workspace.is_execution_only() && owner_stop)
@@ -269,6 +289,18 @@ async fn load_session_from_pool(
     {
         use axum::response::IntoResponse;
         return Ok(crate::error::ApiError::Conflict(error.to_string()).into_response());
+    }
+    if !matches!(
+        *request.method(),
+        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+    ) && db::models::workspace_assignment::Assignment::is_remote(&pool, session.workspace_id)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        && services::services::remote_workspace::active(&pool, session.workspace_id)
+            .await
+            .is_err()
+    {
+        return Err(StatusCode::CONFLICT);
     }
     request.extensions_mut().insert(session);
     Ok(next.run(request).await)

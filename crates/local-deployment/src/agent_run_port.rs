@@ -18,11 +18,13 @@ use db::{
         },
         session::Session,
         workspace::Workspace,
+        workspace_assignment::Assignment,
         workspace_repo::WorkspaceRepo,
     },
 };
 use executors::{
     actions::SelectedSkill,
+    aph::AgentOperation,
     env::{ExecutionEnv, RepoContext},
     executors::provider_adapter::{
         DirectControl, DirectIntent, DirectProvider, encode_control, require_capability,
@@ -39,28 +41,26 @@ use executors::{
     },
 };
 use futures::{StreamExt, stream};
-use rand::{RngCore, rngs::OsRng};
 use serde::Serialize;
+use services::services::remote_workspace;
 use sqlx::types::Json;
-use tokio::{
-    process::Command,
-    sync::{Mutex, RwLock, broadcast},
-};
+use tokio::sync::{Mutex, RwLock, broadcast};
 use uuid::Uuid;
 
+#[cfg(test)]
+use crate::transport::{read_json_frame, write_json_frame};
 use crate::{
     agent_process_registry::{
         AgentProcessRegistry, ProviderCleanup, RegisteredAgentProcess, RegisteredProcessPresence,
     },
     process_host::{
         HOST_PROTOCOL_VERSION, HostBootstrap, HostCommand, HostEventPayload, HostExecutionEnv,
-        HostLaunchRequest, HostObservations, HostReady, journal::HostJournalReplay,
-        read_host_subscription, send_host_command, subscribe_host_events,
+        HostLaunchRequest, HostObservations, journal::HostJournalReplay, read_host_subscription,
+        send_host_command, subscribe_host_events,
     },
-    transport::{read_json_frame, write_json_frame},
 };
-
 mod observation;
+mod remote;
 mod terminal;
 use observation::AttemptObserver;
 use terminal::Terminal;
@@ -68,6 +68,8 @@ const TERMINAL_EVENT_CHANNEL_CAPACITY: usize = 256;
 const STARTING_WRITE_LIMIT: i64 = 3;
 #[derive(sqlx::FromRow)]
 struct HostObservation {
+    worker_id: Option<Uuid>,
+    collecting: bool,
     host_endpoint: Option<String>,
     host_token: Option<String>,
     host_instance_id: Option<String>,
@@ -171,9 +173,12 @@ pub struct LocalAgentRunPort {
     event_write_lock: Arc<Mutex<()>>,
     command_locks: RunLocks,
     control_locks: RunLocks,
+    collection_locks: RunLocks,
 }
 
 struct FrozenDirectProviderLaunchSpec {
+    source_completion: bool,
+    issue: Option<Uuid>,
     provider: DirectProvider,
     executor_config: ExecutorConfig,
     intent: DirectIntent,
@@ -239,6 +244,8 @@ impl FrozenDirectProviderLaunchSpec {
     ) -> Result<Self, AgentRunPortError> {
         Ok(Self {
             provider,
+            source_completion: false,
+            issue: None,
             executor_config: attempt.executor_config.clone(),
             intent: direct_intent(intent, attempt.mode)?,
             prompt: prompt.to_owned(),
@@ -345,6 +352,7 @@ impl LocalAgentRunPort {
             event_write_lock: Arc::new(Mutex::new(())),
             command_locks: RunLocks::default(),
             control_locks: RunLocks::default(),
+            collection_locks: RunLocks::default(),
         }
     }
 
@@ -540,6 +548,18 @@ impl LocalAgentRunPort {
             native_refs,
             payload,
         };
+        if matches!(event.payload,AgentEventPayload::LifecycleChanged{status} if status.is_terminal())
+            && self
+                .host_observation(attempt)
+                .await?
+                .is_some_and(|host| host.worker_id.is_some())
+        {
+            self.stage_remote(attempt, remote::Pending::unstarted(event))
+                .await?;
+            drop(_guard);
+            self.observe(request.clone(), attempt.clone());
+            return Ok(());
+        }
         let committed = AgentEventRecord::append_and_project(&self.db.pool, &event)
             .await
             .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
@@ -716,6 +736,23 @@ impl LocalAgentRunPort {
         )
         .await
         .map_err(|error| AgentRunPortError::Rejected(format!("{error:#}")))?;
+        if let Some(assigned) = Assignment::find(&self.db.pool, workspace.id)
+            .await
+            .map_err(port_database)?
+        {
+            if !remote_workspace::transport::online(&self.db.pool, assigned.worker_id).await {
+                return Err(AgentRunPortError::Unavailable("Worker disconnected".into()));
+            }
+            let root = remote_workspace::remote_path(&self.db.pool, workspace.id)
+                .await
+                .map_err(remote::unavailable)?;
+            if root != request.workspace.path {
+                return Err(AgentRunPortError::Rejected(
+                    "Run path no longer matches Worker Workspace".into(),
+                ));
+            }
+            return Ok(workspace);
+        }
         if !current_dir.is_dir() {
             return Err(AgentRunPortError::Rejected(format!(
                 "AgentRun workspace does not exist: {}",
@@ -768,8 +805,11 @@ impl LocalAgentRunPort {
         } else {
             repos
         };
+        let remote = Assignment::is_remote(&self.db.pool, workspace.id)
+            .await
+            .map_err(port_database)?;
         let managed_root = workspace.is_managed_container() && !workspace.is_direct_folder();
-        let project = if managed_root {
+        let project = if managed_root && !remote {
             workspace
                 .shared_project_id(&self.db.pool)
                 .await
@@ -792,6 +832,7 @@ impl LocalAgentRunPort {
         let local_api = self
             .client_info
             .get_server_addr()
+            .filter(|_| !remote)
             .and_then(loopback_listener);
         let integration: Option<db::models::integration::IntegrationRun> =
             sqlx::query_as("SELECT * FROM integration_runs WHERE workspace_id=?")
@@ -852,18 +893,20 @@ impl LocalAgentRunPort {
             );
         for repo in &repos {
             let root = PathBuf::from(&request.workspace.path).join(repo.worktree_name());
-            let identity_instructions = git::GitService::new()
-                .commit_identity_instructions(&root)
-                .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
-            if let Some(warning) = identity_instructions {
-                memory_instructions.push(warning);
+            if !remote {
+                let identity_instructions = git::GitService::new()
+                    .commit_identity_instructions(&root)
+                    .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
+                if let Some(warning) = identity_instructions {
+                    memory_instructions.push(warning);
+                }
             }
             // The worker already has its admission snapshot. Even a later invalid
             // setting must not change dispatch, continuation or recovery.
             if integration.is_some() {
                 continue;
             }
-            if !workspace.is_execution_only() {
+            if !remote && !workspace.is_execution_only() {
                 workspace_manager::shared_resources::ensure_repository_memory(&self.db.pool, repo)
                     .await
                     .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
@@ -911,7 +954,8 @@ impl LocalAgentRunPort {
                         ).map_err(|error| AgentRunPortError::Rejected(format!("Invalid OpenWiki input: {error:#}")))?);
                         openwiki_maintenance = true;
                     }
-                } else if source_completion_allowed
+                } else if !remote
+                    && source_completion_allowed
                     && !crate::container::should_disable_default_commit_for_workspace(
                         &self.db.pool,
                         workspace.id,
@@ -931,6 +975,9 @@ impl LocalAgentRunPort {
                         AgentRunPortError::Rejected(format!("Repository memory: {error:#}"))
                     })?;
                 }
+            }
+            if remote {
+                continue;
             }
             let membership =
                 WorkspaceRepo::find_by_workspace_and_repo_id(&self.db.pool, workspace.id, repo.id)
@@ -956,7 +1003,8 @@ impl LocalAgentRunPort {
             }
         }
         let native_mcp = integration.is_none() && !openwiki_maintenance && local_api.is_some();
-        if native_mcp && !workspace.is_execution_only() {
+        let mut issue = None;
+        if (remote || native_mcp) && !workspace.is_execution_only() {
             let linked: Option<(Uuid, Uuid, Uuid, i64, bool)> = sqlx::query_as(
                 "SELECT i.project_id, i.id, v.id, v.revision, \
                  EXISTS(SELECT 1 FROM attachments a WHERE a.issue_id=i.id AND a.deleted_at IS NULL) \
@@ -964,6 +1012,7 @@ impl LocalAgentRunPort {
                  JOIN issue_versions v ON v.id=i.current_version_id AND v.issue_id=i.id WHERE l.workspace_id=?"
             ).bind(workspace.id).fetch_optional(&self.db.pool).await.map_err(port_database)?;
             if let Some((project_id, issue_id, version_id, revision, attachments)) = linked {
+                issue = Some(issue_id);
                 let identity = serde_json::json!({ "project_id":project_id,"issue_id":issue_id,
                     "version_id":version_id,"version_revision":revision });
                 memory_instructions.push(format!(
@@ -982,6 +1031,15 @@ impl LocalAgentRunPort {
         {
             memory_instructions.push(instructions);
         }
+        let mappings = repos
+            .iter()
+            .map(|repo| {
+                (
+                    repo.path.clone(),
+                    repo.worktree_dir(Path::new(&request.workspace.path)),
+                )
+            })
+            .collect::<Vec<_>>();
         let repo_names = repos
             .into_iter()
             .map(|repo| repo.worktree_name().to_owned())
@@ -997,12 +1055,18 @@ impl LocalAgentRunPort {
             env.insert("LVK_PROJECT_SHARED", "1");
         }
         if managed_root
+            && !remote
             && std::fs::read_to_string(Path::new(&request.workspace.path).join("AGENTS.md"))
                 .is_ok_and(|s| s.starts_with("<!-- LVK WORKSPACE INSTRUCTIONS v2 -->"))
         {
             env.insert("LVK_PARENT_AGENTS", "1");
         }
         if let Some(id) = &request.graph_snapshot_id {
+            if remote {
+                return Err(AgentRunPortError::Rejected(
+                    "Local graph snapshot is unavailable on Worker".into(),
+                ));
+            }
             let snapshot = services::services::graph_consultation::snapshot_path(
                 &self.db.pool,
                 workspace.id,
@@ -1060,6 +1124,22 @@ impl LocalAgentRunPort {
                 memory_instructions.join("\n\n"),
             );
         }
+        if remote {
+            if self.config.read().await.manifest_in_commit_body {
+                env.insert("LVK_MANIFEST_IN_COMMIT_BODY", "1");
+            }
+            let mut spec = FrozenDirectProviderLaunchSpec::new(
+                request.intent,
+                &request.input.content,
+                attempt,
+                provider,
+                env,
+            )?;
+            spec.source_completion = source_completion_allowed;
+            spec.issue = issue;
+            executors::repo_skills::retarget_selected_skills(&mut spec.selected_skills, &mappings);
+            return Ok(spec);
+        }
         env.insert(
             "LVK_SHARED_RESOURCE_ROOTS",
             serde_json::to_string(&shared_roots)
@@ -1108,90 +1188,6 @@ impl LocalAgentRunPort {
         launch: &FrozenDirectProviderLaunchSpec,
     ) -> Result<(), AgentRunPortError> {
         let provider = launch.provider;
-        let host_instance_id = Uuid::new_v4();
-        let mut token_bytes = [0_u8; 32];
-        OsRng.fill_bytes(&mut token_bytes);
-        let auth_token = token_bytes
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        let endpoint_reservation = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
-        let requested_endpoint = endpoint_reservation
-            .local_addr()
-            .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?
-            .to_string();
-        drop(endpoint_reservation);
-        AgentRunRecord::reserve_process_host(
-            &self.db.pool,
-            attempt.run_attempt_id,
-            &requested_endpoint,
-            &auth_token,
-            host_instance_id,
-            HOST_PROTOCOL_VERSION,
-        )
-        .await
-        .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
-        // Launch is forbidden until the reservation includes the Host PID.
-        // Any failure before that point leaves an unsent reservation, handled
-        // by the same observer as an interrupted bootstrap on restart.
-        let mut child = Command::new(resolve_process_host_executable()?)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::inherit())
-            .spawn()
-            .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
-        let pid = child.id();
-        let stdin = child.stdin.take();
-        let stdout = child.stdout.take();
-        tokio::spawn(async move {
-            if let Err(error) = child.wait().await {
-                tracing::warn!(%error, "process host wait failed");
-            }
-        });
-        let (Some(host_pid), Some(mut stdin), Some(mut stdout)) = (pid, stdin, stdout) else {
-            return Err(AgentRunPortError::Unavailable(
-                "missing Host PID or bootstrap pipes".into(),
-            ));
-        };
-        write_json_frame(
-            &mut stdin,
-            &HostBootstrap {
-                protocol_version: HOST_PROTOCOL_VERSION,
-                run_attempt_id: attempt.run_attempt_id,
-                host_instance_id,
-                auth_token: auth_token.clone(),
-                requested_endpoint: requested_endpoint.clone(),
-            },
-        )
-        .await
-        .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
-        drop(stdin);
-        let ready: HostReady =
-            tokio::time::timeout(Duration::from_secs(10), read_json_frame(&mut stdout))
-                .await
-                .map_err(|_| AgentRunPortError::Unavailable("Host bootstrap timed out".into()))?
-                .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
-        if ready.protocol_version != HOST_PROTOCOL_VERSION
-            || ready.host_instance_id != host_instance_id
-            || ready.host_pid != host_pid
-            || ready.endpoint != requested_endpoint
-        {
-            return Err(AgentRunPortError::Unavailable(
-                "process host handshake did not match reservation".into(),
-            ));
-        }
-        AgentRunRecord::mark_process_host_attached(
-            &self.db.pool,
-            attempt.run_attempt_id,
-            host_pid,
-            ready.protocol_version,
-            ready.start_identity.as_deref(),
-        )
-        .await
-        .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
-
         let versions = provider.versions();
         let launch_request = HostLaunchRequest {
             run_attempt_id: attempt.run_attempt_id,
@@ -1225,6 +1221,40 @@ impl LocalAgentRunPort {
                 .audit_payload()
                 .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?,
         };
+        if self.remote_target(attempt).await?.is_some() {
+            return self
+                .launch_remote(request, attempt, launch, launch_request)
+                .await;
+        }
+        let host_instance_id = Uuid::new_v4();
+        let bootstrap = HostBootstrap::reserve(attempt.run_attempt_id, host_instance_id).await?;
+        let auth_token = bootstrap.auth_token.clone();
+        let requested_endpoint = &bootstrap.requested_endpoint;
+        AgentRunRecord::reserve_process_host(
+            &self.db.pool,
+            attempt.run_attempt_id,
+            requested_endpoint,
+            &auth_token,
+            host_instance_id,
+            HOST_PROTOCOL_VERSION,
+        )
+        .await
+        .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
+        // Launch is forbidden until the reservation includes the Host PID.
+        // Any failure before that point leaves an unsent reservation, handled
+        // by the same observer as an interrupted bootstrap on restart.
+        let ready = bootstrap.spawn().await?;
+        let host_pid = ready.host_pid;
+        AgentRunRecord::mark_process_host_attached(
+            &self.db.pool,
+            attempt.run_attempt_id,
+            host_pid,
+            ready.protocol_version,
+            ready.start_identity.as_deref(),
+        )
+        .await
+        .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
+
         // Recheck after bootstrapping, immediately before the one-shot Launch.
         {
             let mut connection = self.db.pool.acquire().await.map_err(port_database)?;
@@ -1255,7 +1285,7 @@ impl LocalAgentRunPort {
         attempt: &RunAttemptRequest,
     ) -> Result<Option<HostObservation>, AgentRunPortError> {
         sqlx::query_as(
-            "SELECT host_endpoint, host_token, host_instance_id, last_host_event_sequence,
+            "SELECT a.worker_id,a.remote_terminal IS NOT NULL collecting,host_endpoint, host_token, host_instance_id, last_host_event_sequence,
                     a.status AS attempt_status, host_pid, pid, process_group_id, host_protocol_version,
                     host_start_identity FROM agent_process_registry p JOIN agent_run_attempts a ON a.id=p.run_attempt_id
                     WHERE p.run_attempt_id = ?
@@ -1426,7 +1456,7 @@ impl LocalAgentRunPort {
             .and_then(|r| r.terminal.as_ref())
             .and_then(|event| {
                 if let HostEventPayload::Terminal { observations, .. } = &event.payload {
-                    Some(observations.clone())
+                    Some(observations.as_ref().clone())
                 } else {
                     None
                 }
@@ -1491,16 +1521,16 @@ impl LocalAgentRunPort {
                 }
                 ProcessHostError::Audit(executors::runtime::NativeAuditError::Io(io))
                     if io.kind() != std::io::ErrorKind::NotFound
-                        && !observed
+                        && observed
                             .as_ref()
-                            .is_some_and(|facts| facts.audit_error.is_some()) =>
+                            .is_none_or(|facts| facts.audit_error.is_none()) =>
                 {
                     return Err(AgentRunPortError::Unavailable(error.to_string()));
                 }
                 _ => {}
             }
             let reason = format!("Host recovery evidence unavailable: {error}");
-            if pid.is_none() && !observed.as_ref().is_some_and(|o| o.launch_error.is_some()) {
+            if pid.is_none() && observed.as_ref().is_none_or(|o| o.launch_error.is_none()) {
                 self.record_host_recovery_failure(request, attempt, &reason)
                     .await?;
                 return Err(AgentRunPortError::Rejected(reason));
@@ -1753,35 +1783,43 @@ impl LocalAgentRunPort {
                     executable,
                     canonical_input_ref,
                     audit_manifest,
+                    ..
                 } => {
+                    if audit_manifest.session_id != request.session_id
+                        || audit_manifest.agent_run_id != request.agent_run_id
+                    {
+                        return Err(AgentRunPortError::Rejected("Foreign APH audit".into()));
+                    }
                     started = true;
-                    NativeAuditStreamRecord::save(&self.db.pool, &audit_manifest)
-                        .await
-                        .map_err(port_database)?;
-                    let started = AgentRunRecord::mark_process_started(
-                        &self.db.pool,
-                        attempt.run_attempt_id,
-                        provider_pid,
-                        process_group_id,
-                        Some(&executable),
-                        event.timestamp,
-                    )
-                    .await
-                    .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
-                    notices.extend(started.events);
-                    let registered = RegisteredAgentProcess::new(
-                        attempt.run_attempt_id,
-                        Some(request.session_id),
-                        Some(request.workspace.workspace_id),
-                        Some(request.provider_id.clone()),
-                        provider_pid,
-                        process_group_id,
-                        Some(executable),
-                    );
-                    self.process_registry
-                        .register(registered)
+                    if host.worker_id.is_none() {
+                        NativeAuditStreamRecord::save(&self.db.pool, &audit_manifest)
+                            .await
+                            .map_err(port_database)?;
+                        let started = AgentRunRecord::mark_process_started(
+                            &self.db.pool,
+                            attempt.run_attempt_id,
+                            provider_pid,
+                            process_group_id,
+                            Some(&executable),
+                            event.timestamp,
+                        )
                         .await
                         .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
+                        notices.extend(started.events);
+                        let registered = RegisteredAgentProcess::new(
+                            attempt.run_attempt_id,
+                            Some(request.session_id),
+                            Some(request.workspace.workspace_id),
+                            Some(request.provider_id.clone()),
+                            provider_pid,
+                            process_group_id,
+                            Some(executable),
+                        );
+                        self.process_registry
+                            .register(registered)
+                            .await
+                            .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
+                    }
                     durable_events.push(Self::staged_event(
                         request,
                         attempt,
@@ -1831,7 +1869,7 @@ impl LocalAgentRunPort {
                     audit_manifest,
                 } => {
                     let terminal = Terminal::observed(
-                        observations,
+                        *observations,
                         Some(audit_manifest),
                         event.timestamp,
                         started,
@@ -2153,7 +2191,7 @@ impl LocalAgentRunPort {
         if let Err(error) = self.launch_process_host(&request, &attempt, &launch).await {
             // A committed reservation belongs exclusively to its observer.
             // A failed read must never be interpreted as proof of no launch.
-            if !matches!(self.load_host_attachment(&attempt).await, Ok(None)) {
+            if !matches!(self.confirmed_prelaunch(&attempt).await, Ok(true)) {
                 tracing::warn!(%error, "reconciling interrupted Host launch");
                 self.observe(request, attempt);
                 return;
@@ -2182,7 +2220,7 @@ impl LocalAgentRunPort {
         let absent: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM agent_process_registry p WHERE p.run_attempt_id=? \
              AND p.registry_status='reserved' AND p.host_endpoint IS NULL AND p.host_token IS NULL \
-             AND p.host_instance_id IS NULL AND p.host_pid IS NULL AND p.pid IS NULL \
+             AND NOT EXISTS(SELECT 1 FROM agent_run_attempts a WHERE a.id=p.run_attempt_id AND a.remote_terminal IS NOT NULL) AND p.host_instance_id IS NULL AND p.host_pid IS NULL AND p.pid IS NULL \
              AND p.process_group_id IS NULL AND p.process_started_at IS NULL AND p.last_host_event_sequence=0 \
              AND NOT EXISTS(SELECT 1 FROM native_audit_streams n WHERE n.run_attempt_id=p.run_attempt_id))")
             .bind(attempt.run_attempt_id).fetch_one(&self.db.pool).await.map_err(port_database)?;
@@ -2360,7 +2398,7 @@ impl LocalAgentRunPort {
              JOIN workspaces w ON w.id=r.workspace_id \
              WHERE (COALESCE(json_extract(w.execution_owner,'$.kind'),'')!='openwiki_sync' OR p.starting_failure_pending=1) \
              AND ((p.launch_requested=1 AND p.registry_status='reserved') \
-             OR (p.registry_status='not_started' AND p.starting_failure_pending=1)) AND p.host_endpoint IS NULL \
+             OR (p.registry_status='not_started' AND p.starting_failure_pending=1)) AND p.host_instance_id IS NULL AND a.remote_terminal IS NULL AND p.host_endpoint IS NULL \
              AND NOT EXISTS(SELECT 1 FROM agent_run_attempts newer WHERE newer.agent_run_id=a.agent_run_id AND newer.attempt_number>a.attempt_number) \
              AND (a.status IN ('pending','starting') OR (a.status='failed' AND p.starting_failure_pending=1))")
             .fetch_all(&self.db.pool).await.map_err(port_database)?;
@@ -2507,11 +2545,7 @@ impl LocalAgentRunPort {
             self.record_response_message(command, attempt.run_attempt_id)
                 .await?;
         }
-        let (endpoint, token) = self.load_host_attachment(attempt).await?.ok_or_else(|| {
-            AgentRunPortError::Unavailable(
-                "AgentRun process host attachment is not persisted".into(),
-            )
-        })?;
+        let local = self.load_host_attachment(attempt).await?;
         let after_sequence = self.load_host_cursor(attempt).await?;
         let async_answer = matches!(command.command, AgentRunPortCommand::Steer { .. })
             && AgentRunCommandRecord::is_async_answer(&self.db.pool, command.command_id)
@@ -2537,18 +2571,37 @@ impl LocalAgentRunPort {
                 "Question or approval resolved or expired before Host delivery".into(),
             ));
         }
-        let response = send_host_command(
-            &endpoint,
-            &token,
-            HostCommand::Control {
-                bytes,
-                control: Some(control),
-                cancel: false,
-                after_sequence,
-            },
-        )
-        .await
-        .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
+        let response = if let Some((endpoint, token)) = local {
+            send_host_command(
+                &endpoint,
+                &token,
+                HostCommand::Control {
+                    bytes,
+                    control: Some(control),
+                    cancel: false,
+                    after_sequence,
+                },
+            )
+            .await
+            .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?
+        } else {
+            let page = self
+                .agent_call(
+                    attempt,
+                    AgentOperation::Control {
+                        bytes,
+                        control,
+                        after: after_sequence,
+                    },
+                )
+                .await?;
+            crate::process_host::HostResponse {
+                host_instance_id: page.instance,
+                error: page.error,
+                events: vec![],
+                terminal: false,
+            }
+        };
 
         if async_answer && response.error.is_none() {
             self.record_response_message(command, attempt.run_attempt_id)
@@ -2725,6 +2778,14 @@ impl AgentRunPort for LocalAgentRunPort {
                 "command attempt was replaced".into(),
             ));
         }
+        // Retry targets a new Attempt. Its admission below validates the
+        // current Workspace and pinned Session under the writer transaction.
+        if !matches!(&command.command, AgentRunPortCommand::Retry { .. })
+            && let Some(target) = self.remote_target(&attempt).await?
+            && !remote_workspace::transport::online(&self.db.pool, target.worker_id).await
+        {
+            return Err(AgentRunPortError::Unavailable("Worker disconnected".into()));
+        }
         if !matches!(&command.command, AgentRunPortCommand::Cancel { .. })
             && self.query(agent_run_id).await?.state.projection_status != ProjectionStatus::Current
         {
@@ -2896,6 +2957,11 @@ impl AgentRunPort for LocalAgentRunPort {
                         "Retry requires a new Attempt ID".into(),
                     ));
                 }
+                if state.state.status == AgentRunStatus::Succeeded {
+                    return Err(AgentRunPortError::Rejected(
+                        "A successful Run cannot be retried. Continue in a new Run.".into(),
+                    ));
+                }
                 if !state.state.status.is_terminal() {
                     return Err(AgentRunPortError::Rejected(
                         "cannot retry an active AgentRun".to_string(),
@@ -3029,49 +3095,7 @@ mod integration_mcp_tests {
     }
 }
 
-fn resolve_process_host_executable() -> Result<PathBuf, AgentRunPortError> {
-    if let Some(path) = std::env::var_os("VIBE_KANBAN_AGENT_PROCESS_HOST") {
-        let path = PathBuf::from(path);
-        if path.is_absolute() && path.is_file() {
-            return Ok(path);
-        }
-        return Err(AgentRunPortError::Unavailable(format!(
-            "configured process host does not exist: {}",
-            path.display()
-        )));
-    }
-    if let Some(path) = option_env!("CARGO_BIN_EXE_agent-process-host") {
-        let path = PathBuf::from(path);
-        if path.is_file() {
-            return Ok(path);
-        }
-    }
-    let current_exe = std::env::current_exe()
-        .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
-    let file_name = if cfg!(windows) {
-        "agent-process-host.exe"
-    } else {
-        "agent-process-host"
-    };
-    let sibling = current_exe.with_file_name(file_name);
-    if sibling.is_file() {
-        return Ok(sibling);
-    }
-    if current_exe
-        .parent()
-        .is_some_and(|directory| directory.ends_with("deps"))
-        && let Some(target_directory) = current_exe.parent().and_then(Path::parent)
-    {
-        let target_sibling = target_directory.join(file_name);
-        if target_sibling.is_file() {
-            return Ok(target_sibling);
-        }
-    }
-    Err(AgentRunPortError::Unavailable(format!(
-        "agent process host executable was not found next to {}",
-        current_exe.display()
-    )))
-}
+use executors::aph::resolve_process_host_executable;
 
 // Always send the admitted mode explicitly. The process host resolves its own
 // provider preset and may see settings different from those at admission.
@@ -3242,6 +3266,12 @@ mod tests {
         .execute(&pool)
         .await
         .expect("create runtime schema");
+        sqlx::raw_sql(include_str!(
+            "../../db/migrations/20261217160216_workspace_assignments.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
         sqlx::raw_sql(include_str!(
             "../../db/migrations/20261216000100_single_delivery_commands.sql"
         ))
@@ -3487,6 +3517,8 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     mod recovery_tests;
+    #[cfg(target_os = "linux")]
+    mod remote_tests;
     mod response_tests;
 
     type HostFixture = (
@@ -4367,6 +4399,7 @@ mod tests {
             event_id: Uuid::new_v4(),
             timestamp: Utc::now(),
             payload: HostEventPayload::Started {
+                provider_start_identity: None,
                 provider_pid,
                 process_group_id,
                 executable: "fixture".into(),
@@ -4427,7 +4460,7 @@ mod tests {
                     } else {
                         writer.close().unwrap()
                     },
-                    observations,
+                    observations: Box::new(observations),
                 },
             };
             journal.append(event.clone()).await.unwrap();
@@ -4435,6 +4468,8 @@ mod tests {
         }
         journal.flush().await.unwrap();
         let host = HostObservation {
+            worker_id: None,
+            collecting: false,
             host_endpoint: Some("127.0.0.1:1".into()),
             host_token: Some("fixture".into()),
             host_instance_id: Some(instance.to_string()),
@@ -5460,45 +5495,9 @@ mod tests {
             LocalAgentRunPort::startup_input_event_id(&request, &retry),
             request.input.message_id
         );
-        port.apply_host_events(&request, &retry, events)
-            .await
-            .unwrap();
-        let terminal = port.query(request.agent_run_id).await.unwrap().state;
-        assert_eq!(terminal.status, AgentRunStatus::Succeeded);
-        assert_eq!(terminal.projection_status, ProjectionStatus::Current);
-        // The next Retry projects Running. Same-attempt redelivery is idempotent.
-        let next = RunAttemptRequest {
-            run_attempt_id: Uuid::new_v4(),
-            request_id: Uuid::new_v4(),
-            idempotency_key: "retry-next".into(),
-            attempt_number: 3,
-            ..retry.clone()
-        };
-        AgentRunRecord::persist_retry_attempt_before_launch(&port.db.pool, &request, &next)
-            .await
-            .unwrap();
-        let mut starting = LocalAgentRunPort::staged_event(
-            &request,
-            &next,
-            AgentEventPayload::LifecycleChanged {
-                status: AgentRunStatus::Starting,
-            },
-            vec![],
-            Utc::now(),
-            None,
-        );
-        starting.sequence = 1;
-        AgentEventRecord::append_and_project(&port.db.pool, &starting)
-            .await
-            .unwrap();
-        let (_, _, fresh) =
-            replay_fixture(root.path(), &request, &next, i32::MAX as u32, 0, true).await;
-        assert_ne!(
-            LocalAgentRunPort::startup_input_event_id(&request, &retry),
-            LocalAgentRunPort::startup_input_event_id(&request, &next)
-        );
+        // A cancelled Attempt may be retried. Redelivery of its new start is idempotent.
         for _ in 0..2 {
-            port.apply_host_events(&request, &next, vec![fresh[0].clone()])
+            port.apply_host_events(&request, &retry, vec![events[0].clone()])
                 .await
                 .unwrap();
         }
@@ -5509,7 +5508,7 @@ mod tests {
             running.terminal_output.is_none(),
             "past candidate is not new completion"
         );
-        port.apply_host_events(&request, &next, fresh[1..].to_vec())
+        port.apply_host_events(&request, &retry, events[1..].to_vec())
             .await
             .unwrap();
         assert_eq!(

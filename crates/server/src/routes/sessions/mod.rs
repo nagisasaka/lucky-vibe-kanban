@@ -162,6 +162,11 @@ pub async fn create_session(
             "Workspace not found".to_string(),
         )))?;
     _workspace.require_interactive()?;
+    if db::models::workspace_assignment::Assignment::is_remote(pool, payload.workspace_id).await? {
+        services::services::remote_workspace::active(pool, payload.workspace_id)
+            .await
+            .map_err(crate::routes::workspaces::remote::conflict)?;
+    }
 
     let session = Session::create(
         pool,
@@ -451,10 +456,8 @@ pub(crate) async fn prepare_coding_agent_execution_for_session(
     }
 
     let provider = agent_run::direct_provider(&executor_config)?;
-    let workspace_path = deployment
-        .container()
-        .ensure_container_exists(&workspace)
-        .await?;
+    let workspace_path =
+        crate::routes::workspaces::remote::execution_path(deployment, &workspace).await?;
 
     agent_run::validate_session_executor(pool, &session, &executor_config).await?;
     let runtime_profile_id = executor_config.profile_id().cache_key();
@@ -612,10 +615,7 @@ pub async fn run_setup_script(
         )));
     }
 
-    deployment
-        .container()
-        .ensure_container_exists(&workspace)
-        .await?;
+    crate::routes::workspaces::remote::execution_path(&deployment, &workspace).await?;
 
     let repos = WorkspaceRepo::find_repos_for_workspace(pool, workspace.id).await?;
     let executor_action = match deployment.container().setup_actions_for_repos(&repos) {

@@ -397,9 +397,13 @@ impl Lab {
             self.origin.replace("https:", "wss:"),
             execution_host::CONNECT
         );
-        let (mut ws, _) = connect_async_tls_with_config(url, None, true, Some(self.tls.clone()))
-            .await
-            .unwrap();
+        let config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
+            .max_frame_size(Some(execution_host::MAX_WORKER_MESSAGE_BYTES))
+            .max_message_size(Some(execution_host::MAX_WORKER_MESSAGE_BYTES));
+        let (mut ws, _) =
+            connect_async_tls_with_config(url, Some(config), true, Some(self.tls.clone()))
+                .await
+                .unwrap();
         let mut basic = execution_host::basic().await;
         basic.version = "9.8.7".into();
         write(
@@ -1094,7 +1098,7 @@ async fn worker_process_through_web_and_mcp() {
         "authenticated"
     );
     assert!(!workers[1].1.join("calls").exists());
-    // Hold a model read on the second Worker while its quota exceeds the wire limit.
+    // Hold a model read on the second Worker while its quota exceeds the CLI limit.
     let (id, root, _) = &workers[1];
     let slot = hosts.slot(*id);
     let connection = slot.lock().await.live().unwrap().id;
@@ -1117,7 +1121,7 @@ async fn worker_process_through_web_and_mcp() {
         )
         .await;
         assert_eq!(usage["status"], "unavailable");
-        assert!(usage["reason"].as_str().unwrap().contains("WSS"));
+        assert!(usage["reason"].as_str().unwrap().contains("CLI limit"));
         fs::write(root.join("release-model"), "").unwrap();
     });
     assert!(!catalog["models"].as_array().unwrap().is_empty());
@@ -1160,4 +1164,212 @@ async fn revoke_serializes_pending_proof_and_https_admission_even_if_caller_leav
     ));
     assert!(hosts.active_key(id).await.unwrap().is_none());
     lab.check(&bearer, false).await;
+}
+
+#[tokio::test]
+async fn one_message_per_event_or_stdio_reply_and_no_cross_connection_replay() {
+    use execution_host::{NativeResponse, Target};
+    use services::services::remote_workspace::transport;
+    let (hosts, _) = fixture().await;
+    let key = SigningKey::from_bytes(&[53; 32]);
+    let worker = enroll(&hosts, &key).await;
+    let lab = Lab::new(hosts.clone(), worker).await;
+    let (mut ws, _) = lab.login(worker, &key).await;
+    let target = Target {
+        worker_id: worker,
+        workspace_id: Uuid::new_v4(),
+        generation: 1,
+        run_id: Some(Uuid::new_v4()),
+        attempt_id: Some(Uuid::new_v4()),
+    };
+    let request = || {
+        let pool = hosts.pool.clone();
+        tokio::spawn(async move {
+            transport::call(&pool, &target, "agent.call", json!({}), None, None).await
+        })
+    };
+    let task = request();
+    let MainFrame::Call { id, .. } = read(&mut ws).await else {
+        panic!("expected APH call")
+    };
+    let event_len = 8 * 1024 * 1024 - 64;
+    write(
+        &mut ws,
+        WorkerFrame::Result {
+            id,
+            result: Ok(json!({"text":"x".repeat(event_len)})),
+        },
+    )
+    .await;
+    assert_eq!(
+        task.await.unwrap().unwrap()["text"].as_str().unwrap().len(),
+        event_len
+    );
+    heartbeat(&mut ws, 1).await;
+    let sender = hosts
+        .existing(worker)
+        .unwrap()
+        .lock()
+        .await
+        .live()
+        .unwrap()
+        .outgoing
+        .clone();
+    let size = utils::mcp_connection::STDIO_RESPONSE_LIMIT - 64;
+    sender
+        .send(MainFrame::NativeReply {
+            id,
+            response: NativeResponse {
+                status: 200,
+                body: Some(json!({"text":"x".repeat(size)})),
+            },
+        })
+        .await
+        .unwrap();
+    let MainFrame::NativeReply { response, .. } = read(&mut ws).await else {
+        panic!("expected a single native response")
+    };
+    assert_eq!(response.body.unwrap()["text"].as_str().unwrap().len(), size);
+    heartbeat(&mut ws, 2).await;
+
+    let pool = hosts.clone();
+    let cli = tokio::spawn(async move { pool.query_worker(worker, Query::Status).await });
+    let MainFrame::Query { id, .. } = read(&mut ws).await else {
+        panic!("expected CLI query")
+    };
+    write(
+        &mut ws,
+        WorkerFrame::Reply {
+            id,
+            value: json!({"models":vec!["x".repeat(4096);257]}),
+        },
+    )
+    .await;
+    assert_eq!(cli.await.unwrap().unwrap()["status"], "unavailable");
+    heartbeat(&mut ws, 3).await;
+
+    let lost = request();
+    let MainFrame::Call { .. } = read(&mut ws).await else {
+        panic!("expected APH call")
+    };
+    let (mut next, _) = lab.login(worker, &key).await;
+    assert!(lost.await.unwrap().is_err());
+    heartbeat(&mut next, 1).await;
+    assert!(
+        timeout(Duration::from_millis(100), next.next())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn transfer_claim_is_one_shot_and_accepted_body_survives_wss_loss() -> anyhow::Result<()> {
+    use services::services::remote_workspace::transport::{self, Target};
+
+    let dir = tempfile::tempdir()?;
+    let (hosts, _, app) = mcp_fixture(dir.path()).await;
+    let key = SigningKey::from_bytes(&[67; 32]);
+    let worker = enroll(&hosts, &key).await;
+    let lab = Lab::new(hosts.clone(), worker).await;
+    let (mut ws, bearer) = lab.login(worker, &key).await;
+    let response = app
+        .oneshot(
+            Request::post("/api/mcp/native")
+                .header("host", "203.0.113.7:8443")
+                .header("authorization", format!("Bearer {bearer}"))
+                .header("accept", "application/json, text/event-stream")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"jsonrpc":"2.0","method":"tools/list","id":1}"#,
+                ))?,
+        )
+        .await?;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let target = Target {
+        worker_id: worker,
+        workspace_id: Uuid::new_v4(),
+        generation: 7,
+        run_id: None,
+        attempt_id: None,
+    };
+    sqlx::query("INSERT INTO workspaces(id,branch) VALUES(?,'transfer')")
+        .bind(target.workspace_id)
+        .execute(&hosts.pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO workspace_assignments(workspace_id,worker_id,generation) VALUES(?,?,?)",
+    )
+    .bind(target.workspace_id)
+    .bind(worker)
+    .bind(target.generation)
+    .execute(&hosts.pool)
+    .await?;
+    let staging = tempfile::NamedTempFile::new_in(dir.path())?;
+    let path = staging.path().to_owned();
+    let pool = hosts.pool.clone();
+    let caller = tokio::spawn(async move {
+        transport::call(&pool, &target, "snapshot", Value::Null, None, Some(&path)).await
+    });
+    let MainFrame::Call { id, .. } = read(&mut ws).await else {
+        panic!("expected snapshot")
+    };
+    let url = format!(
+        "{}{}?worker={worker}&id={id}",
+        lab.origin,
+        execution_host::TRANSFER
+    );
+    let post = || lab.client.post(&url).bearer_auth(&bearer);
+    assert_eq!(
+        lab.client
+            .get(&url)
+            .bearer_auth(&bearer)
+            .send()
+            .await?
+            .status(),
+        403
+    );
+    assert_eq!(
+        lab.client
+            .post(&url)
+            .bearer_auth("wrong")
+            .send()
+            .await?
+            .status(),
+        403
+    );
+    sqlx::query("UPDATE workspace_assignments SET generation=8")
+        .execute(&hosts.pool)
+        .await?;
+    assert_eq!(post().body("stale").send().await?.status(), 403);
+    sqlx::query("UPDATE workspace_assignments SET generation=7")
+        .execute(&hosts.pool)
+        .await?;
+
+    let (release, held) = oneshot::channel();
+    let stream = futures_util::stream::iter([Ok::<_, std::io::Error>("abc")]).chain(
+        futures_util::stream::once(async move {
+            held.await.unwrap();
+            Ok("def")
+        }),
+    );
+    let accepted = tokio::spawn(
+        post()
+            .header("content-length", 6)
+            .body(reqwest::Body::wrap_stream(stream))
+            .send(),
+    );
+    timeout(Duration::from_secs(5), async {
+        while staging.as_file().metadata().unwrap().len() != 3 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    assert_eq!(post().body("duplicate").send().await?.status(), 403);
+    hosts.revoke(worker).await?;
+    assert!(caller.await?.is_err());
+    release.send(()).unwrap();
+    assert_eq!(accepted.await??.status(), 204);
+    assert_eq!(std::fs::read(staging.path())?, b"abcdef");
+    assert_eq!(post().body("replay").send().await?.status(), 403);
+    Ok(())
 }

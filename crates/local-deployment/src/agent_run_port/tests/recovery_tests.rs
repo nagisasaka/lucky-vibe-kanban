@@ -1,4 +1,5 @@
 use services::services::agent_runtime::AgentRunCommandService;
+use tokio::process::Command;
 
 use super::*;
 use crate::process_host::{AuthenticatedHostCommand, HostResponse};
@@ -173,7 +174,8 @@ async fn verified_stop_with_failed_audit_is_independent_of_native_files() {
                     std::fs::rename(hidden, &path).unwrap();
 
                     // EACCES as a normal user. Force ENOTDIR if privileged.
-                    std::fs::set_permissions(&audit, std::fs::Permissions::from_mode(0)).unwrap();
+                    std::fs::set_permissions(&audit, std::fs::Permissions::from_mode(0o000))
+                        .unwrap();
                     if std::fs::read_dir(&audit).is_ok() {
                         std::fs::rename(&audit, audit.with_extension("hidden")).unwrap();
                         std::fs::write(&audit, b"").unwrap();

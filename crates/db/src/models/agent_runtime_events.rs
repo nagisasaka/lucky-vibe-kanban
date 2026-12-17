@@ -61,7 +61,7 @@ pub(super) async fn first_start(
     let Context { mut run, scope } = capture(context(db, attempt).await)?;
     let started: bool = capture(sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM agent_run_attempts a JOIN agent_process_registry p ON p.run_attempt_id=a.id
-          WHERE a.agent_run_id=? AND p.process_started_at IS NOT NULL)"
+          WHERE a.agent_run_id=? AND (p.process_started_at IS NOT NULL OR (a.worker_id IS NOT NULL AND p.last_host_event_sequence>0)))"
     ).bind(run.run_id).fetch_optional(db).await)?;
     if started {
         return None;

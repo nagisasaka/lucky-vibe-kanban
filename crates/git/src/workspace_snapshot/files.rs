@@ -1,6 +1,5 @@
 //! Snapshot identity is the Git mode and hash of raw bytes (or readlink
-//! bytes). Worker membership determines the expected paths. Main also
-//! enumerates during full checks to detect unexpected worktree files.
+//! bytes). Worker membership determines the expected paths.
 use std::{
     ffi::OsStr,
     fs::{self, File, Permissions},
@@ -9,7 +8,7 @@ use std::{
         ffi::OsStrExt,
         fs::{PermissionsExt, symlink},
     },
-    path::{Path, PathBuf},
+    path::Path,
     process::Stdio,
 };
 
@@ -21,18 +20,18 @@ use super::Layout;
 use crate::confined::{anchor, open_dir, open_file};
 
 const LOCAL: &str = ".lvk/local";
-pub(super) const LINK: u32 = 0o120000;
+const LINK: u32 = 0o120000;
 // Stream larger files through Git's raw object plumbing. This is a buffer
 // choice, not a transfer limit. Small files avoid a subprocess per file.
 const INLINE: u64 = 1 << 20;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub(super) struct Entry {
+struct Entry {
     pub mode: u32,
     pub id: Oid,
 }
 
-pub(super) fn allowed(layout: &Layout, path: &Path) -> bool {
+fn allowed(layout: &Layout, path: &Path) -> bool {
     (path.starts_with(LOCAL) && path != Path::new(LOCAL)
         || layout
             .repos
@@ -45,7 +44,7 @@ pub(super) fn allowed(layout: &Layout, path: &Path) -> bool {
             .all(|p| !matches!(p, b"" | b"." | b".." | b".git"))
 }
 
-pub(super) fn optional<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+fn optional<T>(result: io::Result<T>) -> io::Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
         Err(error)
@@ -60,31 +59,29 @@ pub(super) fn optional<T>(result: io::Result<T>) -> io::Result<Option<T>> {
     }
 }
 
-fn blob(repo: &Repository, bytes: &[u8], write: bool) -> Result<Oid> {
+fn blob(repo: &Repository, bytes: &[u8]) -> Result<Oid> {
     // The writer would otherwise recompress even unchanged loose objects
     // on every scan. Hash raw bytes first, including for duplicate worktrees.
     let id = Oid::hash_object(ObjectType::Blob, bytes)?;
-    if write && !repo.odb()?.exists(id) {
+    if !repo.odb()?.exists(id) {
         repo.blob(bytes)?;
     }
     Ok(id)
 }
 
-fn regular(repo: &Repository, mut file: File, write: bool) -> Result<Oid> {
+fn regular(repo: &Repository, mut file: File) -> Result<Oid> {
     // A growing file must not keep a final scan alive indefinitely.
     let size = file.metadata()?.len();
     if size <= INLINE {
         let mut data = Vec::with_capacity(size as usize);
         file.take(size).read_to_end(&mut data)?;
-        return blob(repo, &data, write);
+        return blob(repo, &data);
     }
     let mut git = super::command()?;
     git.current_dir(repo.path())
         .arg("hash-object")
         .arg("--no-filters");
-    if write {
-        git.arg("-w");
-    }
+    git.arg("-w");
     let mut child = git
         .arg("--stdin")
         .stdin(Stdio::piped())
@@ -100,12 +97,7 @@ fn regular(repo: &Repository, mut file: File, write: bool) -> Result<Oid> {
     Ok(Oid::from_str(std::str::from_utf8(&output.stdout)?.trim())?)
 }
 
-pub(super) fn inspect(
-    layout: &Layout,
-    repo: &Repository,
-    path: &Path,
-    write: bool,
-) -> Result<Option<Entry>> {
+fn inspect(layout: &Layout, repo: &Repository, path: &Path) -> Result<Option<Entry>> {
     #[cfg(test)]
     super::tests::READS.with(|reads| reads.set(reads.get() + 1));
     let Some(parent) = optional(open_dir(&layout.root, path.parent().unwrap(), false))? else {
@@ -122,7 +114,7 @@ pub(super) fn inspect(
         let text = fs::read_link(target)?;
         return Ok(Some(Entry {
             mode: LINK,
-            id: blob(repo, text.as_os_str().as_bytes(), write)?,
+            id: blob(repo, text.as_os_str().as_bytes())?,
         }));
     }
     ensure!(meta.is_file(), "Unsupported Workspace entry");
@@ -134,17 +126,13 @@ pub(super) fn inspect(
     };
     Ok(Some(Entry {
         mode,
-        id: regular(repo, file, write)?,
+        id: regular(repo, file)?,
     }))
 }
 
 /// Walk only supplied roots. In particular never recurse through .git or a
 /// link to any shared or host directory.
-pub(super) fn walk(
-    layout: &Layout,
-    dir: &Path,
-    visit: &mut impl FnMut(&Path) -> Result<()>,
-) -> Result<()> {
+fn walk(layout: &Layout, dir: &Path, visit: &mut impl FnMut(&Path) -> Result<()>) -> Result<()> {
     let handle = match open_dir(&layout.root, dir, false) {
         Ok(handle) => handle,
         Err(e) if e.kind() == io::ErrorKind::NotFound && dir == Path::new(LOCAL) => return Ok(()),
@@ -169,7 +157,7 @@ pub(super) fn walk(
 pub(super) fn snapshot(layout: &Layout, repo: &Repository) -> Result<Oid> {
     let mut index = Index::new()?;
     let mut add = |path: &Path| -> Result<()> {
-        if let Some(Entry { id, mode }) = inspect(layout, repo, path, true)? {
+        if let Some(Entry { id, mode }) = inspect(layout, repo, path)? {
             let time = IndexTime::new(0, 0);
             index.add(&IndexEntry {
                 ctime: time,
@@ -188,11 +176,15 @@ pub(super) fn snapshot(layout: &Layout, repo: &Repository) -> Result<Oid> {
         }
         Ok(())
     };
-    visit(layout, &mut add)?;
+    visit(layout, true, &mut add)?;
     Ok(index.write_tree_to(repo)?)
 }
 
-pub(super) fn visit(layout: &Layout, add: &mut impl FnMut(&Path) -> Result<()>) -> Result<()> {
+fn visit(
+    layout: &Layout,
+    include_untracked: bool,
+    add: &mut impl FnMut(&Path) -> Result<()>,
+) -> Result<()> {
     for name in &layout.repos {
         let dir = open_dir(&layout.root, Path::new(name), false)?;
         let pointer = fs::symlink_metadata(anchor(&dir).join(".git"))?;
@@ -200,18 +192,18 @@ pub(super) fn visit(layout: &Layout, add: &mut impl FnMut(&Path) -> Result<()>) 
             pointer.is_file() || pointer.is_dir(),
             "Expected an owned worktree"
         );
-        let output = super::command()?
-            .current_dir(anchor(&dir))
-            .args([
-                "--no-optional-locks",
-                "ls-files",
-                "--cached",
-                "--others",
-                "--exclude-standard",
-                "--deduplicate",
-                "-z",
-            ])
-            .output()?;
+        let mut command = super::command()?;
+        command.current_dir(anchor(&dir)).args([
+            "--no-optional-locks",
+            "ls-files",
+            "--cached",
+            "--deduplicate",
+            "-z",
+        ]);
+        if include_untracked {
+            command.args(["--others", "--exclude-standard"]);
+        }
+        let output = command.output()?;
         ensure!(output.status.success(), "Cannot enumerate Workspace files");
         for bytes in output.stdout.split(|&b| b == 0).filter(|b| !b.is_empty()) {
             // Git lists an untracked nested repository as a directory.
@@ -225,7 +217,10 @@ pub(super) fn visit(layout: &Layout, add: &mut impl FnMut(&Path) -> Result<()>) 
             add(&path)?;
         }
     }
-    walk(layout, Path::new(LOCAL), add)
+    if include_untracked {
+        walk(layout, Path::new(LOCAL), add)?;
+    }
+    Ok(())
 }
 
 fn stream_blob(repo: &Repository, id: Oid, file: &mut File) -> Result<()> {
@@ -246,14 +241,14 @@ fn stream_blob(repo: &Repository, id: Oid, file: &mut File) -> Result<()> {
 
 /// Replace only a single leaf, never recursively delete a directory to make
 /// room for a leaf. A non-empty directory may contain untouched initial copies.
-pub(super) fn replace(layout: &Layout, repo: &Repository, path: &Path, entry: Entry) -> Result<()> {
+fn replace(layout: &Layout, repo: &Repository, path: &Path, entry: Entry) -> Result<()> {
     let parent = open_dir(&layout.root, path.parent().unwrap(), true)?;
     let dir = anchor(&parent);
     let target = dir.join(path.file_name().unwrap());
     if let Some(meta) = optional(fs::symlink_metadata(&target))?
         && meta.is_dir()
     {
-        fs::remove_dir(&target).context("Cannot replace non-empty mirror directory")?;
+        fs::remove_dir(&target).context("Cannot replace non-empty destination directory")?;
     }
     let mut temp = NamedTempFile::new_in(dir)?;
     if entry.mode == LINK {
@@ -271,7 +266,7 @@ pub(super) fn replace(layout: &Layout, repo: &Repository, path: &Path, entry: En
     Ok(())
 }
 
-pub(super) fn remove(layout: &Layout, path: &Path) -> Result<()> {
+fn remove(layout: &Layout, path: &Path) -> Result<()> {
     let mut relative = path.parent().unwrap();
     if let Some(parent) = optional(open_dir(&layout.root, relative, false))? {
         let target = anchor(&parent).join(path.file_name().unwrap());
@@ -304,10 +299,38 @@ pub(super) fn remove(layout: &Layout, path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn roots(layout: &Layout) -> impl Iterator<Item = PathBuf> + '_ {
-    layout
-        .repos
-        .iter()
-        .map(PathBuf::from)
-        .chain(std::iter::once(PathBuf::from(LOCAL)))
+pub(super) fn entries(layout: &Layout, tree: &git2::Tree<'_>) -> Result<Index> {
+    let mut index = Index::new()?;
+    index.read_tree(tree)?;
+    for entry in index.iter() {
+        let path = Path::new(OsStr::from_bytes(&entry.path));
+        ensure!(
+            allowed(layout, path) && matches!(entry.mode, 0o100644 | 0o100755 | LINK),
+            "Invalid snapshot entry"
+        );
+    }
+    Ok(index)
+}
+
+pub(super) fn restore(layout: &Layout, repo: &Repository, tree: &git2::Tree<'_>) -> Result<()> {
+    let index = entries(layout, tree)?;
+    visit(layout, false, &mut |path| {
+        if index.get_path(path, 0).is_none() {
+            remove(layout, path)?;
+        }
+        Ok(())
+    })?;
+    for entry in index.iter() {
+        let path = Path::new(OsStr::from_bytes(&entry.path));
+        replace(
+            layout,
+            repo,
+            path,
+            Entry {
+                id: entry.id,
+                mode: entry.mode,
+            },
+        )?;
+    }
+    Ok(())
 }

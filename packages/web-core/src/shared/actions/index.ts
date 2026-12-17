@@ -799,11 +799,11 @@ export const Actions = {
       t('tasks:actionLabels.open_in_external_editor'),
     icon: 'ide-icon' as const,
     requiresTarget: ActionTargetType.NONE,
-    isVisible: (ctx) => ctx.hasWorkspace,
+    isVisible: (ctx) => ctx.hasWorkspace && !!ctx.hasCheckout,
     getTooltip: (_ctx, t = i18n.getFixedT(null, 'tasks')) =>
       t('tasks:actionLabels.open_in_external_editor'),
     execute: async (ctx) => {
-      if (ctx.currentWorkspaceId)
+      if (ctx.containerRef && ctx.currentWorkspaceId)
         await EditorSelectionDialog.show({
           selectedAttemptId: ctx.currentWorkspaceId,
         });
@@ -817,7 +817,7 @@ export const Actions = {
     icon: 'copy-icon' as const,
     shortcut: 'Y P',
     requiresTarget: ActionTargetType.NONE,
-    isVisible: (ctx) => ctx.hasWorkspace,
+    isVisible: (ctx) => ctx.hasWorkspace && !!ctx.hasCheckout,
     execute: async (ctx) => {
       if (!ctx.containerRef) return;
       await navigator.clipboard.writeText(ctx.containerRef);
@@ -1083,7 +1083,8 @@ export const Actions = {
       t('tasks:actionLabels.copy_repo_path'),
     icon: CopyIcon,
     requiresTarget: ActionTargetType.GIT,
-    isVisible: (ctx) => ctx.hasWorkspace && ctx.hasGitRepos,
+    isVisible: (ctx) =>
+      ctx.hasWorkspace && !!ctx.hasCheckout && ctx.hasGitRepos,
     execute: async (_ctx, _workspaceId, repoId) => {
       try {
         const repo = await repoApi.getById(repoId);
@@ -1103,8 +1104,10 @@ export const Actions = {
       t('tasks:actionLabels.open_repo_in_external_editor'),
     icon: DesktopIcon,
     requiresTarget: ActionTargetType.GIT,
-    isVisible: (ctx) => ctx.hasWorkspace && ctx.hasGitRepos,
-    execute: async (_ctx, workspaceId, repoId) => {
+    isVisible: (ctx) =>
+      ctx.hasWorkspace && !!ctx.hasCheckout && ctx.hasGitRepos,
+    execute: async (ctx, workspaceId, repoId) => {
+      if (!ctx.containerRef) return;
       await EditorSelectionDialog.show({
         selectedAttemptId: workspaceId,
         repoId,

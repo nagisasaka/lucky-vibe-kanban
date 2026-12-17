@@ -1,5 +1,11 @@
 #[cfg(target_os = "linux")]
+mod manager;
+#[cfg(target_os = "linux")]
+mod scripts;
+#[cfg(target_os = "linux")]
 mod worker;
+#[cfg(target_os = "linux")]
+mod workspace;
 
 #[cfg(target_os = "linux")]
 #[tokio::main]

@@ -11,8 +11,8 @@ const FAILURE_THRESHOLD: usize = 3;
 
 #[derive(Default)]
 pub(super) struct AttemptObserver {
-    wake: Notify,
-    connection_failed: AtomicBool,
+    pub(super) wake: Notify,
+    pub(super) connection_failed: AtomicBool,
 }
 
 impl LocalAgentRunPort {
@@ -26,7 +26,7 @@ impl LocalAgentRunPort {
                  JOIN agent_runs r ON r.id=a.agent_run_id
                  WHERE a.status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed')
                    AND p.registry_status IN ('reserved','running','spawned','unreachable')
-                   AND p.host_endpoint IS NOT NULL AND p.host_token IS NOT NULL
+                   AND ((p.host_endpoint IS NOT NULL AND p.host_token IS NOT NULL) OR (a.worker_id IS NOT NULL AND (p.host_instance_id IS NOT NULL OR a.remote_terminal IS NOT NULL)))
                    AND NOT EXISTS(SELECT 1 FROM agent_run_attempts later
                        WHERE later.agent_run_id=a.agent_run_id AND later.attempt_number>a.attempt_number)"
             ).fetch_all(&self.db.pool).await;
@@ -92,6 +92,9 @@ impl LocalAgentRunPort {
                     continue;
                 }
             };
+            if host.worker_id.is_some() {
+                return self.monitor_remote(request, attempt, observer).await;
+            }
             let (Some(endpoint), Some(token), Some(instance)) = (
                 &host.host_endpoint,
                 &host.host_token,
@@ -232,6 +235,15 @@ impl LocalAgentRunPort {
         // Serialize the last identity check and signal with terminal projection.
         let _guard = self.event_write_lock.lock().await;
         let (status, target) = self.force_target(agent_run_id).await?;
+        if status.force_allowed && status.run_attempt_id == run_attempt_id && target.is_none() {
+            let (_, attempt) = self.load_request(agent_run_id).await?;
+            if attempt.run_attempt_id != run_attempt_id {
+                return Err(AgentRunPortError::Rejected("Attempt replaced".into()));
+            }
+            drop(_guard);
+            self.agent_call(&attempt, AgentOperation::ForceStop).await?;
+            return Ok(());
+        }
         let Some(target) = target.filter(|_| status.run_attempt_id == run_attempt_id) else {
             return Err(AgentRunPortError::Rejected(
                 "force stop is not available for this Attempt".into(),
@@ -248,10 +260,17 @@ impl LocalAgentRunPort {
         &self,
         run: Uuid,
     ) -> Result<(AgentHostStatus, Option<ForceTarget>), AgentRunPortError> {
-        let (id, pid, identity, since): (Uuid, Option<i64>, Option<String>, Option<chrono::DateTime<Utc>>) =
+        type HostRow = (
+            Uuid,
+            Option<i64>,
+            Option<String>,
+            Option<Uuid>,
+            Option<chrono::DateTime<Utc>>,
+        );
+        let (id, pid, identity, worker, since): HostRow =
             sqlx::query_as(
-                "SELECT a.id,p.host_pid,p.host_start_identity,
-                 CASE WHEN a.status='cancelling' THEN (
+                "SELECT a.id,p.host_pid,p.host_start_identity,a.worker_id,
+                 CASE WHEN a.status='cancelling' AND a.remote_terminal IS NULL THEN (
                     SELECT e.created_at FROM agent_events e
                     WHERE e.run_attempt_id=a.id AND json_extract(e.event_envelope,'$.payload.type')='lifecycle_changed'
                     AND json_extract(e.event_envelope,'$.payload.data.status')='cancelling' ORDER BY e.sequence LIMIT 1
@@ -276,46 +295,20 @@ impl LocalAgentRunPort {
                 connection_failed,
                 cancelling_since: since,
                 cancellation_stalled,
-                force_allowed: target.is_some(),
+                force_allowed: target.is_some()
+                    || (cancellation_stalled
+                        && if let Some(worker) = worker {
+                            remote_workspace::transport::online(&self.db.pool, worker).await
+                        } else {
+                            false
+                        }),
             },
             target,
         ))
     }
 }
 
-// Pin before comparing the boot/start identity. A recycled PID can never
-// redirect a signal sent via the descriptor. No process-group signals here.
-#[cfg(target_os = "linux")]
-struct ForceTarget(std::os::fd::OwnedFd);
-#[cfg(target_os = "linux")]
-impl ForceTarget {
-    fn open(pid: i64, identity: &str) -> Option<Self> {
-        use rustix::process::{Pid, PidfdFlags, pidfd_open};
-        let pid = Pid::from_raw(i32::try_from(pid).ok()?)?;
-        let fd = pidfd_open(pid, PidfdFlags::empty()).ok()?;
-        let start = crate::agent_process_registry::process_start_identity(pid.as_raw_pid() as u32)
-            .ok()??;
-        (start == identity).then_some(Self(fd))
-    }
-
-    fn kill(self) -> Result<(), AgentRunPortError> {
-        use rustix::process::{Signal, pidfd_send_signal};
-        pidfd_send_signal(&self.0, Signal::KILL)
-            .map_err(|e| AgentRunPortError::Unavailable(e.to_string()))
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-enum ForceTarget {}
-#[cfg(not(target_os = "linux"))]
-impl ForceTarget {
-    fn open(_: i64, _: &str) -> Option<Self> {
-        None
-    }
-    fn kill(self) -> Result<(), AgentRunPortError> {
-        match self {}
-    }
-}
+use executors::aph::ForceTarget;
 
 #[cfg(all(test, target_os = "linux"))]
 #[test]

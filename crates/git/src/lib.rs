@@ -506,9 +506,8 @@ impl GitService {
             .collect())
     }
 
-    /// A mirror may contain ignored initial copies and a development index
-    /// predating the current Snapshot. Only publish the applied subtree.
-    pub fn mirror_diffs(
+    /// Compare the public subtree directly to its development base.
+    pub fn snapshot_diffs(
         &self,
         repo_path: &Path,
         base_commit: &Commit,
@@ -516,10 +515,10 @@ impl GitService {
         placement: &str,
     ) -> Result<Vec<(Diff, bool)>, GitServiceError> {
         let snapshot = Repository::open_bare(store)?;
-        let applied = snapshot
-            .find_reference("refs/lvk/applied")?
+        let published = snapshot
+            .find_reference("refs/lvk/published")?
             .peel_to_tree()?;
-        let head = applied
+        let head = published
             .get_name(placement)
             .map(|entry| snapshot.find_tree(entry.id()))
             .transpose()?;
@@ -540,10 +539,10 @@ impl GitService {
         repo: &Repository,
         base: git2::Tree<'_>,
         head: Option<git2::Tree<'_>>,
-        mirror: bool,
+        snapshot: bool,
     ) -> Result<Vec<(Diff, bool)>, GitServiceError> {
         let mut delta = repo.diff_tree_to_tree(Some(&base), head.as_ref(), None)?;
-        if mirror {
+        if snapshot {
             delta.find_similar(Some(git2::DiffFindOptions::new().renames(true)))?;
         }
         let mut result = Vec::new();
@@ -589,7 +588,7 @@ impl GitService {
                 (true, _, _) => Some((0, 0)),
                 // Count the exact bytes even for omitted content or a change
                 // only to the final newline. Local archived diffs are unchanged.
-                _ if mirror => {
+                _ if snapshot => {
                     let (_, added, deleted) = git2::Patch::from_diff(&delta, index)?
                         .map(|patch| patch.line_stats())
                         .transpose()?
@@ -609,7 +608,7 @@ impl GitService {
                         DiffChangeKind::Deleted
                     } else if entry.status() == git2::Delta::Renamed {
                         DiffChangeKind::Renamed
-                    } else if mirror && entry.old_file().id() == entry.new_file().id() {
+                    } else if snapshot && entry.old_file().id() == entry.new_file().id() {
                         DiffChangeKind::PermissionChange
                     } else {
                         DiffChangeKind::Modified

@@ -72,6 +72,7 @@ impl ScriptRequest {
             ScriptContext::SetupScript
                 | ScriptContext::CleanupScript
                 | ScriptContext::ArchiveScript
+                | ScriptContext::DevServer
         ) {
             return Err(ExecutorError::InvalidInput("Not a Workspace script".into()));
         }
@@ -118,4 +119,40 @@ impl ScriptRequest {
 
         Ok(child.into())
     }
+}
+
+/// Offset is the byte length of Main's existing script log. No separate
+/// replication cursor or second execution history is needed.
+#[derive(Serialize, Deserialize, Default)]
+pub struct WorkerScriptObservation {
+    pub running: bool,
+    pub complete: bool,
+    pub exit: Option<i64>,
+    pub killed: bool,
+    pub logs: String,
+}
+
+/// Setup during relocation and Archive during deletion must finish before
+/// placement can commit. Drain both pipes without retaining arbitrary output.
+pub async fn run_placement_scripts(
+    workspace: uuid::Uuid,
+    root: &Path,
+    repos: &[String],
+    requests: Vec<ScriptRequest>,
+) -> Result<(), ExecutorError> {
+    for request in requests {
+        let mut child = request.spawn_on_worker(workspace, root, repos)?.child;
+        let stdout = child.inner().stdout.take().unwrap();
+        let stderr = child.inner().stderr.take().unwrap();
+        async fn drain(mut stream: impl tokio::io::AsyncRead + Unpin) -> std::io::Result<u64> {
+            tokio::io::copy(&mut stream, &mut tokio::io::sink()).await
+        }
+        let (status, _, _) = tokio::try_join!(child.wait(), drain(stdout), drain(stderr))?;
+        if !status.success() {
+            return Err(ExecutorError::Io(std::io::Error::other(format!(
+                "Workspace script failed: {status}"
+            ))));
+        }
+    }
+    Ok(())
 }

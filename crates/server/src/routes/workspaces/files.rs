@@ -20,8 +20,13 @@ use db::models::{
 use deployment::Deployment;
 use mime_guess::MimeGuess;
 use serde::{Deserialize, Serialize};
-use services::services::{container::ContainerService, file::FileError};
-use tokio::{fs, io::AsyncReadExt};
+use services::services::{
+    container::ContainerService, file::FileError, remote_workspace::snapshot_store,
+};
+use tokio::{
+    fs,
+    io::{AsyncRead, AsyncReadExt},
+};
 use tokio_util::io::ReaderStream;
 use ts_rs::TS;
 use url::form_urlencoded::Serializer;
@@ -137,27 +142,11 @@ pub async fn get_workspace_file_tree(
 ) -> Result<ResponseJson<ApiResponse<WorkspaceFileTreeResponse>>, ApiError> {
     let repos =
         WorkspaceRepo::find_repos_for_workspace(&deployment.db().pool, workspace.id).await?;
-    let container_ref = deployment
-        .container()
-        .container_for_inspection(&workspace)
-        .await?;
-    let workspace_dir = PathBuf::from(container_ref);
+    let source = Source::for_workspace(&deployment, &workspace).await?;
     let mut repo_nodes = Vec::with_capacity(repos.len());
-
+    let target = normalize_relative_path(None)?;
     for repo in repos {
-        let repo_root = repo.worktree_dir(&workspace_dir);
-        let canonical_repo_root = fs::canonicalize(&repo_root)
-            .await
-            .map_err(|_| ApiError::File(FileError::NotFound))?;
-        let (entries, truncated) = list_directory_entries(
-            workspace.id,
-            &repo,
-            &canonical_repo_root,
-            &canonical_repo_root,
-            "",
-        )
-        .await?;
-
+        let (entries, truncated) = source.list(workspace.id, &repo, &target).await?;
         repo_nodes.push(WorkspaceFileRepoNode {
             workspace_id: workspace.id,
             repo_id: repo.id,
@@ -179,30 +168,14 @@ pub async fn get_workspace_file_directory(
     Query(query): Query<WorkspaceFileQuery>,
 ) -> Result<ResponseJson<ApiResponse<WorkspaceFileDirectoryResponse>>, ApiError> {
     let target = normalize_relative_path(query.path.as_deref())?;
-    let resolved = resolve_workspace_repo_root(&deployment, &workspace, query.repo_id).await?;
-    let directory_path =
-        canonical_target_under_root(&resolved.canonical_repo_root, &target).await?;
-    let metadata = fs::metadata(&directory_path)
-        .await
-        .map_err(|_| ApiError::File(FileError::NotFound))?;
-    if !metadata.is_dir() {
-        return Err(ApiError::BadRequest("Path is not a directory".to_string()));
-    }
-
-    let (entries, truncated) = list_directory_entries(
-        workspace.id,
-        &resolved.repo,
-        &resolved.canonical_repo_root,
-        &directory_path,
-        &target.display_path,
-    )
-    .await?;
-
+    let repo = resolve_repo(&deployment, &workspace, query.repo_id).await?;
+    let source = Source::for_workspace(&deployment, &workspace).await?;
+    let (entries, truncated) = source.list(workspace.id, &repo, &target).await?;
     Ok(ResponseJson(ApiResponse::success(
         WorkspaceFileDirectoryResponse {
             workspace_id: workspace.id,
-            repo_id: resolved.repo.id,
-            repo_name: resolved.repo.name,
+            repo_id: repo.id,
+            repo_name: repo.name,
             path: target.display_path,
             entries,
             truncated,
@@ -222,25 +195,18 @@ pub async fn get_workspace_file_content(
         ));
     }
 
-    let resolved = resolve_workspace_repo_root(&deployment, &workspace, query.repo_id).await?;
-    let file_path = canonical_target_under_root(&resolved.canonical_repo_root, &target).await?;
-    let metadata = fs::metadata(&file_path)
-        .await
-        .map_err(|_| ApiError::File(FileError::NotFound))?;
-    if metadata.is_dir() {
-        return Err(ApiError::BadRequest("Path is a directory".to_string()));
-    }
-
-    let content = workspace_file_content_from_path(
+    let repo = resolve_repo(&deployment, &workspace, query.repo_id).await?;
+    let source = Source::for_workspace(&deployment, &workspace).await?;
+    let (file, size) = source.open(&repo, &target).await?;
+    let content = preview(
         workspace.id,
-        resolved.repo.id,
-        &resolved.repo.name,
+        repo.id,
+        &repo.name,
         &target.display_path,
-        &file_path,
-        &metadata,
+        file,
+        size,
     )
     .await?;
-
     Ok(ResponseJson(ApiResponse::success(content)))
 }
 
@@ -256,26 +222,24 @@ pub async fn serve_workspace_file_raw(
         ));
     }
 
-    let resolved = resolve_workspace_repo_root(&deployment, &workspace, query.repo_id).await?;
-    let file_path = canonical_target_under_root(&resolved.canonical_repo_root, &target).await?;
-    let file = tokio::fs::File::open(&file_path)
-        .await
-        .map_err(|_| ApiError::File(FileError::NotFound))?;
-    let metadata = file
-        .metadata()
-        .await
-        .map_err(|_| ApiError::File(FileError::NotFound))?;
-    if metadata.is_dir() {
-        return Err(ApiError::BadRequest("Path is a directory".to_string()));
-    }
-
-    workspace_file_raw_response(file, &target.display_path, &metadata)
+    let repo = resolve_repo(&deployment, &workspace, query.repo_id).await?;
+    let source = Source::for_workspace(&deployment, &workspace).await?;
+    let (file, size) = source.open(&repo, &target).await?;
+    raw_response(file, &target.display_path, size)
 }
 
 pub(crate) fn workspace_file_raw_response(
     file: tokio::fs::File,
     display_path: &str,
     metadata: &std::fs::Metadata,
+) -> Result<Response, ApiError> {
+    raw_response(file, display_path, metadata.len())
+}
+
+fn raw_response(
+    file: impl AsyncRead + Send + 'static,
+    display_path: &str,
+    size: u64,
 ) -> Result<Response, ApiError> {
     let mime_type =
         mime_type_for_path(display_path).unwrap_or_else(|| "application/octet-stream".to_string());
@@ -290,7 +254,7 @@ pub(crate) fn workspace_file_raw_response(
     let response = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type)
-        .header(header::CONTENT_LENGTH, metadata.len())
+        .header(header::CONTENT_LENGTH, size)
         .header(header::CACHE_CONTROL, "no-store")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header(header::CONTENT_DISPOSITION, disposition);
@@ -300,19 +264,167 @@ pub(crate) fn workspace_file_raw_response(
         .map_err(|e| ApiError::File(FileError::ResponseBuildError(e.to_string())))
 }
 
+async fn resolve_repo(
+    deployment: &DeploymentImpl,
+    workspace: &Workspace,
+    repo_id: Uuid,
+) -> Result<Repo, ApiError> {
+    WorkspaceRepo::find_repo_for_workspace(&deployment.db().pool, workspace.id, repo_id)
+        .await?
+        .ok_or(RepoError::NotFound.into())
+}
+
+enum Source {
+    Local(PathBuf),
+    Published(PathBuf),
+}
+
+fn missing(_: impl std::fmt::Debug) -> ApiError {
+    ApiError::File(FileError::NotFound)
+}
+
+impl Source {
+    async fn for_workspace(
+        deployment: &DeploymentImpl,
+        workspace: &Workspace,
+    ) -> Result<Self, ApiError> {
+        if let Some(store) = snapshot_store(&deployment.db().pool, workspace.id).await? {
+            return Ok(Self::Published(store));
+        }
+        Ok(Self::Local(
+            deployment
+                .container()
+                .container_for_inspection(workspace)
+                .await?
+                .into(),
+        ))
+    }
+
+    async fn list(
+        &self,
+        workspace: Uuid,
+        repo: &Repo,
+        target: &NormalizedWorkspacePath,
+    ) -> Result<(Vec<WorkspaceFileEntry>, bool), ApiError> {
+        match self {
+            Self::Local(root) => {
+                let root = fs::canonicalize(repo.worktree_dir(root))
+                    .await
+                    .map_err(missing)?;
+                let path = canonical_target_under_root(&root, target).await?;
+                if !fs::metadata(&path).await.map_err(missing)?.is_dir() {
+                    return Err(ApiError::BadRequest("Path is not a directory".into()));
+                }
+                list_directory_entries(workspace, repo, &root, &path, &target.display_path).await
+            }
+            Self::Published(store) => {
+                let store = store.clone();
+                let repo = repo.clone();
+                let target = target.clone();
+                tokio::task::spawn_blocking(move || {
+                    let git = git2::Repository::open_bare(store).map_err(missing)?;
+                    let tree = git
+                        .find_reference("refs/lvk/published")
+                        .and_then(|r| r.peel_to_tree())
+                        .map_err(missing)?;
+                    let mut path = PathBuf::from(repo.worktree_name());
+                    if !target.display_path.is_empty() {
+                        path.push(&target.fs_path);
+                    }
+                    let subtree = match tree.get_path(&path) {
+                        Ok(entry) => git.find_tree(entry.id()).map_err(missing)?,
+                        // Git has no explicit entries for empty worktrees.
+                        Err(e)
+                            if e.code() == git2::ErrorCode::NotFound
+                                && target.display_path.is_empty() =>
+                        {
+                            return Ok((vec![], false));
+                        }
+                        Err(e) => return Err(missing(e)),
+                    };
+                    let odb = git.odb().map_err(missing)?;
+                    let mut entries = Vec::new();
+                    for entry in subtree.iter().take(DIRECTORY_ENTRY_LIMIT) {
+                        let name = String::from_utf8_lossy(entry.name_bytes());
+                        let (kind, size) = match entry.kind() {
+                            Some(git2::ObjectType::Tree) => (WorkspaceFileKind::Directory, None),
+                            Some(git2::ObjectType::Blob) => (
+                                WorkspaceFileKind::File,
+                                Some(odb.read_header(entry.id()).map_err(missing)?.0 as u64),
+                            ),
+                            _ => continue,
+                        };
+                        let path = join_display_path(&target.display_path, &name);
+                        entries.push(workspace_file_entry(
+                            workspace, &repo, &path, &name, kind, size, None,
+                        ));
+                    }
+                    sort_file_entries(&mut entries);
+                    Ok((entries, subtree.len() > DIRECTORY_ENTRY_LIMIT))
+                })
+                .await
+                .map_err(std::io::Error::other)?
+            }
+        }
+    }
+
+    async fn open(
+        &self,
+        repo: &Repo,
+        target: &NormalizedWorkspacePath,
+    ) -> Result<(Box<dyn AsyncRead + Send + Unpin>, u64), ApiError> {
+        match self {
+            Self::Local(root) => {
+                let root = fs::canonicalize(repo.worktree_dir(root))
+                    .await
+                    .map_err(missing)?;
+                let path = canonical_target_under_root(&root, target).await?;
+                let file = fs::File::open(path).await.map_err(missing)?;
+                let metadata = file.metadata().await.map_err(missing)?;
+                if !metadata.is_file() {
+                    return Err(ApiError::BadRequest("Path is not a file".into()));
+                }
+                Ok((Box::new(file), metadata.len()))
+            }
+            Self::Published(store) => {
+                // Resolve a normalized path in this Repository only. Stream
+                // the immutable blob by OID. Links yield their literal text.
+                let path = Path::new(repo.worktree_name()).join(&target.fs_path);
+                let root = store.clone();
+                let (id, size) = tokio::task::spawn_blocking(move || {
+                    let git = git2::Repository::open_bare(root)?;
+                    let tree = git.find_reference("refs/lvk/published")?.peel_to_tree()?;
+                    let id = tree.get_path(&path)?.id();
+                    let (size, kind) = git.odb()?.read_header(id)?;
+                    if kind != git2::ObjectType::Blob {
+                        return Err(git2::Error::from_str("Not a blob"));
+                    }
+                    Ok((id, size))
+                })
+                .await
+                .map_err(std::io::Error::other)?
+                .map_err(missing)?;
+                let git = git::GitCli::executable_path().ok_or(FileError::NotFound)?;
+                let child = tokio::process::Command::new(git)
+                    .current_dir(store)
+                    .args(["--no-replace-objects", "cat-file", "blob", &id.to_string()])
+                    .stdout(std::process::Stdio::piped())
+                    .spawn()?;
+                Ok((
+                    Box::new(child.stdout.ok_or(FileError::NotFound)?),
+                    size as u64,
+                ))
+            }
+        }
+    }
+}
+
 pub(super) async fn resolve_workspace_repo_root(
     deployment: &DeploymentImpl,
     workspace: &Workspace,
     repo_id: Uuid,
 ) -> Result<ResolvedWorkspaceRepo, ApiError> {
-    let pool = &deployment.db().pool;
-    let workspace_repo = WorkspaceRepo::find_by_workspace_and_repo_id(pool, workspace.id, repo_id)
-        .await?
-        .ok_or(RepoError::NotFound)?;
-    let repo = WorkspaceRepo::find_repo_for_workspace(pool, workspace.id, workspace_repo.repo_id)
-        .await?
-        .ok_or(RepoError::NotFound)?;
-
+    let repo = resolve_repo(deployment, workspace, repo_id).await?;
     let container_ref = deployment
         .container()
         .container_for_inspection(workspace)
@@ -438,7 +550,8 @@ pub(crate) async fn list_directory_entries(
             &display_path,
             &name,
             kind,
-            &metadata,
+            metadata.is_file().then_some(metadata.len()),
+            metadata.modified().ok().map(DateTime::<Utc>::from),
         ));
     }
 
@@ -452,7 +565,8 @@ fn workspace_file_entry(
     display_path: &str,
     name: &str,
     kind: WorkspaceFileKind,
-    metadata: &std::fs::Metadata,
+    size: Option<u64>,
+    modified_at: Option<DateTime<Utc>>,
 ) -> WorkspaceFileEntry {
     let mime_type = if kind == WorkspaceFileKind::File {
         mime_type_for_path(display_path)
@@ -472,12 +586,8 @@ fn workspace_file_entry(
         path: display_path.to_string(),
         name: name.to_string(),
         kind,
-        size_bytes: if metadata.is_file() {
-            Some(size_to_i64(metadata.len()))
-        } else {
-            None
-        },
-        modified_at: metadata.modified().ok().map(DateTime::<Utc>::from),
+        size_bytes: size.map(size_to_i64),
+        modified_at,
         mime_type,
         is_binary,
     }
@@ -491,10 +601,32 @@ pub(crate) async fn workspace_file_content_from_path(
     file_path: &Path,
     metadata: &std::fs::Metadata,
 ) -> Result<WorkspaceFileContent, ApiError> {
+    let file = tokio::fs::File::open(file_path)
+        .await
+        .map_err(|_| ApiError::File(FileError::NotFound))?;
+    preview(
+        workspace_id,
+        repo_id,
+        repo_name,
+        display_path,
+        file,
+        metadata.len(),
+    )
+    .await
+}
+
+async fn preview(
+    workspace_id: Uuid,
+    repo_id: Uuid,
+    repo_name: &str,
+    display_path: &str,
+    file: impl AsyncRead,
+    size: u64,
+) -> Result<WorkspaceFileContent, ApiError> {
     let mime_type = mime_type_for_path(display_path);
     let raw_url = Some(workspace_file_raw_url(workspace_id, repo_id, display_path));
     let name = file_name_from_display_path(display_path, repo_name);
-    let size_bytes = size_to_i64(metadata.len());
+    let size_bytes = size_to_i64(size);
 
     if mime_type
         .as_deref()
@@ -536,7 +668,7 @@ pub(crate) async fn workspace_file_content_from_path(
         });
     }
 
-    let (bytes, truncated) = read_preview_bytes(file_path).await?;
+    let (bytes, truncated) = read_preview_bytes(file).await?;
     if bytes.contains(&0) {
         return Ok(WorkspaceFileContent {
             workspace_id,
@@ -590,11 +722,9 @@ pub(crate) async fn workspace_file_content_from_path(
     })
 }
 
-async fn read_preview_bytes(path: &Path) -> Result<(Vec<u8>, bool), ApiError> {
-    let file = tokio::fs::File::open(path)
-        .await
-        .map_err(|_| ApiError::File(FileError::NotFound))?;
-    let mut limited = file.take((TEXT_CONTENT_LIMIT_BYTES + 1) as u64);
+async fn read_preview_bytes(file: impl AsyncRead) -> Result<(Vec<u8>, bool), ApiError> {
+    let limited = file.take((TEXT_CONTENT_LIMIT_BYTES + 1) as u64);
+    tokio::pin!(limited);
     let mut bytes = Vec::new();
     limited.read_to_end(&mut bytes).await?;
 
@@ -796,6 +926,92 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn published_files_need_no_checkout_and_follow_no_links() -> anyhow::Result<()> {
+        use git::{
+            bundle,
+            workspace_snapshot::{self, Layout},
+        };
+        let dir = tempfile::tempdir()?;
+        let worker = Layout {
+            root: dir.path().join("worker"),
+            store: dir.path().join("worker.git"),
+            repos: vec!["placed".into()],
+        };
+        let checkout = worker.root.join("placed");
+        fs::create_dir_all(checkout.join("dir"))?;
+        git2::Repository::init(&checkout)?;
+        fs::write(checkout.join("dir/note.md"), "raw\r\n")?;
+        fs::write(checkout.join(".gitignore"), "secret\n")?;
+        fs::write(checkout.join("secret"), "hidden")?;
+        std::os::unix::fs::symlink("/etc", checkout.join("link"))?;
+        let main = Layout {
+            root: PathBuf::new(),
+            store: dir.path().join("main.git"),
+            repos: worker.repos.clone(),
+        };
+        let tip = workspace_snapshot::capture(&worker, None, false)?;
+        let file = dir.path().join("snapshot.bundle");
+        bundle::create(&worker.store, &tip, &[], &file)?;
+        workspace_snapshot::publish(&main, &tip, Some(&file), None, false)?;
+        fs::remove_dir_all(worker.root)?;
+        fs::remove_dir_all(worker.store)?;
+        let repo = Repo {
+            id: Uuid::new_v4(),
+            path: dir.path().join("outside"),
+            name: "original".into(),
+            display_name: "Original".into(),
+            worktree_name: Some("placed".into()),
+            setup_script: None,
+            cleanup_script: None,
+            archive_script: None,
+            copy_files: None,
+            parallel_setup_script: false,
+            dev_server_script: None,
+            default_target_branch: None,
+            default_working_dir: None,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+        let source = Source::Published(main.store);
+        let ws = Uuid::new_v4();
+        let target = normalize_relative_path(Some("dir/note.md"))?;
+        let (items, cut) = source
+            .list(ws, &repo, &normalize_relative_path(None)?)
+            .await?;
+        assert!(!cut);
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>(),
+            ["dir", ".gitignore", "link"]
+        );
+        let (items, _) = source
+            .list(ws, &repo, &normalize_relative_path(Some("dir"))?)
+            .await?;
+        assert_eq!(items[0].size_bytes, Some(5));
+        let (reader, size) = source.open(&repo, &target).await?;
+        let content = preview(ws, repo.id, &repo.name, &target.display_path, reader, size).await?;
+        assert_eq!(content.content.as_deref(), Some("raw\r\n"));
+        let (reader, size) = source.open(&repo, &target).await?;
+        let raw = raw_response(reader, &target.display_path, size)?;
+        assert_eq!(
+            &axum::body::to_bytes(raw.into_body(), 16).await?[..],
+            b"raw\r\n"
+        );
+        for path in ["secret", "link/passwd", ".git/config"] {
+            assert!(
+                source
+                    .open(&repo, &normalize_relative_path(Some(path))?)
+                    .await
+                    .is_err()
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn normalizes_repo_relative_paths() {

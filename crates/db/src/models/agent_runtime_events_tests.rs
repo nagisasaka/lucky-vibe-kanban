@@ -238,10 +238,11 @@ async fn provider_retries_have_no_intermediate_terminal_or_second_start() {
     let mut ids = std::collections::HashSet::new();
     for (index, (status, kind, original)) in [
         (Status::Failed, "run.failed", "failed"),
-        (Status::Succeeded, "run.succeeded", "succeeded"),
         (Status::Cancelled, "run.cancelled", "cancelled"),
         (Status::Crashed, "run.failed", "crashed"),
         (Status::AuditFailed, "run.failed", "audit_failed"),
+        // Success closes the Run to further Attempts.
+        (Status::Succeeded, "run.succeeded", "succeeded"),
     ]
     .into_iter()
     .enumerate()
@@ -837,7 +838,7 @@ async fn async_answer_is_bound_to_its_attempt_even_after_replacement() {
         } else {
             assert!(
                 !AgentRunCommandRecord::response_open(
-                    &mut *f.pool.acquire().await.unwrap(),
+                    &mut f.pool.acquire().await.unwrap(),
                     f.request.workspace.workspace_id,
                     key,
                     true,

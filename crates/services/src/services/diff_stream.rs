@@ -147,7 +147,7 @@ struct DiffStreamManager {
     tx: mpsc::Sender<Result<LogMsg, io::Error>>,
     cumulative: Arc<AtomicUsize>,
     current_base_commit: Option<Commit>,
-    mirror: Option<PathBuf>,
+    snapshot_store: Option<PathBuf>,
     last_refs: Option<(String, String, String)>,
     last_paths: PathStamps,
     renamed_paths: HashSet<String>,
@@ -185,7 +185,7 @@ impl DiffStreamManager {
             args,
             tx,
             cumulative: Arc::new(AtomicUsize::new(0)),
-            mirror: None,
+            snapshot_store: None,
             last_refs: None,
             last_paths: HashMap::new(),
             renamed_paths: HashSet::new(),
@@ -194,13 +194,13 @@ impl DiffStreamManager {
     }
 
     async fn run(&mut self) -> Result<(), DiffStreamError> {
-        self.mirror =
-            super::remote_workspace::mirror_store(&self.args.db.pool, self.args.workspace_id)
+        self.snapshot_store =
+            super::remote_workspace::snapshot_store(&self.args.db.pool, self.args.workspace_id)
                 .await
                 .map_err(io::Error::other)?;
-        if self.mirror.is_some() {
-            // Filesystem events may describe a partially applied transfer. Only
-            // read the published Git tree. A HEAD-only collection also refreshes.
+        if self.snapshot_store.is_some() {
+            // Remote assignments have no local worktree to watch. Refresh
+            // on a new published tree or on a change to the development refs.
             self.refresh_snapshot().await?;
             let _ = self.tx.send(Ok(LogMsg::Ready)).await;
             loop {
@@ -319,27 +319,41 @@ impl DiffStreamManager {
         let target = repo.target_branch;
         self.args.branch = workspace.branch;
         self.args.target_branch = target.clone();
+        let store = self.snapshot_store.clone();
         if workspace.worktree_deleted
-            || workspace
-                .container_ref
-                .as_deref()
-                .is_none_or(|root| worktree.parent() != Some(Path::new(root)))
+            || (store.is_none()
+                && workspace
+                    .container_ref
+                    .as_deref()
+                    .is_none_or(|root| worktree.parent() != Some(Path::new(root))))
+            || (store.is_some()
+                && super::remote_workspace::snapshot_store(
+                    &self.args.db.pool,
+                    self.args.workspace_id,
+                )
+                .await
+                .map_err(io::Error::other)?
+                    != store)
         {
-            return Err(io::Error::other("Worktree is unavailable").into());
+            return Err(io::Error::other("Workspace moved or archived").into());
         }
         let branch = self.args.branch.clone();
-        let mirror = self.mirror.clone();
         tokio::task::spawn_blocking(move || {
-            if !worktree_manager::WorktreeManager::owned_worktree_or_absent(&repo_path, &worktree)
-                .map_err(io::Error::other)?
-            {
-                return Err(io::Error::other("Worktree is unavailable").into());
-            }
-            let head = if let Some(store) = mirror {
+            let head = if let Some(store) = store {
                 git::GitCli::new()
-                    .git(&store, ["rev-parse", "--verify", "refs/lvk/applied"])
+                    .git(
+                        &store,
+                        ["rev-parse", "--verify", "refs/lvk/published^{tree}"],
+                    )
                     .map_err(io::Error::other)?
             } else {
+                if !worktree_manager::WorktreeManager::owned_worktree_or_absent(
+                    &repo_path, &worktree,
+                )
+                .map_err(io::Error::other)?
+                {
+                    return Err(io::Error::other("Worktree is unavailable").into());
+                }
                 git.get_head_info(&worktree)?.oid
             };
             let source = git.get_branch_oid(&repo_path, &branch)?;
@@ -409,7 +423,7 @@ impl DiffStreamManager {
                 .into_iter()
                 .flatten()
             {
-                if self.mirror.is_some() {
+                if self.snapshot_store.is_some() {
                     continue;
                 }
                 self.last_paths.insert(
@@ -450,12 +464,12 @@ impl DiffStreamManager {
             .expect("base set before refreshing diffs");
         let cumulative = self.cumulative.clone();
 
-        let mirror = self.mirror.clone();
+        let snapshot_store = self.snapshot_store.clone();
         let repo_path = self.args.repo_path.clone();
         let placement = self.args.path_prefix.clone();
         tokio::task::spawn_blocking(move || {
-            let diffs = if let Some(store) = mirror {
-                git.mirror_diffs(
+            let diffs = if let Some(store) = snapshot_store {
+                git.snapshot_diffs(
                     &repo_path,
                     &base,
                     &store,

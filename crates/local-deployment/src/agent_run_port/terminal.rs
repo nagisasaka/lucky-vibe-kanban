@@ -11,10 +11,27 @@ pub(super) struct Terminal {
 }
 
 impl Terminal {
+    pub(super) fn launch_failed(reason: String) -> Self {
+        Self {
+            observations: HostObservations {
+                launch_error: Some(AgentRuntimeError::new(
+                    AgentRuntimeErrorKind::StartupFailed,
+                    reason,
+                )),
+                ..Default::default()
+            },
+            recovery_diagnostic: None,
+            settlement: HostSettlement {
+                process: ProcessSettlement::Released,
+                manifest: None,
+            },
+        }
+    }
     pub(super) fn missing(process: ProcessSettlement) -> Self {
         Self {
             observations: HostObservations::default(),
             recovery_diagnostic: Some(match process {
+                ProcessSettlement::Abandoned => "Worker assignment was revoked. Stop unconfirmed.",
                 ProcessSettlement::Released => "Host launch state unknown; work was never sent",
                 ProcessSettlement::Exited { .. } => {
                     "Host and provider stopped without a verified terminal record; exit code and exact exit time unavailable"

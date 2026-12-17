@@ -437,6 +437,15 @@ async fn dispatch_control_inner(
         return Ok(());
     }
     let command = &envelope.command;
+    // Preserve an existing command receipt, but refuse a new Retry before
+    // attempting to restore any archived local worktree.
+    if matches!(command, AgentRunPortCommand::Retry { .. })
+        && run.status == executors::runtime::AgentRunStatus::Succeeded
+    {
+        return Err(ApiError::Conflict(
+            "A successful Run cannot be retried. Continue in a new Run.".into(),
+        ));
+    }
     let _guard = if matches!(
         command,
         AgentRunPortCommand::ResolveApproval { .. } | AgentRunPortCommand::SubmitInput { .. }

@@ -388,11 +388,8 @@ async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_e
 
 #[tokio::test]
 #[cfg(target_os = "linux")]
-async fn remote_mirror_source_requires_matching_offline_receipt() -> anyhow::Result<()> {
-    use db::models::{
-        integration::IntegrationSelection,
-        workspace_assignment::{Assignment, Intent},
-    };
+async fn remote_assignment_source_requires_matching_offline_receipt() -> anyhow::Result<()> {
+    use db::models::{integration::IntegrationSelection, workspace_assignment::Assignment};
 
     use crate::routes::workspaces::archive::tests::{fixture, in_retry_test_instance};
     if !in_retry_test_instance() {
@@ -451,19 +448,11 @@ async fn remote_mirror_source_requires_matching_offline_receipt() -> anyhow::Res
         .await?;
     assert!(resolve().await.is_err());
     let target = Assignment::find(&pool, ws.id).await?.unwrap();
-    let pending = target
-        .begin(
-            &pool,
-            Intent::Relocate {
-                request: Uuid::new_v4(),
-                target: None,
-            },
-        )
-        .await?;
     let tree = cli.git(&path, ["rev-parse", "HEAD^{tree}"])?;
-    pending
-        .complete(
-            &pool,
+    target
+        .record(
+            &mut *pool.acquire().await?,
+            Uuid::new_v4(),
             tree.trim(),
             &std::collections::BTreeMap::from([(repo.id, sha.clone())]),
         )

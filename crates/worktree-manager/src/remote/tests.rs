@@ -115,7 +115,7 @@ async fn shared_bare_isolated_branches_initial_content_and_archive() {
         fs::read_link(a.join("link")).unwrap().as_os_str(),
         "../..//outside"
     );
-    assert!(!root.join("not-in-archive").exists() && !root.join("beta-renamed/file").exists());
+    assert!(!root.join("not-in-archive").exists() && root.join("beta-renamed/file").exists());
     let cache = root.join(".lvk/shared/cache");
     assert!(cache.canonicalize().unwrap().starts_with(&worker.storage));
     fs::write(cache.join("worker-only"), "retained").unwrap();
@@ -236,7 +236,10 @@ fn archive_and_storage_refuse_foreign_destinations() {
         header.set_mode(0o600);
         tar.append_data(&mut header, name, &b"bad"[..]).unwrap();
         tar.finish().unwrap();
-        assert!(archive::restore(&p, &root, &archive).is_err());
+        assert_eq!(
+            unpack_extras(&p, &root, &archive).is_ok(),
+            name == "src/dir/escape"
+        );
         assert!(!outside.join("escape").exists());
         assert_eq!(
             bundle::head(&root.join("src"), "vk/one").unwrap(),
@@ -248,7 +251,7 @@ fn archive_and_storage_refuse_foreign_destinations() {
 }
 
 #[tokio::test]
-async fn collect_rewritten_history_preserving_mirror_and_main_target() {
+async fn collect_rewritten_history_preserving_main_target_and_index() {
     let tmp = tempfile::tempdir().unwrap();
     let main = tmp.path().join("main");
     let worker = Worker {
@@ -266,6 +269,7 @@ async fn collect_rewritten_history_preserving_mirror_and_main_target() {
     git(&src, &["config", "user.email", "worker@example.test"]);
     fs::write(src.join("file"), "worker1").unwrap();
     git(&src, &["commit", "-am", "one"]);
+    git(&dst, &["checkout", "main"]);
     fs::write(dst.join("file"), "uncommitted").unwrap();
     let collect = || {
         let tip = worker.heads(&p).unwrap()[&p.repos[0].id].clone();
@@ -278,10 +282,10 @@ async fn collect_rewritten_history_preserving_mirror_and_main_target() {
         }
         assert!(bundle::accept_head(&dst, "main", &tip).is_err());
         bundle::accept_head(&dst, branch, &tip).unwrap();
-        assert_eq!(tip, bundle::head(&dst, branch).unwrap());
+        assert_eq!(tip, git(&dst, &["rev-parse", branch]));
         assert_eq!(
             git(&dst, &["write-tree"]),
-            git(&src, &["rev-parse", "HEAD^{tree}"])
+            git(&dst, &["rev-parse", "main^{tree}"])
         );
         assert_eq!(fs::read_to_string(dst.join("file")).unwrap(), "uncommitted");
         assert_eq!(git(&dst, &["rev-parse", "main"]), p.repos[0].start);
@@ -389,4 +393,73 @@ async fn interrupted_checkout_restarts_only_in_the_reserved_root() {
     let other = placement(p.repos.clone());
     assert!(worker.place(&other, tmp.path(), &archive).await.is_err());
     assert_eq!(git(&path, &["rev-parse", "HEAD"]), p.repos[0].start);
+}
+
+#[tokio::test]
+async fn independent_base_refresh_and_move_overlay_before_copies() -> Result<()> {
+    use git::workspace_snapshot as snapshot;
+    let tmp = tempfile::tempdir()?;
+    let main = tmp.path().join("main");
+    let worker = Worker {
+        storage: tmp.path().join("worker"),
+    };
+    let p = placement(vec![source(&main, "a")]);
+    let repo = &p.repos[0];
+    let path = main.join("a");
+    let extras = tmp.path().join("extras");
+    fs::create_dir_all(extras.join("a"))?;
+    fs::write(extras.join("a/file"), "skip existing tracked")?;
+    fs::write(extras.join("a/new"), "copy")?;
+    let archive = tmp.path().join("extras.tar");
+    pack(&p, &extras, &archive)?;
+    let bundle = tmp.path().join(repo.id.to_string());
+    bundle::create(&path, &repo.start, &[], &bundle)?;
+    worker.place(&p, tmp.path(), &archive).await?;
+    let checkout = worker.root(&p).join("a");
+    assert_eq!(fs::read(checkout.join("file"))?, b"a");
+    fs::write(checkout.join("new"), "uncommitted")?;
+    fs::remove_file(checkout.join("file"))?;
+    fs::write(worker.root(&p).join(".lvk/local/note"), "retain")?;
+    let exported = tmp.path().join("move.bundle");
+    let layout = worker.layout(&p)?;
+    let tip = snapshot::capture(&layout, Some(Uuid::new_v4()), false)?;
+    bundle::create(&layout.store, &tip, &[], &exported)?;
+    let mut moved = p.clone();
+    moved.workspace = Uuid::new_v4();
+    moved.repos[0].branch = "vk/two".into();
+    bundle::exclude_checkout_files(&path, &repo.start, &extras.join("a"))?;
+    assert!(!extras.join("a/file").exists());
+    assert!(extras.join("a/new").exists());
+    pack(&moved, &extras, &archive)?;
+    worker
+        .place_with_snapshot(&moved, tmp.path(), &archive, Some((&exported, &tip)))
+        .await?;
+    let destination = worker.root(&moved);
+    assert_eq!(fs::read(destination.join("a/new"))?, b"uncommitted");
+    assert!(!destination.join("a/file").exists());
+    assert_eq!(fs::read(destination.join(".lvk/local/note"))?, b"retain");
+    let mut refresh = repo.clone();
+    refresh.start = git(&path, &["rev-parse", "unrelated"]);
+    bundle::create(&path, &refresh.start, &worker.offer(&refresh)?, &bundle)?;
+    worker.update_base(&p, &refresh, &bundle).await?;
+    let bare = worker.bare(repo.id);
+    assert_eq!(
+        git(&bare, &["rev-parse", &base_ref(p.workspace)]),
+        refresh.start
+    );
+    assert_eq!(
+        git(&bare, &["rev-parse", &base_ref(moved.workspace)]),
+        repo.start
+    );
+    assert_eq!(git(&checkout, &["rev-parse", "HEAD"]), repo.start);
+    git(&checkout, &["checkout", "--detach"]);
+    worker.remove(&p).await?;
+    worker.remove(&p).await?;
+    assert!(worker.absent(&p)? && !worker.absent(&moved)?);
+    assert!(worker.store(&moved).exists());
+    assert_eq!(
+        git(&bare, &["rev-parse", &base_ref(moved.workspace)]),
+        repo.start
+    );
+    Ok(())
 }
