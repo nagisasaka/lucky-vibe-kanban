@@ -14,9 +14,9 @@ void i18n
 function Fixture() {
   const [status, setStatus] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
-  const [calls, setCalls] = useState<Array<{ answer: string; retry: boolean }>>(
-    [],
-  );
+  const [calls, setCalls] = useState<
+    Array<{ answer: string; retry: string | null }>
+  >([]);
   return (
     <main>
       <button onClick={() => setExpired(true)}>Expire</button>
@@ -32,11 +32,12 @@ function Fixture() {
                   title: "Colour?",
                   options: ["Blue"],
                   delivery_status: status,
+                  retry_of: status ? "previous-command" : null,
                 },
               ]
         }
         onAnswer={async (_question, answer, retry) => {
-          setCalls((current) => [...current, { answer, retry }]);
+          setCalls((current) => [...current, { answer, retry: retry ?? null }]);
           if (!retry) {
             setStatus("unconfirmed");
             throw new Error("unknown");

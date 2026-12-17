@@ -522,9 +522,9 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
     `${attempt}:${otherPush.reference_id}:0`,
   ].sort());
   const answerLogged = () => withFixtureDb((database) => database.prepare(
-    "SELECT count(*) AS count FROM agent_events WHERE agent_run_id=? AND json_extract(event_envelope,'$.payload.data.message.role')='user' AND instr(json_extract(event_envelope,'$.payload.data.message.content'),?)>0",
-  ).get(blob(followUp), `LVK question: ${questionId}`)?.count);
-  await expect.poll(answerLogged).toBeGreaterThan(0);
+    "SELECT json_extract(e.event_envelope,'$.payload.data.message.content') AS content FROM agent_run_commands c JOIN agent_events e ON e.event_id=c.command_id AND e.run_attempt_id=c.admitted_attempt_id WHERE c.agent_run_id=? AND c.question_id=? AND c.delivery_status='delivered'",
+  ).get(blob(followUp), questionId)?.content);
+  await expect.poll(answerLogged).toBe("Question: Which port should we use?\nAnswer: 8443");
   await page.reload();
   await expect(portQuestions).toHaveCount(2);
   await openBatch(otherPush.reference_id);

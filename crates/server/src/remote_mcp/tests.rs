@@ -1189,6 +1189,14 @@ async fn question_reads_preserve_options_distinguish_approvals_and_observe_direc
         .await
         .unwrap();
     assert!(
+        questions::call(&remote, "get_question", specification.clone())
+            .await
+            .is_ok()
+    );
+    sqlx::query("INSERT INTO agent_run_commands(command_id,agent_run_id,idempotency_key,command_schema_version,command_envelope,delivery_status,question_id)
+        VALUES(randomblob(16),?,'answer',1,'{}','delivered',?)")
+        .bind(run).bind(&first).execute(&pool).await.unwrap();
+    assert!(
         questions::call(&remote, "get_question", specification)
             .await
             .is_err()

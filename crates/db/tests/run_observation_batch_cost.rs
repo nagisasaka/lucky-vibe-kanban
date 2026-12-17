@@ -230,7 +230,7 @@ async fn observation_indexes_apply_on_fresh_database() {
     .unwrap();
     assert!(
         plan.iter()
-            .any(|(_, _, _, detail)| detail.contains("idx_agent_events_attempt_user_messages")),
+            .any(|(_, _, _, detail)| detail.contains("idx_agent_run_commands_question")),
         "{plan:?}"
     );
     // Also prepare the real query against the complete fresh schema, including

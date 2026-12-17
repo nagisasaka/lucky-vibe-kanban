@@ -4,8 +4,7 @@ use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
 use executors::runtime::{
-    AgentEventEnvelope, AgentEventPayload as Payload, AgentRunStatus as Status,
-    AgentRuntimeMessageRole, ReducerApply,
+    AgentEventEnvelope, AgentEventPayload as Payload, AgentRunStatus as Status, ReducerApply,
 };
 use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
@@ -99,10 +98,6 @@ impl Projection {
             )
         };
         let candidate = events.iter().find(|event| match &event.payload {
-            Payload::Message { message, .. } => {
-                message.role == AgentRuntimeMessageRole::User
-                    && message.content.contains("\nLVK question answer: ")
-            }
             Payload::ProviderExtension { provider_event, .. } => {
                 provider_event == "async_questions"
             }
@@ -131,11 +126,8 @@ impl Projection {
         }
     }
 
-    // Inspect immediately before each INSERT, so prior events in the batch
-    // are visible but duplicate commands and later ACKs cannot resolve twice.
-    pub(super) async fn observe(
+    pub(super) fn observe(
         &mut self,
-        db: &mut SqliteConnection,
         event: &AgentEventEnvelope,
         status: Status,
         previous: (Status, Option<Uuid>),
@@ -155,31 +147,6 @@ impl Projection {
             ..ctx.run.clone()
         };
         let detail = match &event.payload {
-            // The command claimed its answer while the attempt was open.
-            // Its successful Steer can commit after another observer closed it.
-            Payload::Message { message, .. }
-                if message.role == AgentRuntimeMessageRole::User
-                    && message
-                        .content
-                        .ends_with(&format!("\nLVK question answer: {}", message.message_id)) =>
-            {
-                let Some((attempt, id)) = pending_delivery(db, message.message_id).await else {
-                    return;
-                };
-                if attempt != run.run_attempt_id
-                    || !message.content.ends_with(&format!(
-                        "\nLVK question: {id}\nLVK question answer: {}",
-                        message.message_id
-                    ))
-                {
-                    return;
-                }
-                Detail::QuestionAnswered {
-                    run,
-                    kind: ASYNC.into(),
-                    question_ids: vec![id],
-                }
-            }
             // Match the history restored between pages. A cancellation request
             // does not close native inputs or approvals.
             _ if previous.1 == Some(event.run_attempt_id) && previous.0.is_terminal() => return,
@@ -284,14 +251,7 @@ impl Projection {
             }
             _ => return,
         };
-        // A successful Steer is recorded with the command creation time for
-        // idempotent replay. Its delivery occurred only now, after host I/O.
-        let at = if matches!(event.payload, Payload::Message { .. }) {
-            Utc::now()
-        } else {
-            event.timestamp
-        };
-        self.facts.push((event.event_id, at, detail));
+        self.facts.push((event.event_id, event.timestamp, detail));
     }
 
     pub(super) async fn finish(self, db: &mut SqliteConnection) -> Vec<Event> {
@@ -366,33 +326,15 @@ impl NativeRequests {
     }
 }
 
-pub(super) async fn claim_allowed(db: &mut SqliteConnection, command: Uuid) -> sqlx::Result<bool> {
-    sqlx::query_scalar(concat!(
-        include_str!("question_commands.sql"),
-        "SELECT NOT EXISTS(
-            SELECT 1 FROM question_commands c JOIN agent_run_attempts a ON a.id=c.run_attempt_id
-            WHERE c.command_id=? AND (
-                a.status NOT IN ('pending','starting','running','awaiting_input','awaiting_approval')
-                OR EXISTS(SELECT 1 FROM agent_run_attempts newer
-                           WHERE newer.agent_run_id=a.agent_run_id AND newer.attempt_number>a.attempt_number)))"
-    )).bind(command).fetch_one(db).await
-}
-
-// The first durable success can be the canonical Steer or its delivery ACK.
-// Inspect the same snapshot before either write to avoid a second notification.
-async fn pending_delivery(db: &mut SqliteConnection, command: Uuid) -> Option<(Uuid, String)> {
-    capture(super::AgentRunCommandRecord::pending_async_delivery(db, command).await)
-}
-
-pub(super) async fn command_result(
+pub(super) async fn answer_delivered(
     pool: &SqlitePool,
     db: &mut SqliteConnection,
-    command: Uuid,
+    attempt: Uuid,
+    id: String,
 ) -> Option<Event> {
     if !domain_events::enabled(pool) {
         return None;
     }
-    let (attempt, id) = pending_delivery(db, command).await?;
     let Context { run, scope } = capture(context(db, attempt).await)?;
     Some(scope.event(Detail::QuestionAnswered {
         run,

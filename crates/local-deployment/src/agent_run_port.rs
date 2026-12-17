@@ -13,8 +13,8 @@ use db::{
     DBService,
     models::{
         agent_runtime::{
-            AgentEventRecord, AgentRunRecord, HostSettlement, NativeAuditStreamRecord,
-            ProcessSettlement,
+            AgentEventRecord, AgentRunCommandRecord, AgentRunRecord, HostSettlement,
+            NativeAuditStreamRecord, ProcessSettlement,
         },
         session::Session,
         workspace::Workspace,
@@ -1552,7 +1552,7 @@ impl LocalAgentRunPort {
             if page.is_empty() {
                 break;
             }
-            self.commit_host_events(request, attempt, page, pid.map(|_| Utc::now()))
+            self.commit_host_events(request, attempt, page, pid.map(|_| Utc::now()), false)
                 .await?;
         }
         if replay.terminal.is_none() {
@@ -1653,7 +1653,7 @@ impl LocalAgentRunPort {
         attempt: &RunAttemptRequest,
         events: Vec<crate::process_host::HostEvent>,
     ) -> Result<(), AgentRunPortError> {
-        self.commit_host_events(request, attempt, events, None)
+        self.commit_host_events(request, attempt, events, None, false)
             .await
     }
 
@@ -1663,12 +1663,20 @@ impl LocalAgentRunPort {
         attempt: &RunAttemptRequest,
         events: Vec<crate::process_host::HostEvent>,
         confirmed_exit_at: Option<chrono::DateTime<Utc>>,
+        native_response: bool,
     ) -> Result<(), AgentRunPortError> {
         // Started and the successful pieces of a split replay are separate
         // commits. Release their facts even if a later write fails.
         let mut notices = Vec::new();
         let result = self
-            .project_host_events(request, attempt, events, confirmed_exit_at, &mut notices)
+            .project_host_events(
+                request,
+                attempt,
+                events,
+                confirmed_exit_at,
+                native_response,
+                &mut notices,
+            )
             .await;
         db::domain_events::publish(&self.db.pool, notices);
         result
@@ -1680,6 +1688,7 @@ impl LocalAgentRunPort {
         attempt: &RunAttemptRequest,
         events: Vec<crate::process_host::HostEvent>,
         confirmed_exit_at: Option<chrono::DateTime<Utc>>,
+        native_response: bool,
         notices: &mut Vec<db::domain_events::Event>,
     ) -> Result<(), AgentRunPortError> {
         let _guard = self.event_write_lock.lock().await;
@@ -1846,7 +1855,7 @@ impl LocalAgentRunPort {
             ));
         }
 
-        let mut retry = 0u8;
+        let mut retried = false;
         let inserted = loop {
             match AgentEventRecord::append_and_project_host_batch(
                 &self.db.pool,
@@ -1863,11 +1872,13 @@ impl LocalAgentRunPort {
                     notices.extend(committed.events);
                     break committed.value;
                 }
-                Err(error) if is_transient_sqlite_contention(&error) && retry < 1 => {
-                    retry += 1;
-                    tokio::time::sleep(Duration::from_millis(50 * u64::from(retry))).await;
+                // A native reply can carry its journal outcome. Retain it
+                // through writer contention without repeating Host I/O.
+                Err(error) if error.sqlite_contention() && (native_response || !retried) => {
+                    retried = true;
+                    tokio::time::sleep(Duration::from_millis(50)).await;
                 }
-                Err(error) if is_transient_sqlite_contention(&error) => {
+                Err(error) if error.sqlite_contention() => {
                     return Err(AgentRunPortError::Unavailable(format!(
                         "temporary SQLite contention while projecting host batch: {error}"
                     )));
@@ -1903,7 +1914,7 @@ impl LocalAgentRunPort {
                                 recovered.extend(committed.value);
                                 recovered_live.extend(group_live.clone());
                             }
-                            Err(group_error) if is_transient_sqlite_contention(&group_error) => {
+                            Err(group_error) if group_error.sqlite_contention() => {
                                 return Err(AgentRunPortError::Unavailable(format!(
                                     "temporary SQLite contention while isolating host batch: {group_error}"
                                 )));
@@ -2459,6 +2470,26 @@ impl LocalAgentRunPort {
         .await
     }
 
+    async fn record_response_message(
+        &self,
+        command: &AgentRunPortCommandEnvelope,
+        attempt: Uuid,
+    ) -> Result<(), AgentRunPortError> {
+        // Release the event guard between SQLite attempts so cancellation
+        // and independent observers can make progress.
+        let committed = db::models::agent_runtime::retry_response_write(|| async {
+            let _guard = self.event_write_lock.lock().await;
+            AgentRunCommandRecord::record_response_message(&self.db.pool, command, attempt).await
+        })
+        .await
+        .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
+        if let Some(message) = committed.value {
+            self.event_senders.send(command.agent_run_id, message);
+        }
+        db::domain_events::publish(&self.db.pool, committed.events);
+        Ok(())
+    }
+
     async fn write_attached_control(
         &self,
         request: &AgentRunRequestEnvelope,
@@ -2472,8 +2503,8 @@ impl LocalAgentRunPort {
             control.clone(),
         )
         .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
-        if let AgentRunPortCommand::SubmitInput { content, .. } = &command.command {
-            self.record_user_message(request, attempt, command, content)
+        if matches!(command.command, AgentRunPortCommand::SubmitInput { .. }) {
+            self.record_response_message(command, attempt.run_attempt_id)
                 .await?;
         }
         let (endpoint, token) = self.load_host_attachment(attempt).await?.ok_or_else(|| {
@@ -2481,6 +2512,31 @@ impl LocalAgentRunPort {
                 "AgentRun process host attachment is not persisted".into(),
             )
         })?;
+        let after_sequence = self.load_host_cursor(attempt).await?;
+        let async_answer = matches!(command.command, AgentRunPortCommand::Steer { .. })
+            && AgentRunCommandRecord::is_async_answer(&self.db.pool, command.command_id)
+                .await
+                .map_err(port_database)?;
+        // The input audit write and the Run lock can both wait for another
+        // writer. Check the actual target after those waits, just before I/O.
+        let native_response = matches!(
+            command.command,
+            AgentRunPortCommand::SubmitInput { .. } | AgentRunPortCommand::ResolveApproval { .. }
+        );
+        if (async_answer || native_response)
+            && !AgentRunCommandRecord::response_open(
+                &mut *self.db.pool.acquire().await.map_err(port_database)?,
+                request.workspace.workspace_id,
+                command.command_id,
+                async_answer,
+            )
+            .await
+            .map_err(port_database)?
+        {
+            return Err(AgentRunPortError::Rejected(
+                "Question or approval resolved or expired before Host delivery".into(),
+            ));
+        }
         let response = send_host_command(
             &endpoint,
             &token,
@@ -2488,12 +2544,24 @@ impl LocalAgentRunPort {
                 bytes,
                 control: Some(control),
                 cancel: false,
-                after_sequence: self.load_host_cursor(attempt).await?,
+                after_sequence,
             },
         )
         .await
         .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
 
+        if async_answer && response.error.is_none() {
+            self.record_response_message(command, attempt.run_attempt_id)
+                .await?;
+            // This separate journal page remains replayable by the observer.
+            if let Err(error) = self
+                .apply_host_events(request, attempt, response.events)
+                .await
+            {
+                tracing::warn!(%error, run=%request.agent_run_id, "Host projection failed after answer delivery");
+            }
+            return Ok(());
+        }
         // SubmitInput only hands the answer to the host waiter. The journal
         // reports the native write outcome, including after reconnect. Steer
         // still needs its successful message recorded ahead of the terminal.
@@ -2506,7 +2574,7 @@ impl LocalAgentRunPort {
             _ => Ok(()),
         };
         let projected = self
-            .apply_host_events(request, attempt, response.events)
+            .commit_host_events(request, attempt, response.events, None, native_response)
             .await;
         result?;
         projected
@@ -2664,21 +2732,6 @@ impl AgentRunPort for LocalAgentRunPort {
                 "canonical projection is degraded; only cancellation is allowed".into(),
             ));
         }
-        if matches!(
-            command.command,
-            AgentRunPortCommand::SubmitInput { .. } | AgentRunPortCommand::ResolveApproval { .. }
-        ) && !db::models::agent_runtime::AgentRunCommandRecord::response_open(
-            &self.db.pool,
-            request.workspace.workspace_id,
-            command.command_id,
-        )
-        .await
-        .map_err(port_database)?
-        {
-            return Err(AgentRunPortError::Rejected(
-                "Question or approval resolved or expired before Host delivery".into(),
-            ));
-        }
         match &command.command {
             AgentRunPortCommand::Cancel { .. } => {
                 let status = self
@@ -2763,30 +2816,6 @@ impl AgentRunPort for LocalAgentRunPort {
                 if content.trim().is_empty() {
                     return Err(AgentRunPortError::Rejected(
                         "steering content must not be empty".to_string(),
-                    ));
-                }
-                // Question IDs start with the emitting attempt UUID. Pin the
-                // actual attached host after loading it, so a retry or new
-                // attempt between admission and dispatch cannot receive an
-                // answer intended for an older attempt.
-                validate_question_attempt(
-                    &self.db.pool,
-                    &command.idempotency_key,
-                    agent_run_id,
-                    attempt.run_attempt_id,
-                )
-                .await?;
-                if command.idempotency_key.starts_with("question:")
-                    && db::models::agent_runtime::AgentRunCommandRecord::pending_async_delivery(
-                        &mut *self.db.pool.acquire().await.map_err(port_database)?,
-                        command.command_id,
-                    )
-                    .await
-                    .map_err(port_database)?
-                    .is_none()
-                {
-                    return Err(AgentRunPortError::Rejected(
-                        "Question answered or expired before Host delivery".into(),
                     ));
                 }
                 self.write_attached_control(
@@ -3074,49 +3103,6 @@ fn port_database(error: sqlx::Error) -> AgentRunPortError {
     AgentRunPortError::Unavailable(error.to_string())
 }
 
-async fn validate_question_attempt(
-    pool: &sqlx::SqlitePool,
-    key: &str,
-    run: Uuid,
-    attempt: Uuid,
-) -> Result<(), AgentRunPortError> {
-    let Some(question) = key.strip_prefix("question:") else {
-        return Ok(());
-    };
-    let expected = question
-        .split(':')
-        .next()
-        .and_then(|id| Uuid::parse_str(id).ok());
-    if expected != Some(attempt) {
-        return Err(AgentRunPortError::Rejected(
-            "question attempt has expired".into(),
-        ));
-    }
-    let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_run_attempts WHERE id=? AND agent_run_id=? AND status IN ('pending','starting','running','awaiting_input','awaiting_approval'))")
-        .bind(attempt).bind(run).fetch_one(pool).await.map_err(port_database)?;
-    if !active {
-        return Err(AgentRunPortError::Rejected(
-            "question attempt has expired".into(),
-        ));
-    }
-    Ok(())
-}
-
-fn is_transient_sqlite_contention(
-    error: &db::models::agent_runtime::AgentRuntimePersistenceError,
-) -> bool {
-    let db::models::agent_runtime::AgentRuntimePersistenceError::Database(sqlx::Error::Database(
-        database,
-    )) = error
-    else {
-        return false;
-    };
-    database
-        .code()
-        .and_then(|code| code.parse::<i32>().ok())
-        .is_some_and(|code| code & 0xff == 5 || code & 0xff == 6)
-}
-
 /// Only deterministic contract/reducer failures may be quarantined. Database
 /// infrastructure failures are never converted into a skipped host cursor:
 /// the next attach must replay them after the storage problem is repaired.
@@ -3262,6 +3248,10 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
+        sqlx::query("ALTER TABLE agent_run_commands ADD COLUMN question_id TEXT")
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::raw_sql(include_str!(
             "../../db/migrations/20261026180000_agent_starting_recovery.sql"
         ))
@@ -3472,40 +3462,6 @@ mod tests {
         assert!(super::loopback_listener("192.0.2.1:4021".parse().unwrap()).is_none());
     }
 
-    #[tokio::test]
-    async fn question_delivery_is_pinned_to_the_live_emitting_attempt() {
-        let db = setup_runtime_db().await;
-        let (run, attempt) = persisted_codex_run(&db).await;
-        let key = format!(
-            "question:{}:message:0:{}",
-            attempt.run_attempt_id,
-            Uuid::new_v4()
-        );
-        validate_question_attempt(&db.pool, &key, run.agent_run_id, attempt.run_attempt_id)
-            .await
-            .unwrap();
-        assert!(
-            validate_question_attempt(&db.pool, &key, run.agent_run_id, Uuid::new_v4())
-                .await
-                .is_err()
-        );
-        assert!(
-            validate_question_attempt(&db.pool, &key, Uuid::new_v4(), attempt.run_attempt_id)
-                .await
-                .is_err()
-        );
-        sqlx::query("UPDATE agent_run_attempts SET status='succeeded' WHERE id=?")
-            .bind(attempt.run_attempt_id)
-            .execute(&db.pool)
-            .await
-            .unwrap();
-        assert!(
-            validate_question_attempt(&db.pool, &key, run.agent_run_id, attempt.run_attempt_id)
-                .await
-                .is_err()
-        );
-    }
-
     async fn claim_control(pool: &sqlx::SqlitePool, command: &AgentRunPortCommandEnvelope) {
         use db::models::agent_runtime::{AgentRunCommandRecord, CommandAdmission};
         let CommandAdmission::New(fresh) =
@@ -3531,14 +3487,20 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     mod recovery_tests;
+    mod response_tests;
 
-    async fn notification_host() -> (
+    type HostFixture = (
         TempDir,
         LocalAgentRunPort,
         AgentRunRequestEnvelope,
         RunAttemptRequest,
-    ) {
-        let (root, mut port, request, attempt) = full_prelaunch_fixture().await;
+    );
+
+    async fn notification_host() -> HostFixture {
+        notification_host_in(full_prelaunch_fixture().await).await
+    }
+
+    async fn notification_host_in((root, mut port, request, attempt): HostFixture) -> HostFixture {
         port.process_registry = AgentProcessRegistry::new(root.path().join("registry.json"));
         let pool = &port.db.pool;
         AgentRunRecord::persist_identity_before_launch(pool, &request, &attempt)
@@ -3644,11 +3606,18 @@ mod tests {
             .unwrap();
             let command_id = Uuid::new_v4();
             let question = format!("{}:message:0", attempt.run_attempt_id);
-            sqlx::query("INSERT INTO agent_question_answers(question_id,session_id,request_id,actor,answer) VALUES(?,?,?,'fixture','Blue')")
-            .bind(&question).bind(request.session_id).bind(command_id).execute(&pool).await.unwrap();
-            let content = format!(
-                "Question: Colour?\nAnswer: Blue\n\nLVK question: {question}\nLVK question answer: {command_id}"
-            );
+            let answer = "Blue\n青\0🔵\nLVK question: quoted\nLVK question answer: quoted";
+            let target = db::models::agent_runtime::CommandTarget {
+                answer: Some(db::models::agent_runtime::AsyncAnswer {
+                    session_id: request.session_id,
+                    question_id: question,
+                    receipt_id: command_id,
+                    actor: "fixture".into(),
+                    answer: answer.into(),
+                }),
+                ..Default::default()
+            };
+            let content = format!("Question: Colour?\nAnswer: {answer}");
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let endpoint = listener.local_addr().unwrap().to_string();
             sqlx::query(
@@ -3711,10 +3680,7 @@ mod tests {
             let command = AgentRunPortCommandEnvelope {
                 schema_version: executors::runtime::AGENT_RUN_COMMAND_SCHEMA_VERSION,
                 command_id,
-                idempotency_key: format!(
-                    "question:{}:message:0:{command_id}",
-                    attempt.run_attempt_id
-                ),
+                idempotency_key: command_id.to_string(),
                 agent_run_id: request.agent_run_id,
                 correlation_id: command_id,
                 created_at: Utc::now(),
@@ -3724,7 +3690,7 @@ mod tests {
             };
             let service = AgentRunCommandService::new(&pool, &port);
             let ((), result) = tokio::time::timeout(Duration::from_secs(8), async {
-                tokio::join!(host, service.dispatch(command))
+                tokio::join!(host, service.dispatch_targeted(command, target))
             })
             .await
             .unwrap();
@@ -4485,22 +4451,21 @@ mod tests {
         (host, path, events)
     }
 
-    async fn full_prelaunch_fixture() -> (
-        TempDir,
-        LocalAgentRunPort,
-        AgentRunRequestEnvelope,
-        RunAttemptRequest,
-    ) {
-        let template = setup_runtime_db().await;
-        let (mut request, mut attempt) = persisted_codex_run(&template).await;
-        let root = TempDir::new().unwrap();
-        request.workspace.path = root.path().to_str().unwrap().into();
-        attempt.workspace = request.workspace.clone();
+    async fn full_prelaunch_fixture() -> HostFixture {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")
             .await
             .unwrap();
+        prelaunch_in(pool).await
+    }
+
+    async fn prelaunch_in(pool: sqlx::SqlitePool) -> HostFixture {
+        let template = setup_runtime_db().await;
+        let (mut request, mut attempt) = persisted_codex_run(&template).await;
+        let root = TempDir::new().unwrap();
+        request.workspace.path = root.path().to_str().unwrap().into();
+        attempt.workspace = request.workspace.clone();
         sqlx::migrate!("../db/migrations").run(&pool).await.unwrap();
         Workspace::create(
             &pool,

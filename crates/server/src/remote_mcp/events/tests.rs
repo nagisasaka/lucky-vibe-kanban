@@ -1176,11 +1176,15 @@ async fn disconnected_answer_caller_cannot_strand_a_claim_or_change_either_notif
                     .unwrap() else {
                         panic!()
                     };
-                    fresh.claim(&pool).await.unwrap();
+                    let attempt = fresh.attempt;
+                    let command = fresh.claim(&pool).await.unwrap();
                     claimed.send(()).unwrap();
                     wait.await.unwrap();
                     if delivered {
-                        assert!(Command::mark_delivered(&pool, id).await.unwrap());
+                        Command::record_response_message(&pool, &command, attempt)
+                            .await
+                            .unwrap()
+                            .publish(&pool);
                         Ok(json!({"accepted":true}))
                     } else {
                         assert!(Command::mark_failed(&pool, id, "rejected").await.unwrap());

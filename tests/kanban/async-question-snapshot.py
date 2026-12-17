@@ -14,7 +14,7 @@ MODELS = Path('crates/db/src/models')
 SOURCE = (ROUTES / 'board_run_events.rs').read_text()
 QUERY = ((MODELS / 'question_commands.sql').read_text()
          + re.search(r'"(, question_runs AS .*?)",', SOURCE, re.S).group(1)
-         + (ROUTES / 'sessions/active_question_attempts.sql').read_text()
+         + (MODELS / 'active_question_attempts.sql').read_text()
          + (MODELS / 'pending_async_questions.sql').read_text()
          + re.search(r'let pending_rows:.*?r#"(.*?)"#', SOURCE, re.S).group(1))
 SCHEMA = re.search(r'sqlx::raw_sql\(r#"(.*?)"#', SOURCE, re.S).group(1)
@@ -58,6 +58,8 @@ class SnapshotTests(unittest.TestCase):
             for index in [0, 1]:
                 self.db.execute("INSERT INTO agent_question_answers VALUES(?,?,?,'{}')",
                                 (f'{self.attempts[run]}:message:{index}', run, uuid.uuid4().bytes))
+                self.db.execute("INSERT INTO agent_run_commands(agent_run_id,question_id,delivery_status) VALUES(?,?,'delivered')",
+                                (run, f'{self.attempts[run]}:message:{index}'))
                 remaining = [row for row in self.pending() if row[4] == 'one']
                 self.assertEqual(len(remaining), 3 - (['r1', 'r2'].index(run) * 2 + index))
         self.assertEqual({row[4] for row in self.pending()}, {'two'})
@@ -86,30 +88,19 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(ids(), [first, second])
         request = uuid.uuid4()
         self.db.execute("INSERT INTO agent_question_answers VALUES(?,?,?,NULL)", (first, 'r1', request.bytes))
-        def command(run, command_id, key, status='delivered'):
-            payload = {'command_id': str(command_id), 'command': {'type': 'cancel'}}
-            if key.startswith('question:'):
-                payload['command'] = {'type': 'steer', 'data': {
-                    'content': f'Answer\nLVK question: {first}\nLVK question answer: {command_id}'}}
-            self.db.execute("INSERT INTO agent_run_commands(agent_run_id,command_id,command_envelope,idempotency_key,delivery_status) VALUES(?,?,?,?,?)",
-                            (run, command_id.bytes, json.dumps(payload), key, status))
-        # A reused request UUID alone cannot turn unrelated delivery into proof.
-        command('r1', request, 'cancel')
+        def command(run, command_id, question, status='delivered'):
+            self.db.execute("INSERT INTO agent_run_commands(agent_run_id,command_id,question_id,delivery_status) VALUES(?,?,?,?)",
+                            (run, command_id.bytes, question, status))
+        command('r1', request, None)
+        command('r1', uuid.uuid4(), first, 'failed')
+        command('r2', uuid.uuid4(), first)
         self.assertEqual(ids(), [first, second])
-        self.db.execute("DELETE FROM agent_run_commands WHERE command_id=?", (request.bytes,))
-        command('r1', request, f'question:{first}', 'failed')
-        command('r1', uuid.uuid4(), f'question:{first}')
-        retry = uuid.uuid4()
-        command('r2', retry, f'question:{first}:{retry}')
-        self.assertEqual(ids(), [first, second])
-        retry = uuid.uuid4()
-        command('r1', retry, f'question:{first}:{retry}')
+        command('r1', uuid.uuid4(), first)
         self.assertEqual(ids(), [second])
 
-    def test_only_an_exact_later_user_marker_settles_each_question(self):
+    def test_even_exact_legacy_trailers_are_just_text(self):
         attempt = self.attempts['r1']
         first, second = [f'{attempt}:message:{i}' for i in range(2)]
-        # Vary ID lengths so the suffix window also contains the quoted marker.
         message = 'later-' + 'x' * 80
         later = f'{attempt}:{message}:0'
 
@@ -138,9 +129,8 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(ids(), {first, second, later})
         reply(7, first)
         reply(8, first)
-        self.assertEqual(ids(), {second, later})
         reply(9, later)
-        self.assertEqual(ids(), {second})
+        self.assertEqual(ids(), {first, second, later})
 
     def test_no_longer_answerable_questions(self):
         for status in ['succeeded', 'failed', 'cancelled', 'crashed', 'audit_failed', 'cancelling']:

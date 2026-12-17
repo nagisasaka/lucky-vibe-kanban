@@ -25,19 +25,19 @@ try {
   await page.getByRole("button", { name: "Blue" }).click();
   await page.getByRole("button", { name: "回答を送信" }).click();
   await expect(page.locator("output")).toHaveText(
-    JSON.stringify([{ answer: "Blue", retry: false }]),
+    JSON.stringify([{ answer: "Blue", retry: null }]),
   );
   await expect(page.locator('p[role="status"]')).toContainText(
-    "二重に届く可能性",
+    "重複して届く可能性",
   );
   await expect(page.locator("output")).toHaveText(
-    JSON.stringify([{ answer: "Blue", retry: false }]),
+    JSON.stringify([{ answer: "Blue", retry: null }]),
   );
   await page.getByRole("button", { name: "同じ回答を再送" }).click();
   await expect(page.locator("output")).toHaveText(
     JSON.stringify([
-      { answer: "Blue", retry: false },
-      { answer: "Blue", retry: true },
+      { answer: "Blue", retry: null },
+      { answer: "Blue", retry: "previous-command" },
     ]),
   );
   await expect(page.getByRole("button", { name: /未回答の質問/ })).toHaveCount(

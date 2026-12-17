@@ -592,7 +592,7 @@ mod tests {
             CREATE TABLE agent_events(session_id BLOB, agent_run_id BLOB, run_attempt_id BLOB, sequence INTEGER, run_attempt_number INTEGER DEFAULT 1, event_envelope TEXT, created_at TEXT DEFAULT (datetime('now','subsec')));
             CREATE TABLE agent_run_commands(agent_run_id BLOB, command_envelope TEXT, created_at TEXT DEFAULT (datetime('now','subsec')),
                 command_id BLOB, delivery_status TEXT DEFAULT 'pending', idempotency_key TEXT,target_event_id BLOB,
-                failure_kind TEXT,delivery_attempts INTEGER DEFAULT 0);
+                failure_kind TEXT,delivery_attempts INTEGER DEFAULT 0, question_id TEXT, admitted_attempt_id BLOB);
             CREATE TABLE agent_question_answers(question_id TEXT PRIMARY KEY, session_id BLOB, request_id BLOB, result TEXT);
         "#).execute(&pool).await.unwrap();
         sqlx::raw_sql(include_str!(
@@ -666,7 +666,7 @@ mod tests {
             sqlx::query("INSERT INTO agent_events(session_id,agent_run_id,run_attempt_id,sequence,event_envelope) VALUES(?,?,?,?,?)")
                 .bind(session).bind(run).bind(attempt).bind(sequence)
                 .bind(answer.to_string()).execute(&pool).await.unwrap();
-            let expected = if sequence == 2 { 2 } else { 1 };
+            let expected = 2;
             assert_eq!(
                 super::page(&pool, project, None)
                     .await
@@ -677,6 +677,8 @@ mod tests {
             );
             assert_eq!(pending(&pool, session).await.unwrap().len(), expected);
         }
+        sqlx::query("INSERT INTO agent_run_commands(agent_run_id,command_id,question_id,delivery_status) VALUES(?,?,?,'delivered')")
+            .bind(run).bind(request).bind(&first).execute(&pool).await.unwrap();
         let command = Uuid::new_v4();
         sqlx::query("INSERT INTO agent_question_answers VALUES(?,?,?,NULL)")
             .bind(&second)
@@ -685,9 +687,8 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO agent_run_commands(agent_run_id,command_id,delivery_status,idempotency_key,command_envelope,delivery_attempts) VALUES(?,?,'failed',?,?,1)")
-            .bind(run).bind(command).bind(format!("question:{second}"))
-            .bind(json!({"command_id":command,"command":{"type":"steer","data":{"content":format!("Answer\nLVK question: {second}\nLVK question answer: {command}")}}}).to_string()).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO agent_run_commands(agent_run_id,command_id,delivery_status,question_id,delivery_attempts) VALUES(?,?,'failed',?,1)")
+            .bind(run).bind(command).bind(&second).execute(&pool).await.unwrap();
         let page = super::page(&pool, project, None).await.unwrap();
         assert!(page.events.is_empty());
         assert_eq!(page.pending.len(), 1);
@@ -887,6 +888,8 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
+        sqlx::query("INSERT INTO agent_run_commands(agent_run_id,command_id,question_id,delivery_status) VALUES(?,randomblob(16),?,'delivered')")
+            .bind(run).bind(&question_id).execute(&pool).await.unwrap();
         let partial = super::page(&pool, project, None).await.unwrap();
         assert_eq!(partial.pending.len(), 1);
         assert_eq!(
@@ -901,6 +904,8 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
+        sqlx::query("INSERT INTO agent_run_commands(agent_run_id,command_id,question_id,delivery_status) VALUES(?,randomblob(16),?,'delivered')")
+            .bind(run).bind(format!("{attempt}:{message}:1")).execute(&pool).await.unwrap();
         let reconnect = super::page(&pool, project, None).await.unwrap();
         assert!(reconnect.events.is_empty());
         assert!(reconnect.pending.is_empty());

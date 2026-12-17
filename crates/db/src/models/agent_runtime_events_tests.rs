@@ -498,108 +498,70 @@ async fn async_batch_matches_delivered_questions_by_id() {
     assert_eq!(events[0]["kind"], "async_specification");
     let ids = events[0]["question_ids"].as_array().unwrap();
     assert_eq!(ids.len(), 3);
-    let mut delayed = None;
     for (i, id) in ids.iter().enumerate() {
         let id = id.as_str().unwrap();
-        assert!(id.starts_with(&f.attempt.run_attempt_id.to_string()));
-        assert!(id.ends_with(&format!(":{i}")));
-        let command_id = Uuid::new_v4();
-        sqlx::query("INSERT INTO agent_question_answers(question_id,session_id,request_id,actor,answer) VALUES(?,?,?,'actor','secret')")
-            .bind(id).bind(f.request.session_id).bind(command_id).execute(&f.pool).await.unwrap();
-        let content = format!("secret\nLVK question: {id}\nLVK question answer: {command_id}");
-        let command = AgentRunPortCommandEnvelope {
-            schema_version: 1,
-            command_id,
-            idempotency_key: format!("question:{id}:{command_id}"),
-            agent_run_id: f.request.agent_run_id,
-            correlation_id: command_id,
-            created_at: Utc::now(),
-            command: AgentRunPortCommand::Steer {
-                content: content.clone(),
-            },
-        };
-        AgentRunCommandRecord::enqueue(&f.pool, &command)
+        let mut command = f.admit_answer(id, None).await;
+        AgentRunCommandRecord::claim(&f.pool, command.command_id)
             .await
             .unwrap();
-        AgentRunCommandRecord::claim(&f.pool, command_id)
-            .await
-            .unwrap();
-        assert!(f.take().is_empty());
-        if i == 2 {
-            delayed = Some(command_id);
-            continue;
-        }
-        let command_id = if i == 1 {
-            AgentRunCommandRecord::mark_failed(&f.pool, command_id, "unconfirmed")
-                .await
-                .unwrap();
-            assert!(f.take().is_empty());
-            let retry = Uuid::new_v4();
-            let retry_command = AgentRunPortCommandEnvelope {
-                command_id: retry,
-                idempotency_key: format!("question:{id}:{retry}"),
-                command: AgentRunPortCommand::Steer {
-                    content: format!(
-                        "secret\0青\nLVK question: {id}\nLVK question answer: {retry}"
-                    ),
-                },
-                ..command
-            };
-            AgentRunCommandRecord::admit(
-                &f.pool,
-                &retry_command,
-                CommandTarget {
-                    retry_of: Some(command_id),
-                    ..Default::default()
-                },
-            )
-            .await
-            .unwrap();
-            AgentRunCommandRecord::claim(&f.pool, retry).await.unwrap();
-            assert!(f.take().is_empty());
-            retry
-        } else {
+        if i == 0 {
+            // Even a plausible historical trailer and the exact message UUID
+            // are just conversation content.
             f.batch(vec![Payload::Message {
                 message: CanonicalMessage {
-                    message_id: command_id,
+                    message_id: command.command_id,
                     role: AgentRuntimeMessageRole::User,
-                    content,
+                    content: format!(
+                        "secret\nLVK question: {id}\nLVK question answer: {}",
+                        command.command_id
+                    ),
                 },
                 final_output: false,
             }])
             .await;
-            assert_eq!(f.issued.lock().unwrap().len(), 1);
-            command_id
-        };
+        } else if i == 1 {
+            AgentRunCommandRecord::mark_failed(&f.pool, command.command_id, "unconfirmed")
+                .await
+                .unwrap();
+            command = f.admit_answer(id, Some(command.command_id)).await;
+            AgentRunCommandRecord::claim(&f.pool, command.command_id)
+                .await
+                .unwrap();
+        } else {
+            f.batch(vec![Payload::LifecycleChanged {
+                status: Status::Succeeded,
+            }])
+            .await;
+            assert_eq!(names(&f.take()), ["issue.status_changed", "run.succeeded"]);
+        }
+        assert!(f.take().is_empty());
         assert!(
-            AgentRunCommandRecord::mark_delivered(&f.pool, command_id)
+            !AgentRunCommandRecord::mark_delivered(&f.pool, command.command_id)
                 .await
                 .unwrap()
         );
+        let committed = AgentRunCommandRecord::record_response_message(
+            &f.pool,
+            &command,
+            f.attempt.run_attempt_id,
+        )
+        .await
+        .unwrap();
+        assert!(f.take().is_empty());
+        assert!(committed.publish(&f.pool).is_some());
         assert!(
-            !AgentRunCommandRecord::mark_delivered(&f.pool, command_id)
-                .await
-                .unwrap()
+            AgentRunCommandRecord::record_response_message(
+                &f.pool,
+                &command,
+                f.attempt.run_attempt_id
+            )
+            .await
+            .is_err()
         );
         let events = f.take();
         assert_eq!(names(&events), ["question.answered"]);
         assert_eq!(events[0]["question_ids"], json!([id]));
     }
-    assert!(f.take().is_empty());
-    f.batch(vec![Payload::LifecycleChanged {
-        status: Status::Succeeded,
-    }])
-    .await;
-    let events = f.take();
-    assert_eq!(names(&events), ["issue.status_changed", "run.succeeded"]);
-    assert!(
-        AgentRunCommandRecord::mark_delivered(&f.pool, delayed.unwrap())
-            .await
-            .unwrap()
-    );
-    let events = f.take();
-    assert_eq!(names(&events), ["question.answered"]);
-    assert_eq!(events[0]["question_ids"], json!([ids[2]]));
 }
 
 #[tokio::test]
@@ -718,117 +680,79 @@ impl Fixture {
         }]).await;
         let requested = self.take();
         let id = requested[0]["question_ids"][0].as_str().unwrap().to_owned();
+        let command = self.admit_answer(&id, None).await;
+        (id, command)
+    }
+
+    async fn admit_answer(&self, id: &str, retry_of: Option<Uuid>) -> AgentRunPortCommandEnvelope {
         let command_id = Uuid::new_v4();
-        sqlx::query("INSERT INTO agent_question_answers(question_id,session_id,request_id,actor,answer) VALUES(?,?,?,'actor','secret')")
-            .bind(&id).bind(self.request.session_id).bind(command_id).execute(&self.pool).await.unwrap();
         let command = AgentRunPortCommandEnvelope {
             schema_version: 1,
             command_id,
-            idempotency_key: format!("question:{id}:{command_id}"),
+            idempotency_key: command_id.to_string(),
             agent_run_id: self.request.agent_run_id,
             correlation_id: command_id,
             created_at: Utc::now(),
             command: AgentRunPortCommand::Steer {
-                content: format!("secret\nLVK question: {id}\nLVK question answer: {command_id}"),
+                content: "Question: secret\nAnswer: secret\0青".into(),
             },
         };
-        AgentRunCommandRecord::enqueue(&self.pool, &command)
+        let target = CommandTarget {
+            answer: Some(AsyncAnswer {
+                session_id: self.request.session_id,
+                receipt_id: retry_of.unwrap_or(command_id),
+                question_id: id.into(),
+                actor: "actor".into(),
+                answer: "secret\0青".into(),
+            }),
+            retry_of,
+            ..Default::default()
+        };
+        AgentRunCommandRecord::admit(&self.pool, &command, target)
             .await
             .unwrap();
-        (id, command)
-    }
-
-    async fn record_steer(&self, command: &AgentRunPortCommandEnvelope, sequence: u64) {
-        let AgentRunPortCommand::Steer { content } = &command.command else {
-            unreachable!()
-        };
-        let message = AgentEventEnvelope {
-            event_id: command.command_id,
-            timestamp: command.created_at,
-            payload: Payload::Message {
-                message: CanonicalMessage {
-                    message_id: command.command_id,
-                    role: AgentRuntimeMessageRole::User,
-                    content: content.clone(),
-                },
-                final_output: false,
-            },
-            ..event(&self.request, &self.attempt, sequence)
-        };
-        for _ in 0..2 {
-            AgentEventRecord::append_and_project(&self.pool, &message)
-                .await
-                .unwrap()
-                .publish(&self.pool);
-        }
+        command
     }
 }
 
 #[tokio::test]
-async fn late_answer_evidence_closes_a_retry_waiting_for_host_access() {
+async fn failed_delivery_update_rolls_back_message_and_notification() {
     let f = Fixture::new(ExecutionMode::Plan).await;
-    let (id, original) = f.reserve_answer().await;
-    AgentRunCommandRecord::claim(&f.pool, original.command_id)
+    let (_, command) = f.reserve_answer().await;
+    AgentRunCommandRecord::claim(&f.pool, command.command_id)
         .await
         .unwrap();
-    AgentRunCommandRecord::close_interrupted(&f.pool)
-        .await
-        .unwrap();
-    let retry = Uuid::new_v4();
-    let command = AgentRunPortCommandEnvelope {
-        command_id: retry,
-        idempotency_key: format!("question:{id}:{retry}"),
-        command: AgentRunPortCommand::Steer {
-            content: format!("secret\nLVK question: {id}\nLVK question answer: {retry}"),
-        },
-        ..original.clone()
-    };
-    AgentRunCommandRecord::admit(
-        &f.pool,
-        &command,
-        CommandTarget {
-            retry_of: Some(original.command_id),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    AgentRunCommandRecord::claim(&f.pool, retry).await.unwrap();
-    for available in [true, false] {
-        if !available {
-            f.record_steer(&original, 3).await;
-        }
-        let mut conn = f.pool.acquire().await.unwrap();
-        assert_eq!(
-            AgentRunCommandRecord::pending_async_delivery(&mut conn, retry)
-                .await
-                .unwrap()
-                .is_some(),
-            available
-        );
-    }
+    sqlx::raw_sql("CREATE TRIGGER reject_delivery BEFORE UPDATE OF delivery_status ON agent_run_commands
+        WHEN NEW.delivery_status='delivered' AND EXISTS(SELECT 1 FROM agent_events WHERE event_id=NEW.command_id)
+        BEGIN SELECT RAISE(ABORT,'after message'); END;").execute(&f.pool).await.unwrap();
+    let error =
+        AgentRunCommandRecord::record_response_message(&f.pool, &command, f.attempt.run_attempt_id)
+            .await
+            .unwrap_err();
+    assert!(error.to_string().contains("after message"));
+    let row: (String, bool) = sqlx::query_as("SELECT delivery_status,EXISTS(SELECT 1 FROM agent_events WHERE event_id=command_id) FROM agent_run_commands")
+        .fetch_one(&f.pool).await.unwrap();
+    assert_eq!(row, ("delivering".into(), false));
+    assert_eq!(
+        AgentRunCommandRecord::close_interrupted(&f.pool)
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(f.take().is_empty());
 }
 
 #[tokio::test]
 async fn async_delivery_and_close_resolve_once_in_either_order() {
-    #[derive(Debug, PartialEq)]
-    enum Evidence {
-        Steer,
-        Ack,
-        Failed,
-        LostAck,
-    }
-    use Evidence::*;
-    for (status, close_first, evidence) in [
-        (Status::Succeeded, false, Steer),
-        (Status::Succeeded, true, Steer),
-        (Status::Succeeded, true, Failed),
-        (Status::Failed, false, Failed),
-        (Status::Failed, true, LostAck),
-        (Status::Cancelling, true, Steer),
-        (Status::Cancelling, true, Failed),
-        (Status::Cancelled, true, Ack),
-        (Status::Cancelled, false, Failed),
+    for (status, close_first, delivered) in [
+        (Status::Succeeded, false, true),
+        (Status::Succeeded, true, true),
+        (Status::Succeeded, true, false),
+        (Status::Failed, false, false),
+        (Status::Cancelling, true, true),
+        (Status::Cancelling, true, false),
+        (Status::Cancelled, true, true),
+        (Status::Cancelled, false, false),
     ] {
         let f = Fixture::new(ExecutionMode::Plan).await;
         let (id, command) = f.reserve_answer().await;
@@ -845,21 +769,21 @@ async fn async_delivery_and_close_resolve_once_in_either_order() {
                     .all(|e| !e.name().starts_with("question."))
             );
         }
-        if matches!(evidence, Steer | LostAck) {
-            f.record_steer(&command, if close_first { 4 } else { 3 })
-                .await;
-        }
-        match evidence {
-            Steer | Ack => assert!(
-                AgentRunCommandRecord::mark_delivered(&f.pool, key)
-                    .await
-                    .unwrap()
-            ),
-            Failed | LostAck => assert!(
+        if delivered {
+            AgentRunCommandRecord::record_response_message(
+                &f.pool,
+                &command,
+                f.attempt.run_attempt_id,
+            )
+            .await
+            .unwrap()
+            .publish(&f.pool);
+        } else {
+            assert!(
                 AgentRunCommandRecord::mark_failed(&f.pool, key, "unconfirmed")
                     .await
                     .unwrap()
-            ),
+            );
         }
         if !close_first {
             f.batch(vec![close]).await;
@@ -887,7 +811,7 @@ async fn async_delivery_and_close_resolve_once_in_either_order() {
             .iter()
             .filter(|e| e["event_type"].as_str().unwrap().starts_with("question."))
             .collect();
-        if evidence == Failed {
+        if !delivered {
             assert!(questions.is_empty());
         } else {
             assert_eq!(questions.len(), 1);
@@ -911,13 +835,29 @@ async fn async_answer_is_bound_to_its_attempt_even_after_replacement() {
         if !claimed {
             assert!(AgentRunCommandRecord::claim(&f.pool, key).await.is_err());
         } else {
+            assert!(
+                !AgentRunCommandRecord::response_open(
+                    &mut *f.pool.acquire().await.unwrap(),
+                    f.request.workspace.workspace_id,
+                    key,
+                    true,
+                )
+                .await
+                .unwrap()
+            );
             assert!(f.take().is_empty());
             if delivered {
                 assert!(
-                    AgentRunCommandRecord::mark_delivered(&f.pool, key)
+                    AgentRunCommandRecord::record_response_message(&f.pool, &command, attempt)
                         .await
                         .unwrap()
+                        .publish(&f.pool)
+                        .is_none()
                 );
+                let (status, visible): (String, bool) = sqlx::query_as("SELECT delivery_status,EXISTS(SELECT 1 FROM agent_events WHERE event_id=command_id) FROM agent_run_commands WHERE command_id=?")
+                    .bind(key).fetch_one(&f.pool).await.unwrap();
+                assert_eq!(status, "delivered");
+                assert!(!visible);
             } else {
                 assert!(
                     AgentRunCommandRecord::mark_failed(&f.pool, key, "interrupted")

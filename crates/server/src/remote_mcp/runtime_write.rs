@@ -186,13 +186,9 @@ pub(super) async fn accepted_question_command(
 ) -> Result<Uuid, ApiError> {
     Ok(sqlx::query_scalar(concat!(
         include_str!("../../../db/src/models/question_commands.sql"),
-        "SELECT COALESCE((
-            SELECT c.command_id FROM question_commands c
-            WHERE c.session_id=a.session_id AND c.agent_run_id=? AND c.question_id=a.question_id
-              AND c.delivery_status='delivered'
-            ORDER BY c.created_at DESC, c.command_row DESC LIMIT 1
-         ), a.request_id)
-         FROM agent_question_answers a WHERE a.question_id=? AND a.session_id=?",
+        "SELECT command_id FROM question_commands
+          WHERE agent_run_id=? AND question_id=? AND session_id=? AND delivery_status='delivered'
+          ORDER BY command_row DESC LIMIT 1",
     ))
     .bind(target.agent_run_id)
     .bind(question)

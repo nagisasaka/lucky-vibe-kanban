@@ -64,7 +64,7 @@ async fn pending_snapshot(
         include_str!("../../../../db/src/models/async_question_history.sql"),
         "SELECT q.id,q.agent_run_id,q.workspace_id,title,options,
                 CASE WHEN h.busy THEN 'in_progress' WHEN h.uncertain THEN 'unconfirmed'
-                     WHEN has_command THEN 'undelivered' END AS delivery_status,
+                     WHEN h.latest IS NOT NULL THEN 'undelivered' END AS delivery_status,
                 (SELECT command_id FROM agent_run_commands WHERE rowid=h.latest) AS retry_of
          FROM pending_async_questions q LEFT JOIN history h ON h.question=q.id
          WHERE title IS NOT NULL
@@ -202,8 +202,7 @@ where
     let lock = queue.lock_session(session_id).await;
     // Replays must read the receipt and its command from one snapshot.
     // Only legacy data can have a receipt without a command.
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    reconcile_answers(&mut *tx, session_id).await?;
+    let mut tx = pool.begin().await?;
     let orphan = AsyncAnswer::unstarted(&mut *tx, session_id, &request.question_id).await?;
     let existing: Option<(Uuid, Uuid, String, Option<String>)> = sqlx::query_as(
         "SELECT session_id,request_id,answer,result FROM agent_question_answers WHERE question_id=? AND request_id IS NOT ?",
@@ -250,12 +249,16 @@ where
         if *answer_session_id != session_id || answer.trim() != request.answer.trim() {
             return Err(ApiError::Conflict("Question already has an answer".into()));
         }
-        if let Some(result) = result {
-            if prior.is_none() {
-                return Err(ApiError::Conflict("Question already answered".into()));
-            }
-            return serde_json::from_str(result)
-                .map_err(|_| ApiError::Conflict("Unreadable answer receipt".into()));
+        if prior.is_some() {
+            // Only a matching delivered command reaches here. The response
+            // cache can be absent on older deliveries.
+            return Ok(result
+                .as_deref()
+                .and_then(|json| serde_json::from_str(json).ok())
+                .unwrap_or_else(|| {
+                    json!({"accepted":true,"reconciled":true,
+                    "command_delivery":"delivered","completion_unverified":true})
+                }));
         }
     }
     if queue.has_queued(session_id) {
@@ -298,81 +301,33 @@ where
         ..Default::default()
     };
     let content = format!(
-        "Question: {}\nAnswer: {}\n\nLVK question: {}\nLVK question answer: {}",
+        "Question: {}\nAnswer: {}",
         question.title,
-        request.answer.trim(),
-        question.id,
-        request.request_id
+        request.answer.trim()
     );
     let delivery = dispatch(
         run_id,
         agent_runs::AgentRunControlIdentity {
             command_id: request.request_id,
-            idempotency_key: format!("question:{}:{}", request.question_id, request.request_id),
+            idempotency_key: request.request_id.to_string(),
             correlation_id: request.request_id,
             created_at: chrono::Utc::now(),
         },
         AgentRunPortCommand::Steer { content },
         target,
     );
-    // After admission, retain the Session lock through both command and
-    // receipt persistence even if the HTTP/MCP caller disconnects. At most
-    // one sender can run per Session. Startup reconciles process loss.
-    let pool = pool.clone();
+    // Keep the Session reservation through delivery even if the HTTP/MCP
+    // caller goes away. The port commits the receipt with the message.
     let principal = server_access::ACTOR.try_with(Clone::clone).ok();
     tokio::spawn(async move {
         let _lock = lock;
-        let outcome = match principal {
+        match principal {
             Some(actor) => server_access::ACTOR.scope(actor, delivery).await,
             None => delivery.await,
-        };
-        let result = outcome?;
-        // A concurrent replay can reconcile the same delivered command
-        // first. Preserve that result and never update another receipt.
-        let saved: Option<String> = sqlx::query_scalar(concat!(
-            include_str!("../../../../db/src/models/question_commands.sql"),
-            "UPDATE agent_question_answers SET result=coalesce(result,?)
-             WHERE session_id=? AND question_id=? AND request_id=?
-               AND EXISTS(SELECT 1 FROM question_commands c
-                   WHERE c.session_id=agent_question_answers.session_id
-                     AND c.question_id=agent_question_answers.question_id
-                     AND c.command_id=? AND c.delivery_status='delivered')
-             RETURNING result"
-        ))
-        .bind(result.to_string())
-        .bind(session_id)
-        .bind(&request.question_id)
-        .bind(receipt_id)
-        .bind(request.request_id)
-        .fetch_optional(&pool)
-        .await?;
-        let saved = saved.ok_or_else(|| ApiError::Conflict("Answer receipt changed".into()))?;
-        serde_json::from_str(&saved)
-            .map_err(|_| ApiError::Conflict("Unreadable answer receipt".into()))
+        }
     })
     .await
     .map_err(|_| ApiError::BadGateway("Question dispatch interrupted".into()))?
-}
-
-async fn reconcile_answers<'e>(
-    pool: impl sqlx::SqliteExecutor<'e>,
-    session: Uuid,
-) -> Result<(), ApiError> {
-    let result = json!({"accepted":true,"reconciled":true,"agent_run_id":null,
-        "command_delivery":"delivered","completion_unverified":true});
-    sqlx::query(concat!(
-        include_str!("../../../../db/src/models/question_commands.sql"),
-        "UPDATE agent_question_answers SET result=? WHERE session_id=? AND result IS NULL
-         AND EXISTS(SELECT 1 FROM question_commands c
-                    WHERE c.question_id=agent_question_answers.question_id
-                      AND c.session_id=agent_question_answers.session_id
-                      AND c.delivery_status='delivered')",
-    ))
-    .bind(result.to_string())
-    .bind(session)
-    .execute(pool)
-    .await?;
-    Ok(())
 }
 
 /// Shared projection of unresolved canonical questions and approvals. No inference.
@@ -412,48 +367,10 @@ mod tests {
              CREATE TABLE agent_run_attempts (id BLOB, agent_run_id BLOB, attempt_number INTEGER, status TEXT);
              CREATE TABLE agent_events (run_attempt_id BLOB, agent_run_id BLOB, session_id BLOB, event_envelope TEXT, created_at TEXT, sequence INTEGER);
              CREATE TABLE agent_run_commands (command_id BLOB, delivery_status TEXT, idempotency_key TEXT,
-                agent_run_id BLOB, command_envelope TEXT, created_at TEXT, failure_kind TEXT, delivery_attempts INTEGER DEFAULT 0);
+                agent_run_id BLOB, command_envelope TEXT, created_at TEXT, failure_kind TEXT, delivery_attempts INTEGER DEFAULT 0, question_id TEXT, admitted_attempt_id BLOB);
              CREATE TABLE agent_question_answers (question_id TEXT PRIMARY KEY, session_id BLOB, request_id BLOB, result TEXT);",
         ).execute(&pool).await.unwrap();
         pool
-    }
-
-    #[tokio::test]
-    async fn later_confirmed_retry_reconciles_the_original_receipt() {
-        let pool = database().await;
-        let session = Uuid::new_v4();
-        let original = Uuid::new_v4();
-        let retry = Uuid::new_v4();
-        let (run, attempt) = add_run(&pool, session).await;
-        let question = format!("{attempt}:message:0");
-        sqlx::query("INSERT INTO agent_question_answers VALUES(?,?,?,NULL)")
-            .bind(&question)
-            .bind(session)
-            .bind(original)
-            .execute(&pool)
-            .await
-            .unwrap();
-        for (id, status) in [(original, "failed"), (retry, "delivered")] {
-            sqlx::query("INSERT INTO agent_run_commands VALUES(?,?,?,?,?,NULL,NULL,0)")
-                .bind(id)
-                .bind(status)
-                .bind(format!("question:{question}:{id}"))
-                .bind(run)
-                .bind(json!({"command_id":id,"command":{"type":"steer","data":{"content":format!("Answer\nLVK question: {question}\nLVK question answer: {id}")}}}).to_string())
-                .execute(&pool)
-                .await
-                .unwrap();
-        }
-        reconcile_answers(&pool, session).await.unwrap();
-        let (stored, result): (Uuid, Option<String>) = sqlx::query_as(
-            "SELECT request_id,result FROM agent_question_answers WHERE question_id=?",
-        )
-        .bind(&question)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(stored, original);
-        assert!(result.unwrap().contains("reconciled"));
     }
 
     async fn add_run(pool: &SqlitePool, session: Uuid) -> (Uuid, Uuid) {
@@ -504,15 +421,17 @@ mod tests {
                 .execute(&pool)
                 .await
                 .unwrap();
-            let command = json!({"command_id":id,"command":{"type":"steer","data":{"content":format!("Answer\nLVK question: {question}\nLVK question answer: {id}")}}});
-            sqlx::query("INSERT INTO agent_run_commands VALUES(?,'pending',?,?,?,'now',NULL,0)")
-                .bind(id)
-                .bind(format!("question:{question}"))
-                .bind(run)
-                .bind(command.to_string())
-                .execute(&pool)
-                .await
-                .unwrap();
+            sqlx::query(
+                "INSERT INTO agent_run_commands VALUES(?,'pending',?,?,?,'now',NULL,0,?,NULL)",
+            )
+            .bind(id)
+            .bind(id.to_string())
+            .bind(run)
+            .bind("{}")
+            .bind(&question)
+            .execute(&pool)
+            .await
+            .unwrap();
             assert!(unanswered_at_exit(&pool, run).await.unwrap());
             sqlx::query(
                 "UPDATE agent_run_commands SET delivery_status='delivered' WHERE command_id=?",
@@ -663,13 +582,12 @@ mod tests {
                 .unwrap();
             let started = !matches!(evidence, "none" | "receipt");
             if started {
-                // The original UUID remains authoritative even with historical keys.
-                sqlx::query("INSERT INTO agent_run_commands(command_id,delivery_status,agent_run_id,idempotency_key,command_envelope) VALUES(?,?,?,?,?)")
+                sqlx::query("INSERT INTO agent_run_commands(command_id,delivery_status,agent_run_id,idempotency_key,command_envelope,question_id) VALUES(?,?,?,?,?,?)")
                     .bind(request)
                     .bind(evidence)
                     .bind(run)
-                    .bind(format!("question:{question}"))
-                    .bind(json!({"command_id":request,"command":{"type":"steer","data":{"content":format!("Answer: 青\0色🔵\n\nLVK question: {question}\nLVK question answer: {request}")}}}).to_string())
+                    .bind(request.to_string())
+                    .bind("{}").bind(&question)
                     .execute(&pool)
                     .await
                     .unwrap();
@@ -686,17 +604,6 @@ mod tests {
                     .unwrap(),
                 (evidence == "none").then_some(request)
             );
-            if started {
-                reconcile_answers(&pool, session).await.unwrap();
-                let result: Option<String> = sqlx::query_scalar(
-                    "SELECT result FROM agent_question_answers WHERE question_id=?",
-                )
-                .bind(&question)
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-                assert_eq!(result.is_some(), evidence == "delivered");
-            }
         }
     }
 }

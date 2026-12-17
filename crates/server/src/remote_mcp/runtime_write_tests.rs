@@ -75,6 +75,7 @@ impl FixtureRuntime {
                     |run, identity, command, admission| async move {
                         assert_eq!(run, target.agent_run_id);
                         let port = QuestionDeliveryPort {
+                            pool: owner.pool.clone(),
                             calls: Default::default(),
                             runs: Default::default(),
                         };
@@ -398,7 +399,14 @@ async fn blocking_target(pool: &SqlitePool, target: &Target) -> CommandTarget {
 
 pub(super) async fn emit_questions(pool: &SqlitePool, target: &Target) -> String {
     let (turn, attempt) = insert_question_attempt(pool, target).await;
-    sqlx::query("INSERT INTO agent_run_state(agent_run_id,state_schema_version,reducer_version,last_run_attempt_number,last_event_sequence,state_json) VALUES(?,1,1,1,3,'{}')").bind(target.agent_run_id).execute(pool).await.unwrap();
+    let state = json!({
+        "state_schema_version":executors::runtime::RUN_STATE_SCHEMA_VERSION,
+        "reducer_version":executors::runtime::RUN_STATE_REDUCER_VERSION,
+        "agent_run_id":target.agent_run_id, "session_id":target.session_id, "turn_id":turn,
+        "status":"running", "projection_status":"current", "last_run_attempt_id":attempt,
+        "last_run_attempt_number":1, "last_event_sequence":3, "unknown_event_count":0, "updated_at":chrono::Utc::now()
+    });
+    sqlx::query("INSERT INTO agent_run_state(agent_run_id,state_schema_version,reducer_version,last_run_attempt_number,last_event_sequence,state_json) VALUES(?,1,1,1,3,?)").bind(target.agent_run_id).bind(state.to_string()).execute(pool).await.unwrap();
     let payloads = [
         json!({"type":"provider_extension","data":{"provider_namespace":"codex","provider_event":"async_questions","payload":{"schema_version":1,"message_id":"msg","questions":[{"title":"Choose a colour","options":["Blue","Green"]}]}}}),
         json!({"type":"input_requested","data":{"input_id":"blocking","prompt":"Choose A or B"}}),
@@ -564,14 +572,33 @@ async fn public_notifications_reference_the_existing_get_question_answer_units()
     }
 }
 
+async fn commit_fixture_answer(
+    pool: &SqlitePool,
+    command: &executors::runtime::AgentRunPortCommandEnvelope,
+    attempt: Uuid,
+) {
+    use db::models::agent_runtime::AgentRunCommandRecord;
+    if AgentRunCommandRecord::is_async_answer(pool, command.command_id)
+        .await
+        .unwrap()
+    {
+        AgentRunCommandRecord::record_response_message(pool, command, attempt)
+            .await
+            .unwrap()
+            .publish(pool);
+    }
+}
+
 #[derive(Clone)]
 struct QuestionDeliveryPort {
+    pool: SqlitePool,
     calls: Arc<std::sync::atomic::AtomicUsize>,
     runs: Arc<tokio::sync::Mutex<Vec<Uuid>>>,
 }
 
 #[derive(Clone)]
 struct CodexFixturePort {
+    pool: SqlitePool,
     client: Arc<executors::executors::codex::client::AppServerClient>,
     run: Uuid,
 }
@@ -601,19 +628,22 @@ impl executors::runtime::AgentRunPort for CodexFixturePort {
     async fn control(
         &self,
         command: executors::runtime::AgentRunPortCommandEnvelope,
-        _: Uuid,
+        attempt: Uuid,
     ) -> Result<(), executors::runtime::AgentRunPortError> {
         assert_eq!(command.agent_run_id, self.run);
-        let AgentRunPortCommand::Steer { content } = command.command else {
+        let AgentRunPortCommand::Steer { content } = &command.command else {
             panic!("expected question steer")
         };
         self.client
             .send_direct_control(
-                executors::executors::provider_adapter::DirectControl::Steer { text: content },
+                executors::executors::provider_adapter::DirectControl::Steer {
+                    text: content.clone(),
+                },
             )
             .await
-            .map(|_| ())
-            .map_err(|e| executors::runtime::AgentRunPortError::Rejected(e.to_string()))
+            .map_err(|e| executors::runtime::AgentRunPortError::Rejected(e.to_string()))?;
+        commit_fixture_answer(&self.pool, &command, attempt).await;
+        Ok(())
     }
 }
 
@@ -636,7 +666,7 @@ fn blocked_question_stdio_fixture() {
             "turn/start" => {
                 assert_eq!(request["params"]["threadId"], "thread-1");
                 let text = request["params"]["input"][0]["text"].as_str().unwrap();
-                assert!(text.contains("Question: Choose a colour\nAnswer: Blue"));
+                assert_eq!(text, "Question: Choose a colour\nAnswer: Blue");
                 json!({"id":request["id"],"result":{"turn":{"id":"answer-turn","items":[],"status":"inProgress","error":null}}})
             }
             "turn/steer" => {
@@ -708,6 +738,7 @@ async fn blocked_goal_question_crosses_server_delivery_boundary() {
             .unwrap();
         client.thread_goal_get("thread-1".into()).await.unwrap();
         let port = CodexFixturePort {
+            pool: remote.pool.clone(),
             client,
             run: target.agent_run_id,
         };
@@ -815,7 +846,7 @@ impl executors::runtime::AgentRunPort for QuestionDeliveryPort {
     async fn control(
         &self,
         command: executors::runtime::AgentRunPortCommandEnvelope,
-        _: Uuid,
+        attempt: Uuid,
     ) -> Result<(), executors::runtime::AgentRunPortError> {
         self.runs.lock().await.push(command.agent_run_id);
         if self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
@@ -823,6 +854,7 @@ impl executors::runtime::AgentRunPort for QuestionDeliveryPort {
                 "delivery unknown".into(),
             ))
         } else {
+            commit_fixture_answer(&self.pool, &command, attempt).await;
             Ok(())
         }
     }
@@ -840,6 +872,7 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
         .unwrap()
         .unwrap();
     let port = QuestionDeliveryPort {
+        pool: remote.pool.clone(),
         calls: Default::default(),
         runs: Default::default(),
     };
@@ -1030,6 +1063,7 @@ async fn answer_id_reserved_by_another_session_returns_conflict() -> anyhow::Res
     sqlx::query("INSERT INTO agent_question_answers(question_id,session_id,request_id,actor,answer) VALUES('other',?,?,'old','Red')")
         .bind(other).bind(request_id).execute(pool).await?;
     let port = QuestionDeliveryPort {
+        pool: remote.pool.clone(),
         calls: Default::default(),
         runs: Default::default(),
     };
@@ -1073,6 +1107,7 @@ async fn competing_answer_requests_keep_one_receipt_and_one_delivery() -> anyhow
             retry_of: None,
         };
         let port = QuestionDeliveryPort {
+            pool: remote.pool.clone(),
             calls: Default::default(),
             runs: Default::default(),
         };
@@ -1100,7 +1135,10 @@ async fn competing_answer_requests_keep_one_receipt_and_one_delivery() -> anyhow
             (a, "Blue", "first")
         );
         assert_eq!(port.runs.lock().await.len(), 1);
-        assert!(content.contains(&format!("Answer: {answer}\n")));
+        assert_eq!(
+            content,
+            &format!("Question: Choose a colour\nAnswer: {answer}")
+        );
         for (id, text, source, outcome) in [(a, "Blue", "first", blue), (b, right, "second", other)]
         {
             let same = id == *winner && text == answer;
@@ -1139,6 +1177,7 @@ async fn stranded_delivering_question_can_only_be_retried_explicitly() -> anyhow
     let question = emit_questions(pool, &target).await;
     let session = Session::find_by_id(pool, target.session_id).await?.unwrap();
     let port = QuestionDeliveryPort {
+        pool: remote.pool.clone(),
         calls: Default::default(),
         runs: Default::default(),
     };
@@ -1336,12 +1375,12 @@ async fn mcp_async_answer_can_explicitly_replace_an_unstarted_command() {
     .await
     .unwrap();
     let command = json!({"command_id":old,"command":{"type":"steer","data":{
-        "content":format!("Question: Choose a colour\nAnswer: Blue\n\nLVK question: {question}\nLVK question answer: {old}")
+        "content":"Question: Choose a colour\nAnswer: Blue"
     }}});
-    sqlx::query("INSERT INTO agent_run_commands(command_id,agent_run_id,idempotency_key,command_schema_version,command_envelope)
-                 VALUES(?,?,?,1,?)")
-        .bind(old).bind(target.agent_run_id).bind(format!("question:{question}:{old}"))
-        .bind(command.to_string()).execute(&remote.pool).await.unwrap();
+    sqlx::query("INSERT INTO agent_run_commands(command_id,agent_run_id,idempotency_key,command_schema_version,command_envelope,question_id)
+                 VALUES(?,?,?,1,?,?)")
+        .bind(old).bind(target.agent_run_id).bind(old.to_string())
+        .bind(command.to_string()).bind(&question).execute(&remote.pool).await.unwrap();
     db::models::agent_runtime::AgentRunCommandRecord::close_interrupted(&remote.pool)
         .await
         .unwrap();
@@ -1372,6 +1411,68 @@ async fn mcp_async_answer_can_explicitly_replace_an_unstarted_command() {
         }
     }
     assert_eq!(runtime.calls.lock().await.len(), 1);
+}
+
+#[tokio::test]
+async fn ui_and_mcp_deliver_only_the_question_and_verbatim_answer() {
+    for mcp in [false, true] {
+        let (remote, fixture, principal, target, _) = fixture().await;
+        let question = emit_questions(&remote.pool, &target).await;
+        let answer = "Blue\n青\0🔵\nLVK question: quoted\nLVK question answer: quoted";
+        if mcp {
+            let mut args = input(&target);
+            args.as_object_mut().unwrap().remove("request_id");
+            args["question_id"] = json!(question);
+            args["kind"] = json!("async_specification");
+            let detail = questions::call(&remote, "get_question", args.clone())
+                .await
+                .unwrap();
+            args["expected_revision"] = detail["revision"].clone();
+            args["request_id"] = json!(Uuid::new_v4());
+            args["answer"] = json!(answer);
+            runtime_write::call(&remote, &principal, "answer_question", args.clone())
+                .await
+                .unwrap();
+            assert_eq!(
+                settle(&remote, &principal, &target, &args).await["status"],
+                "succeeded"
+            );
+        } else {
+            fixture
+                .answer_impl(
+                    target.clone(),
+                    Uuid::new_v4(),
+                    question.clone(),
+                    answer.into(),
+                    Kind::AsyncSpecification,
+                    "local-user".into(),
+                    CommandTarget::default(),
+                )
+                .await
+                .unwrap();
+        }
+        let (body,message,actor):(String,String,String)=sqlx::query_as(
+            "SELECT json_extract(c.command_envelope,'$.command.data.content'),json_extract(e.event_envelope,'$.payload.data.message.content'),a.actor
+             FROM agent_run_commands c JOIN agent_events e ON e.event_id=c.command_id AND e.run_attempt_id=c.admitted_attempt_id
+             JOIN agent_question_answers a ON a.question_id=c.question_id WHERE c.question_id=? AND c.delivery_status='delivered'")
+            .bind(&question).fetch_one(&remote.pool).await.unwrap();
+        assert_eq!(body, format!("Question: Choose a colour\nAnswer: {answer}"));
+        assert_eq!(body, message);
+        assert_eq!(
+            actor,
+            if mcp {
+                format!("mcp:{}", remote.principal_key(&principal))
+            } else {
+                "local-user".to_owned()
+            }
+        );
+        assert!(
+            service::pending(&remote.pool, target.session_id)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
 }
 
 #[tokio::test]
@@ -1930,6 +2031,7 @@ async fn held_response(disconnect: bool) -> anyhow::Result<()> {
     emit_questions(pool, &target).await;
     let run = target.agent_run_id;
     let port = QuestionDeliveryPort {
+        pool: remote.pool.clone(),
         calls: Default::default(),
         runs: Default::default(),
     };
@@ -2065,6 +2167,7 @@ async fn startup_and_duplicate_requests_never_dispatch_any_saved_control() {
     let pool = &remote.pool;
     emit_questions(pool, &target).await;
     let port = QuestionDeliveryPort {
+        pool: remote.pool.clone(),
         calls: Default::default(),
         runs: Default::default(),
     };
@@ -2243,6 +2346,7 @@ async fn native_retries_require_the_observed_failure_and_exact_event() {
             );
             assert_eq!(current["retry_of"], json!(old.command_id));
             let port = QuestionDeliveryPort {
+                pool: remote.pool.clone(),
                 calls: Default::default(),
                 runs: Default::default(),
             };

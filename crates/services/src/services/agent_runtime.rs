@@ -176,15 +176,29 @@ where
             CommandAdmission::New(fresh) => fresh,
         };
         let attempt = fresh.attempt;
+        let response = fresh.is_response();
+        let async_answer = fresh.async_answer;
         let command = fresh.claim(self.pool).await?;
         let command_id = command.command_id;
         let outcome = self.port.control(command, attempt).await;
-        let saved = match &outcome {
-            Ok(()) => AgentRunCommandRecord::mark_delivered(self.pool, command_id).await?,
-            Err(error) => {
-                AgentRunCommandRecord::mark_failed(self.pool, command_id, &error.to_string())
-                    .await?
+        // The port commits an accepted async Steer with its canonical
+        // message before projecting any other events in the Host reply.
+        if async_answer && outcome.is_ok() {
+            return Ok(());
+        }
+        let error = outcome.as_ref().err().map(ToString::to_string);
+        let save = || async {
+            match &error {
+                None => AgentRunCommandRecord::mark_delivered(self.pool, command_id).await,
+                Some(error) => {
+                    AgentRunCommandRecord::mark_failed(self.pool, command_id, error).await
+                }
             }
+        };
+        let saved = if response {
+            db::models::agent_runtime::retry_response_write(save).await?
+        } else {
+            save().await?
         };
         if !saved {
             return Err(AgentRuntimePersistenceError::IdentityConflict {
