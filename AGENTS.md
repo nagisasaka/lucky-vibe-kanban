@@ -47,6 +47,14 @@ Run commands from the repository root by default. Use the toolchain specified in
 
 - To change types or JSON Schema, edit the underlying Rust type definitions, `ts-rs` annotations, `crates/server/src/bin/generate_types.rs`, and `crates/server/src/bin/board_types/`. Do not edit generated files directly. Regenerate with `pnpm run generate-types` and verify with `pnpm run generate-types:check`.
 - When changing SQLx queries or schemas, regenerate query metadata with `pnpm run prepare-db` and verify it with `pnpm run prepare-db:check`. Both commands require `sqlx-cli`. Do not run them concurrently in the same checkout.
+- Use the actual UTC creation time to the second (`YYYYMMDDHHMMSS`, `date -u +%Y%m%d%H%M%S`) for new SQLx migrations. Never hardcode `000000`. Timestamps alone cannot guarantee uniqueness.
+- For auto-merges involving migrations, integrate all sources and resolve conflicts first. Before each publication request, run this check for duplicate versions across all migrations in the final candidate. Repeat it whenever the candidate is rebuilt.
+
+  ```sh
+  (cd crates/db/migrations && printf '%s\n' *.sql | awk -F_ 'seen[$1] {print $1, seen[$1], $0; bad=1} {seen[$1]=$0} END {exit bad}')
+  ```
+
+- If the check reports duplicates, block publication. For each reported version and file pair, renumber only the unmerged migration to an unused version, update its references and rerun the check until it passes. Preserve applied versions, SQL, history and checksums.
 
 ### 3.3 Rust Build Cache
 
