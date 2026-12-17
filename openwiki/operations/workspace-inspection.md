@@ -5,7 +5,7 @@ description: Workspace の状態、ファイル、差分と実行を確認する
 tags: [workspace, files, inspection]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T12:25:58.609Z
+    at: 2026-12-17T09:57:16.058Z
 sources:
   - id: openwiki-source-a72a7581cf97c90cae7862d3
     resource: repo://crates/db/src/models/file.rs
@@ -17,6 +17,8 @@ sources:
     resource: repo://crates/git/src/repository_read/text.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
+  - id: openwiki-source-6d66be7b3be70d60d66532e4
+    resource: repo://crates/local-deployment/src/workspace_diff_stats.rs
   - id: openwiki-source-b5d7c5a5b00efaa28b3e1777
     resource: repo://crates/server/src/remote_mcp/attachments.rs
   - id: openwiki-source-0801a7e5bbcc064c12effc80
@@ -29,6 +31,8 @@ sources:
     resource: repo://crates/server/src/remote_mcp/runtime_read.rs
   - id: openwiki-source-4936f3b3e77c32b1d6e30fb0
     resource: repo://crates/server/src/repository_read.rs
+  - id: openwiki-source-b393e75029374eaf9cba5f7d
+    resource: repo://crates/server/src/routes/integrations/runtime.rs
   - id: openwiki-source-ff720f92402319bc9a7731c7
     resource: repo://crates/server/src/routes/local_remote/issue_attachments.rs
   - id: openwiki-source-15fe6957ffd50a6292794c19
@@ -49,7 +53,11 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-files/ui/viewers/MarkdownFileViewer.tsx
   - id: openwiki-source-ece894e6e087af564c07e38d
     resource: repo://packages/web-core/src/features/workspace-files/ui/WorkspaceFilePreviewPanel.tsx
-generated: { by: "codex", at: "2026-12-13T12:25:58.609Z" }
+  - id: openwiki-source-c5a9c96ec268b20e3e06e4b5
+    resource: repo://scripts/poc-788/README.md
+  - id: openwiki-source-f5f89af07a1ae1969b3d636c
+    resource: repo://scripts/poc-788/run.py
+generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
 ---
 
 # Workspace の閲覧と操作
@@ -84,7 +92,15 @@ Workspace 内の作業資料を扱うときは、そのパスを起点に `.lvk/
 
 Repo file API は Workspace membership と canonical root を検査し、親参照や root 外 symlink を拒否する。text preview は上限で切り詰められ得るので全文と決めつけない。差分の空、取得不能、未取得を区別する。[files](../../crates/server/src/routes/workspaces/files.rs)
 
+[Auto-merge](../concepts/formal-integration.md#wiki-と公開) の公開が確定すると、採用した Workspace は次の Run を待たず、全 Repository の現在の差分を再計測する。Board や通常のサマリーを開き直して計測値を確認する。計測済みのゼロ、残っている変更、取得不能は区別する。計測は非同期であり、公開直後は前回値が残り得る。[再計測](../../crates/local-deployment/src/workspace_diff_stats.rs)・[公開 receipt](../../crates/server/src/routes/integrations/runtime.rs)
+
 Wiki panel は現在選択した Workspace の worktree を表示するため、未公開の変更を含み得る。Repo、branch、path と公開状態を確認する。reader は生成や修復を行わない。[panel](../../packages/web-core/src/features/wiki/ui/WorkspaceWikiPanel.tsx)・[保守](openwiki-maintenance.md)
+
+### Workspace 片方向同期の Phase 0 実験
+
+独立 PoC は、専用 Git に作業ファイルを取り込み、受領確認済みの Snapshot を基準に差分 Bundle を送る。正式な開発コミットは Repository ごとに別に回収する。作業ファイルが変わらず転送が0 Bでも、全 Repository の HEAD と実ファイルの再照合が揃うまで完了しない。PoC の ACK はメモリ上にあり、無変更時には同期用 ref・オブジェクト消失まで検知できない。[同期と完了判定](../../scripts/poc-788/run.py)・[再現手順と実測結果](../../scripts/poc-788/README.md)
+
+実験を再現する場合は専用の使い捨て Linux fixture を使う。実測対象は同一マシン上の2つの linked worktree で、製品への組み込み、実ネットワーク、異種 OS は検証範囲外である。[実験条件](../../scripts/poc-788/README.md)・[測定表](../../scripts/poc-788/results.csv)
 
 ### MCP でリポジトリを調べる
 

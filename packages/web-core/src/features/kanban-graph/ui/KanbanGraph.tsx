@@ -28,6 +28,7 @@ interface KanbanGraphProps {
   issueId: string | null;
   entryKey: string;
   cameraAction?: GraphCameraAction;
+  onHistory: (ids: string[]) => void;
   onOpenDetails: () => void;
   onSelectIssue: (
     id: string,
@@ -64,6 +65,7 @@ export function KanbanGraph({
   issueId,
   entryKey,
   cameraAction,
+  onHistory,
   onOpenDetails,
   onSelectIssue,
   onClearIssue,
@@ -328,6 +330,16 @@ export function KanbanGraph({
     [nodes]
   );
   const total = snapshot?.issue_ids.length ?? 0;
+  // A saved selection survives switching to the whole graph and filtering it.
+  const historyScope = selectedSet
+    ? 'fromGraph'
+    : relationAnchor
+      ? 'fromRelated'
+      : 'fromMatches';
+  const historyTarget =
+    selectedSet ??
+    (relationAnchor ? visible : filtered && filterReady ? matches : []);
+  const historyIds = [...historyTarget].filter((id) => currentIds.has(id));
   const selectedPlaced = selectedSet
     ? [...selectedSet].filter((id) => placed.has(id)).length
     : 0;
@@ -436,28 +448,41 @@ export function KanbanGraph({
 
   return (
     <div className="kanban-graph flex min-h-0 flex-1 flex-col gap-half px-base pb-base sm:px-double">
-      {selectedSet && (
+      {(selectedSet || historyIds.length > 0) && (
         <div
           role="group"
           aria-label={t('kanbanGraph.selectionScope')}
-          className="flex gap-2 text-sm"
+          className="flex flex-wrap items-center gap-base text-sm"
         >
-          <button
-            type="button"
-            aria-pressed={selectionOnly}
-            onClick={() => onScopeChange(false)}
-            className="rounded-sm border border-border px-2 aria-pressed:bg-secondary"
-          >
-            {t('kanbanGraph.selectedCount', { count: selectedPlaced })}
-          </button>
-          <button
-            type="button"
-            aria-pressed={!firstSelection}
-            onClick={() => onScopeChange(true)}
-            className="rounded-sm border border-border px-2 aria-pressed:bg-secondary"
-          >
-            {t('kanbanGraph.wholeGraph')}
-          </button>
+          {selectedSet && (
+            <>
+              <button
+                type="button"
+                aria-pressed={selectionOnly}
+                onClick={() => onScopeChange(false)}
+                className="rounded-sm border border-border px-2 aria-pressed:bg-secondary"
+              >
+                {t('kanbanGraph.selectedCount', { count: selectedPlaced })}
+              </button>
+              <button
+                type="button"
+                aria-pressed={!firstSelection}
+                onClick={() => onScopeChange(true)}
+                className="rounded-sm border border-border px-2 aria-pressed:bg-secondary"
+              >
+                {t('kanbanGraph.wholeGraph')}
+              </button>
+            </>
+          )}
+          {historyIds.length > 0 && (
+            <button
+              type="button"
+              className="rounded-sm px-base py-half text-normal hover:bg-panel focus-visible:ring-1 focus-visible:ring-brand"
+              onClick={() => onHistory(historyIds)}
+            >
+              {t(`changeHistory.${historyScope}`, { count: historyIds.length })}
+            </button>
+          )}
         </div>
       )}
       <div className="h-7 min-w-0 shrink-0">

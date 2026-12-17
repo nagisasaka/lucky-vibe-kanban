@@ -12,6 +12,7 @@ import { cn } from '../lib/cn';
 import {
   XIcon,
   LinkIcon,
+  ClockCounterClockwiseIcon,
   DotsThreeIcon,
   TrashIcon,
   PaperclipIcon,
@@ -140,7 +141,8 @@ export interface KanbanIssuePanelProps {
   // Ref for title input (created in container)
   titleInputRef: RefObject<HTMLTextAreaElement>;
 
-  // Copy link callback (edit mode only)
+  // History and copy link actions (edit mode only)
+  onHistory?: () => void;
   onCopyLink?: () => void;
 
   // More actions callback (edit mode only) - opens command bar with issue actions
@@ -198,6 +200,7 @@ export function KanbanIssuePanel({
   descriptionSaveStatus,
   titleInputRef,
   onCopyLink,
+  onHistory,
   onMoreActions,
   onPasteFiles,
   localAttachments,
@@ -307,6 +310,20 @@ export function KanbanIssuePanel({
           )}
         </div>
         <div className="flex items-center gap-half">
+          {!isCreateMode && onHistory && (
+            <button
+              type="button"
+              onClick={onHistory}
+              className="p-half rounded-sm text-low hover:text-normal hover:bg-panel focus-visible:ring-1 focus-visible:ring-brand"
+              title={t('changeHistory.fromIssue')}
+              aria-label={t('changeHistory.fromIssue')}
+            >
+              <ClockCounterClockwiseIcon
+                className="size-icon-sm"
+                weight="bold"
+              />
+            </button>
+          )}
           {!isCreateMode && onMoreActions && (
             <button
               type="button"

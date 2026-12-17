@@ -452,6 +452,7 @@ function GraphCanvasContent({
     entryKey: string;
     firstSelection: boolean;
     fitRelationOnOpen: boolean;
+    restored: boolean;
     filterResults?: ReadonlySet<string>;
     dates: SavedViewport['dates'];
     display: ReturnType<typeof projectDateColumns>;
@@ -651,6 +652,9 @@ function GraphCanvasContent({
       entryKey,
       firstSelection,
       fitRelationOnOpen,
+      // A returning view already has a deliberate pan and zoom. The opening
+      // pane animates through temporary widths before resuming that view.
+      restored: changedEntry ? !!saved : previous.restored,
       filterResults,
       display,
       dates,
@@ -758,6 +762,7 @@ function GraphCanvasContent({
       previous &&
       after &&
       !changedEntry &&
+      !(previous.restored && element.closest('[data-graph-opening]')) &&
       (area.width < previous.area.width || area.height < previous.area.height)
     ) {
       viewport = keepGraphCardVisible(viewport ?? current, after, area);
@@ -892,6 +897,7 @@ function GraphCanvasContent({
       if (
         card &&
         relationFitFrame.current === undefined &&
+        !(current.restored && element.closest('[data-graph-opening]')) &&
         (dx || dy || narrowed)
       ) {
         const viewport = instance.getViewport();

@@ -1,4 +1,4 @@
-//! Numbered, editable Issue specifications and their retrospective acceptance records.
+//! Numbered Issue specifications. Only the current version can be edited.
 use axum::{
     Router,
     extract::{Extension, Json, Path, Query, State},
@@ -174,7 +174,7 @@ pub(crate) async fn clone_version(
 ) -> Result<VersionState, IssueMutationError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let edit = super::issue_events::Edit::begin(pool, &mut tx, issue).await;
-    let state = clone_on(&mut tx, project, issue, source, destination).await?;
+    let state = clone_on(&mut tx, project, issue, source, destination, None).await?;
     edit.commit(pool, tx, true)
         .await
         .map_err(super::issue_commit_failure)?;
@@ -188,9 +188,11 @@ pub(crate) async fn clone_on(
     issue: Uuid,
     source: Uuid,
     destination: Uuid,
+    expected_current: Option<(Uuid, i64)>,
 ) -> Result<VersionState, IssueMutationError> {
-    let (number, description, criteria): (i64, Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT current.version_number, source.description, source.acceptance_criteria
+    let (current_id, revision, number, description, criteria) =
+        sqlx::query_as::<_, (Uuid, i64, i64, Option<String>, Option<String>)>(
+        "SELECT current.id, current.revision, current.version_number, source.description, source.acceptance_criteria
              FROM local_issues i
              JOIN issue_versions current ON current.id=i.current_version_id
              JOIN issue_versions source ON source.issue_id=i.id AND source.id=?
@@ -202,6 +204,10 @@ pub(crate) async fn clone_on(
     .fetch_optional(&mut *conn)
     .await?
     .ok_or_else(|| ApiError::BadRequest("Source version not found in this Issue".into()))?;
+    // Even when copying an older version, the current specification is the one being frozen.
+    if expected_current.is_some_and(|expected| expected != (current_id, revision)) {
+        return Err(conflict().into());
+    }
     let reserved: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM integration_reservations WHERE resource_kind='card' AND resource_key=lower(hex(?)))",
     ).bind(issue).fetch_one(&mut *conn).await?;
@@ -337,25 +343,10 @@ pub(crate) async fn edit(
     version: Uuid,
     request: EditVersion,
 ) -> Result<VersionState, ApiError> {
-    edit_outcome(pool, issue, version, request, false)
-        .await
-        .map_err(IssueMutationError::into_api_error)
-}
-
-pub(crate) async fn edit_outcome(
-    pool: &SqlitePool,
-    issue: Uuid,
-    version: Uuid,
-    request: EditVersion,
-    include_description: bool,
-) -> Result<VersionState, IssueMutationError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let edit = super::issue_events::Edit::begin(pool, &mut tx, issue).await;
-    let (state, search_changed) =
-        edit_on(&mut tx, issue, version, request, include_description).await?;
-    edit.commit(pool, tx, search_changed)
-        .await
-        .map_err(super::issue_commit_failure)?;
+    let (state, search_changed) = edit_on(&mut tx, issue, version, request).await?;
+    edit.commit(pool, tx, search_changed).await?;
     Ok(state)
 }
 
@@ -364,21 +355,25 @@ pub(crate) async fn edit_on(
     issue: Uuid,
     version: Uuid,
     request: EditVersion,
-    include_description: bool,
-) -> Result<(VersionState, bool), IssueMutationError> {
-    let current = pointer_on(conn, issue).await?;
-    let saved = save_on(conn, issue, version, request).await?;
-    if version == current && saved.specification_changed {
+) -> Result<(VersionState, bool), ApiError> {
+    let saved = save_current_on(
+        conn,
+        issue,
+        Some(version),
+        Some(request.expected_revision),
+        request,
+    )
+    .await?;
+    if saved.specification_changed {
         sqlx::query("UPDATE local_issues SET description=(SELECT description FROM issue_versions WHERE id=?),updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=?")
             .bind(version).bind(issue).execute(&mut *conn).await?;
         db::models::issue_order::promote(conn, issue).await?;
     }
-    let state = state_on(conn, issue, include_description).await?;
-    let search_changed = version == current && saved.search_changed;
-    if search_changed {
+    let state = state_on(conn, issue, false).await?;
+    if saved.search_changed {
         db::issue_search::sync(conn, issue).await?;
     }
-    Ok((state, search_changed))
+    Ok((state, saved.search_changed))
 }
 
 pub(super) fn router() -> Router<DeploymentImpl> {

@@ -5,20 +5,30 @@ description: Project の Issue を起票日でたどる家系図。表示集合�
 tags: [kanban, graph, issues, git-history]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-17T09:57:16.058Z
 sources:
   - id: openwiki-source-a6f7dceb18535694753f151f
     resource: repo://crates/db/migrations/20261130030000_kanban_code_history_cache.sql
+  - id: openwiki-source-bfcf08b9feacd16360e862a4
+    resource: repo://crates/executors/src/executors/claude.rs
+  - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
+    resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-7170f2b799d2e06c4380f9bf
     resource: repo://crates/server/src/routes/graph_consultation.rs
   - id: openwiki-source-1b4d2dc77c790ecba9cb02b4
     resource: repo://crates/server/src/routes/kanban_graph.rs
+  - id: openwiki-source-af295148ad0551ea573a1075
+    resource: repo://crates/services/src/services/graph_consultation.rs
   - id: openwiki-source-6128ac853294ef1cd994f886
     resource: repo://crates/services/src/services/kanban_code_history/correlate.rs
   - id: openwiki-source-cc85723137747368dc75949f
     resource: repo://crates/services/src/services/kanban_code_history/mod.rs
   - id: openwiki-source-9ff837e8918314463caf4cd3
     resource: repo://crates/services/src/services/kanban_code_history/source.rs
+  - id: openwiki-source-f7410fb786e9a362721ca134
+    resource: repo://packages/local-web/src/app/navigation/AppNavigation.ts
+  - id: openwiki-source-836e84e1482a0c9fd9b1bba1
+    resource: repo://packages/web-core/src/features/change-history/ChangeHistory.tsx
   - id: openwiki-source-911af2371eb4b2d7a0353a1a
     resource: repo://packages/web-core/src/features/kanban-graph/model/graphDisplay.ts
   - id: openwiki-source-37048fc551243992aa89820b
@@ -41,7 +51,7 @@ sources:
     resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
   - id: openwiki-source-49a5ffd0b8f90d68fe8e66c0
     resource: repo://tests/kanban/graph-fixed-statuses.mjs
-generated: { by: "codex", at: "2026-12-02T17:28:13.489Z" }
+generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
 ---
 
 # カンバングラフ
@@ -71,6 +81,8 @@ generated: { by: "codex", at: "2026-12-02T17:28:13.489Z" }
 
 検索と、URL の `issues` による選出集合で絞り込める。結果のある日付列を詰め、条件が確定した時点で結果を画面に合わせる。確定した集合から外れた詳細は URL とともに解除する。[選択と表示](../../packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx)・[選出 URL](issue-search.md#mcp-から検索する)
 
+グラフの着目先や絞り込んだ Issue 集合を[変更履歴](change-manifest.md#project-の変更履歴)へ渡せる。変更履歴からは該当する Issue 集合をグラフに表示できる。通常のビュー切替で戻るときは、同じ Project と閲覧者の直前の検索と表示を復元する。[集合の選択](../../packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx)・[ビュー切替](../../packages/local-web/src/app/navigation/AppNavigation.ts)
+
 配置は Project、閲覧者、タイムゾーン、グラフ revision に基づいてブラウザーのメモリに保持する。再訪時は権限と Issue 集合を照合してから表示する。配置生成時は Worker と並行してボードの Issue・列・関係を再取得する。一時的な更新失敗では同じ訪問で確認済みの表示を保ち、拒否された場合は閉じる。手動のコード履歴再生成は Project 設定の「カンバングラフ」にある。[更新とキャッシュ](../../packages/web-core/src/features/kanban-graph/model/useKanbanGraph.ts)・[設定入口](../../packages/web-core/src/shared/dialogs/settings/settings/RemoteProjectsSettingsSection.tsx)
 
 ## 右ペーンで相談する
@@ -79,7 +91,7 @@ generated: { by: "codex", at: "2026-12-02T17:28:13.489Z" }
 2. 質問を送る。Project の Git 作業先が設定されている場合、初回は通常の「プロジェクト相談」Issue とリンク済み [Workspace](workspace.md) を用意する。表示や選択だけの操作では Run が始まらない。作業先を求められたら Project 設定で Repository と対象 branch を指定して送信し直す。
 3. 相談は REVIEW で実行し、通常の [Session](session.md) に残す。「詳細」と「会話」を切り替えても会話は続く。話題を分けるには新しい会話を使い、「Workspace で開く」で同じ Session に移る。対象内の通常 Issue リンクは会話を開いたままグラフに表示できる。
 
-送信時には、集合と着目先、条件、関係、取得状態、各 Issue の現在の仕様版、利用できる Manifest の参照と Repository の基準 revision を収集する。サーバーは現在の対象集合と権限を照合し、質問の資料を Workspace 内に固定する。大きな集合は全 ID をファイルに持ち、本文への埋め込みは小さい場合に限る。後から表示条件を変えても送信済み質問の資料は変わらない。[相談画面](../../packages/web-core/src/pages/kanban/GraphConsultationPanel.tsx)・[準備と記録](../../crates/server/src/routes/graph_consultation.rs)
+送信時には、集合と着目先、条件、関係、取得状態、各 Issue の現在の仕様版、利用できる Manifest の参照と Repository の基準 revision を収集する。サーバーは現在の対象集合と権限を照合し、質問の資料を Workspace 内に固定する。集合の全 ID を資料ファイルに保持する。Run には入力原文と資料 ID を別々に保存し、起動時に相談専用の developer 指示へ資料参照を組み込む。後から表示条件を変えても送信済み質問の資料は変わらない。Claude Code では `/` で始まる質問を送信時だけ引用し、履歴には元の質問を残す。[相談画面](../../packages/web-core/src/pages/kanban/GraphConsultationPanel.tsx)・[準備と記録](../../crates/server/src/routes/graph_consultation.rs)
 
 相談先は Issue のメタデータに保持した識別子で再利用する。相談 Issue がアーカイブ済みなら復帰が必要で、保存された Workspace が解除・削除された場合はその状態を確認する。相談中の追入力はキューで送信時の対象を準備する。[相談先と受付](../../crates/server/src/routes/graph_consultation.rs)・[相談キュー](../../packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx)
 

@@ -42,7 +42,8 @@ use crate::{
     env::ExecutionEnv,
     executors::{
         AppendPrompt, AvailabilityInfo, BaseCodingAgent, ExecutorError, SpawnedChild,
-        StandardCodingAgentExecutor, codex::client::LogWriter, utils::reorder_slash_commands,
+        StandardCodingAgentExecutor, codex::client::LogWriter, provider_adapter::PreparedProvider,
+        utils::reorder_slash_commands,
     },
     logs::utils::patch,
     model_selector::PermissionPolicy,
@@ -224,7 +225,7 @@ impl ClaudeCode {
         session_id: Option<&str>,
         reset_to_message_id: Option<&str>,
         env: &ExecutionEnv,
-    ) -> Result<SpawnedChild, ExecutorError> {
+    ) -> Result<PreparedProvider, ExecutorError> {
         self.validate_permission_support()?;
         let supports_effort = if self.effort.is_some() {
             self.supports_effort_flag_or_false().await
@@ -489,6 +490,7 @@ impl StandardCodingAgentExecutor for ClaudeCode {
         let command_parts = command_builder.build_initial()?;
         self.spawn_internal(current_dir, prompt, command_parts, env)
             .await
+            .map(PreparedProvider::start)
     }
 
     async fn spawn_follow_up(
@@ -513,6 +515,7 @@ impl StandardCodingAgentExecutor for ClaudeCode {
         let command_parts = command_builder.build_follow_up(&args)?;
         self.spawn_internal(current_dir, prompt, command_parts, env)
             .await
+            .map(PreparedProvider::start)
     }
 
     async fn discover_options(
@@ -697,7 +700,7 @@ impl ClaudeCode {
         prompt: &str,
         command_parts: CommandParts,
         env: &ExecutionEnv,
-    ) -> Result<SpawnedChild, ExecutorError> {
+    ) -> Result<PreparedProvider, ExecutorError> {
         self.validate_permission_support()?;
         self.check_subscription_login(current_dir, env).await?;
         let (program_path, mut args) = command_parts.into_resolved().await?;
@@ -816,7 +819,7 @@ impl ClaudeCode {
         // Spawn task to initialize the SDK client and send the first message.
         let native_mcp = env.native_mcp();
         let cancel_startup = cancel.clone();
-        tokio::spawn(async move {
+        let startup = async move {
             let startup = async {
                 protocol_peer
                     .initialize(hooks)
@@ -869,14 +872,17 @@ impl ClaudeCode {
                     protocol_peer.fail_runtime();
                 }
             }
-        });
+        };
 
-        Ok(SpawnedChild {
-            child,
-            exit_signal: Some(exit_signal),
-            cancel: Some(cancel),
-            control: Some(control),
-        })
+        Ok(PreparedProvider::new(
+            SpawnedChild {
+                child,
+                exit_signal: Some(exit_signal),
+                cancel: Some(cancel),
+                control: Some(control),
+            },
+            startup,
+        ))
     }
 }
 
@@ -1626,7 +1632,8 @@ mod tests {
                     &env,
                 )
                 .await
-                .unwrap();
+                .unwrap()
+                .start();
             let mut owner = workspace_utils::process::OwnedProcessGroup::capture(
                 &mut spawned.child,
                 "claude-startup-fixture",

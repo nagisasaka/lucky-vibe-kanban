@@ -237,6 +237,7 @@ try {
     "list_org_members",
     "list_project_statuses",
     "delete_issue",
+    "update_issue_version",
   ])
     assert.ok(!names.includes(retired));
   assert.ok(
@@ -319,21 +320,19 @@ try {
   assert.equal(failed.error.category, "not_found");
   assert.equal(failed.error.related_issue_id, failedId);
 
-  const initial = await call("list_issue_versions", issue);
+  const initial = await call("get_issue", issue);
   const created = await call("create_issue_version", {
     ...issue,
     request_id: randomUUID(),
     source_version_id: initial.current_version_id,
+    edit_token: initial.edit_token,
   });
   assert.equal(created.status, "succeeded");
   const to_version_id = created.result.state.created_version_id;
-  const edited = await call("update_issue_version", {
+  const edited = await call("update_issue", {
     ...issue,
     request_id: randomUUID(),
-    version_id: to_version_id,
-    edit_token: (
-      await call("get_issue_version", { ...issue, version_id: to_version_id })
-    ).edit_token,
+    edit_token: (await call("get_issue", issue)).edit_token,
     description: "stdio経由の仕様\n",
   });
   assert.equal(edited.status, "succeeded");
@@ -387,23 +386,17 @@ try {
   assert.equal(joined, diff.diff_page);
   const criteria = "受入条件。".repeat(2000);
   const evidence = "保存した事後記録";
-  const savedCriteria = await call("update_issue_version", {
+  const savedCriteria = await call("update_issue", {
     ...issue,
     request_id: randomUUID(),
-    version_id: to_version_id,
-    edit_token: (
-      await call("get_issue_version", { ...issue, version_id: to_version_id })
-    ).edit_token,
+    edit_token: (await call("get_issue", issue)).edit_token,
     acceptance_criteria: criteria,
   });
   assert.equal(savedCriteria.status, "succeeded");
   const acceptance = await call("set_issue_acceptance_result", {
     ...issue,
     request_id: randomUUID(),
-    version_id: to_version_id,
-    edit_token: (
-      await call("get_issue_version", { ...issue, version_id: to_version_id })
-    ).edit_token,
+    edit_token: (await call("get_issue", issue)).edit_token,
     acceptance_result: evidence,
   });
   assert.equal(acceptance.status, "succeeded");
@@ -431,9 +424,9 @@ try {
     assert.equal(typeof observedTime, "string");
     observedEvidence += "。";
     const saved = await call("set_issue_acceptance_result", {
-      ...args,
+      ...issue,
       request_id: randomUUID(),
-      edit_token: result.edit_token,
+      edit_token: (await call("get_issue", issue)).edit_token,
       acceptance_result: observedEvidence,
     });
     assert.equal(saved.status, "succeeded");
@@ -446,7 +439,7 @@ try {
     const next = await call(tool, continuation);
     if (tool === "get_issue") {
       assert.ok(first.post_call_instructions);
-      assert.equal(next.post_call_instructions, first.post_call_instructions);
+      assert.ok(!Object.hasOwn(next, "post_call_instructions"));
     }
     assert.equal(
       first.acceptance_criteria_page + next.acceptance_criteria_page,

@@ -16,6 +16,7 @@ pub mod agent_settings;
 pub mod agent_tools;
 pub mod approvals;
 mod board_run_events;
+mod change_manifests;
 pub mod config;
 pub mod containers;
 pub mod filesystem;
@@ -80,6 +81,7 @@ pub async fn router(
         .merge(tags::router(&deployment))
         .merge(design_notes::router())
         .merge(kanban_graph::router(deployment.db().pool.clone()))
+        .merge(change_manifests::router(deployment.db().pool.clone()))
         .merge(graph_consultation::router())
         .merge(filesystem::router())
         .merge(repo::router())

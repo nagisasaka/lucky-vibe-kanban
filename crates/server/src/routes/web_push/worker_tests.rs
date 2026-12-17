@@ -661,7 +661,7 @@ async fn cancelling_native_questions_are_no_longer_actionable_for_push() {
          INSERT INTO agent_run_state SELECT id,1 FROM agent_runs;
          CREATE TABLE agent_events(agent_run_id BLOB,run_attempt_id BLOB,run_attempt_number INTEGER,
             sequence INTEGER,created_at TEXT,event_envelope TEXT);
-         CREATE TABLE agent_run_commands(agent_run_id BLOB,created_at TEXT,command_envelope TEXT);",
+         CREATE TABLE agent_run_commands(agent_run_id BLOB,created_at TEXT,command_envelope TEXT,command_id BLOB,delivery_status TEXT,delivery_attempts INTEGER,target_event_id BLOB,failure_kind TEXT);",
     )
     .execute(pool)
     .await

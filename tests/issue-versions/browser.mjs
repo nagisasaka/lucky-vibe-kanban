@@ -93,7 +93,6 @@ try {
   let failSave = false;
   let saveStarted = false;
   let gets = 0;
-  let getsA = 0;
   let getsB = 0;
   const patches = [];
   const cloneRequests = [];
@@ -116,8 +115,8 @@ try {
   }
   const externalResult = (text) => {
     const updatedAt = `2026-12-03T06:00:00.00${resultCounter++}Z`;
-    state.versions[0] = {
-      ...state.versions[0],
+    state.versions[1] = {
+      ...state.versions[1],
       acceptance_result: text,
       acceptance_result_updated_at: updatedAt,
     };
@@ -177,9 +176,8 @@ try {
       if (request.method() === "GET") {
         gets++;
         const id = url.pathname.split("/").at(-1);
-        if (id === "a") getsA++;
         if (id === "b") getsB++;
-        if (id === "a" && failNextDetail) {
+        if (id === "b" && failNextDetail) {
           failNextDetail = false;
           return route.fulfill({
             status: 503,
@@ -231,10 +229,16 @@ try {
         lastPatch = body;
         const id = url.pathname.split("/").at(-1);
         patches.push({ id, body });
+        saveStarted = true;
+        if (!autoRelease)
+          await new Promise((resolve) => {
+            releaseSave = resolve;
+          });
         const version = state.versions.find((item) => item.id === id);
         const changeResult = Object.hasOwn(body, "acceptance_result");
         if (
           failSave ||
+          id !== state.current_version_id ||
           body.expected_revision !== version.revision ||
           (changeResult &&
             (!Object.hasOwn(body, "expected_acceptance_result_updated_at") ||
@@ -244,11 +248,6 @@ try {
           return route.fulfill({
             status: 409,
             json: { message: "Version conflict. Unsaved text retained." },
-          });
-        saveStarted = true;
-        if (!autoRelease)
-          await new Promise((resolve) => {
-            releaseSave = resolve;
           });
         const update = state.versions.find((item) => item.id === id);
         for (const field of ["description", "acceptance_criteria"])
@@ -263,6 +262,7 @@ try {
           update.acceptance_result = body.acceptance_result || null;
           update.acceptance_result_updated_at = `2026-12-03T06:00:00.00${resultCounter++}Z`;
         }
+        const committed = versionList();
         if (delayAcknowledgment) await new Promise((resolve) => {
           releaseAcknowledgment = resolve;
         });
@@ -270,7 +270,7 @@ try {
           loseAcknowledgment = false;
           return route.abort();
         }
-        return route.fulfill({ json: versionList() });
+        return route.fulfill({ json: committed });
       }
       throw new Error("Unexpected fixture mutation");
     }
@@ -314,116 +314,71 @@ try {
   assert.equal(patches.length, 0);
 
   await tabA.click();
-  await expect(body).toHaveText("A original");
-  await body.fill("A first");
+  await expect(issue).toContainText("A original");
+  await expect(issue).toContainText("A criteria");
+  await expect(issue.locator('[contenteditable="true"]')).toHaveCount(0);
+  await expect(copy).toBeEnabled();
+  await tabB.click();
+  await body.fill("B first");
   await hidden();
   await expect.poll(() => saveStarted && !!releaseSave).toBe(true);
-  await expect(page.getByRole("status").filter({ hasText: "Saving" })).toBeVisible();
-  await body.fill("A second");
-  await tabB.click();
-  await expect(body).toHaveText("B original");
+  await body.fill("B second");
+  await tabA.click();
+  await expect(issue).toContainText("A original");
   await hidden();
   autoRelease = true;
   releaseSave();
-  await expect.poll(() => state.versions[0].description).toBe("A second");
+  await expect.poll(() => state.versions[1].description).toBe("B second");
   assert.deepEqual(patches.map(({id, body}) => [id, body.description]), [
-    ["a", "A first"], ["a", "A second"],
+    ["b", "B first"], ["b", "B second"],
   ]);
-  assert.equal(state.versions[1].description, "B original");
-  assert.equal(state.current_version_id, "b");
+  assert.equal(state.versions[0].description, "A original");
+  await tabB.click();
 
-  // Reverting to the previous base before the ACK is still an edit. A detail
-  // read on reselect can already see the committed request before its reply.
-  await tabA.click();
-  await expect(body).toHaveText("A second");
+  // Reverting to the previous base before the ACK is still an edit.
   delayAcknowledgment = true;
-  await body.fill("A third");
+  await body.fill("B third");
   await blur();
   await expect.poll(() => !!releaseAcknowledgment).toBe(true);
-  await body.fill("A second");
-  await tabB.click();
+  await body.fill("B second");
   await tabA.click();
-  await expect(body).toHaveText("A second");
+  await tabB.click();
+  await expect(body).toHaveText("B second");
   delayAcknowledgment = false;
   releaseAcknowledgment();
-  await expect.poll(() => patches.at(-1)?.body.description).toBe("A second");
-  await expect.poll(() => state.versions[0].description).toBe("A second");
-  await tabB.click();
-
-  // A queued ordinary save can become a no-op while another version is saving.
-  // Also check that observing a subsequent peer edit cannot revive that save.
-  for (const observeNewer of [false, true]) {
-    await tabA.click();
-    await expect(body).toHaveText(observeNewer ? "A queue gate" : "A second");
-    releaseAcknowledgment = null;
-    delayAcknowledgment = true;
-    const beforeNoop = patches.length;
-    await body.fill(observeNewer ? "A second queue gate" : "A queue gate");
-    await blur();
-    await expect.poll(() => !!releaseAcknowledgment).toBe(true);
-    await tabB.click();
-    await body.fill("B already saved by peer");
-    await blur();
-    await expect(tabB).toContainText("*");
-    state.versions[1].description = "B already saved by peer";
-    state.versions[1].revision++;
-    await tabA.click();
-    await tabB.click();
-    await expect(tabB).not.toContainText("*");
-    state.versions[1].description = "B newer peer edit";
-    state.versions[1].revision++;
-    if (observeNewer) {
-      await tabA.click();
-      await tabB.click();
-      await expect(body).toHaveText("B newer peer edit");
-    }
-    const beforeRelease = getsB;
-    delayAcknowledgment = false;
-    releaseAcknowledgment();
-    await expect.poll(() => getsB).toBeGreaterThan(beforeRelease);
-    await expect(body).toHaveText("B newer peer edit");
-    await expect(page.getByRole("alert")).toHaveCount(0);
-    await page.getByRole("link", { name: "Open another Issue" }).click();
-    await expect(page.getByRole("heading", { name: "Another Issue" })).toBeVisible();
-    assert.deepEqual(patches.slice(beforeNoop).map(({ id }) => id), ["a"]);
-    await page.getByRole("link", { name: "Return to Issue" }).click();
-    await expect(tabB).toHaveAttribute("aria-selected", "true");
-    await expect(body).toHaveText("B newer peer edit");
-  }
+  await expect.poll(() => state.versions[1].description).toBe("B second");
 
   // A lost ACK leaves the reverted draft unconfirmed until manual review.
-  await tabA.click();
-  await expect(body).toHaveText("A second queue gate");
+  await expect(body).toHaveText("B second");
   releaseAcknowledgment = null;
   delayAcknowledgment = true;
   loseAcknowledgment = true;
-  await body.fill("A temporary");
+  await body.fill("B temporary");
   await blur();
   await expect.poll(() => !!releaseAcknowledgment).toBe(true);
-  await body.fill("A second queue gate");
+  await body.fill("B second");
   delayAcknowledgment = false;
-  const beforeAckLoss = getsA;
+  const beforeAckLoss = getsB;
   releaseAcknowledgment();
   await expect(page.getByRole("alert")).toContainText("Could not confirm the save");
-  await expect(body).toHaveText("A second queue gate");
+  await expect(body).toHaveText("B second");
   await page.clock.fastForward(30_000);
-  assert.equal(getsA, beforeAckLoss);
+  assert.equal(getsB, beforeAckLoss);
   const review = page.getByRole("button", { name: "Review saved version" });
   const saved = page.getByRole("region", { name: "Review saved version" });
   const reapply = page.getByRole("button", { name: "Reapply my changes" });
   await review.click();
-  await expect(saved).toContainText("A temporary");
-  state.versions[0].description = "A peer edit after review";
-  state.versions[0].revision++;
+  await expect(saved).toContainText("B temporary");
+  state.versions[1].description = "B peer edit after review";
+  state.versions[1].revision++;
   await reapply.click();
   await expect(page.getByRole("alert")).toContainText("Version conflict");
-  assert.equal(state.versions[0].description, "A peer edit after review");
-  await expect(body).toHaveText("A second queue gate");
+  assert.equal(state.versions[1].description, "B peer edit after review");
+  await expect(body).toHaveText("B second");
   await review.click();
-  await expect(saved).toContainText("A peer edit after review");
+  await expect(saved).toContainText("B peer edit after review");
   await reapply.click();
-  await expect.poll(() => state.versions[0].description).toBe("A second queue gate");
-  await tabB.click();
+  await expect.poll(() => state.versions[1].description).toBe("B second");
 
   // A failed background save keeps its source draft, and another hide does not retry it.
   failSave = true;
@@ -433,7 +388,7 @@ try {
   const afterFailure = patches.length;
   await hidden();
   await tabA.click();
-  await expect(body).toHaveText("A second queue gate");
+  await expect(issue).toContainText("A original");
   assert.equal(patches.length, afterFailure);
   await page.getByRole("link", { name: "Open another Issue" }).click();
   const blocked = page.getByRole("alert").filter({ hasText: "Cannot leave because v2" });
@@ -447,24 +402,17 @@ try {
   await review.click();
   await expect(saved).toContainText("B local");
   const reviewedB = state.versions[1].revision;
-  // Queue the equal-text reapply while A holds the writer slot. A regular
-  // blur/hidden flush must keep the reviewed revision and the explicit fields.
-  await tabA.click();
-  await expect(body).toHaveText("A second queue gate");
-  releaseAcknowledgment = null;
-  delayAcknowledgment = true;
-  await body.fill("A delays the B reapply");
-  await blur();
-  await expect.poll(() => !!releaseAcknowledgment).toBe(true);
-  await tabB.click();
-  await expect(saved).toContainText("B local");
+  // Reapply even equal text using the reviewed revision. Preserve follow-up typing.
+  autoRelease = false;
+  releaseSave = null;
   await reapply.click();
+  await expect.poll(() => !!releaseSave).toBe(true);
   await criteria.fill("B follow-up criterion");
   await hidden();
   state.versions[1].description = "B peer edit";
   state.versions[1].revision++;
-  delayAcknowledgment = false;
-  releaseAcknowledgment();
+  autoRelease = true;
+  releaseSave();
   await expect(page.getByRole("alert").filter({hasText: "Version conflict"})).toBeVisible();
   assert.equal(state.versions[1].description, "B peer edit");
   assert.deepEqual(patches.at(-1), {
@@ -483,13 +431,12 @@ try {
   await expect(tabB).toHaveAttribute("aria-selected", "true");
 
   // Independent result-only edits keep the specification revision unchanged.
-  await tabA.click();
-  await expect(criteria).toHaveText("A criteria");
+  await expect(criteria).toHaveText("B follow-up criterion");
   await result.fill("New evidence");
-  const beforeResult = state.versions[0].revision;
+  const beforeResult = state.versions[1].revision;
   await criteria.focus();
-  await expect.poll(() => state.versions[0].acceptance_result).toBe("New evidence");
-  assert.equal(state.versions[0].revision, beforeResult);
+  await expect.poll(() => state.versions[1].acceptance_result).toBe("New evidence");
+  assert.equal(state.versions[1].revision, beforeResult);
   assert.deepEqual(lastPatch, {
     acceptance_result: "New evidence",
     expected_revision: beforeResult,
@@ -504,8 +451,8 @@ try {
   await expect(result).toHaveText("External result");
   await criteria.fill("New criteria");
   await body.focus();
-  await expect.poll(() => state.versions[0].acceptance_criteria).toBe("New criteria");
-  assert.equal(state.versions[0].acceptance_result_updated_at, resultTime);
+  await expect.poll(() => state.versions[1].acceptance_criteria).toBe("New criteria");
+  assert.equal(state.versions[1].acceptance_result_updated_at, resultTime);
   assert.equal(Object.hasOwn(lastPatch, "acceptance_result"), false);
 
   // A clone waits for source blur, and response loss reuses the request ID.
@@ -546,40 +493,122 @@ try {
   assert.notEqual(cloneRequests[beforeRecover].request_id, cloneRequests[beforeRecover + 2].request_id);
   assert.equal(state.versions.length, 4);
 
-  // A different caller adopts v5 while v4 is being edited. A long UTF-8
-  // draft is saved on v4, and a short edit still saves after returning.
+  const useSaved = page.getByRole("button", { name: "Use saved version" });
+  const adopt = () => {
+    const created = {
+      ...state.versions.at(-1),
+      id: "external-" + state.versions.length,
+      version_number: state.versions.length + 1,
+      description: "Externally adopted",
+      acceptance_result: null,
+      acceptance_result_updated_at: null,
+    };
+    state = { ...state, current_version_id: created.id, versions: [...state.versions, created] };
+  };
+
+  // The metadata refresh wins before blur. No PATCH should leave the browser.
   const longDraft = "日本語".repeat(8_000);
   await body.fill(longDraft);
-  const formerId = state.current_version_id;
-  const external = {
-    ...state.versions[3],
-    id: "external",
-    version_number: 5,
-    description: "Externally adopted",
-  };
-  state = { ...state, current_version_id: external.id, versions: [...state.versions, external] };
-  await page.clock.fastForward(30_000);
-  await expect(page.getByRole("status").filter({ hasText: "v4 is a past version" })).toBeVisible();
-  await expect(tabD).toHaveAttribute("aria-selected", "true");
   const beforeLong = patches.length;
+  adopt();
+  await page.clock.fastForward(30_000);
+  await expect(issue.getByRole("alert")).toContainText("changes to v4");
+  const draft = issue.getByRole("textbox", { name: "Description", exact: true });
+  await expect(draft).toHaveValue(longDraft);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await draft.selectText();
+  await page.keyboard.press("Control+c");
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), longDraft);
+  await expect(tabD).toHaveAttribute("aria-selected", "true");
+  await expect(reapply).toHaveCount(0);
+  await expect(copy).toBeDisabled();
   await hidden();
-  await expect.poll(() => state.versions[3].description === longDraft).toBe(true);
-  await expect.poll(() => patches.length).toBe(beforeLong + 1);
+  await page.getByRole("link", { name: "Open another Issue" }).click();
+  await expect(issue).toContainText("Cannot leave because v4");
+  assert.equal(patches.length, beforeLong);
+  await useSaved.click();
+  await expect(copy).toBeEnabled();
+  await expect(issue).toContainText("Saved before clone");
+  await page.getByRole("link", { name: "Open another Issue" }).click();
+  await expect(page.getByRole("heading", { name: "Another Issue" })).toBeVisible();
+  await page.getByRole("link", { name: "Return to Issue" }).click();
+
+  // A result-only PATCH loses the race. This also covers typing during the save.
+  autoRelease = false;
+  releaseSave = null;
+  await result.fill("Local evidence");
+  await hidden();
+  await expect.poll(() => !!releaseSave).toBe(true);
+  await result.fill("Additional **evidence**");
+  await hidden();
+  const beforeConflict = patches.length;
+  adopt();
+  autoRelease = true;
+  releaseSave();
+  await expect(issue.getByRole("alert")).toContainText("changes to v5");
+  await expect(issue.locator("textarea[readonly]")).toHaveValue("Additional **evidence**");
+  await expect(reapply).toHaveCount(0);
+  await hidden();
+  await page.clock.fastForward(30_000);
+  assert.equal(patches.length, beforeConflict);
+  assert.equal(state.versions[4].acceptance_result, null);
+  assert.equal(state.versions[5].acceptance_result, null);
+  await useSaved.click();
+  await expect(copy).toBeEnabled();
+
+  // A historical copy waits for unsaved evidence on the version it will freeze.
+  await page.getByRole("tab", { name: /^v6/ }).click();
+  await body.fill(longDraft);
+  await hidden();
+  await expect.poll(() => state.versions[5].description === longDraft).toBe(true);
   const transport = await page.evaluate(() => window.issuePatchTransport.at(-1));
   assert.ok(transport.bytes > 64 * 1024);
   assert.equal(transport.keepalive, false);
-  assert.equal(patches.at(-1).id, formerId);
-  assert.equal(state.versions[4].description, "Externally adopted");
-  await page.evaluate(() => {
-    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-  await body.fill("Short edit after return");
+  autoRelease = false;
+  releaseSave = null;
+  await result.fill("Final review");
+  await tabA.click();
+  await expect.poll(() => !!releaseSave).toBe(true);
+  await copy.click();
+  assert.equal(state.versions.length, 6);
+  autoRelease = true;
+  releaseSave();
+  await expect.poll(() => state.versions.length).toBe(7);
+  assert.equal(state.versions[5].acceptance_result, "Final review");
+  assert.equal(state.versions[6].acceptance_result, null);
+  assert.equal(state.versions[6].description, "A original");
+  await expect(body).toHaveText("A original");
+
+  // A programmatic copy can start without a preceding blur. A failed result
+  // save must prevent the POST, even though the result is never copied.
+  failSave = true;
+  const beforeCopy = cloneRequests.length;
+  await result.fill("Keep this review");
+  await copy.evaluate((button) => button.click());
+  await expect(issue.getByRole("alert").filter({ hasText: "Version conflict" })).toBeVisible();
+  assert.equal(cloneRequests.length, beforeCopy);
+  await expect(result).toHaveText("Keep this review");
+  failSave = false;
+  await review.click();
+  await reapply.click();
+  await expect.poll(() => state.versions[6].acceptance_result).toBe("Keep this review");
+
+  // A successful PATCH may be acknowledged after a peer adopted a copy.
+  // Keep just the later typing when the next poll observes that adoption.
+  delayAcknowledgment = true;
+  releaseAcknowledgment = null;
+  await body.fill("Acknowledged body");
   await blur();
-  await expect.poll(() => state.versions[3].description).toBe("Short edit after return");
-  assert.equal(state.current_version_id, external.id);
-  assert.equal(state.versions[4].description, "Externally adopted");
-  assert.deepEqual(await page.evaluate(() => window.issuePatchTransport.at(-1).keepalive), false);
+  await expect.poll(() => !!releaseAcknowledgment).toBe(true);
+  await body.fill("Typing after submit");
+  adopt();
+  delayAcknowledgment = false;
+  releaseAcknowledgment();
+  await expect(issue.getByRole("status").filter({ hasText: "Unsaved" })).toBeVisible();
+  await page.clock.fastForward(30_000);
+  await expect(draft).toHaveValue("Typing after submit");
+  assert.equal(state.versions[6].description, "Acknowledged body");
+  assert.equal(state.versions[7].description, "Externally adopted");
 
   // Visual fixture states at narrow widths and both themes.
   await mkdir("test-results/issue-versions", { recursive: true });
@@ -781,7 +810,7 @@ try {
   await expect(diagrams).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: blur/hidden/pagehide, cross-version queued no-op and pinned reapply CAS, ordered delayed saves, tab isolation, conflict retention, result-only refresh, failed detail recovery, cross-tab navigation notice, UTF-8 background save, adoption change, and clone recovery",
+    "PASS: blur/hidden/pagehide, read-only history and pinned reapply CAS, ordered delayed saves, tab isolation, conflict retention, result-only refresh, failed detail recovery, cross-tab navigation notice, UTF-8 background save, adoption change, and clone recovery",
   );
   console.log(
     "PASS: Issue version and Design Note diagrams, Wiki preview, exact Markdown copy and saves, light/dark, narrow width, syntax fallback, default-off and imported inert display",

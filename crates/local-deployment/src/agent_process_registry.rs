@@ -126,16 +126,60 @@ impl AgentProcessCleanupReport {
     pub(crate) fn is_empty(self) -> bool {
         self.attempted == 0 && self.removed == 0 && self.survivors == 0
     }
-
-    pub(crate) fn confirms_runtime_absent(self) -> bool {
-        self.attempted > 0 && self.removed == self.attempted && self.survivors == 0
-    }
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct AgentProcessRegistry {
     path: Arc<PathBuf>,
     lock: Arc<Mutex<()>>,
+}
+
+/// Owned by one Attempt monitor. Descendants may leave the provider's
+/// group and cannot be rediscovered once the provider exits.
+#[derive(Default)]
+pub(super) struct ProviderCleanup {
+    pending: Option<utils::process::CancelledDescendants>,
+    pub(super) diagnostic: Option<String>,
+    #[cfg(test)]
+    pub(super) deny_descendant_stop: bool,
+}
+
+impl ProviderCleanup {
+    pub(super) const FAILURE: &str = "Provider descendant stop unconfirmed: ";
+
+    pub(super) fn pending_identities(&self) -> io::Result<Vec<utils::process::CapturedDescendant>> {
+        self.pending
+            .as_ref()
+            .ok_or_else(|| io::Error::other("missing captured descendants"))?
+            .identities()
+    }
+
+    pub(super) async fn confirm_pending(&mut self) -> io::Result<()> {
+        if let Some(children) = &self.pending {
+            #[cfg(test)]
+            if self.deny_descendant_stop {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            children.terminate().await?;
+            self.pending = None;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn stop_provider(&mut self, pid: u32, group: Option<u32>) -> io::Result<()> {
+        if pid <= 1 || pid == std::process::id() {
+            return Err(io::Error::other("invalid provider identity"));
+        }
+        self.pending = Some(utils::process::CancelledDescendants::capture(Some(pid))?);
+        let process = RegisteredAgentProcess::new(Uuid::nil(), None, None, None, pid, group, None);
+        let (stopped, children) =
+            tokio::join!(terminate_os_process_tree(&process), self.confirm_pending());
+        if let Err(error) = children {
+            self.diagnostic = Some(format!("{}{error}", Self::FAILURE));
+            return Err(error);
+        }
+        stopped.map(|_| ())
+    }
 }
 
 impl AgentProcessRegistry {
@@ -234,17 +278,6 @@ impl AgentProcessRegistry {
             self.write_registry_locked(&registry.processes).await?;
         }
         Ok(registry.processes)
-    }
-
-    pub(crate) async fn query_runtime(
-        &self,
-        runtime_id: Uuid,
-    ) -> io::Result<Option<RegisteredAgentProcess>> {
-        Ok(self
-            .entries()
-            .await?
-            .into_iter()
-            .find(|entry| entry.runtime_id == runtime_id))
     }
 
     /// Strict read-only lookup for status and cleanup verification. Damaged or
@@ -887,7 +920,7 @@ mod tests {
             Some(RegisteredProcessPresence::Alive)
         );
         assert_eq!(
-            registry.query_runtime(process.runtime_id).await.unwrap(),
+            registry.peek_runtime(process.runtime_id).await.unwrap(),
             Some(process)
         );
     }
@@ -943,7 +976,7 @@ mod tests {
         ));
         assert_eq!(
             registry
-                .query_runtime(process.runtime_id)
+                .peek_runtime(process.runtime_id)
                 .await
                 .expect("query"),
             Some(process)
@@ -1100,27 +1133,6 @@ mod tests {
             .await
             .expect("load registry");
         assert_eq!(loaded.processes, vec![untouched]);
-    }
-
-    #[test]
-    fn cleanup_report_only_confirms_absence_after_owned_process_removal() {
-        assert!(
-            AgentProcessCleanupReport {
-                attempted: 1,
-                removed: 1,
-                survivors: 0,
-            }
-            .confirms_runtime_absent()
-        );
-        assert!(!AgentProcessCleanupReport::default().confirms_runtime_absent());
-        assert!(
-            !AgentProcessCleanupReport {
-                attempted: 1,
-                removed: 0,
-                survivors: 1,
-            }
-            .confirms_runtime_absent()
-        );
     }
 
     #[cfg(windows)]

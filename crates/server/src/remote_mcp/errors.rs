@@ -105,6 +105,7 @@ pub(super) fn receipt_diagnostic(
             | "state_conflict"
             | "question_conflict"
             | "goal_state_conflict"
+            | "force_stop_rejected"
             | "comment_revision_conflict"
             | "workspace_state_conflict",
         ) => Category::Conflict,

@@ -137,6 +137,11 @@ impl HostJournal {
         })
     }
 
+    #[cfg(test)]
+    pub(super) async fn deny_writes(&mut self, path: &Path) {
+        self.file = File::open(path).await.unwrap();
+    }
+
     fn healthy(&self) -> Result<(), ProcessHostError> {
         self.failure
             .as_ref()
@@ -306,17 +311,12 @@ impl HostJournalReplay {
         session: Uuid,
         run: Uuid,
     ) -> Result<(), ProcessHostError> {
-        let evidence_error = |error| match error {
-            executors::runtime::NativeAuditError::Io(error) => ProcessHostError::Io(error),
-            error => ProcessHostError::Audit(error.to_string()),
-        };
         let mut audit = executors::runtime::NativeAuditEvidenceReader::open(
             directory,
             session,
             run,
             self.attempt,
-        )
-        .map_err(evidence_error)?;
+        )?;
         let saved_after = self.after;
         self.after = 0;
         let mut terminal_manifest = None;
@@ -340,33 +340,18 @@ impl HostJournalReplay {
                         Some(canonical_input_ref)
                     }
                     HostEventPayload::Projected { native_ref, .. } => Some(native_ref),
-                    HostEventPayload::Terminal {
-                        audit_manifest,
-                        status,
-                        ..
-                    } => {
-                        if status == executors::runtime::AgentRunStatus::Succeeded
-                            && !matches!(
-                                audit_manifest.integrity_status,
-                                executors::runtime::NativeAuditIntegrityStatus::Complete
-                                    | executors::runtime::NativeAuditIntegrityStatus::Recovered
-                            )
-                        {
-                            return Err(protocol(
-                                "successful terminal requires complete Native Audit",
-                            ));
-                        }
+                    HostEventPayload::Terminal { audit_manifest, .. } => {
                         terminal_manifest = Some(audit_manifest);
                         None
                     }
                 };
                 if let Some(reference) = reference {
-                    audit.verify_reference(&reference).map_err(evidence_error)?;
+                    audit.verify_reference(&reference)?;
                 }
             }
         }
         if let Some(manifest) = terminal_manifest {
-            audit.verify_terminal(&manifest).map_err(evidence_error)?;
+            audit.verify_terminal(&manifest)?;
         }
         self.reader.seek(SeekFrom::Start(0)).await?;
         self.through = 0;

@@ -67,8 +67,16 @@ pub async fn verify_wiki_order(
     let prepared_at: Option<chrono::DateTime<chrono::Utc>> = preparation
         .map(|entry| serde_json::from_value(entry["prepared_at"].clone()))
         .transpose()?;
-    let attempts: Vec<(uuid::Uuid, uuid::Uuid, Option<String>)> = sqlx::query_as(
-        "SELECT r.id,a.id,s.manifest_relative_path FROM agent_runs r
+    #[derive(sqlx::FromRow)]
+    struct WriterAttempt {
+        agent: uuid::Uuid,
+        attempt: uuid::Uuid,
+        status: executors::runtime::AgentRunStatus,
+        registry_status: Option<String>,
+        path: Option<String>,
+    }
+    let mut attempts: Vec<WriterAttempt> = sqlx::query_as(
+        "SELECT r.id AS agent,a.id AS attempt,a.status,p.registry_status,s.manifest_relative_path AS path FROM agent_runs r
          JOIN agent_run_attempts a ON a.agent_run_id=r.id
          LEFT JOIN native_audit_streams s ON s.run_attempt_id=a.id
          LEFT JOIN agent_process_registry p ON p.run_attempt_id=a.id
@@ -77,12 +85,24 @@ pub async fn verify_wiki_order(
     .bind(session)
     .fetch_all(pool)
     .await?;
+    attempts.retain(|a| {
+        !db::models::agent_runtime::is_released_reservation(
+            a.status,
+            a.registry_status.as_deref().unwrap_or_default(),
+        )
+    });
     ensure!(
         prepared_at.is_none() || !attempts.is_empty(),
         "Missing Wiki worker audit"
     );
     tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-        for (agent, attempt, path) in attempts {
+        for WriterAttempt {
+            agent,
+            attempt,
+            path,
+            ..
+        } in attempts
+        {
             let path = utils::assets::asset_dir().join(path.context("Missing Wiki worker audit")?);
             let dir = path.parent().context("Invalid audit path")?;
             let manifest = NativeAuditReader::read_manifest(dir)?;

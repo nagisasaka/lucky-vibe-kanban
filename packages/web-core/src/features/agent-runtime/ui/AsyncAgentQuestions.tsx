@@ -48,7 +48,7 @@ export function AsyncAgentQuestions({
   onAnswer: (
     question: AsyncAgentQuestion,
     answer: string,
-    retryUnconfirmed: boolean
+    retryOf?: string | null
   ) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation('common');
@@ -88,7 +88,7 @@ export function AsyncAgentQuestions({
     setUnconfirmed(false);
     setErrorDetail(null);
     try {
-      await onAnswer(question, answer, !!question.delivery_status);
+      await onAnswer(question, answer, question.retry_of);
       // Only an accepted delivery consumes a question. Failed sends retain the draft.
       const next = {
         ...savedRef.current,
@@ -141,7 +141,13 @@ export function AsyncAgentQuestions({
                 {question.title}
               </label>
               {question.delivery_status && (
-                <p role="status">{t('asyncQuestions.retryWarning')}</p>
+                <p role="status">
+                  {question.delivery_status === 'undelivered'
+                    ? t('asyncQuestions.undelivered')
+                    : question.delivery_status === 'in_progress'
+                      ? t('asyncQuestions.sending')
+                      : t('asyncQuestions.retryWarning')}
+                </p>
               )}
               <div className="flex flex-wrap gap-half">
                 {question.options.map((option, index) => (
@@ -186,6 +192,7 @@ export function AsyncAgentQuestions({
                 className="rounded-sm border border-border px-base py-half disabled:opacity-50"
                 disabled={
                   disabled ||
+                  question.delivery_status === 'in_progress' ||
                   submitting !== null ||
                   !saved.drafts[question.id]?.trim()
                 }

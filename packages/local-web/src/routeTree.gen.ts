@@ -19,6 +19,7 @@ import { Route as AppWorkspacesCreateRouteImport } from './routes/_app.workspace
 import { Route as AppWorkspacesWorkspaceIdRouteImport } from './routes/_app.workspaces_.$workspaceId'
 import { Route as AppProjectsProjectIdRouteImport } from './routes/_app.projects.$projectId'
 import { Route as AppProjectsProjectIdGraphRouteImport } from './routes/_app.projects.$projectId.graph'
+import { Route as AppProjectsProjectIdChangeHistoryRouteImport } from './routes/_app.projects.$projectId.change-history'
 import { Route as AppProjectsProjectIdBoardRouteImport } from './routes/_app.projects.$projectId.board'
 import { Route as AppProjectsProjectIdIssuesIssueIdRouteImport } from './routes/_app.projects.$projectId_.issues.$issueId'
 import { Route as AppProjectsProjectIdWorkspacesCreateDraftIdRouteImport } from './routes/_app.projects.$projectId_.workspaces.create.$draftId'
@@ -77,6 +78,12 @@ const AppProjectsProjectIdGraphRoute =
     path: '/graph',
     getParentRoute: () => AppProjectsProjectIdRoute,
   } as any)
+const AppProjectsProjectIdChangeHistoryRoute =
+  AppProjectsProjectIdChangeHistoryRouteImport.update({
+    id: '/change-history',
+    path: '/change-history',
+    getParentRoute: () => AppProjectsProjectIdRoute,
+  } as any)
 const AppProjectsProjectIdBoardRoute =
   AppProjectsProjectIdBoardRouteImport.update({
     id: '/board',
@@ -118,6 +125,7 @@ export interface FileRoutesByFullPath {
   '/workspaces/create': typeof AppWorkspacesCreateRoute
   '/workspaces/$workspaceId/vscode': typeof WorkspacesWorkspaceIdVscodeRoute
   '/projects/$projectId/board': typeof AppProjectsProjectIdBoardRoute
+  '/projects/$projectId/change-history': typeof AppProjectsProjectIdChangeHistoryRoute
   '/projects/$projectId/graph': typeof AppProjectsProjectIdGraphRoute
   '/projects/$projectId/issues/$issueId': typeof AppProjectsProjectIdIssuesIssueIdRoute
   '/projects/$projectId/workspaces/create/$draftId': typeof AppProjectsProjectIdWorkspacesCreateDraftIdRoute
@@ -134,6 +142,7 @@ export interface FileRoutesByTo {
   '/workspaces/create': typeof AppWorkspacesCreateRoute
   '/workspaces/$workspaceId/vscode': typeof WorkspacesWorkspaceIdVscodeRoute
   '/projects/$projectId/board': typeof AppProjectsProjectIdBoardRoute
+  '/projects/$projectId/change-history': typeof AppProjectsProjectIdChangeHistoryRoute
   '/projects/$projectId/graph': typeof AppProjectsProjectIdGraphRoute
   '/projects/$projectId/issues/$issueId': typeof AppProjectsProjectIdIssuesIssueIdRoute
   '/projects/$projectId/workspaces/create/$draftId': typeof AppProjectsProjectIdWorkspacesCreateDraftIdRoute
@@ -152,6 +161,7 @@ export interface FileRoutesById {
   '/_app/workspaces_/create': typeof AppWorkspacesCreateRoute
   '/workspaces/$workspaceId/vscode': typeof WorkspacesWorkspaceIdVscodeRoute
   '/_app/projects/$projectId/board': typeof AppProjectsProjectIdBoardRoute
+  '/_app/projects/$projectId/change-history': typeof AppProjectsProjectIdChangeHistoryRoute
   '/_app/projects/$projectId/graph': typeof AppProjectsProjectIdGraphRoute
   '/_app/projects/$projectId_/issues/$issueId': typeof AppProjectsProjectIdIssuesIssueIdRoute
   '/_app/projects/$projectId_/workspaces/create/$draftId': typeof AppProjectsProjectIdWorkspacesCreateDraftIdRoute
@@ -170,6 +180,7 @@ export interface FileRouteTypes {
     | '/workspaces/create'
     | '/workspaces/$workspaceId/vscode'
     | '/projects/$projectId/board'
+    | '/projects/$projectId/change-history'
     | '/projects/$projectId/graph'
     | '/projects/$projectId/issues/$issueId'
     | '/projects/$projectId/workspaces/create/$draftId'
@@ -186,6 +197,7 @@ export interface FileRouteTypes {
     | '/workspaces/create'
     | '/workspaces/$workspaceId/vscode'
     | '/projects/$projectId/board'
+    | '/projects/$projectId/change-history'
     | '/projects/$projectId/graph'
     | '/projects/$projectId/issues/$issueId'
     | '/projects/$projectId/workspaces/create/$draftId'
@@ -203,6 +215,7 @@ export interface FileRouteTypes {
     | '/_app/workspaces_/create'
     | '/workspaces/$workspaceId/vscode'
     | '/_app/projects/$projectId/board'
+    | '/_app/projects/$projectId/change-history'
     | '/_app/projects/$projectId/graph'
     | '/_app/projects/$projectId_/issues/$issueId'
     | '/_app/projects/$projectId_/workspaces/create/$draftId'
@@ -289,6 +302,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProjectsProjectIdGraphRouteImport
       parentRoute: typeof AppProjectsProjectIdRoute
     }
+    '/_app/projects/$projectId/change-history': {
+      id: '/_app/projects/$projectId/change-history'
+      path: '/change-history'
+      fullPath: '/projects/$projectId/change-history'
+      preLoaderRoute: typeof AppProjectsProjectIdChangeHistoryRouteImport
+      parentRoute: typeof AppProjectsProjectIdRoute
+    }
     '/_app/projects/$projectId/board': {
       id: '/_app/projects/$projectId/board'
       path: '/board'
@@ -329,11 +349,14 @@ declare module '@tanstack/react-router' {
 
 interface AppProjectsProjectIdRouteChildren {
   AppProjectsProjectIdBoardRoute: typeof AppProjectsProjectIdBoardRoute
+  AppProjectsProjectIdChangeHistoryRoute: typeof AppProjectsProjectIdChangeHistoryRoute
   AppProjectsProjectIdGraphRoute: typeof AppProjectsProjectIdGraphRoute
 }
 
 const AppProjectsProjectIdRouteChildren: AppProjectsProjectIdRouteChildren = {
   AppProjectsProjectIdBoardRoute: AppProjectsProjectIdBoardRoute,
+  AppProjectsProjectIdChangeHistoryRoute:
+    AppProjectsProjectIdChangeHistoryRoute,
   AppProjectsProjectIdGraphRoute: AppProjectsProjectIdGraphRoute,
 }
 

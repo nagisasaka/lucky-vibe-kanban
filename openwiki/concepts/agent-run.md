@@ -5,7 +5,7 @@ description: Session 内の実行依頼と試行、状態の関係。
 tags: [agent-run, session, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T20:09:47.865Z
+    at: 2026-12-17T09:33:27.549Z
 sources:
   - id: openwiki-source-48aa34129d88c623c7df9e47
     resource: repo://assets/instructions/workspace/issue.md
@@ -39,8 +39,6 @@ sources:
     resource: repo://crates/server/src/routes/issue_goal.rs
   - id: openwiki-source-a74a882889154c2549e88f41
     resource: repo://crates/server/src/routes/sessions/executor_config.rs
-  - id: openwiki-source-2b4c7ad36a9b595e1991b189
-    resource: repo://crates/server/src/routes/sessions/review.rs
   - id: openwiki-source-bdb4dae5722fe76ec5e44001
     resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-7151ac14cb4570c5c04781dd
@@ -65,7 +63,7 @@ sources:
     resource: repo://tests/review-mode/review.spec.ts
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
+generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
 ---
 
 # Agent Run
@@ -84,7 +82,7 @@ Run は待機、起動、実行、入力・承認待ち、取消を経て終端�
 
 TODO から始めた REVIEW は、プロセスの実開始で一時的に In Progress へ移動する。その間も新規開始は REVIEW に限る。関連する最後の非終端 REVIEW が終了するかリンクが解除されると TODO へ戻る。明示的な手動列変更を優先する。UI は保存済みの列ポリシーを読み、関連情報が不明な間も表示と送信を REVIEW に揃える。[列の入場と復帰](../../crates/db/src/models/agent_runtime_kanban.rs)・[UI のポリシー](../../packages/web-core/src/shared/hooks/useIssueRunPolicy.ts)
 
-Codex と Claude Code の REVIEW は、その Run の調査と報告を指示する。Claude 専用レビューでモードを省略すると REVIEW になり、CODE などの矛盾する指定は拒否される。[Claude のプロンプト](../../crates/executors/src/executors/claude.rs)・[専用レビューの受付](../../crates/server/src/routes/sessions/review.rs)
+Codex と Claude Code の調査と報告は、通常の Run を REVIEW にして始める。旧専用レビューの記録は履歴から読める。調査をやり直す場合は、通常の REVIEW を新しく開始する。[モード指示](../../crates/executors/src/instruction_delivery.rs)・[旧 Run の回帰試験](../../crates/local-deployment/src/agent_run_port.rs)
 
 実装へ移るときは Issue を Ready 等に置き、CODE または Codex GOAL を明示して今回の実装指示を送る。同じ Session を継続できる。以前の別モードに属する LVK の一時指示は、[実効モードの宣言](../architecture/agent-runtime.md#承認と指示配送)で失効する。Issue の範囲と有効な制約は引き続き適用する。列の自動更新規則は [Board の状態と実行](project-and-issue.md#board-の状態と実行) にある。
 

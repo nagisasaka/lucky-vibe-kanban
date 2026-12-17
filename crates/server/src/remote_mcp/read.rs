@@ -66,6 +66,7 @@ pub(super) fn tools() -> Vec<Tool> {
             "Find work by keyword or semantic query. archived defaults to 'all'; false selects unarchived and true selects archived. Keyword mode combines literal terms (2+ Unicode code points each after normalization) with AND or OR. Semantic mode ranks Issues by their closest title, selected specification, acceptance result, or current comment chunk. For an acceptance_result match, read get_issue_version with section=acceptance_result. Mechanical filters are applied first. Default 50, maximum 200. Follow next_cursor with identical conditions. Coverage describes indexing of the eligible Issues. Combine candidates by ID and read their bodies with get_issue. To share a chosen subset, use the response ui_origin plus /projects/<project_id>/graph?issues=<comma-separated Issue UUIDs>. Optional title is URL-encoded plain text, issue focuses one UUID, and scope=all retains the selection while showing the whole graph. If ui_origin is null, no canonical UI origin is configured.",
         ),
         super::native_issue::tool(),
+        super::change_manifests::tool(),
         definition::<WorkspaceListArgs>(
             "list_workspaces",
             "List Workspaces by Project, Issue, archive state or missing membership. Omitted filters include linked and unlinked Workspaces.",
@@ -103,6 +104,7 @@ pub(super) async fn call_with_context(
                 Query::from_args(args).map_err(|error| error.as_diagnostic())?;
             remote.issues(project, page, filters, query).await
         }
+        "list_change_manifests" => super::change_manifests::call(remote, args, binding).await,
         super::native_issue::NAME => super::native_issue::get(remote, binding, args).await,
         "list_workspaces" => remote.issue_workspaces(arguments(args)?).await,
         _ => Err(super::errors::rejection(Category::Validation)),
@@ -396,7 +398,7 @@ pub(super) async fn read_issue(
                 "edit_token":super::issue_versions::EditObservation {
                     project: row.try_get("project_id")?, issue, version: version_id,
                     spec_revision: version_revision, result_time: result_timestamp.clone(),
-                    issue_revision: Some(revision.clone()),
+                    issue_revision: revision.clone(),
                 }.encode(),
                 "parent_issue_id":row.try_get::<Option<Uuid>,_>("parent_issue_id")?,
                 "review_target":{"issue_id":issue,"revision":revision},

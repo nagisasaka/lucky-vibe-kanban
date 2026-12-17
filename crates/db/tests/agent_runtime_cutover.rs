@@ -3,8 +3,7 @@ use std::borrow::Cow;
 use sqlite_test_init as _;
 use sqlx::{Row, sqlite::SqlitePoolOptions};
 
-#[tokio::test]
-async fn cutover_fails_closed_then_preserves_history_and_startup_guards() {
+async fn before(version: i64) -> sqlx::SqlitePool {
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
         .connect("sqlite::memory:")
@@ -13,11 +12,17 @@ async fn cutover_fails_closed_then_preserves_history_and_startup_guards() {
     let mut old = sqlx::migrate!("./migrations");
     old.migrations = Cow::Owned(
         old.iter()
-            .filter(|m| m.version < 20261212000000)
+            .filter(|m| m.version < version)
             .cloned()
             .collect(),
     );
     old.run(&pool).await.unwrap();
+    pool
+}
+
+#[tokio::test]
+async fn cutover_fails_closed_then_preserves_history_and_startup_guards() {
+    let pool = before(20261212000000).await;
     sqlx::raw_sql(r#"
         INSERT INTO workspaces(id,branch) VALUES(X'01','fixture');
         INSERT INTO sessions(id,workspace_id) VALUES(X'02',X'01');
@@ -142,4 +147,56 @@ async fn cutover_fails_closed_then_preserves_history_and_startup_guards() {
             .unwrap(),
         "ok"
     );
+}
+
+#[tokio::test]
+async fn release_migration_preserves_existing_statuses_and_host_evidence() {
+    let pool = before(20261216000000).await;
+    sqlx::raw_sql(r#"
+        INSERT INTO workspaces(id,branch) VALUES(X'01','fixture');
+        INSERT INTO sessions(id,workspace_id) VALUES(X'02',X'01');
+        INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,
+            schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope)
+            VALUES(X'03',X'02',X'01',X'04','run',X'05',1,1,'CODEX','codex','shared_workspace','/fixture','crashed','{}');
+        INSERT INTO agent_turns(id,agent_run_id,request_id,intent) VALUES(X'06',X'03',X'04','initial');
+        INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,
+            transport,schema_version,payload_version,capability_snapshot,request_envelope,status)
+            SELECT randomblob(16),X'03',X'06',randomblob(16),'try-'||value,value,'launch','stdio_cli',1,1,'{}','{}','crashed'
+            FROM json_each('[1,2,3]');
+        INSERT INTO agent_process_registry(rowid,id,run_attempt_id,registry_status,pid,process_started_at,
+            observed_exited_at,exit_code,host_endpoint,host_token,host_pid,host_instance_id,host_protocol_version,
+            last_host_event_sequence,launch_requested)
+            SELECT 100+n,randomblob(16),id,
+                CASE n WHEN 1 THEN 'not_started' WHEN 2 THEN 'exited' ELSE 'reserved' END,
+                iif(n=2,123,NULL),iif(n=2,'started',NULL),iif(n=2,'exited',NULL),iif(n=2,17,NULL),
+                iif(n=3,'endpoint',NULL),iif(n=3,'token',NULL),iif(n=3,456,NULL),iif(n=3,'instance',NULL),
+                iif(n=3,2,NULL),iif(n=3,7,0),n=3
+            FROM (SELECT id,attempt_number AS n FROM agent_run_attempts);
+        CREATE TEMP TABLE snapshot AS SELECT rowid AS original_rowid,* FROM agent_process_registry;
+    "#).execute(&pool).await.unwrap();
+    db::run_migrations(&pool).await.unwrap();
+    let unchanged: bool = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM agent_process_registry)=3
+         AND NOT EXISTS (SELECT * FROM snapshot EXCEPT SELECT rowid,* FROM agent_process_registry)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(unchanged);
+    for change in [
+        "registry_status='released'",
+        "registry_status='released', launch_requested=0, pid=42",
+        "registry_status='released', launch_requested=0, observed_exited_at='now'",
+        "registry_status='released', launch_requested=0, exit_code=0",
+    ] {
+        assert!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "UPDATE agent_process_registry SET {change} WHERE rowid=103"
+            )))
+            .execute(&pool)
+            .await
+            .is_err(),
+            "{change}"
+        );
+    }
 }

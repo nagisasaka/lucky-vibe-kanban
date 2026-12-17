@@ -19,12 +19,17 @@ describe('canonical AgentRun controls', () => {
     };
     const controls = createCanonicalAgentControls(client);
 
-    await controls.cancel('run-1', 'user request');
-    await controls.submitInput('run-1', 'input-1', 'continue');
-    await controls.approve('run-1', 'approval-1');
-    await controls.deny('run-1', 'approval-2', '  needs changes  ');
-    await controls.deny('run-1', 'approval-3');
-    await controls.deny('run-1', 'approval-4', '  \n  ');
+    await controls.cancel('run-1', 'user request', { force: false });
+    await controls.cancel('run-1', 'stalled', {
+      force: true,
+      run_attempt_id: 'attempt-1',
+    });
+    const target = { event_id: 'event', retry_of: 'previous' };
+    await controls.submitInput('run-1', 'input-1', target, 'continue');
+    await controls.approve('run-1', 'approval-1', target);
+    await controls.deny('run-1', 'approval-2', target, '  needs changes  ');
+    await controls.deny('run-1', 'approval-3', target);
+    await controls.deny('run-1', 'approval-4', target, '  \n  ');
     await controls.steer('run-1', 'Prefer the existing service layer.');
     await controls.updateGoal('run-1', {
       status: AgentGoalStatus.paused,
@@ -32,22 +37,31 @@ describe('canonical AgentRun controls', () => {
     await controls.interruptTurn('run-1');
     await controls.clearGoal('run-1');
 
-    expect(client.cancel).toHaveBeenCalledWith('run-1', 'user request');
+    expect(client.cancel).toHaveBeenCalledWith('run-1', 'user request', {
+      force: false,
+    });
+    expect(client.cancel).toHaveBeenCalledWith('run-1', 'stalled', {
+      force: true,
+      run_attempt_id: 'attempt-1',
+    });
     expect(client.submitInput).toHaveBeenCalledWith(
       'run-1',
       'input-1',
+      target,
       'continue'
     );
     expect(client.resolveApproval).toHaveBeenNthCalledWith(
       1,
       'run-1',
       'approval-1',
+      target,
       true
     );
     expect(client.resolveApproval).toHaveBeenNthCalledWith(
       2,
       'run-1',
       'approval-2',
+      target,
       false,
       'needs changes'
     );
@@ -55,6 +69,7 @@ describe('canonical AgentRun controls', () => {
       expect(client.resolveApproval).toHaveBeenCalledWith(
         'run-1',
         id,
+        target,
         false,
         undefined
       );

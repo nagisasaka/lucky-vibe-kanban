@@ -1,4 +1,5 @@
-import { useMutation } from '@tanstack/react-query';
+import type { ResponseTarget } from '@/shared/lib/agentRunApi';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { QuestionAnswer } from 'shared/types';
 import {
   canonicalAgentControls,
@@ -8,6 +9,7 @@ import {
 interface ApproveParams {
   approvalId: string;
   agentRunId: string;
+  target: ResponseTarget;
 }
 
 interface DenyParams extends ApproveParams {
@@ -16,32 +18,43 @@ interface DenyParams extends ApproveParams {
 
 interface AnswerParams {
   agentRunId: string;
+  target: ResponseTarget;
   inputId: string;
   answers: QuestionAnswer[];
 }
 
 export function useApprovalMutation() {
+  const client = useQueryClient();
+  const onSettled = () =>
+    client.invalidateQueries({ queryKey: ['response-status'] });
   const approveMutation = useMutation({
-    mutationFn: ({ approvalId, agentRunId }: ApproveParams) =>
-      canonicalAgentControls.approve(agentRunId, approvalId),
+    retry: false,
+    onSettled,
+    mutationFn: ({ approvalId, agentRunId, target }: ApproveParams) =>
+      canonicalAgentControls.approve(agentRunId, approvalId, target),
     onError: (err) => {
       console.error('Failed to approve:', err);
     },
   });
 
   const denyMutation = useMutation({
-    mutationFn: ({ approvalId, agentRunId, reason }: DenyParams) =>
-      canonicalAgentControls.deny(agentRunId, approvalId, reason),
+    retry: false,
+    onSettled,
+    mutationFn: ({ approvalId, agentRunId, target, reason }: DenyParams) =>
+      canonicalAgentControls.deny(agentRunId, approvalId, target, reason),
     onError: (err) => {
       console.error('Failed to deny:', err);
     },
   });
 
   const answerMutation = useMutation({
-    mutationFn: ({ agentRunId, inputId, answers }: AnswerParams) =>
+    retry: false,
+    onSettled,
+    mutationFn: ({ agentRunId, inputId, target, answers }: AnswerParams) =>
       canonicalAgentControls.submitInput(
         agentRunId,
         inputId,
+        target,
         serializeCanonicalInputAnswers(answers)
       ),
     onError: (err) => {

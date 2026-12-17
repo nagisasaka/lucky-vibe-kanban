@@ -5,16 +5,20 @@ description: HTTPS 配置、永続化、バックアップと復元。
 tags: [server, docker, backup, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T14:40:51.515Z
+    at: 2026-12-17T09:57:16.058Z
 sources:
   - id: openwiki-source-b28e4ff9d0efb53d7fe91df4
     resource: repo://.github/workflows/publish-server.yml
+  - id: openwiki-source-8037e2358a2c4f9b2c722a11
+    resource: repo://AGENTS.md
   - id: openwiki-source-45b0f52ad2567c2d51cd9271
     resource: repo://assets/issue-embedding.json
   - id: openwiki-source-2a4953612d25c7be2b4903e6
     resource: repo://crates/db/migrations/20261127000000_issue_search_fts.sql
   - id: openwiki-source-facfb5f5d170cc73c12e1e1d
     resource: repo://crates/db/tests/wal_recovery.rs
+  - id: openwiki-source-190ea4aff3773f72dcf4935b
+    resource: repo://crates/local-deployment/src/lib.rs
   - id: openwiki-source-deff5e2ff51a6dd28b3276e6
     resource: repo://crates/server/src/issue_embedding/model.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
@@ -57,7 +61,7 @@ sources:
     resource: repo://Dockerfile
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-12T14:40:51.515Z" }
+generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
 ---
 
 # サーバーコンテナー運用
@@ -76,6 +80,8 @@ generated: { by: "codex", at: "2026-12-12T14:40:51.515Z" }
 versioned image、`LVK_HOST`、証明書と鍵を用意し、配置 directory の Compose と secrets を使う。Compose は host 443 を nginx 8443 に公開し、起動前に証明書と設定を検査する。初回はロックされた状態から [server access の初期設定](../concepts/server-access.md) を行う。health が正常でも認証設定や agent 実行成功の証明ではない。[Compose](../../deploy/server/compose.yaml)・[起動](../../deploy/server/server.mjs)
 
 配置 directory で `LVK_IMAGE` に版固定 image、`LVK_HOST` と `LVK_PUBLIC_URL` に公開先を設定し、`secrets` に対応する証明書と鍵を用意する。Compose project と既存 volume を確認し、`docker compose up -d` で起動する。`docker compose ps` と logs、HTTPS を確認してから初回認証へ進む。設定や証明書に問題があれば修正して再確認し、空 volume で代用しない。
+
+同じインスタンス DB につき稼働する LVK Server は1つとする。更新や切替では旧サービスを停止し、対応する Server プロセスの終了を確認してから同じ DB で起動する。終了を確認できない間は起動を待つ。二重起動の自動検出は保証されない。同じ Server の並行要求、複数の Agent Process Host、別 DB の独立インスタンスはこの前提と両立する。[開発規約](../../AGENTS.md#1-development-policy)・[起動時の制御回復](../architecture/agent-runtime.md#再起動時の入口)
 
 標準の公開 Compose と loopback Compose は `LVK_INSTANCE_DIR=/lvk` を設定する。稼働面を切り替える場合は同じ Compose project と volume を指定し、先に旧サービスを停止する。コンテナー実行ユーザーは UID/GID 10001 で、`/lvk` と `/lvk/data` はそのユーザーが最初から書き込めるよう image に用意される。既存 volume や bind mount を使う場合は実際の所有者を確認する。[公開 Compose](../../deploy/server/compose.yaml)・[loopback Compose](../../deploy/server/compose.local.yaml)・[image の所有権](../../Dockerfile)
 
@@ -167,7 +173,7 @@ provider CLI の login は LVK 認証と別である。コンテナー内の実�
 
 1. Agent を完了または停止し、Goal とコンテナー外の実 process を確認してから LVK を停止する。停止の要求だけを終了の証拠にしない。
 2. 同じ停止期間に instance、home、repos、work の全 volume と custom mount を保全する。SQLite 本体と存在する WAL／SHM、Git repository／worktree metadata、native session と journal を含める。配置 `.env`、Compose、TLS 等の secrets、ACME volume、access key／marker、provider／Git credentials も対応する組として保存する。秘密を含むため private な暗号化先を使う。[volume](../../deploy/server/compose.yaml)
-   Web Push 用の管理 VAPID 鍵 `data/web-push-vapid.pem` は、購読を含む主 DB と server-access 鍵に対応する組で保全する。未配信ジョブも復元する場合は、全 writer の停止中に Web Push の `data/jobs.sqlite`、[外向け通知](../integrations/outbound-events.md)の `data/outbound-jobs.sqlite` とそれぞれの sidecar を同時点から保存する。空のキューで復元する場合は対象のキュー本体と sidecar を復元に含めない。[鍵の設定と復旧](../integrations/web-push.md#設定と同意)・[キューの復元](../../deploy/INSTANCE.md#queue-recovery-and-backups)
+   Web Push 用の管理 VAPID 鍵 `data/web-push-vapid.pem` は、購読を含む主 DB と server-access 鍵に対応する組で保全する。未配信ジョブも復元する場合は、全 writer の停止中に Web Push の `data/jobs.sqlite`、[外向け通知](../integrations/outbound-events.md)の `data/outbound-jobs.sqlite` とそれぞれの sidecar を同時点から保存する。配送ジョブには通知の情報が含まれるため、両方のキューを非公開で保管する。空のキューで復元する場合は両方の DB と sidecar を復元に含めない。起動時に新しいキューが作られ、新規イベントから配送を再開する。[鍵の設定と復旧](../integrations/web-push.md#設定と同意)・[キューの復元](../../deploy/INSTANCE.md#queue-recovery-and-backups)
 3. 各 archive の成功、読取・展開可能性と checksum を検証し、Compose project／volume 名、内部 path、image digest、source identity と DB 版を記録する。失敗した archive を復元可能な backup としない。
 4. 停止して backup した後は、同じ配置と Compose オプションで `docker compose start` を行う。`docker compose ps` とログ、`docker compose exec lvk node /opt/lvk-server/healthcheck.mjs`、HTTPS、認証、既存データを確認してから通常操作を再開する。更新する場合は選択した image を起動後、ログと小さい agent 実行も確認する。
 5. 復元／rollback は対応する旧 image と同時点の全 volume・設定を、同じ内部 path を持つ隔離 recovery deployment へ戻す。元 volume を同時に別 writer に mount しない。DB 整合性、認証、Repo／worktree、会話と小さな agent 実行を確認してから切り替える。migration 済み DB に互換性未確認の旧 binary だけを向けず、確認まで元環境と backup を保持する。[updater の保存と復元](../../deploy/developer/updater.py)

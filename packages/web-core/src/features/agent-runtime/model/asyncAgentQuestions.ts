@@ -4,6 +4,7 @@ export interface AsyncAgentQuestion {
   id: string;
   title: string;
   options: string[];
+  retry_of?: string | null;
   delivery_status?: string | null;
 }
 

@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T14:37:33.934Z
+    at: 2026-12-17T09:57:16.058Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -17,6 +17,8 @@ sources:
     resource: repo://crates/executors/src/executors/provider_adapter.rs
   - id: openwiki-source-01f541b4ef43a9a25097e1a3
     resource: repo://crates/mcp/src/bin/lvk_mcp.rs
+  - id: openwiki-source-dbe8e23a7fcb7bf62d21a097
+    resource: repo://crates/server/src/change_manifests.rs
   - id: openwiki-source-ccf7690609b45d9a3aae8cdf
     resource: repo://crates/server/src/remote_mcp/attachment_input.rs
   - id: openwiki-source-448d823f6734081b48eb5350
@@ -25,8 +27,10 @@ sources:
     resource: repo://crates/server/src/remote_mcp/attachments.rs
   - id: openwiki-source-19967234b114611effc8ff35
     resource: repo://crates/server/src/remote_mcp/board_input.rs
-  - id: openwiki-source-3ec71fa8cd8936e31e523736
-    resource: repo://crates/server/src/remote_mcp/integration_read.rs
+  - id: openwiki-source-09ec6da6baffe6f91f3f2cee
+    resource: repo://crates/server/src/remote_mcp/change_manifests.rs
+  - id: openwiki-source-c6cef0b7a19bde7c9d12ab1e
+    resource: repo://crates/server/src/remote_mcp/interaction_settings.rs
   - id: openwiki-source-baadfd16fa9d31d06a1e6eb1
     resource: repo://crates/server/src/remote_mcp/issue_archive.rs
   - id: openwiki-source-ed82d25dbaeecf748c6e55ab
@@ -51,6 +55,8 @@ sources:
     resource: repo://crates/server/src/remote_mcp/provider_usage.rs
   - id: openwiki-source-ccbefbdb32b7223afc06bb2b
     resource: repo://crates/server/src/remote_mcp/read.rs
+  - id: openwiki-source-aa8d534133f70921d097bb65
+    resource: repo://crates/server/src/remote_mcp/repository_push.rs
   - id: openwiki-source-f27eeac5d4dfa6be69206602
     resource: repo://crates/server/src/remote_mcp/repository_settings.rs
   - id: openwiki-source-0545bff1ae2507a92137efaf
@@ -111,9 +117,7 @@ sources:
     resource: repo://docs/changes/2026-12-11-LOCAL-648-26613678.md
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-  - id: openwiki-source-f17e2acfff254661c2f44b19
-    resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
+generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
 ---
 
 # 外部アクセス・MCP
@@ -130,6 +134,10 @@ generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
 
 remote と stdio の公開カタログでは、ツールの説明に操作の目的を示し、ページングや再送などの操作ごとの条件を対応する引数の説明で案内する。`tools/list` でツールを選んだら、呼び出す前に `inputSchema.properties` の説明も確認する。[共通カタログ](../../crates/server/src/remote_mcp/mod.rs)・[request ID の引数定義](../../crates/server/src/remote_mcp/board_input.rs)
 
+通常の JSON 応答は先頭 text と `structuredContent` に同じ値を返す。補足の `post_call_instructions` の扱いは [Interaction Editor](../concepts/interaction-editor.md#実際に配信される場所)を参照する。`push_repository_branch` はどちらから取得した preview も使え、preview 内の文字列 Post は receipt の比較対象から除く。[受け渡し](../../crates/server/src/remote_mcp/repository_push.rs)
+
+外部接続で利用できるイベントの発見・購読・解除は [Webhook と MCP Events](outbound-events.md#外部-mcp-の本人購読)を参照する。
+
 ## 対話ヘルプと通常 Run の入口
 
 LOCAL-692 で、remote と stdio の公開 MCP から Help の `ask_help`、`get_help_conversation`、`cancel_help_conversation`、`delete_help_conversation` と固定 preset 用の `workflow` を撤去した。旧名は `tools/list` に現れず、`tools/call` で指定すると `Unknown tool` を返す。[共通カタログと dispatch](../../crates/server/src/remote_mcp/mod.rs)・[公開契約の回帰テスト](../../crates/server/src/remote_mcp/tests.rs)
@@ -141,6 +149,8 @@ LOCAL-692 で、remote と stdio の公開 MCP から Help の `ask_help`、`get
 ## Workspace の stdio 接続
 
 管理下の子プロセスには `LVK_INSTANCE_DIR` を引き継がず、サーバーを起動する場合は専用の保存先を明示する。同梱 stdio MCP には実際に bind した loopback の接続先 `LVK_MCP_BACKEND_URL` と `LVK_MCP_TOKEN_FILE` のパスを渡す。内部認証は指定の loopback オリジンに限定し、リダイレクトやプロキシを使わない。MCP 用の Workspace・Run・Attempt の文脈はホストが渡す。operator stdio は別のメンバー bearer ファイルを使い、通常の内部資格に運用操作を追加しない。自動マージ専用 worker の `lvk-auto-merge-mcp` は `auto_merge_action` を公開する。[子環境](../../crates/executors/src/env.rs)・[接続と認証](../../crates/mcp/src/task_server/mod.rs)・[保存先](../../deploy/INSTANCE.md)
+
+有効な通常 Run に紐付いた stdio で `get_workspace({})` を呼ぶと、現在の Workspace の作業ブランチと Repository ごとの比較先を確認できる。共通 root の案内からもこの呼び出しを参照できる。[stdio の引数解決](../../crates/server/src/remote_mcp/board_input.rs)・[Workspace の読取](../../crates/server/src/remote_mcp/runtime_read.rs)
 
 ## ページサイズと一覧の範囲
 
@@ -200,7 +210,7 @@ remote・stdio の `start_workspace` は、Issue に紐づく Codex Goal に任�
 
 [候補参照](../../crates/server/src/remote_mcp/launch.rs)・[Workspace 作成と検証](../../crates/server/src/routes/workspaces/create.rs)・[共通設定](../../crates/server/src/routes/sessions/executor_config.rs)
 
-Codex は作業ディレクトリに対応する設定とモデル一覧から既定を解決する。Claude Code の UI 推奨モデルは実 provider の観測済み既定とは扱わない。明示設定の discovery が失敗した場合や、有効なモデル・推論深さの組合せを確認できない場合は拒否し、黙って別設定に戻さない。両方省略の従来起動には新しい discovery を必須にしない。[初回モデル解決](../../crates/server/src/routes/sessions/executor_config.rs)
+Codex は作業ディレクトリに対応する設定とモデル一覧から既定を解決する。Claude Code は UI と共通の CLI カタログとモデル別の推論深さを使う。別名は検証時に実モデルへ解決し、起動設定には指定した ID を渡す。推論深さだけを変更するときも、適用先のモデルを確認する。[Claude Code の候補取得](agent-providers.md#run-の継承値と承認)明示設定の discovery が失敗した場合や、有効なモデル・推論深さの組合せを確認できない場合は拒否し、黙って別設定に戻さない。両方省略の従来起動には新しい discovery を必須にしない。[初回モデル解決](../../crates/server/src/routes/sessions/executor_config.rs)
 
 ### 同じ Session の次 Run を設定する
 
@@ -294,12 +304,18 @@ remote と stdio の `create_issue` は対象 Project の列 ID を `status_id` 
 
 1. `get_issue` は Project 内の Issue UUID または `simple_id` を一つ指定し、現在版の本文と受入条件を読む。次ページでは返却された `next_offset` と `page_revision` を `offset` と `expected_revision` に渡す。版が変わった場合は最初のページから取得し直す。
 2. `list_issue_versions` は既定でメタデータを返す。本文も含める場合は `include_description=true`、特定版を読む場合は `get_issue_version` を使う。結果欄は `section=acceptance_result` で読み、ページ継続時は `expected_acceptance_result_updated_at` も渡す。未編集の結果時刻は明示的な null を使う。
-3. `update_issue` は `get_issue` の `edit_token` を使って現在版の本文・受入条件と Issue 属性を更新する。仕様とステータスは一回の要求で保存できる。ステータスだけなら同じ読み取りトークンを使って `set_issue_status` を呼ぶ。特定版の本文・受入条件は、その版のトークンと `update_issue_version` で編集する。[Issue 更新](../../crates/server/src/remote_mcp/issue_write.rs)・[版更新](../../crates/server/src/remote_mcp/issue_versions.rs)
-4. 受入結果は `set_issue_acceptance_result` で保存する。観測した現在版には `get_issue` のトークンを渡し、`version_id` を省略する。保存前に現在版が切り替わると競合になる。特定版にはその UUID と `get_issue_version` のトークンを渡す。どちらも仕様 revision と結果更新時刻を照合する。受入結果とステータスは別々の要求で保存する。[結果更新と競合検査](../../crates/server/src/remote_mcp/issue_versions.rs)
+3. `update_issue` は `get_issue` の `edit_token` を使って現在版の本文・受入条件と Issue 属性を更新する。仕様とステータスは一回の要求で保存できる。ステータスだけなら同じ読み取りトークンを使って `set_issue_status` を呼ぶ。特定版の閲覧用 `get_issue_version` は編集トークンを発行しない。編集時は `get_issue` で現在版を観測する。[Issue 更新](../../crates/server/src/remote_mcp/issue_write.rs)・[版更新](../../crates/server/src/remote_mcp/issue_versions.rs)
+4. `set_issue_acceptance_result` は Issue と `get_issue` の `edit_token` を指定して、観測した現在版の受入結果を保存・消去する。保存時に版が現行かを検査し、仕様 revision と結果更新時刻を照合する。受入結果とステータスは別々の要求で保存する。[結果更新と競合検査](../../crates/server/src/remote_mcp/issue_versions.rs)
 5. `diff_issue_versions` は本文と受入条件を比較する。両方の版 ID を省略すると最大番号の現在版を直前の番号と比べる。結果の `diff_format` は `issue-diff-jsonl-v1` で、JSON Lines の各行が差分範囲、置換部分と前後の文脈を表す。位置は Unicode スカラー値単位で扱う。続きは `next_offset` と返却された両方の版 ID・revision を使う。比較対象の仕様が編集されると競合し、受入結果だけの更新後は継続できる。[読取とページング](../../crates/server/src/remote_mcp/read.rs)・[版の比較](../../crates/server/src/remote_mcp/issue_versions.rs)
-6. `create_issue_version` は元の版 ID と安定した `request_id` を指定して複製する。最大番号の次が現在版になり、元の版とその受入結果を保持する。対象を確認するには同じ要求を再送するか、remote の operation receipt を読む。[複製](../../crates/server/src/remote_mcp/issue_versions.rs)
+6. `create_issue_version` は `source_version_id`、`get_issue` で取得した現行版の `edit_token`、安定した `request_id` を指定する。複製元にかかわらず、固定される現行版の ID と仕様 revision を作成時に照合する。必要な評価は固定前に記録する。成功後の同一入力・同一 ID の再送は確定済み receipt に戻る。競合時は Issue を読み直す。[複製](../../crates/server/src/remote_mcp/issue_versions.rs)
 
 remote・stdio の Issue、コメント、タグ、関係、Notes などの短い書込みは既存の operation receipt を待ち、確定時には状態と結果を返す。処理中または応答不明の場合は同じ `request_id` と入力で receipt を確認する。子 Issue は `list_issues` の `parent_issue_id` で一覧できる。関係を追加したときは応答の関係 ID を保存し、その関係の削除に使う。[Issue 書込み](../../crates/server/src/remote_mcp/issue_write.rs)・[stdio の関係](../../crates/server/src/remote_mcp/issue_relationships.rs)
+
+## MCP で確定した変更履歴を読む
+
+通常の stdio・remote の `list_change_manifests` は、同じ読取ツールで検索、一覧、詳細を返す。Project を一意に推定できない場合は `project_id` を指定する。単一の全文には `repository_id`、`run_ids: [event_id]`、`include_details: true` を渡す。`run_ids` は確定記録のイベント ID を照合するため、対応する Run 行が削除されていても読める。既定は20件、最大50件。`next_cursor` は同じ条件の次の `cursor` として渡す。`items` の目安は1ページ32 KiBで、大きな1件は全文を単独で返す。[MCP 契約](../../crates/server/src/remote_mcp/change_manifests.rs)・[共通ページ処理](../../crates/server/src/change_manifests.rs)
+
+共有するときは `ui_origin` と応答の Project UUID から[変更履歴の URL](../concepts/change-manifest.md#project-の変更履歴)を作る。`ui_origin` が null の場合は接続先を推測しない。空の `items` は、指定の範囲で該当する確定記録がなかったことを表す。[MCP 契約](../../crates/server/src/remote_mcp/change_manifests.rs)
 
 ### Run 一覧の観測時刻
 
@@ -314,7 +330,7 @@ remote・stdio の Issue、コメント、タグ、関係、Notes などの短�
 ### 保存済み証跡を読む
 
 1. 公開イベントの詳細は、一覧で得たイベント UUID を `evidence_ref` にして `get_run(section: "evidence")` で読む。同じ Run に属する公開投影が返る。続きには `next_offset` と `expected_revision` を使い、revision が変わったら先頭から取り直す。
-2. ホストの setup は `get_run` の `setup_process_id` を使う。Auto-merge の検証は `get_auto_merge` の validation 結果か `pending_validation` の `agent_run_id` と `process_id` を使う。該当 Run を選び、process ID を `evidence_ref` に渡す。
+2. ホストの Setup は `get_run` の `setup_process_id` を `evidence_ref` に渡す。Auto-merge の検証記録は `get_auto_merge(section="validation")` で確認する。
 3. ホストログは保存済み stdout と stderr のレコードを返す。`next_cursor` を使い、現在の保存末尾に着いた後も同じカーソルで追記を取得できる。`limit` はページ全体の Unicode 文字数で、空・非テキストのレコードも最低1文字分を消費する。
 
 保存末尾への到達、process の終了、元出力全体の完全性はそれぞれ確認する。内部イベントや未保存の出力は公開投影の対象外である。[証跡読取](../../crates/server/src/remote_mcp/run_evidence.rs)・[Auto-merge 検証の照会](../../crates/server/src/remote_mcp/integration_read.rs)・[Run と子の観測](../concepts/agent-run.md#保存済みの成果と子の観測)

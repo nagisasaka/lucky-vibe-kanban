@@ -519,7 +519,7 @@ try {
 
   await page
     .getByRole("group", { name: "プロジェクト表示" })
-    .getByRole("button", { name: "タイトル", exact: true })
+    .getByRole("button", { name: "ノート", exact: true })
     .click();
   const panel = page.getByTestId("design-notes"),
     list = panel.locator("aside");

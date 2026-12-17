@@ -4,13 +4,14 @@ import {
 } from '../model/executionPresentation';
 import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Session, Workspace } from 'shared/types';
 import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
 import { useWorkspaceOwnerView } from '@/shared/hooks/useWorkspaceOwner';
 import { useWorkspacePendingApproval } from '../model/hooks/useWorkspacePendingApproval';
 import { useCanonicalAgentSession } from '../model/contexts/EntriesContext';
 import { canonicalAgentControls } from '../model/canonicalAgentControls';
+import { AgentHostPanel } from './AgentHostPanel';
 
 /** Active execution controls. Completed reservations return to the normal composer. */
 export function ExecutionInspectionPanel({
@@ -44,26 +45,33 @@ export function ExecutionInspectionPanel({
   const [answer, setAnswer] = useState('');
   useEffect(() => {
     setAnswer('');
-  }, [pending?.controlId]);
+  }, [pending?.eventId]);
+  const client = useQueryClient();
   const response = useMutation({
+    retry: false,
+    onSettled: () =>
+      client.invalidateQueries({ queryKey: ['response-status'] }),
     mutationFn: async (approved: boolean) => {
-      if (!pending) return;
+      if (!pending || !pending.confirmResponse()) return;
       if (pending.kind === 'approval') {
         if (approved)
           await canonicalAgentControls.approve(
             pending.agentRunId,
-            pending.approvalId
+            pending.approvalId,
+            pending.target
           );
         else
           await canonicalAgentControls.deny(
             pending.agentRunId,
             pending.approvalId,
+            pending.target,
             answer
           );
       } else {
         await canonicalAgentControls.submitInput(
           pending.agentRunId,
           pending.inputId,
+          pending.target,
           answer
         );
       }
@@ -161,6 +169,7 @@ export function ExecutionInspectionPanel({
           </p>
         ))}
       {sessionSelector}
+      {selectedSessionId && <AgentHostPanel />}
       {wiki && activeRun && run?.can_stop && !run.stop_requested && (
         <div className="flex flex-col gap-half">
           <textarea
@@ -187,8 +196,13 @@ export function ExecutionInspectionPanel({
                   tool: pending.toolName,
                 })}
           </p>
+          {pending.notice && (
+            <p role="alert" className="text-warning">
+              {pending.notice}
+            </p>
+          )}
           <textarea
-            key={pending.controlId}
+            key={pending.eventId}
             aria-label={t('executionInspection.responseLabel')}
             className="bg-primary border border-border rounded-sm p-half"
             value={answer}

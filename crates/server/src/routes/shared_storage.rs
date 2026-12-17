@@ -198,10 +198,11 @@ mod tests {
             .await
             .unwrap();
         assert!(project_busy(&pool, project).await.unwrap());
-        sqlx::query("DELETE FROM agent_process_registry")
+        sqlx::query("UPDATE agent_process_registry SET registry_status='released'")
             .execute(&pool)
             .await
             .unwrap();
+        assert!(!project_busy(&pool, project).await.unwrap());
         sqlx::query("INSERT INTO sessions VALUES (?, ?)")
             .bind(run)
             .bind(workspace)

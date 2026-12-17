@@ -22,7 +22,8 @@ use crate::{
     env::ExecutionEnv,
     executors::{
         ExecutorError, ExecutorExitResult, SlashCommandDescription, SlashCommandSource,
-        SlashCommandSupportLevel, SpawnedChild,
+        SlashCommandSupportLevel,
+        provider_adapter::PreparedProvider,
         utils::{SlashCommandCall, parse_slash_command},
     },
     stdout_dup::spawn_local_output_process,
@@ -467,7 +468,7 @@ impl Codex {
         session_id: Option<&str>,
         selected_skills: Vec<SelectedSkill>,
         env: &ExecutionEnv,
-    ) -> Result<SpawnedChild, ExecutorError> {
+    ) -> Result<PreparedProvider, ExecutorError> {
         if let Some(command) = CodexSlashCommand::parse_for_run(prompt, env) {
             if self.execution_mode == crate::profile::ExecutionMode::Review
                 && matches!(command, CodexSlashCommand::Goal(_))
@@ -575,7 +576,7 @@ impl Codex {
         selected_skills: Vec<SelectedSkill>,
         env: &ExecutionEnv,
         activates_goal: bool,
-    ) -> Result<SpawnedChild, ExecutorError> {
+    ) -> Result<PreparedProvider, ExecutorError> {
         let command_parts = match session_id {
             Some(_) => self.build_command_builder()?.build_follow_up(&[])?,
             None => self.build_command_builder()?.build_initial()?,
@@ -603,7 +604,7 @@ impl Codex {
         command: CodexSlashCommand,
         session_id: Option<&str>,
         env: &ExecutionEnv,
-    ) -> Result<SpawnedChild, ExecutorError> {
+    ) -> Result<PreparedProvider, ExecutorError> {
         let command_parts = self.build_command_builder()?.build_initial()?;
         let session_id = session_id.map(|s| s.to_string());
         let (_, session_fast) = resolve_model(self.model.as_deref());
@@ -794,7 +795,7 @@ impl Codex {
         &self,
         current_dir: &Path,
         message: Result<String, String>,
-    ) -> Result<SpawnedChild, ExecutorError> {
+    ) -> Result<PreparedProvider, ExecutorError> {
         self.spawn_static_reply_helper(
             current_dir,
             vec![match message {
@@ -817,12 +818,12 @@ impl Codex {
         &self,
         _current_dir: &Path,
         events: Vec<EventMsg>,
-    ) -> Result<SpawnedChild, ExecutorError> {
+    ) -> Result<PreparedProvider, ExecutorError> {
         let (mut spawned, writer) = spawn_local_output_process()?;
         let log_writer = LogWriter::new(writer);
         let (exit_signal_tx, exit_signal_rx) = tokio::sync::oneshot::channel();
 
-        tokio::spawn(async move {
+        let startup = async move {
             let mut exit_result = ExecutorExitResult::Success;
             for event in events {
                 if let Err(err) = log_event_notification(&log_writer, event).await {
@@ -832,10 +833,10 @@ impl Codex {
                 }
             }
             let _ = exit_signal_tx.send(exit_result);
-        });
+        };
 
         spawned.exit_signal = Some(exit_signal_rx);
-        Ok(spawned)
+        Ok(PreparedProvider::new(spawned, startup))
     }
 }
 
@@ -1533,7 +1534,7 @@ mod tests {
     async fn goal_mode_commands_preserve_the_saved_goal_until_explicit_activation() {
         use std::time::Duration;
 
-        use super::{Codex, ExecutionEnv, ExecutorExitResult, Path};
+        use super::{Codex, ExecutionEnv, ExecutorExitResult, Path, PreparedProvider};
         use crate::{
             env::RepoContext,
             executors::{BaseCodingAgent, provider_adapter::validate_goal_prompt},
@@ -1616,6 +1617,7 @@ for line in sys.stdin:
         let launch_error = executor
             .spawn_slash_command(cwd, &invalid, Some("thread-1"), vec![], &env)
             .await
+            .map(PreparedProvider::start)
             .unwrap_err();
         assert!(
             launch_error
@@ -1635,7 +1637,8 @@ for line in sys.stdin:
             let mut launched = executor
                 .spawn_slash_command(cwd, input, Some("thread-1"), vec![], env)
                 .await
-                .unwrap();
+                .unwrap()
+                .start();
             let mut stdout = launched.child.inner().stdout.take().unwrap();
             let drain =
                 tokio::spawn(

@@ -23,7 +23,7 @@ test("asynchronous questions keep drafts and submit answers by question ID", asy
     request_id: string;
     question_id: string;
     answer: string;
-    retry_unconfirmed: boolean;
+    retry_of: string | null;
   }> = [];
   let rejection = "Test delivery rejected";
   await page.route("**/api/sessions/a/questions/answer", async (route) => {
@@ -59,7 +59,7 @@ test("asynchronous questions keep drafts and submit answers by question ID", asy
     request_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
     question_id: "test:test-message:0",
     answer: "Blue",
-    retry_unconfirmed: false,
+    retry_of: null,
   });
   rejection = "";
   await panel
@@ -89,7 +89,7 @@ test("asynchronous questions keep drafts and submit answers by question ID", asy
   expect(sent[2]).toMatchObject({
     question_id: "test:test-message:1",
     answer: "Keep the existing layout",
-    retry_unconfirmed: false,
+    retry_of: null,
   });
   await panel.getByRole("button", { name: "Switch session" }).click();
   await panel.getByRole("button", { name: /unanswered|未回答/ }).click();

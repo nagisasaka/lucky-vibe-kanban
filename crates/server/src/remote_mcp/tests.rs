@@ -326,6 +326,7 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
                 "remove_issue_tag",
                 "list_issues",
                 "search_issues",
+                "list_change_manifests",
             ] {
                 assert!(
                     body["result"]["tools"]
@@ -2248,11 +2249,13 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         ] {
             assert!(!publishes(worker_tool), "{face} published {worker_tool}");
         }
+        assert!(!publishes("update_issue_version"));
         let definitions: Vec<_> = [
             "create_issue",
             "diff_issue_versions",
             "update_issue",
-            "update_issue_version",
+            "create_issue_version",
+            "get_issue_version",
             "set_issue_status",
             "set_issue_acceptance_result",
         ]
@@ -2324,9 +2327,24 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             );
             let version_id = &observed["current_version_id"];
             let detail = call("get_issue_version", json!({"version_id":version_id})).await;
+            let detail = &detail["result"]["structuredContent"];
+            assert_eq!(detail["version"]["id"], *version_id);
+            assert!(detail.get("edit_token").is_none());
+            let legacy = call(
+                "set_issue_acceptance_result",
+                json!({
+                    "issue_id":"FIX-1", "version_id":version_id, "request_id":Uuid::new_v4(),
+                    "edit_token":observed["edit_token"], "acceptance_result":"reject this"
+                }),
+            )
+            .await;
+            assert_eq!(
+                legacy["result"]["structuredContent"]["error"]["category"],
+                "validation"
+            );
             let result_input = json!({
-                "version_id":version_id,"request_id":Uuid::new_v4(),
-                "edit_token":detail["result"]["structuredContent"]["edit_token"],
+                "issue_id":"FIX-1","request_id":Uuid::new_v4(),
+                "edit_token":observed["edit_token"],
                 "acceptance_result":face
             });
             let saved = call("set_issue_acceptance_result", result_input).await;
@@ -2334,6 +2352,19 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             assert_eq!(receipt["status"], "succeeded", "{face}: {saved}");
             assert_eq!(receipt["targets"]["issue_id"], json!(issue_id));
             assert_eq!(receipt["targets"]["version_id"], *version_id);
+
+            let mut copy = json!({"issue_id":"FIX-1", "request_id":Uuid::new_v4(), "source_version_id":version_id});
+            let missing = call("create_issue_version", copy.clone()).await;
+            assert_eq!(
+                missing["result"]["structuredContent"]["error"]["category"],
+                "validation"
+            );
+            copy["edit_token"] = observed["edit_token"].clone();
+            let cloned = call("create_issue_version", copy).await;
+            assert_eq!(
+                cloned["result"]["structuredContent"]["status"], "succeeded",
+                "{face}: {cloned}"
+            );
         }
         for (name, expected) in [
             ("get_token_usage", BTreeSet::from(["cursor", "run_ids"])),
@@ -3845,4 +3876,182 @@ async fn isolated_tag_definition_web_remote_and_stdio_roundtrip() -> anyhow::Res
     shutdown.cancel();
     local.await??;
     result?
+}
+
+#[tokio::test]
+async fn change_manifests_remote_read() -> anyhow::Result<()> {
+    use api_types::issue_search_mcp::IssueQueryFailure;
+    let (remote, auth, provider) = fixture().await;
+    let pool = &remote.pool;
+    sqlx::raw_sql(include_str!(
+        "../../../db/migrations/20261116000000_change_manifests.sql"
+    ))
+    .execute(pool)
+    .await?;
+    sqlx::query("CREATE TABLE local_issues(id BLOB PRIMARY KEY,project_id BLOB,simple_id TEXT,archived BOOLEAN)").execute(pool).await?;
+    sqlx::raw_sql(include_str!(
+        "../../../db/migrations/20261217080804_manifest_search.sql"
+    ))
+    .execute(pool)
+    .await?;
+    let project = Uuid::from_u128(1);
+    let issue = Uuid::new_v4();
+    let workspace = Uuid::new_v4();
+    let event = Uuid::new_v4();
+    sqlx::query("INSERT INTO local_issues VALUES(?,?,'P1-7',1)")
+        .bind(issue)
+        .bind(project)
+        .execute(pool)
+        .await?;
+    let repos = [
+        Uuid::from_u128(1),
+        Uuid::from_u128(2),
+        Uuid::from_u128(3),
+        Uuid::from_u128(4),
+    ];
+    let reason = "長い判断".repeat(3000);
+    for (i, repo) in repos.iter().enumerate() {
+        let m = json!({"version":1,"task_id":issue,"event_id":event,"workspace_id":workspace,
+            "repository_id":repo,"base_commit":"f".repeat(40),"source_commit":"a".repeat(40),
+            "created_at":"2026-12-10T01:02:03.000001Z","target_branch":"private-field",
+            "changed_paths":["only_path%.ts"],"goal":"Review","summary":"変更",
+            "decisions":[{"decision":"adopt","rationale":if i==2 {reason.clone()} else {"a".repeat(17000)}}],
+            "rejected_alternatives":[{"alternative":"old","reason":"Café"}]});
+        sqlx::query("INSERT INTO repository_change_manifests VALUES(?,?,?,?)")
+            .bind(repo)
+            .bind(event)
+            .bind(workspace)
+            .bind(m.to_string())
+            .execute(pool)
+            .await?;
+    }
+    // A Run in the excluded Project must look like an unknown Run.
+    let hidden = Uuid::new_v4();
+    let private_issue = Uuid::new_v4();
+    sqlx::query("INSERT INTO local_issues VALUES(?,?,'P106-1',0)")
+        .bind(private_issue)
+        .bind(Uuid::from_u128(106))
+        .execute(pool)
+        .await?;
+    sqlx::query("INSERT INTO repository_change_manifests SELECT repository_id,?,workspace_id,json_set(payload,'$.event_id',?,'$.task_id',?) FROM repository_change_manifests LIMIT 1")
+        .bind(hidden).bind(hidden.to_string()).bind(private_issue.to_string()).execute(pool).await?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}/mcp", listener.local_addr()?);
+    // Exercise both dispatch modes against the very same rows and read grant.
+    // The separate browser fixture drives the actual stdio executable.
+    let native = transport_at(remote.clone(), "/mcp/stdio")
+        .layer(axum::Extension(native_issue::Native(None)))
+        .layer(axum::middleware::from_fn_with_state(
+            auth.clone(),
+            auth::require,
+        ));
+    let app = router(remote, auth).merge(native);
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let request = |endpoint: &str, args: Value| {
+        let req = reqwest::Client::new()
+            .post(endpoint)
+            .header("host", "lvk.example")
+            .header("accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", "2025-03-26")
+            .bearer_auth("read-only")
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"list_change_manifests","arguments":args}}));
+        async move { req.send().await.unwrap().json::<Value>().await.unwrap()["result"].take() }
+    };
+    let call = |args| request(&url, args);
+    let validation = |result: Value| {
+        assert_eq!(result["isError"], true);
+        let error = &result["structuredContent"]["error"];
+        assert_eq!(error["category"], "validation");
+        assert_eq!(result["content"][0]["text"], error["message"]);
+        error["message"].as_str().unwrap().to_owned()
+    };
+    let missing = Uuid::new_v4();
+    let message = validation(call(json!({"run_ids":[missing]})).await);
+    assert!(message.contains("Retry with an explicit project_id"));
+    assert_eq!(validation(call(json!({"run_ids":[hidden]})).await), message);
+    for run in [hidden, missing] {
+        let result = call(json!({"project_id":"P1","run_ids":[run]})).await;
+        assert_eq!(json_result(&result)["items"], json!([]));
+    }
+    for (args, field) in [
+        (json!({"issue_ids":[]}), "issue_ids"),
+        (json!({"run_ids":[]}), "run_ids"),
+        (json!({"limit":0}), "limit"),
+        (json!({"operator":"and"}), "keywords"),
+        (json!({"commit_sha":"private-marker"}), "commit_sha"),
+        (
+            json!({"since":"2026-12-11T00:00:00Z","until":"2026-12-10T00:00:00Z"}),
+            "since",
+        ),
+    ] {
+        let message = validation(call(args).await);
+        assert!(
+            message.contains(field) && !message.contains("private-marker"),
+            "{message}"
+        );
+    }
+    for (args, failure) in [
+        (
+            json!({"project_id":"P1","keywords":["変"]}),
+            IssueQueryFailure::InvalidKeyword,
+        ),
+        (
+            json!({"project_id":"P1","cursor":"private-marker"}),
+            IssueQueryFailure::InvalidCursor,
+        ),
+    ] {
+        for endpoint in [&url, &format!("{url}/stdio")] {
+            assert_eq!(
+                validation(request(endpoint, args.clone()).await),
+                failure.message()
+            );
+        }
+    }
+    let mut args = json!({"run_ids":[event],"include_details":true,"keywords":["adopt","CAFE\u{301}"],
+        "since":"2026-12-10T01:02:03.000001Z","until":"2026-12-10T01:02:03.000002Z"});
+    for (index, repo) in repos.iter().rev().enumerate() {
+        let result = call(args.clone()).await;
+        let page = json_result(&result);
+        let native = request(&format!("{url}/stdio"), args.clone()).await;
+        assert_eq!(json_result(&native)["items"], page["items"]);
+        assert_eq!(page["project_id"], json!(project));
+        assert_eq!(page["items"].as_array().unwrap().len(), 1);
+        let item = &page["items"][0];
+        assert_eq!(item["repository_id"], json!(repo));
+        assert_eq!(
+            item["decisions"][0]["rationale"].as_str().unwrap().len(),
+            if index == 1 { reason.len() } else { 17000 }
+        );
+        assert!(item.get("task_id").is_none());
+        assert_eq!(page["has_more"], index < 3);
+        args["cursor"] = page["next_cursor"].clone();
+        if index == 0 {
+            let mut changed = args.clone();
+            changed["repository_id"] = json!(repo);
+            assert_eq!(
+                validation(call(changed).await),
+                IssueQueryFailure::InvalidCursor.message()
+            );
+        }
+    }
+    let result=call(json!({"issue_ids":["p1-7"],"workspace_id":workspace,"changed_path":"_path%","commit_sha":"AAA","limit":2})).await;
+    let page = json_result(&result);
+    assert_eq!(page["items"].as_array().unwrap().len(), 2);
+    assert!(page["items"][0].get("decisions").is_none());
+    assert_eq!(page["has_more"], true);
+    for filter in [
+        json!({"keywords":["only_path","ffff","private-field","rejected_alternatives"],"operator":"or"}),
+        json!({"commit_sha":"ff"}),
+        json!({"until":"2026-12-10T01:02:03.000001Z"}),
+        json!({"changed_path":"onlyZpath%"}),
+    ] {
+        let mut args = filter;
+        args["project_id"] = json!("P1");
+        assert_eq!(json_result(&call(args).await)["items"], json!([]));
+    }
+    assert_eq!(call(json!({"project_id":"P106"})).await["isError"], true);
+    server.abort();
+    provider.abort();
+    Ok(())
 }

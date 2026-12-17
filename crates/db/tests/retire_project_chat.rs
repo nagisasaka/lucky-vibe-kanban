@@ -70,7 +70,8 @@ async fn retires_populated_chat_without_removing_board_or_question_state() {
     let guard: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='agent_input_still_pending'",
     ).fetch_one(&pool).await.unwrap();
-    assert_eq!(guard, 1);
+    // Current command admission supersedes the old input-only trigger.
+    assert_eq!(guard, 0);
     // Board writes must no longer try to append to the retired event outbox.
     sqlx::query("UPDATE local_issues SET title='Updated issue' WHERE id=X'06'")
         .execute(&pool)

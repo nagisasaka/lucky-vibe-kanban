@@ -4,10 +4,9 @@ use anyhow::{self, Error as AnyhowError};
 use deployment::{Deployment, DeploymentError};
 use server::{
     DeploymentImpl, routes,
-    routes::sessions::setup_gate::{reconcile_setup_launch_gates, spawn_setup_launch_gate_watcher},
     startup::{deployment_with_web_push, finish_http_shutdown},
 };
-use services::services::{agent_runtime::AgentRunCommandService, container::ContainerService};
+use services::services::container::ContainerService;
 use sqlx::Error as SqlxError;
 use strip_ansi_escapes::strip;
 use thiserror::Error;
@@ -188,28 +187,7 @@ async fn run_with_instance(command: Option<&str>) -> Result<(), VibeKanbanError>
         }
     });
     server::issue_embedding::start(deployment.db().pool.clone(), shutdown_token.clone());
-    // Deployment construction reconciles the durable process owner before
-    // returning. Replay commands only after that attachment pass completes;
-    // a missing in-memory watcher is not evidence that a provider exited.
-    let command_reconciliation =
-        AgentRunCommandService::new(&deployment.db().pool, deployment.agent_run_port())
-            .reconcile_startup()
-            .await
-            .map_err(|err| DeploymentError::Other(anyhow::anyhow!(err.to_string())))?;
-    tracing::info!(
-        recovered_inflight = command_reconciliation.recovered_inflight,
-        delivered = command_reconciliation.delivered,
-        failed = command_reconciliation.failed,
-        "Reconciled durable direct AgentRun commands"
-    );
-    spawn_setup_launch_gate_watcher(deployment.clone());
-    let setup_gate_count = reconcile_setup_launch_gates(&deployment)
-        .await
-        .map_err(|err| DeploymentError::Other(anyhow::anyhow!(err.to_string())))?;
-    tracing::info!(setup_gate_count, "Reconciled durable setup launch gates");
-    routes::openwiki::confirm_startup(&deployment)
-        .await
-        .map_err(DeploymentError::Other)?;
+    server::startup::reconcile_agent_runs(&deployment).await?;
     routes::integrations::spawn_monitor(deployment.clone());
     deployment
         .container()

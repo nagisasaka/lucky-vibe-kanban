@@ -127,7 +127,7 @@ pub trait AgentRunPort: Send + Sync {
     async fn control(
         &self,
         command: AgentRunPortCommandEnvelope,
-        admitted_attempt: Option<Uuid>,
+        admitted_attempt: Uuid,
     ) -> Result<(), AgentRunPortError>;
 
     async fn subscribe(&self, agent_run_id: Uuid) -> Result<AgentEventStream, AgentRunPortError>;

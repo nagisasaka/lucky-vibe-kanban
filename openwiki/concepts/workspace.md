@@ -5,12 +5,12 @@ description: 作業場所、Repository、所有権と履歴の寿命。
 tags: [workspace, repository, worktree]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T22:03:40.894Z
+    at: 2026-12-17T09:42:07.793Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
-  - id: openwiki-source-ae01a42a343574c064bd9ecf
-    resource: repo://crates/db/migrations/20261206000001_workspace_diff_stats.sql
+  - id: openwiki-source-1d8994ba0f7f0acc879a8f2d
+    resource: repo://assets/instructions/workspace/tools.md
   - id: openwiki-source-ccd357b1781e6e90e56fd858
     resource: repo://crates/db/src/models/repo.rs
   - id: openwiki-source-12c2e39f5a2cfcb667d93428
@@ -21,12 +21,18 @@ sources:
     resource: repo://crates/local-deployment/src/container.rs
   - id: openwiki-source-6d66be7b3be70d60d66532e4
     resource: repo://crates/local-deployment/src/workspace_diff_stats.rs
+  - id: openwiki-source-19967234b114611effc8ff35
+    resource: repo://crates/server/src/remote_mcp/board_input.rs
+  - id: openwiki-source-3651b7ce4535b584634e8bc8
+    resource: repo://crates/server/src/remote_mcp/runtime_read.rs
   - id: openwiki-source-498da2dbf76bb4301140bd25
     resource: repo://crates/server/src/remote_mcp/usage_read/workspace.rs
   - id: openwiki-source-4f90d37fb90b7f5198b7b293
     resource: repo://crates/server/src/routes/frontend.rs
   - id: openwiki-source-15fe6957ffd50a6292794c19
     resource: repo://crates/server/src/routes/workspaces/archive.rs
+  - id: openwiki-source-38de6ae4b89edddb12325c18
+    resource: repo://crates/server/src/routes/workspaces/links.rs
   - id: openwiki-source-42c7cffe07ec2d2c0ed4cc9d
     resource: repo://crates/server/src/routes/workspaces/workspace_summary.rs
   - id: openwiki-source-b04f793d57fd8b570d4984e3
@@ -43,7 +49,7 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.test.tsx
   - id: openwiki-source-3f4f76b473cff31732d54424
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.tsx
-generated: { by: "codex", at: "2026-12-11T22:03:40.894Z" }
+generated: { by: "codex", at: "2026-12-17T09:42:07.793Z" }
 ---
 
 # Workspace と Repository
@@ -71,7 +77,7 @@ Workspace lifecycle は予約・稼働中の Agent Run と process、および�
 
 一覧の Summary は Run・質問・承認・PR と保存済み差分統計を DB からまとめる。ボードの Workspace、サイドバー、チャット欄では同じ保存値を使う。未計測や不明な増減は空のまま扱い、計測済みの 0 と区別する。
 
-対話用 Workspace の差分統計はプロセスの実開始を契機に登録し、稼働中は約15秒ごと、終端時は最後に計測して保存する。同じ Workspace の計測から保存までは直列化し、全体で最大2件を処理する。アイドル時に候補 DB を確認しても、対象がなければ Git を起動しない。短い Run や終端通知の欠落は保存された候補から回収する。実体が削除済みなら前回値を保つ。[計測と保存](../../crates/local-deployment/src/workspace_diff_stats.rs)・[候補の記録](../../crates/db/src/models/workspace_diff_stats.rs)
+対話用 Workspace の差分統計はプロセスの実開始を契機に登録し、稼働中は約15秒ごと、終端時は最後に計測して保存する。同じ Workspace の計測から保存までは直列化し、全体で最大2件を処理する。アイドル時に候補 DB を確認しても、対象がなければ Git を起動しない。短い Run や終端通知の欠落は保存された候補から回収する。実体が削除済みなら前回値を保つ。Auto-merge の公開確定でも採用元を再計測する。[公開後の差分確認](../operations/workspace-inspection.md#ファイル差分と-wiki)[計測と保存](../../crates/local-deployment/src/workspace_diff_stats.rs)・[候補の記録](../../crates/db/src/models/workspace_diff_stats.rs)
 
 移行では開始済みでプロセス終了か Attempt 終端の記録が揃っていない対話用実行を対象にする。到達不能の旧プロセスは、終了が記録されたときの値を最後に保存できる。[移行](../../crates/db/migrations/20261206000001_workspace_diff_stats.sql)
 
@@ -97,9 +103,11 @@ archive は明示操作で、忙しい処理や所有中の環境を確認する
 
 Linux の標準 cleanup は Git 操作の前に現在の mount namespace を読み、管理 root 自体や配下にある mount point を拒否する。同じ device の bind mount もパスで判定する。検査は実行時点のスナップショットであり、検査後に特権プロセスが mount を追加する競合は対象外となる。削除が失敗した場合、内部ログは段階・パス・原因を記録し、同じ状態での再失敗では Workspace の更新時刻を保持する。[mount 検査](../../crates/workspace-manager/src/archive_mounts.rs)・[削除実装](../../crates/workspace-manager/src/workspace_manager.rs)・[結果の保存](../../crates/server/src/routes/workspaces/archive.rs)
 
+Workspace の作成・アーカイブの通知は、操作時点の Project 所属を使う。作成時の同時紐付けは通知対象となり、後から紐付けても作成通知は遡って発生しない。[外向けイベントの発生条件](../integrations/outbound-events.md#発生時点の契約)
+
 ## 共通rootの指示書
 
-LVK は管理共通 root に生成 AGENTS v2 を置き、local・Project共有の条件付き案内と、実際の子Repository一覧をまとめる。既存のv1または既知の旧生成形式は更新するが、利用者独自のroot指示書、symlink、Repository内の指示書は上書きしない。子のAGENTSがある場合はその読み込み参照を生成し、Repositoryごとの指示スコープを維持する。[生成と保護](../../crates/local-deployment/src/container.rs)
+LVK は管理共通 root に生成 AGENTS v2 を置き、local・Project共有の条件付き案内と、実際の子Repository一覧をまとめる。共通 root のツール案内では、接続可能な通常 Run から現在の作業ブランチと Repository ごとの比較先を [stdio の `get_workspace({})`](../integrations/remote-access.md#workspace-の-stdio-接続) で取得する方法を示す。既存のv1または既知の旧生成形式は更新するが、利用者独自のroot指示書、symlink、Repository内の指示書は上書きしない。子のAGENTSがある場合はその読み込み参照を生成し、Repositoryごとの指示スコープを維持する。[生成と保護](../../crates/local-deployment/src/container.rs)
 
 Codex/Claudeの起動・再開では共通rootの案内と重複しないように指示を合成する。案内は書込権限を与えず、readonly実行は既に許可された一時領域を使う。詳細は[起動ガイドの境界](card-context-and-llm-wiki.md#現在の-identity-とガイド)を参照する。このリポジトリで別の Workspace のファイルを直接読み書きしたりコマンドを実行したりするときは、ユーザーの明示指示が必要である。[リポジトリの作業規則](../../AGENTS.md)
 

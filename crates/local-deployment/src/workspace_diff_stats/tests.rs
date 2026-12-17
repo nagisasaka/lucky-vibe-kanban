@@ -500,7 +500,8 @@ async fn workspace_diff_stats_upgrade_adopts_started_attempts_with_unsettled_sta
             sqlx::query(
                 "UPDATE agent_process_registry SET host_protocol_version=? WHERE run_attempt_id=?",
             )
-            .bind(crate::process_host::HOST_PROTOCOL_VERSION)
+            // This fixture predates the v2 runtime cutover migration.
+            .bind(2)
             .bind(id)
             .execute(&pool)
             .await

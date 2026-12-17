@@ -381,15 +381,7 @@ pub(super) async fn claim_allowed(db: &mut SqliteConnection, command: Uuid) -> s
 // The first durable success can be the canonical Steer or its delivery ACK.
 // Inspect the same snapshot before either write to avoid a second notification.
 async fn pending_delivery(db: &mut SqliteConnection, command: Uuid) -> Option<(Uuid, String)> {
-    capture(sqlx::query_as(concat!(
-        include_str!("question_commands.sql"),
-        ", delivery AS (SELECT * FROM question_commands WHERE command_id=? AND delivery_status='delivering'),
-         question_attempts AS (SELECT a.* FROM agent_run_attempts a JOIN delivery d ON d.run_attempt_id=a.id) ",
-        include_str!("pending_async_questions.sql"),
-        "SELECT q.run_attempt_id,q.id FROM pending_async_questions q
-          JOIN delivery d ON d.question_id=q.id AND d.run_attempt_id=q.run_attempt_id
-          WHERE length(trim(q.title))>0"
-    )).bind(command).fetch_optional(db).await)
+    capture(super::AgentRunCommandRecord::pending_async_delivery(db, command).await)
 }
 
 pub(super) async fn command_result(

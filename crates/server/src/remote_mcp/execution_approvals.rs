@@ -1,5 +1,6 @@
 //! Explicit member decisions, separate from specification answers and publication.
 use anyhow::ensure;
+use db::models::agent_runtime::CommandTarget;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -25,6 +26,8 @@ struct Decision {
     approval_id: String,
     /// Revision returned by get_question(kind=approval), after all pages are read.
     expected_revision: String,
+    /// Only for an explicit new response after a failed command. Pass retry_of from get_question. Unconfirmed delivery may be duplicated. Use a NEW request_id.
+    retry_of: Option<Uuid>,
     /// True to approve, false to deny. Applies only to the requested operation and cannot approve repository publication.
     approved: bool,
     reason: Option<String>,
@@ -57,29 +60,61 @@ pub(super) async fn status(remote: &Remote, input: Value) -> anyhow::Result<Valu
     let member: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_runs r JOIN sessions s ON s.id=r.session_id WHERE r.id=? AND r.session_id=? AND r.workspace_id=? AND s.workspace_id=?)")
         .bind(args.target.agent_run_id).bind(args.target.session_id).bind(args.target.workspace_id).bind(args.target.workspace_id).fetch_one(&mut *transaction).await?;
     ensure!(member, super::errors::rejection(Category::NotFound));
-    let requested: Option<String> = sqlx::query_scalar("SELECT event_envelope FROM agent_events WHERE agent_run_id=? AND json_extract(event_envelope,'$.payload.type')='approval_requested' AND json_extract(event_envelope,'$.payload.data.approval_id')=? ORDER BY run_attempt_number DESC,sequence DESC LIMIT 1")
-        .bind(args.target.agent_run_id).bind(&args.approval_id).fetch_optional(&mut *transaction).await?;
-    let requested: Value = serde_json::from_str(
-        &requested.ok_or_else(|| super::errors::rejection(Category::NotFound))?,
-    )?;
-    let resolved: Option<String> = sqlx::query_scalar("SELECT event_envelope FROM agent_events WHERE agent_run_id=? AND run_attempt_id=? AND json_extract(event_envelope,'$.payload.type')='approval_resolved' AND json_extract(event_envelope,'$.payload.data.approval_id')=? ORDER BY sequence DESC LIMIT 1")
-        .bind(args.target.agent_run_id).bind(requested["run_attempt_id"].as_str().unwrap_or_default().parse::<Uuid>()?).bind(&args.approval_id).fetch_optional(&mut *transaction).await?;
+    let (event, attempt, sequence, created): (Uuid, Uuid, i64, String) = sqlx::query_as(
+        "SELECT event_id,run_attempt_id,sequence,created_at FROM agent_events
+         WHERE agent_run_id=? AND json_extract(event_envelope,'$.payload.type')='approval_requested'
+           AND json_extract(event_envelope,'$.payload.data.approval_id')=?
+         ORDER BY run_attempt_number DESC,sequence DESC LIMIT 1",
+    )
+    .bind(args.target.agent_run_id)
+    .bind(&args.approval_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or_else(|| super::errors::rejection(Category::NotFound))?;
+    let resolved: Option<String> = sqlx::query_scalar(
+        "SELECT event_envelope FROM agent_events WHERE run_attempt_id=? AND sequence>?
+         AND json_extract(event_envelope,'$.payload.type')='approval_resolved'
+         AND json_extract(event_envelope,'$.payload.data.approval_id')=?
+         ORDER BY sequence DESC LIMIT 1",
+    )
+    .bind(attempt)
+    .bind(sequence)
+    .bind(&args.approval_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
     let resolved: Option<Value> = resolved.map(|s| serde_json::from_str(&s)).transpose()?;
-    let commands = sqlx::query("SELECT command_id,delivery_status FROM agent_run_commands WHERE agent_run_id=? AND json_extract(command_envelope,'$.command.type')='resolve_approval' AND json_extract(command_envelope,'$.command.data.approval_id')=? ORDER BY created_at LIMIT 10")
-        .bind(args.target.agent_run_id).bind(&args.approval_id).fetch_all(&mut *transaction).await?;
-    let commands: Vec<Value> = commands.iter().map(|r| Ok(json!({"command_id":r.try_get::<Uuid,_>("command_id")?,"delivery_status":r.try_get::<String,_>("delivery_status")?}))).collect::<Result<_,sqlx::Error>>()?;
+    let commands = sqlx::query(
+        "SELECT command_id,delivery_status,failure_kind,retry_of FROM agent_run_commands
+         WHERE agent_run_id=? AND json_extract(command_envelope,'$.command.type')='resolve_approval'
+           AND json_extract(command_envelope,'$.command.data.approval_id')=?
+           AND (target_event_id=? OR (target_event_id IS NULL AND julianday(created_at)>=julianday(?)))
+         ORDER BY rowid DESC LIMIT 10"
+    ).bind(args.target.agent_run_id).bind(&args.approval_id).bind(event).bind(created)
+        .fetch_all(&mut *transaction).await?;
+    let commands: Vec<Value> = commands
+        .iter()
+        .map(|r| {
+            Ok(json!({
+                "command_id": r.try_get::<Uuid,_>("command_id")?,
+                "delivery_status": r.try_get::<String,_>("delivery_status")?,
+                "failure_kind": r.try_get::<Option<String>,_>("failure_kind")?,
+                "retry_of": r.try_get::<Option<Uuid>,_>("retry_of")?
+            }))
+        })
+        .collect::<Result<_, sqlx::Error>>()?;
+    let reserved = commands.iter().any(|c| c["delivery_status"] != "failed");
     let pending = crate::routes::sessions::questions::pending_blocking(
         &mut *transaction,
         args.target.workspace_id,
     )
     .await?
     .iter()
-    .any(|e| e["event_id"] == requested["event_id"]);
+    .any(|e| e["event_id"] == json!(event));
     transaction.commit().await?;
     Ok(
         json!({"approval_id":args.approval_id,"project_id":args.target.project(),
         "workspace_id":args.target.workspace_id,"session_id":args.target.session_id,"run_id":args.target.agent_run_id,
-        "state":if resolved.is_some() {"resolved"} else if !commands.is_empty() {"decision_reserved"} else if pending {"pending"} else {"inactive"},
+        "state":if resolved.is_some() {"resolved"} else if pending {"pending"} else if reserved {"decision_reserved"} else {"inactive"},
         "approved":resolved.as_ref().map(|r| r["payload"]["data"]["approved"].clone()),
         "decision_confirmed":resolved.is_some(),"tool_execution_complete":null,"tool_execution_status":"not_observed","commands":commands,
         "url":remote.workspace_link(args.target.project(),issue,args.target.workspace_id)}),
@@ -139,22 +174,26 @@ async fn submit(remote: &Remote, principal: &Principal, input: Value) -> anyhow:
                 return ("failed",json!({"code":"approval_state_unavailable"}));
             };
             let question = questions.iter().find(|q| q.kind == Kind::Approval && q.run == args.target.agent_run_id
-                && q.id == args.approval_id && q.revision() == args.expected_revision);
+                && q.id == args.approval_id && q.revision() == args.expected_revision && q.retry_of==args.retry_of);
             let Some(event) = question.and_then(|q| q.event_id) else {
-                return ("failed",json!({"code":"approval_conflict","message":"Approval changed, reserved, resolved, cancelled or expired; refresh before deciding"}));
+                return ("failed",json!({"code":"approval_conflict","message":"Approval changed, reserved, delivered, resolved or expired. Refresh get_question and check delivery before explicitly retrying with retry_of."}));
             };
             if args.approved && question.is_some_and(|q| q.content["requires_lvk"] == true) {
                 return ("failed",json!({"code":"approval_details_unavailable","requires_lvk":true,
                     "message":"Correlated operation arguments are unavailable; inspect the original approval in LVK"}));
             }
-            match runtime.decide_approval(args.target.clone(),operation,args.approval_id,args.approved,args.reason,event).await {
+            match runtime.decide_approval(args.target.clone(),operation,args.approval_id,args.approved,args.reason,CommandTarget{event:Some(event),retry_of:args.retry_of,..Default::default()}).await {
                 Ok(mut result) => {
                     result["url"] = json!(owned.workspace_link(args.target.project(),issue,args.target.workspace_id));
                     ("succeeded",result)
                 },
+                Err(crate::error::ApiError::Conflict(_)) if matches!(
+                    sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM agent_run_commands WHERE command_id=?)")
+                        .bind(operation).fetch_one(&owned.pool).await, Ok(false)
+                ) => ("failed",json!({"code":"approval_conflict","message":"Approval no longer available for this decision. Refresh get_question."})),
                 Err(_) => ("uncertain",json!({"code":"approval_delivery_unconfirmed","command_id":operation,
                     "decision_confirmed":false,"tool_execution_complete":null,"tool_execution_status":"not_observed",
-                    "message":"Read the operation, command and approval events before any retry"})),
+                    "message":"Delivery unconfirmed. Repeating may duplicate delivery. Read the operation, command and approval events first."})),
             }
         }).await?;
     Ok(remote.receipt_value(receipt))
@@ -374,19 +413,89 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn interrupted_decisions_require_new_id_current_revision_and_explicit_retry() {
+        for approved in [true, false] {
+            let (remote, runtime, principal, target, _) = fixture().await;
+            emit_approval(&remote, &target).await;
+            let before = pending(&remote, &target).await;
+            let old = Uuid::new_v4();
+            sqlx::query("INSERT INTO agent_run_commands(command_id,agent_run_id,idempotency_key,command_schema_version,command_envelope,delivery_status,delivery_attempts)
+                VALUES(?,?,?,1,?,'delivering',1)")
+                .bind(old).bind(target.agent_run_id).bind(old.to_string())
+                .bind(json!({"command":{"type":"resolve_approval","data":{"approval_id":"approval","approved":approved}}}).to_string())
+                .execute(&remote.pool).await.unwrap();
+            db::models::agent_runtime::AgentRunCommandRecord::close_interrupted(&remote.pool)
+                .await
+                .unwrap();
+            let current = pending(&remote, &target).await;
+            assert_ne!(before["revision"], current["revision"]);
+            assert_eq!(current["delivery_status"], "unconfirmed");
+            assert_eq!(current["retry_of"], json!(old));
+            assert!(
+                current["delivery_note"]
+                    .as_str()
+                    .unwrap()
+                    .contains("duplicate")
+            );
+            let implicit = decision(&target, &current, approved);
+            submit(&remote, &principal, implicit.clone()).await.unwrap();
+            assert_eq!(
+                settle(&remote, &principal, &target, &implicit).await["status"],
+                "failed"
+            );
+            let mut retry = decision(&target, &current, approved);
+            retry["retry_of"] = json!(old);
+            assert!(
+                call(&remote, &principal, retry.clone()).await.is_err(),
+                "internal agent cannot approve"
+            );
+            let mut other = retry.clone();
+            other["request_id"] = json!(Uuid::new_v4());
+            let (a, b) = tokio::join!(
+                submit(&remote, &principal, retry.clone()),
+                submit(&remote, &principal, other.clone())
+            );
+            a.unwrap();
+            b.unwrap();
+            let results = [
+                settle(&remote, &principal, &target, &retry).await,
+                settle(&remote, &principal, &target, &other).await,
+            ];
+            assert_eq!(
+                results
+                    .iter()
+                    .filter(|r| r["status"] == "succeeded")
+                    .count(),
+                1
+            );
+            assert_eq!(runtime.calls.lock().await.len(), 1);
+            assert_eq!(
+                results.iter().filter(|r| r["status"] == "failed").count(),
+                1
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn inactive_attempt_and_unknown_delivery_never_repeat_decisions() {
         let (remote, runtime, principal, target, _) = fixture().await;
         emit_approval(&remote, &target).await;
         let detail = pending(&remote, &target).await;
         let input = decision(&target, &detail, true);
         assert!(
-            crate::routes::agent_runs::validate_pending_approval(
+            crate::routes::agent_runs::validate_response(
                 &remote.pool,
                 target.workspace_id,
                 target.agent_run_id,
-                Uuid::new_v4(),
-                "approval",
-                Some(Uuid::new_v4())
+                &executors::runtime::AgentRunPortCommand::ResolveApproval {
+                    approval_id: "approval".into(),
+                    approved: true,
+                    reason: None
+                },
+                CommandTarget {
+                    event: Some(Uuid::new_v4()),
+                    ..Default::default()
+                }
             )
             .await
             .is_err()

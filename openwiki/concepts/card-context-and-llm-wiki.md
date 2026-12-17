@@ -5,7 +5,7 @@ description: 保存本文、並列参照と固定 source の境界。
 tags: [issue, context, parallel-work, repository-memory]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T20:09:47.865Z
+    at: 2026-12-17T09:42:07.793Z
 sources:
   - id: openwiki-source-bfd2cb2fc1373945b6f7d5f9
     resource: repo://assets/instructions/workspace/agents.md
@@ -15,9 +15,11 @@ sources:
     resource: repo://crates/executors/src/repo_skills.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
+  - id: openwiki-source-09ada4fdc0507a13f9c42776
+    resource: repo://crates/server/src/routes/issue_goal.rs
   - id: openwiki-source-391f34050223d13f679b3793
     resource: repo://crates/server/src/routes/parallel_context.rs
-generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
+generated: { by: "codex", at: "2026-12-17T09:42:07.793Z" }
 ---
 
 # 保存済み本文と並列作業の参照
@@ -30,7 +32,7 @@ generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
 
 専用欄や hidden 部分の再結合を前提にせず、独自文、編集済み文、未知の Pipeline は通常本文として扱う。旧設定や本文を一括削除・移行する契約ではない。会話の表示も本文全体を通常 renderer へ渡し、Markdown の HTML comment が画面に見えることまでは保証しない。[Issue editor](../../packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx)・[会話表示](../architecture/web-and-sync.md)
 
-保存 Issue から prompt を合成する限定経路では、既知の LVK 生成共有案内だけを送信時に除去する。CRLF を正規化した内容の SHA-256 が既知5版に完全一致する必要があり、marker の存在だけで本文を捨てない。編集済み、未知、旧形式、不完全または入れ子の envelope は保持する。fence に見える行があれば引用を保護するため入力全体を保持する。任意の Review 入力を掃除する helper ではない。[helper と回帰](../../crates/executors/src/executors/provider_adapter.rs)
+保存 Issue を CODE・REVIEW・PLAN の初回入力に選ぶと、タイトル、保存本文、受入条件から入力を組み立てる。旧共有案内の自動除去は廃止され、既存本文中の marker も保存どおりに渡る。スラッシュで始まるタイトルは Markdown 見出しにして送る。GOAL では [Objective と現行 Issue の参照](agent-run.md#現行-issue-を参照する初回-goal)を使う。[初回入力の組み立て](../../crates/server/src/routes/issue_goal.rs)
 
 ## 現在の identity とガイド
 
@@ -52,4 +54,4 @@ Workspace と Manifest は別 cursor でページングし、既定25件、最�
 
 旧 `.llm-wiki` は現在の OpenWiki と別である。旧互換 filter や Pipeline endpoint の撤去は、既存ファイルや保存 Issue の自動削除を意味しない。[router](../../crates/server/src/routes/mod.rs)・[Repository Memory](repository-memory.md)
 
-保存文の helper と discovery の fixture は選択された境界を検査する。実モデルが案内を読んだことや全 peer の活動を観測できたことの証明ではない。[prompt fixture](../../tests/chat/prompt-context.test.mjs)・[discovery tests](../../crates/services/src/services/parallel_context.rs)
+初回入力と discovery の fixture は、保存本文の保持と選択された読取条件を検査する。実モデルによる案内の利用や全 peer の活動は対象外である。[入力の fixture](../../crates/server/src/routes/issue_goal.rs)・[discovery tests](../../crates/services/src/services/parallel_context.rs)

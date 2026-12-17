@@ -5,19 +5,31 @@ description: Run の目的と判断を Git の実際の変更に結び付ける�
 tags: [manifest, repository-memory, agent-run]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T17:08:26.153Z
+    at: 2026-12-17T09:57:16.058Z
 sources:
+  - id: openwiki-source-b3365a628bda5eb07022f8b4
+    resource: repo://crates/db/migrations/20261217080804_manifest_search.sql
+  - id: openwiki-source-6cc234d05c844f80faa7f274
+    resource: repo://crates/db/src/manifest_search.rs
   - id: openwiki-source-5144fccee237bf35dd134ccb
     resource: repo://crates/db/src/models/repository_state.rs
   - id: openwiki-source-21149aa9001849998cda42a2
     resource: repo://crates/db/src/models/repository_state/manifests.rs
+  - id: openwiki-source-dbe8e23a7fcb7bf62d21a097
+    resource: repo://crates/server/src/change_manifests.rs
   - id: openwiki-source-6067be8d6f85caa8ac03638f
     resource: repo://crates/services/src/services/repository_memory.rs
   - id: openwiki-source-fd6453471e243a7f8780b56d
     resource: repo://crates/utils/src/git_record_paths.rs
   - id: openwiki-source-a171e1a170f941fa2a4ba003
     resource: repo://crates/utils/src/repository_memory.rs
-generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
+  - id: openwiki-source-836e84e1482a0c9fd9b1bba1
+    resource: repo://packages/web-core/src/features/change-history/ChangeHistory.tsx
+  - id: openwiki-source-08b0defd8494ff32a0973c3b
+    resource: repo://packages/web-core/src/features/change-history/history.ts
+  - id: openwiki-source-1e74fe18c679cf9314faa5d5
+    resource: repo://packages/web-core/src/features/change-history/ManifestDiff.tsx
+generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
 ---
 
 # Change Manifest
@@ -29,6 +41,14 @@ Change Manifest は [Agent Run](agent-run.md) の目的、変更、判断と未�
 Host は semantic draft を Git から得た変更と source commit に結び付ける。変更がなければ空の Manifest を作らない。draft が欠落・不正な場合の Git-only checkpoint は、意図や検証が不明であることを明示する。[完了処理](../../crates/services/src/services/repository_memory.rs)
 
 統合時は確定した commit と照合できる記録を読む。確定記録は instance DB に保存され、同じ identity の異なる内容は拒否される。保存先、統合時の選択、Wiki receipt と回復の境界は [Repository Memory](repository-memory.md) を参照する。[DB model](../../crates/db/src/models/repository_state/manifests.rs)
+
+## Project の変更履歴
+
+Project の「変更履歴」には、確定した Manifest が未統合分も含めて1件ずつ並ぶ。記録時の Issue が所属を決める。Workspace の付け替えで所属は移らず、記録時の Issue がない、または削除された場合、原本は Project の履歴・直接リンクに出ない。記録は Repository UUID とイベント UUID の組で識別する。[参照範囲と所有者](../../crates/server/src/change_manifests.rs)・[索引とトリガー](../../crates/db/migrations/20261217080804_manifest_search.sql)
+
+本文や判断をキーワードで探し、Issue、Repository、Workspace、期間、変更パス、source SHA で絞り込める。キーワードには既存 Issue 検索と同じ Unicode 正規化と2文字単位の FTS5 を使う。パスと source SHA は独立した条件で、本文での言及は一致に含まない。検索用データは原本から再構築でき、候補を抽出してから必要な原本を確認する。[検索条件とページング](../../crates/server/src/change_manifests.rs)・[索引補完](../../crates/db/src/manifest_search.rs)
+
+詳細画面の Diff は Manifest に記録された base と source の比較であり、現在のブランチ先端の比較は行わない。共有 URL は `/projects/{projectId}/change-history` を使う。`manifests` に `Repository UUID.イベント UUID` のカンマ区切りを渡すと選んだ記録に固定され、`issues` や検索条件のリンクは開いた時点の該当記録を表示する。検索集合は[カンバングラフ](kanban-graph.md)へ渡せる。通常 MCP での取得は[外部アクセス](../integrations/remote-access.md#mcp-で確定した変更履歴を読む)を参照する。[画面](../../packages/web-core/src/features/change-history/ChangeHistory.tsx)・[記録時の差分](../../packages/web-core/src/features/change-history/ManifestDiff.tsx)・[リンク状態](../../packages/web-core/src/features/change-history/history.ts)
 
 ## Git に記録するパス
 

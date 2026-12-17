@@ -36,38 +36,33 @@ struct ReadArgs {
     #[schemars(range(min = 1))]
     limit: u64,
 }
-#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CreateArgs {
     project_id: Uuid,
     issue_id: Uuid,
     request_id: Uuid,
     source_version_id: Uuid,
+    /// Pass the current edit_token from get_issue, even when copying a past version.
+    edit_token: String,
 }
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct EditArgs {
+
+#[derive(Clone, Copy)]
+struct CloneRequest {
     project_id: Uuid,
     issue_id: Uuid,
     request_id: Uuid,
-    version_id: Uuid,
-    /// Pass through the edit_token returned by get_issue_version.
-    edit_token: String,
-    /// Omit to keep the saved description. An empty string clears it.
-    description: Option<String>,
-    /// Expected conditions for accepting the implementation. Empty clears the field.
-    #[schemars(length(max = 64000))]
-    acceptance_criteria: Option<String>,
+    source_version_id: Uuid,
+    expected_current: Option<(Uuid, i64)>,
 }
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SetAcceptanceResultArgs {
     project_id: Uuid,
     issue_id: Uuid,
     request_id: Uuid,
-    /// Omit or use null for the observed current version. Supply a UUID to target that exact version.
-    version_id: Option<Uuid>,
-    /// Pass through edit_token from get_issue for the current version, or get_issue_version for an explicit UUID.
+    /// Pass through the edit_token from get_issue.
     edit_token: String,
     /// Verification evidence, limitations and rationale. An empty string clears the result.
     #[schemars(length(max = 64000))]
@@ -81,7 +76,7 @@ pub(super) struct EditObservation {
     pub version: Uuid,
     pub spec_revision: i64,
     pub result_time: Option<String>,
-    pub issue_revision: Option<String>,
+    pub issue_revision: String,
 }
 
 impl EditObservation {
@@ -89,7 +84,7 @@ impl EditObservation {
         URL_SAFE_NO_PAD.encode(serde_json::to_vec(&self).expect("Issue edit observation"))
     }
 
-    fn decode(value: &str, project: Uuid, issue: Uuid) -> Result<Self, ApiError> {
+    fn decode(value: &str, project: Uuid, issue: Uuid) -> Result<(Self, DateTime<Utc>), ApiError> {
         let invalid =
             || ApiError::BadRequest("Read this Issue again and pass its edit_token".into());
         if value.len() > 2048 {
@@ -102,31 +97,9 @@ impl EditObservation {
                 "Edit token targets another Issue; re-read before applying changes".into(),
             ));
         }
-        Ok(observation)
-    }
-
-    fn for_version(
-        token: &str,
-        project: Uuid,
-        issue: Uuid,
-        version: Uuid,
-    ) -> Result<Self, ApiError> {
-        let observation = Self::decode(token, project, issue)?;
-        if observation.version != version || observation.issue_revision.is_some() {
-            return Err(ApiError::Conflict(
-                "Read the specified version again and apply your changes with its edit_token"
-                    .into(),
-            ));
-        }
-        Ok(observation)
-    }
-
-    fn issue_revision(&self) -> Result<DateTime<Utc>, ApiError> {
-        let issue_revision = self.issue_revision.as_deref().ok_or_else(|| {
-            ApiError::BadRequest("Use the edit_token from get_issue for Issue updates".into())
-        })?;
-        super::issue_mutations::parse_revision(issue_revision)
-            .map_err(|_| ApiError::BadRequest("Invalid Issue edit token; re-read the Issue".into()))
+        let revision = super::issue_mutations::parse_revision(&observation.issue_revision)
+            .map_err(|_| invalid())?;
+        Ok((observation, revision))
     }
 
     pub(super) fn current_patch(
@@ -135,8 +108,7 @@ impl EditObservation {
         issue: Uuid,
         changes: &mut UpdateIssueRequest,
     ) -> Result<DateTime<Utc>, ApiError> {
-        let observation = Self::decode(token, project, issue)?;
-        let revision = observation.issue_revision()?;
+        let (observation, revision) = Self::decode(token, project, issue)?;
         if changes.description.is_some() || changes.acceptance_criteria.is_some() {
             changes.expected_version_id = Some(observation.version);
             changes.expected_version_revision = Some(observation.spec_revision);
@@ -153,7 +125,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         definition::<McpGetIssueVersionArgs>(
             "get_issue_version",
-            "Read a version's body and acceptance criteria by default, or section=acceptance_result for evidence. Continue with next_offset and page_revision as expected_revision.",
+            "Read only. Use get_issue for an edit_token. Read a version's body and acceptance criteria by default, or section=acceptance_result for evidence. Continue with next_offset and page_revision as expected_revision.",
         ),
         definition::<McpDiffIssueVersionsArgs>(
             "diff_issue_versions",
@@ -161,15 +133,11 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         definition::<CreateArgs>(
             "create_issue_version",
-            "Copy the saved body and acceptance criteria of source_version_id into the next numbered version. It becomes the current specification. Does not start execution. Reuse the same request_id after response loss. Receipt contains metadata only; use get_issue_version for a body.",
-        ),
-        definition::<EditArgs>(
-            "update_issue_version",
-            "Edit the specification or acceptance criteria of a specific version using its edit_token. Use update_issue for routine edits to the current specification. Save acceptance results separately with set_issue_acceptance_result. Use get_issue_version to read the saved text. Editing does not create a version or steer a Run.",
+            "Copy the saved body and acceptance criteria of source_version_id into a new current version with an empty acceptance result. The previous current version becomes read-only, including its acceptance result. Record any required evaluation before creating the version. Pass the current edit_token from get_issue. Does not start execution. Reuse the same request_id and input after response loss. Receipt contains metadata only.",
         ),
         definition::<SetAcceptanceResultArgs>(
             "set_issue_acceptance_result",
-            "Set or clear the acceptance result for one Issue version. Omit version_id to target the current version observed by get_issue, or supply a version UUID from get_issue_version. Save status, specification, and other Issue changes in separate calls; these calls do not commit atomically together. Read the saved text with section=acceptance_result in get_issue or get_issue_version. Use get_operation with the original request_id to check an unknown outcome or recover the receipt after permanent Issue deletion. The current schemas reject pre-split update_issue and update_issue_version calls with acceptance_result.",
+            "Set or clear the acceptance result of the current version observed by get_issue. Save status, specification, and other Issue changes in separate calls. Read the saved text with section=acceptance_result in get_issue or get_issue_version. Use get_operation with the original request_id to check an unknown outcome or recover the receipt after permanent Issue deletion.",
         ),
     ];
     for tool in tools.iter_mut().filter(|tool| !is_read(&tool.name)) {
@@ -229,71 +197,33 @@ async fn execute(
     let receipt = match name {
         "create_issue_version" => {
             let args: CreateArgs = arguments(input.clone())?;
-            clone_receipt(store, principal, args, input).await?
+            let (observed, _) =
+                EditObservation::decode(&args.edit_token, args.project_id, args.issue_id)?;
+            let request = CloneRequest {
+                project_id: project,
+                issue_id: issue,
+                request_id: args.request_id,
+                source_version_id: args.source_version_id,
+                expected_current: Some((observed.version, observed.spec_revision)),
+            };
+            clone_receipt(store, principal, request, input).await?
         }
-        "update_issue_version" | "set_issue_acceptance_result" => {
-            let (request_id, version, require_current, patch) = if name == "update_issue_version" {
-                let args: EditArgs = arguments(input.clone())?;
-                ensure!(
-                    args.description.is_some() || args.acceptance_criteria.is_some(),
-                    super::errors::rejection_with_message(
-                        Category::Validation,
-                        "No version changes supplied"
-                    )
-                );
-                let observation = EditObservation::for_version(
-                    &args.edit_token,
-                    args.project_id,
-                    args.issue_id,
-                    args.version_id,
-                )?;
-                (
-                    args.request_id,
-                    observation.version,
-                    false,
-                    versions::EditVersion {
-                        expected_revision: observation.spec_revision,
-                        description: args.description.map(Some),
-                        acceptance_criteria: args.acceptance_criteria,
-                        ..Default::default()
-                    },
-                )
-            } else {
-                let args: SetAcceptanceResultArgs = arguments(input.clone())?;
-                let observation = match args.version_id {
-                    Some(version) => EditObservation::for_version(
-                        &args.edit_token,
-                        args.project_id,
-                        args.issue_id,
-                        version,
-                    )?,
-                    None => {
-                        let observation = EditObservation::decode(
-                            &args.edit_token,
-                            args.project_id,
-                            args.issue_id,
-                        )?;
-                        observation.issue_revision()?;
-                        observation
-                    }
-                };
-                (
-                    args.request_id,
-                    observation.version,
-                    args.version_id.is_none(),
-                    versions::EditVersion {
-                        expected_revision: observation.spec_revision,
-                        acceptance_result: Some(args.acceptance_result),
-                        expected_acceptance_result_updated_at: Some(observation.result_time),
-                        ..Default::default()
-                    },
-                )
+        "set_issue_acceptance_result" => {
+            let args: SetAcceptanceResultArgs = arguments(input.clone())?;
+            let (observed, _) =
+                EditObservation::decode(&args.edit_token, args.project_id, args.issue_id)?;
+            let version = observed.version;
+            let patch = versions::EditVersion {
+                expected_revision: observed.spec_revision,
+                acceptance_result: Some(args.acceptance_result),
+                expected_acceptance_result_updated_at: Some(observed.result_time),
+                ..Default::default()
             };
             let owned = store.clone();
             store
                 .submit_and_wait(
                     principal,
-                    request_id,
+                    args.request_id,
                     project,
                     name.into(),
                     input,
@@ -302,21 +232,20 @@ async fn execute(
                         let result = async {
                             let mut tx = owned.pool.begin_with("BEGIN IMMEDIATE").await?;
                             scoped(&mut *tx, project, issue).await?;
-                            if require_current && versions::pointer_on(&mut tx, issue).await? != version {
-                                return Err(ApiError::Conflict(
-                                    "Current Issue version changed; re-read the Issue before saving the result".into(),
-                                ).into());
-                            }
-                            let edit=crate::routes::local_remote::issue_events::Edit::begin(&owned.pool,&mut tx,issue).await;
-                            let (state, search_changed) = versions::edit_on(
-                                &mut tx, issue, version, patch, false,
+                            let edit = crate::routes::local_remote::issue_events::Edit::begin(
+                                &owned.pool,
+                                &mut tx,
+                                issue,
                             )
-                            .await?;
+                            .await;
+                            let (state, search_changed) =
+                                versions::edit_on(&mut tx, issue, version, patch).await?;
                             let value =
                                 json!({"state":state.metadata(),"implementation_started":false});
                             owned.succeed_in(&mut tx, id, &value).await?;
-                            edit.commit(&owned.pool,tx,search_changed).await
-                            .map_err(crate::routes::local_remote::issue_commit_failure)?;
+                            edit.commit(&owned.pool, tx, search_changed)
+                                .await
+                                .map_err(crate::routes::local_remote::issue_commit_failure)?;
                             Ok(state)
                         }
                         .await;
@@ -347,7 +276,7 @@ const CLONE_NOT_CREATED: &str = "clone_not_created";
 async fn commit_clone(
     pool: &sqlx::SqlitePool,
     process: Uuid,
-    args: CreateArgs,
+    args: CloneRequest,
     id: Uuid,
 ) -> Result<versions::VersionState, crate::routes::local_remote::IssueMutationError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -372,6 +301,7 @@ async fn commit_clone(
         args.issue_id,
         args.source_version_id,
         id,
+        args.expected_current,
     )
     .await?;
     let result = json!({"state": state.metadata(), "implementation_started": false});
@@ -392,7 +322,7 @@ async fn commit_clone(
 async fn clone_receipt(
     store: Operations,
     principal: String,
-    args: CreateArgs,
+    args: CloneRequest,
     input: Value,
 ) -> anyhow::Result<Receipt> {
     let pool = store.pool.clone();
@@ -466,11 +396,12 @@ pub(crate) async fn board_clone(
         .fetch_optional(pool)
         .await?
         .ok_or_else(|| ApiError::BadRequest("Issue not found".into()))?;
-    let args = CreateArgs {
+    let args = CloneRequest {
         project_id: project,
         issue_id: issue,
         request_id: request.request_id,
         source_version_id: request.source_version_id,
+        expected_current: None,
     };
     let input = json!({"project_id":project,"issue_id":issue,"request_id":request.request_id,"source_version_id":request.source_version_id});
     let store = Operations {
@@ -607,17 +538,6 @@ async fn detail(pool: &sqlx::SqlitePool, args: McpGetIssueVersionArgs) -> anyhow
     );
     output["version"] = detail.version.metadata();
     output["current_version_id"] = json!(current_version_id);
-    output["edit_token"] = json!(
-        EditObservation {
-            project: args.project_id,
-            issue: args.issue_id,
-            version: args.version_id,
-            spec_revision: detail.version.revision,
-            result_time: detail.version.acceptance_result_updated_at,
-            issue_revision: None,
-        }
-        .encode()
-    );
     Ok(output)
 }
 
@@ -744,19 +664,20 @@ mod tests {
             .await
             .unwrap()
             .current_version_id;
-        let args = CreateArgs {
+        let args = CloneRequest {
             project_id: target.project_id,
             issue_id: issue,
             source_version_id: current,
+            expected_current: None,
             request_id: Uuid::new_v4(),
         };
-        let input = |args: CreateArgs| {
+        let input = |args: CloneRequest| {
             json!({
                 "project_id": args.project_id, "issue_id": args.issue_id,
                 "source_version_id": args.source_version_id, "request_id": args.request_id
             })
         };
-        let admit = |args: CreateArgs, atomic| {
+        let admit = |args: CloneRequest, atomic| {
             let owner = owner.clone();
             async move {
                 let (receipt, owned) = owner
@@ -820,7 +741,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(replay.status, "failed");
-        let wrong = CreateArgs {
+        let wrong = CloneRequest {
             source_version_id: Uuid::new_v4(),
             ..args
         };
@@ -832,7 +753,7 @@ mod tests {
 
         // Recovery observed uncertainty before this writer committed. On obtaining
         // the writer lock it must return the durable success, including its UUID.
-        let new_args = CreateArgs {
+        let new_args = CloneRequest {
             request_id: Uuid::new_v4(),
             ..args
         };
@@ -875,7 +796,7 @@ mod tests {
         .execute(&owner.pool)
         .await
         .unwrap();
-        let rollback = CreateArgs {
+        let rollback = CloneRequest {
             request_id: Uuid::new_v4(),
             ..args
         };
@@ -892,7 +813,7 @@ mod tests {
         assert_eq!(state.current_version_id, committed_id);
         assert_eq!(state.versions.len(), 2);
 
-        let legacy = CreateArgs {
+        let legacy = CloneRequest {
             request_id: Uuid::new_v4(),
             ..args
         };
@@ -1049,6 +970,8 @@ mod tests {
         request["request_id"] = json!(Uuid::new_v4());
         request["source_version_id"] = json!(first);
         let run = |input| call(&remote, &principal, "create_issue_version", input);
+        assert!(run(request.clone()).await.is_err());
+        request["edit_token"] = token(&before_clone);
         let clone = run(request.clone()).await.unwrap();
         assert_eq!(clone["status"], "succeeded");
         let second = clone["result"]["state"]["created_version_id"].clone();
@@ -1083,23 +1006,95 @@ mod tests {
             "conflict"
         );
         let first_read = read_version(first).await.unwrap();
-        let edited = call(&remote, &principal, "update_issue_version", json!({
-            "project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),"version_id":first,
-            "edit_token":first_read["edit_token"],"description":"old version only",
-        })).await.unwrap();
-        assert_eq!(edited["status"], "succeeded");
+        assert!(first_read.get("edit_token").is_none());
+        assert_eq!(first_read["description_page"], "saved Board edit");
         assert_eq!(
             read().await.unwrap()["description_page"],
             "saved Board edit"
         );
+    }
+
+    #[tokio::test]
+    async fn clone_checks_the_observed_current_spec_even_for_historical_sources() {
+        let (remote, _, principal, target, issue) =
+            super::super::runtime_write_tests::fixture().await;
+        let project = target.project_id;
+        let base = json!({"project_id": project, "issue_id": issue});
+        let read = || super::super::read::call(&remote, "get_issue", base.clone());
+        let create = |source: &Value, token: &Value| {
+            call(
+                &remote,
+                &principal,
+                "create_issue_version",
+                json!({
+                    "project_id":project, "issue_id":issue, "request_id":Uuid::new_v4(),
+                    "source_version_id":source, "edit_token":token,
+                }),
+            )
+        };
+        let first = read().await.unwrap();
+        let past = &first["current_version_id"];
+        let mut invalid: Value = serde_json::from_slice(
+            &URL_SAFE_NO_PAD
+                .decode(first["edit_token"].as_str().unwrap())
+                .unwrap(),
+        )
+        .unwrap();
+        let encode = |v: &Value| json!(URL_SAFE_NO_PAD.encode(serde_json::to_vec(v).unwrap()));
+        invalid["issue"] = json!(Uuid::new_v4());
+        assert!(create(past, &encode(&invalid)).await.is_err());
+        invalid["issue"] = json!(issue);
+        invalid["issue_revision"] = Value::Null;
+        assert!(create(past, &encode(&invalid)).await.is_err());
         assert_eq!(
-            read_version(first).await.unwrap()["description_page"],
-            "old version only"
+            create(past, &first["edit_token"]).await.unwrap()["status"],
+            "succeeded"
         );
-        assert!(call(&remote, &principal, "update_issue_version", json!({
-            "project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),"version_id":second,
-            "edit_token":first_read["edit_token"],"description":"wrong version",
-        })).await.is_err());
+        let second = read().await.unwrap();
+        let current = &second["current_version_id"];
+        let changed = super::super::issue_write::call(
+            &remote,
+            &principal,
+            "update_issue",
+            json!({
+                "project_id":project, "issue_id":issue, "request_id":Uuid::new_v4(),
+                "edit_token":second["edit_token"], "acceptance_criteria":"new criteria",
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(changed["status"], "succeeded");
+        for source in [past, current] {
+            assert_eq!(
+                create(source, &second["edit_token"]).await.unwrap()["error"]["category"],
+                "conflict"
+            );
+        }
+        let observed = read().await.unwrap();
+        assert_eq!(observed["version_number"], 2);
+        let token = &observed["edit_token"];
+        let renamed = super::super::issue_write::call(
+            &remote,
+            &principal,
+            "update_issue",
+            json!({
+                "project_id":project, "issue_id":issue, "request_id":Uuid::new_v4(),
+                "edit_token":token, "title":"New title",
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(renamed["status"], "succeeded");
+        let (a, b) = tokio::join!(create(past, token), create(current, token));
+        let (a, b) = (a.unwrap(), b.unwrap());
+        let (winner, loser) = if a["status"] == "succeeded" {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        assert_eq!(winner["status"], "succeeded");
+        assert_eq!(loser["error"]["category"], "conflict");
+        assert_eq!(read().await.unwrap()["version_number"], 3);
     }
 
     #[tokio::test]
@@ -1213,10 +1208,16 @@ mod tests {
         };
         let initial = read().await.unwrap();
         let old_id = &initial["current_version_id"];
-        let old_observation = read_version(old_id).await.unwrap();
+        let recorded = set(json!({
+            "project_id":project, "issue_id":issue, "request_id":Uuid::new_v4(),
+            "edit_token":initial["edit_token"], "acceptance_result":"historicalproof"
+        }))
+        .await
+        .unwrap();
+        assert_eq!(recorded["status"], "succeeded");
         let cloned = call(
             &remote, &principal, "create_issue_version",
-            json!({"project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),"source_version_id":old_id}),
+            json!({"project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),"source_version_id":old_id,"edit_token":initial["edit_token"]}),
         ).await.unwrap();
         assert_eq!(cloned["status"], "succeeded", "{cloned}");
         let current = read().await.unwrap();
@@ -1233,29 +1234,13 @@ mod tests {
         assert_eq!(stale_current["error"]["category"], "conflict");
         assert_eq!(stale_current["targets"]["version_id"], *old_id);
 
-        let past_request = json!({
-            "project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),
-            "version_id":old_id,"edit_token":old_observation["edit_token"],
-            "acceptance_result":"historicalproof"
-        });
-        for (version, token) in [
-            (old_id.clone(), initial["edit_token"].clone()),
-            (current_id.clone(), old_observation["edit_token"].clone()),
-            (Value::Null, old_observation["edit_token"].clone()),
-        ] {
-            let mut wrong = past_request.clone();
-            wrong["request_id"] = json!(Uuid::new_v4());
-            wrong["version_id"] = version;
-            wrong["edit_token"] = token;
-            assert!(set(wrong).await.is_err());
+        for version in [old_id.clone(), current_id.clone(), Value::Null] {
+            let legacy = json!({
+                "project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),
+                "version_id":version,"edit_token":current["edit_token"],"acceptance_result":"wrong target"
+            });
+            assert!(set(legacy).await.is_err());
         }
-        let saved_past = set(past_request).await.unwrap();
-        assert_eq!(saved_past["status"], "succeeded", "{saved_past}");
-        assert_eq!(saved_past["targets"]["version_id"], *old_id);
-        assert_eq!(
-            read_version(old_id).await.unwrap()["acceptance_result_page"],
-            "historicalproof"
-        );
         assert_eq!(read().await.unwrap(), current);
         assert!(!search_updates.has_changed().unwrap());
         assert_eq!(search("historicalproof").await.unwrap()["total_count"], 0);
@@ -1538,8 +1523,6 @@ mod tests {
             versions::clone_version(&remote.pool, project, issue, empty, id)
                 .await
                 .unwrap();
-        }
-        for id in [filled, same] {
             versions::edit(
                 &remote.pool,
                 issue,
@@ -1723,6 +1706,25 @@ mod tests {
             cursor["offset"] = page["next_offset"].clone();
         }
         assert_eq!(joined, unpaged["diff_page"].as_str().unwrap());
+        versions::edit(
+            &remote.pool,
+            issue,
+            second,
+            versions::EditVersion {
+                expected_revision: 1,
+                acceptance_criteria: Some("changed".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let error = compare(paged.clone()).await.unwrap_err();
+        assert_eq!(
+            super::super::errors::diagnostic(&error, false).category,
+            Category::Conflict
+        );
+        // Pin a fresh comparison before adoption. The old pair remains readable.
+        paged["expected_to_revision"] = json!(2);
         let third = Uuid::new_v4();
         versions::clone_version(&remote.pool, project, issue, second, third)
             .await
@@ -1737,29 +1739,12 @@ mod tests {
             list(base.clone()).await.unwrap().to_string().len() * 2
                 < list(full).await.unwrap().to_string().len()
         );
-        versions::edit(
-            &remote.pool,
-            issue,
-            second,
-            versions::EditVersion {
-                expected_revision: 1,
-                acceptance_criteria: Some("changed".into()),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-        let error = compare(paged).await.unwrap_err();
-        assert_eq!(
-            super::super::errors::diagnostic(&error, false).category,
-            Category::Conflict
-        );
     }
 
     #[test]
     fn version_tools_expose_required_concurrency_and_scope_contracts() {
         let tools = tools();
-        assert_eq!(tools.len(), 6);
+        assert_eq!(tools.len(), 5);
         let read = tools
             .iter()
             .find(|tool| tool.name == "get_issue_version")
@@ -1769,6 +1754,28 @@ mod tests {
         assert!(!read.contains("\"acceptance_criteria\",") && !read.contains("\"description\","));
         for tool in tools.iter().filter(|tool| !is_read(&tool.name)) {
             let value = serde_json::to_value(tool).unwrap();
+            let schema = &value["inputSchema"];
+            assert!(schema["properties"].get("version_id").is_none());
+            assert!(
+                schema["required"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("edit_token"))
+            );
+            if tool.name == "create_issue_version" {
+                assert!(
+                    schema["required"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!("source_version_id"))
+                );
+                assert!(
+                    value["description"]
+                        .as_str()
+                        .unwrap()
+                        .contains("evaluation before")
+                );
+            }
             assert_eq!(value["annotations"]["idempotentHint"], true);
             assert!(
                 value["inputSchema"]["required"]
@@ -1777,6 +1784,5 @@ mod tests {
                     .contains(&json!("request_id"))
             );
         }
-        assert!(serde_json::from_value::<EditArgs>(json!({"project_id":Uuid::new_v4(),"issue_id":Uuid::new_v4(),"request_id":Uuid::new_v4(),"version_id":Uuid::new_v4(),"description":"missing revision"})).is_err());
     }
 }

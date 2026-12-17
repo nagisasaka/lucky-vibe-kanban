@@ -15,6 +15,7 @@ use utils::assets::asset_dir;
 pub mod domain_events;
 pub mod issue_embedding;
 pub mod issue_search;
+pub mod manifest_search;
 mod migration_compat;
 pub mod models;
 pub mod project_transfer;
@@ -62,6 +63,9 @@ pub async fn run_migrations(pool: &Pool<Sqlite>) -> Result<(), Error> {
         match migrator.run(pool).await {
             Ok(()) => {
                 guard_agent_runtime_schema(pool).await?;
+                if let Err(error) = manifest_search::backfill(pool).await {
+                    tracing::warn!(%error, "Manifest indexing incomplete, pending Projects will retry on read");
+                }
                 if let Some(files) = retired_files {
                     files.cleanup().await;
                 }

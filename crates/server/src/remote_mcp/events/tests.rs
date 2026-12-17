@@ -1154,12 +1154,12 @@ async fn disconnected_answer_caller_cannot_strand_a_claim_or_change_either_notif
                     request_id: id,
                     question_id: question_id.clone(),
                     answer: "Private!".into(),
-                    retry_unconfirmed: false,
+                    retry_of: None,
                 },
                 "fixture",
-                move |run, key, command| async move {
+                move |run, key, command, target| async move {
                     assert_eq!(server_access::ACTOR.with(|p| p.user_id), user);
-                    Command::enqueue(
+                    let db::models::agent_runtime::CommandAdmission::New(fresh) = Command::admit(
                         &pool,
                         &AgentRunPortCommandEnvelope {
                             schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
@@ -1170,10 +1170,13 @@ async fn disconnected_answer_caller_cannot_strand_a_claim_or_change_either_notif
                             created_at: key.created_at,
                             command,
                         },
+                        target,
                     )
                     .await
-                    .unwrap();
-                    Command::claim(&pool, id).await.unwrap().unwrap();
+                    .unwrap() else {
+                        panic!()
+                    };
+                    fresh.claim(&pool).await.unwrap();
                     claimed.send(()).unwrap();
                     wait.await.unwrap();
                     if delivered {

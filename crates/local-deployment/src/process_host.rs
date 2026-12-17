@@ -6,9 +6,7 @@
 
 use std::{
     collections::HashMap,
-    future::Future,
     path::PathBuf,
-    pin::Pin,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -21,7 +19,7 @@ use executors::{
     actions::SelectedSkill,
     env::{ExecutionEnv, RepoContext},
     executors::{
-        CancellationToken, ExecutorControl, ExecutorExitResult,
+        CancellationToken, ExecutorControl, ExecutorExitResult, SpawnedChild,
         provider_adapter::{
             DirectControl, DirectIntent, DirectProvider, DirectProviderLaunchRequest,
             ProviderFrameClassification, launch_direct_provider,
@@ -29,10 +27,10 @@ use executors::{
     },
     profile::ExecutorConfig,
     runtime::{
-        AgentEventEnvelope, AgentLiveEvent, AgentRunStatus, AgentRuntimeError,
-        AgentRuntimeErrorKind, CanonicalMessage, NativeAuditChannel, NativeAuditDirection,
-        NativeAuditFrame, NativeAuditIntegrityStatus, NativeAuditManifest, NativeAuditMetadata,
-        NativeAuditReference, NativeAuditWriter, ProviderSessionReference,
+        AgentEventEnvelope, AgentLiveEvent, AgentRunStatus, AgentRuntimeError, CanonicalMessage,
+        NativeAuditChannel, NativeAuditDirection, NativeAuditFrame, NativeAuditIntegrityStatus,
+        NativeAuditManifest, NativeAuditMetadata, NativeAuditReference, NativeAuditWriter,
+        ProviderSessionReference,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -51,7 +49,7 @@ pub(crate) use approvals::tests::native_round_trip;
 pub(crate) mod journal;
 use journal::HostJournal;
 
-pub(crate) const HOST_PROTOCOL_VERSION: u16 = 2;
+pub(crate) const HOST_PROTOCOL_VERSION: u16 = 3;
 const HOST_FLUSH_INTERVAL: Duration = Duration::from_millis(50);
 const HOST_STREAM_HEARTBEAT: Duration = Duration::from_secs(10);
 
@@ -62,11 +60,9 @@ pub(crate) fn host_journal_path(attempt: Uuid, host: Uuid) -> PathBuf {
         .join(format!("{attempt}-{host}.v1.jsonl"))
 }
 
-const HOST_ATTACH_COMMAND_TIMEOUT: Duration = Duration::from_secs(2);
+const HOST_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(2);
 const HOST_CONTROL_COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
-const HOST_CANCEL_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const HOST_LAUNCH_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
-const HOST_CANCEL_RESULT_TIMEOUT: Duration = Duration::from_secs(25);
 const PROCESS_OUTPUT_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 const PROVIDER_CANCEL_GRACE: Duration = Duration::from_secs(2);
 const HOST_TERMINAL_ACK_GRACE_PERIOD: Duration = Duration::from_secs(35);
@@ -137,9 +133,8 @@ impl HostExecutionEnv {
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub(crate) enum HostCommand {
     Launch(Box<HostLaunchRequest>),
-    Attach {
-        after_sequence: u64,
-    },
+    /// Compete with Launch for this reservation, without affecting a launch in progress.
+    ReleaseIfIdle,
     Subscribe {
         after_sequence: u64,
     },
@@ -194,12 +189,27 @@ pub(crate) enum HostEventPayload {
         native_ref: NativeAuditReference,
     },
     Terminal {
-        status: AgentRunStatus,
-        error: Option<AgentRuntimeError>,
-        error_event_id: Option<Uuid>,
-        exit_code: Option<i64>,
+        observations: HostObservations,
         audit_manifest: NativeAuditManifest,
     },
+}
+
+/// Independent facts about this process. A provider result can precede OS
+/// exit, and a later audit failure must not erase failed cleanup evidence.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub(crate) struct HostObservations {
+    pub process_exited: bool,
+    /// Exit was observed before the Host initiated cleanup.
+    pub natural_exit: bool,
+    pub exit_code: Option<i64>,
+    pub group_stopped: bool,
+    pub descendants_stopped: bool,
+    pub provider_success: Option<bool>,
+    pub provider_error: Option<AgentRuntimeError>,
+    pub launch_error: Option<AgentRuntimeError>,
+    pub protocol_error: Option<String>,
+    pub stop_error: Option<String>,
+    pub audit_error: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -213,41 +223,31 @@ pub enum ProcessHostError {
     #[error("provider launch failed: {0}")]
     Launch(String),
     #[error("Native Audit failed: {0}")]
-    Audit(String),
-}
-
-#[derive(Default)]
-struct HostRuntimeState {
-    launched: bool,
-    process_commands: Option<mpsc::Sender<ProcessCommand>>,
+    Audit(#[from] executors::runtime::NativeAuditError),
 }
 
 struct SharedHost {
     run_attempt_id: Uuid,
     host_instance_id: Uuid,
     auth_token: String,
-    runtime: RwLock<HostRuntimeState>,
+    process_commands: RwLock<Option<mpsc::Sender<ProcessCommand>>>,
     journal: Mutex<HostJournal>,
     changes: watch::Sender<u64>,
     journal_failed: Notify,
-    launch_lock: Mutex<()>,
+    launch_claimed: AtomicBool,
+    cancel: CancellationToken,
     terminal: AtomicBool,
     shutdown: Notify,
 }
 
-enum ProcessCommand {
-    Control {
-        bytes: Vec<u8>,
-        control: Option<DirectControl>,
-        cancel: bool,
-        result: oneshot::Sender<Result<(), String>>,
-    },
+struct ProcessCommand {
+    bytes: Vec<u8>,
+    control: Option<DirectControl>,
+    result: oneshot::Sender<Result<(), String>>,
 }
 
 #[derive(Debug)]
 enum OutputNotice {
-    StdoutClosed,
-    StderrClosed,
     Projected {
         durable_events: Vec<AgentEventEnvelope>,
         live_events: Vec<AgentLiveEvent>,
@@ -259,17 +259,6 @@ enum OutputNotice {
     ProviderTerminal(AgentRunStatus),
     AuditFailure(String),
     ProtocolFailure(String),
-}
-
-enum ExitCause {
-    Process { success: bool, code: Option<i64> },
-    Executor(ExecutorExitResult),
-    ExecutorChannelClosed,
-    ProviderTerminal(AgentRunStatus),
-    Cancelled,
-    AuditFailure(String),
-    ProtocolFailure(String),
-    WaitFailure(String),
 }
 
 impl SharedHost {
@@ -308,35 +297,18 @@ impl SharedHost {
     }
 
     async fn launch(self: &Arc<Self>, launch: HostLaunchRequest) -> Result<(), ProcessHostError> {
-        let _guard = self.launch_lock.lock().await;
-        {
-            let runtime = self.runtime.read().await;
-            if runtime.launched {
-                return Ok(());
-            }
-        }
-        if launch.run_attempt_id != self.run_attempt_id {
-            return Err(ProcessHostError::Protocol(
-                "launch RunAttempt does not match host reservation".to_string(),
-            ));
-        }
-
-        let mut writer = NativeAuditWriter::create(launch.audit_metadata.clone())
-            .map_err(|error| ProcessHostError::Audit(error.to_string()))?;
-        let canonical_input_ref = writer
-            .append_canonical_input(&launch.canonical_input, launch.correlation_id)
-            .map_err(|error| ProcessHostError::Audit(error.to_string()))?;
-        writer
-            .append_native_input(
-                NativeAuditChannel::NativeInput,
-                "application/vnd.vibe-kanban.direct-provider-launch+json",
-                launch.correlation_id,
-                &launch.audited_launch_payload,
-            )
-            .map_err(|error| ProcessHostError::Audit(error.to_string()))?;
+        let mut writer = NativeAuditWriter::create(launch.audit_metadata.clone())?;
+        let canonical_input_ref =
+            writer.append_canonical_input(&launch.canonical_input, launch.correlation_id)?;
+        writer.append_native_input(
+            NativeAuditChannel::NativeInput,
+            "application/vnd.vibe-kanban.direct-provider-launch+json",
+            launch.correlation_id,
+            &launch.audited_launch_payload,
+        )?;
 
         let env = launch.env.clone().into_execution_env();
-        let mut spawned = match launch_direct_provider(DirectProviderLaunchRequest {
+        let prepare = launch_direct_provider(DirectProviderLaunchRequest {
             provider: launch.provider,
             executor_config: &launch.executor_config,
             intent: launch.intent,
@@ -347,104 +319,53 @@ impl SharedHost {
             approvals: approvals::ProcessHostApprovals::new(launch.run_attempt_id),
             current_dir: &launch.current_dir,
             env: &env,
-        })
-        .await
-        {
-            Ok(spawned) => spawned,
+        });
+        let mut prepared = match tokio::select! {
+            biased;
+            _ = self.cancel.cancelled() => return Err(ProcessHostError::Launch("launch cancelled".into())),
+            result = prepare => result,
+        } {
+            Ok(prepared) => prepared,
             Err(error) => {
-                let runtime_error =
-                    AgentRuntimeError::from_executor_error(&error, Some(launch.provider.id()));
-                let manifest = close_writer_failed(&mut writer)?;
-                self.append_terminal(AgentRunStatus::Failed, Some(runtime_error), None, manifest)
-                    .await?;
-                self.runtime.write().await.launched = true;
-                return Ok(());
-            }
-        };
-
-        let Some(provider_pid) = spawned.child.inner().id() else {
-            let _ = utils::process::kill_process_group(&mut spawned.child).await;
-            let manifest = close_writer_failed(&mut writer)?;
-            self.append_terminal(
-                AgentRunStatus::Crashed,
-                Some(
-                    AgentRuntimeError::new(
-                        AgentRuntimeErrorKind::ProcessCrashed,
-                        "spawned provider has no OS pid",
+                return self
+                    .finish(
+                        HostObservations {
+                            launch_error: Some(AgentRuntimeError::from_executor_error(
+                                &error,
+                                Some(launch.provider.id()),
+                            )),
+                            ..Default::default()
+                        },
+                        &mut writer,
                     )
-                    .with_provider(Some(launch.provider.id())),
-                ),
-                None,
-                manifest,
-            )
-            .await?;
-            self.runtime.write().await.launched = true;
-            return Ok(());
-        };
-        let stdout = match spawned.child.inner().stdout.take() {
-            Some(stdout) => stdout,
-            None => {
-                let _ = utils::process::kill_process_group(&mut spawned.child).await;
-                let manifest = close_writer_failed(&mut writer)?;
-                self.append_terminal(
-                    AgentRunStatus::Crashed,
-                    Some(
-                        AgentRuntimeError::new(
-                            AgentRuntimeErrorKind::ProcessCrashed,
-                            "provider process stdout is unavailable",
-                        )
-                        .with_provider(Some(launch.provider.id())),
-                    ),
-                    None,
-                    manifest,
-                )
-                .await?;
-                self.runtime.write().await.launched = true;
-                return Ok(());
+                    .await;
             }
         };
-        let stderr = match spawned.child.inner().stderr.take() {
-            Some(stderr) => stderr,
-            None => {
-                let _ = utils::process::kill_process_group(&mut spawned.child).await;
-                let manifest = close_writer_failed(&mut writer)?;
-                self.append_terminal(
-                    AgentRunStatus::Crashed,
-                    Some(
-                        AgentRuntimeError::new(
-                            AgentRuntimeErrorKind::ProcessCrashed,
-                            "provider process stderr is unavailable",
-                        )
-                        .with_provider(Some(launch.provider.id())),
-                    ),
-                    None,
-                    manifest,
-                )
-                .await?;
-                self.runtime.write().await.launched = true;
-                return Ok(());
-            }
+
+        let child = prepared.spawned.child.inner();
+        let (Some(provider_pid), Some(stdout), Some(stderr)) =
+            (child.id(), child.stdout.take(), child.stderr.take())
+        else {
+            return Err(ProcessHostError::Launch(
+                "provider missing PID or output pipes".into(),
+            ));
         };
-        let control = spawned.control;
-        let stdin = spawned.child.inner().stdin.take();
+        // Started is a synchronous journal commit. The prepared adapter owns an
+        // unpolled startup future, so no error path here can send the prompt.
+        self.append_event(HostEventPayload::Started {
+            provider_pid,
+            process_group_id: Some(provider_pid),
+            executable: launch.provider.versions().executable.to_string(),
+            canonical_input_ref,
+            audit_manifest: writer.manifest().clone(),
+        })
+        .await?;
+        let spawned = if self.cancel.is_cancelled() {
+            prepared.spawned
+        } else {
+            prepared.start()
+        };
         let writer = Arc::new(Mutex::new(writer));
-        let initial_manifest = writer.lock().await.manifest().clone();
-
-        if let Err(error) = self
-            .append_event(HostEventPayload::Started {
-                provider_pid,
-                process_group_id: Some(provider_pid),
-                executable: launch.provider.versions().executable.to_string(),
-                canonical_input_ref,
-                audit_manifest: initial_manifest,
-            })
-            .await
-        {
-            let _ = utils::process::kill_process_group(&mut spawned.child).await;
-            let _ = close_writer_failed(&mut *writer.lock().await);
-            return Err(error);
-        }
-
         let (notices_tx, notices_rx) = mpsc::channel(64);
         spawn_stdout_reader(
             launch.provider,
@@ -455,22 +376,13 @@ impl SharedHost {
         );
         spawn_stderr_reader(launch.correlation_id, stderr, writer.clone(), notices_tx);
         let (commands_tx, commands_rx) = mpsc::channel(16);
-        {
-            let mut runtime = self.runtime.write().await;
-            runtime.launched = true;
-            runtime.process_commands = Some(commands_tx);
-        }
+        *self.process_commands.write().await = Some(commands_tx);
         let host = self.clone();
         tokio::spawn(async move {
             monitor_process(
                 host,
-                launch.provider,
                 launch.correlation_id,
-                spawned.child,
-                stdin,
-                spawned.cancel,
-                spawned.exit_signal,
-                control,
+                spawned,
                 writer,
                 notices_rx,
                 commands_rx,
@@ -480,25 +392,45 @@ impl SharedHost {
         Ok(())
     }
 
-    async fn append_terminal(
+    async fn finish(
         self: &Arc<Self>,
-        status: AgentRunStatus,
-        error: Option<AgentRuntimeError>,
-        exit_code: Option<i64>,
-        audit_manifest: NativeAuditManifest,
+        mut observations: HostObservations,
+        writer: &mut NativeAuditWriter,
     ) -> Result<(), ProcessHostError> {
-        let error_event_id = error.as_ref().map(|_| Uuid::new_v4());
+        *self.process_commands.write().await = None;
+        let status = if observations.audit_error.is_some() {
+            NativeAuditIntegrityStatus::AuditFailed
+        } else {
+            NativeAuditIntegrityStatus::Complete
+        };
+        let audit_manifest = match writer.close_with_status(status) {
+            Ok(manifest) => manifest,
+            Err(error) => {
+                observations.audit_error = Some(error.to_string());
+                writer.fail_closed().unwrap_or_else(|error| {
+                    tracing::error!(%error, "could not finalize Native Audit");
+                    let mut manifest = writer.manifest().clone();
+                    manifest.integrity_status = NativeAuditIntegrityStatus::AuditFailed;
+                    manifest.closed_at = None;
+                    manifest.final_checksum = None;
+                    manifest
+                })
+            }
+        };
+        // Cleanup failures need the Server to take over after Host exit.
+        // Waiting for a terminal ACK would delay that very recovery.
+        let handoff = observations.stop_error.is_some() || observations.audit_error.is_some();
         self.append_event(HostEventPayload::Terminal {
-            status,
-            error,
-            error_event_id,
-            exit_code,
+            observations,
             audit_manifest,
         })
         .await?;
         self.terminal.store(true, Ordering::Release);
         self.changes.send_modify(|_| {});
-        self.runtime.write().await.process_commands = None;
+        if handoff {
+            self.shutdown.notify_one();
+            return Ok(());
+        }
         let host = Arc::clone(self);
         tokio::spawn(async move {
             tokio::time::sleep(HOST_TERMINAL_ACK_GRACE_PERIOD).await;
@@ -540,11 +472,12 @@ pub async fn run_from_stdin() -> Result<(), ProcessHostError> {
         run_attempt_id: bootstrap.run_attempt_id,
         host_instance_id: bootstrap.host_instance_id,
         auth_token: bootstrap.auth_token,
-        runtime: RwLock::new(HostRuntimeState::default()),
+        process_commands: RwLock::new(None),
         journal: Mutex::new(journal),
         changes: watch::channel(0).0,
         journal_failed: Notify::new(),
-        launch_lock: Mutex::new(()),
+        launch_claimed: AtomicBool::new(false),
+        cancel: CancellationToken::new(),
         terminal: AtomicBool::new(false),
         shutdown: Notify::new(),
     });
@@ -590,7 +523,7 @@ async fn handle_connection(
     host: Arc<SharedHost>,
 ) -> Result<(), ProcessHostError> {
     let request: AuthenticatedHostCommand =
-        tokio::time::timeout(HOST_ATTACH_COMMAND_TIMEOUT, read_json_frame(&mut stream))
+        tokio::time::timeout(HOST_HANDSHAKE_TIMEOUT, read_json_frame(&mut stream))
             .await
             .map_err(|_| ProcessHostError::Protocol("host handshake timed out".into()))??;
     if request.auth_token != host.auth_token {
@@ -602,55 +535,65 @@ async fn handle_connection(
     if let HostCommand::Subscribe { after_sequence } = request.command {
         return stream_events(&mut stream, host, after_sequence).await;
     }
+    let reply = |error| HostResponse {
+        host_instance_id: host.host_instance_id,
+        events: Vec::new(),
+        terminal: false,
+        error,
+    };
     let response = match request.command {
-        HostCommand::Launch(launch) => match host.launch(*launch).await {
-            Ok(()) => host.response_after(0).await?,
-            Err(error) => HostResponse {
-                host_instance_id: host.host_instance_id,
-                events: Vec::new(),
-                terminal: host.terminal.load(Ordering::Acquire),
-                error: Some(error.to_string()),
-            },
-        },
-        HostCommand::Attach { after_sequence } => host.response_after(after_sequence).await?,
+        HostCommand::Launch(launch) if launch.run_attempt_id != host.run_attempt_id => reply(Some(
+            "launch RunAttempt does not match host reservation".into(),
+        )),
+        HostCommand::Launch(launch) => {
+            // ACK only the claim. Startup and any errors are observed through
+            // the same journal/subscription as the rest of the Attempt.
+            if !host.launch_claimed.swap(true, Ordering::AcqRel) {
+                let host = host.clone();
+                tokio::spawn(async move {
+                    if let Err(error) = host.launch(*launch).await {
+                        tracing::error!(%error, "process host launch failed");
+                        host.shutdown.notify_one();
+                    }
+                });
+            }
+            reply(None)
+        }
+        HostCommand::ReleaseIfIdle => {
+            shutdown = !host.launch_claimed.swap(true, Ordering::AcqRel);
+            reply(None)
+        }
         HostCommand::Subscribe { .. } => unreachable!("handled above"),
+        HostCommand::Control { cancel: true, .. } => {
+            // Never queue cancellation behind a provider write, RPC or
+            // ordinary command. Repeated delivery wakes the same monitor.
+            host.cancel.cancel();
+            reply(None)
+        }
         HostCommand::Control {
             bytes,
             control,
-            cancel,
+            cancel: false,
             after_sequence,
         } => {
-            let sender = host.runtime.read().await.process_commands.clone();
+            let sender = host.process_commands.read().await.clone();
             let error = match sender {
                 Some(sender) => {
-                    let (result_tx, result_rx) = oneshot::channel();
+                    let (result, rx) = oneshot::channel();
                     if sender
-                        .send(ProcessCommand::Control {
+                        .try_send(ProcessCommand {
                             bytes,
                             control,
-                            cancel,
-                            result: result_tx,
+                            result,
                         })
-                        .await
                         .is_err()
                     {
-                        Some("provider process command channel is closed".to_string())
+                        Some("provider process command queue is full or closed".into())
                     } else {
-                        let result_timeout = if cancel {
-                            HOST_CANCEL_RESULT_TIMEOUT
-                        } else {
-                            HOST_CONTROL_COMMAND_TIMEOUT
-                        };
-                        match tokio::time::timeout(result_timeout, result_rx).await {
-                            Ok(Ok(Ok(()))) => None,
-                            Ok(Ok(Err(error))) => Some(error),
-                            Ok(Err(_)) => {
-                                Some("provider process command result was lost".to_string())
-                            }
-                            Err(_) => Some(
-                                "provider process command did not converge before its deadline"
-                                    .to_string(),
-                            ),
+                        match tokio::time::timeout(HOST_CONTROL_COMMAND_TIMEOUT, rx).await {
+                            Ok(Ok(result)) => result.err(),
+                            Ok(Err(_)) => Some("provider process command result was lost".into()),
+                            Err(_) => Some("provider process command timed out".into()),
                         }
                     }
                 }
@@ -667,15 +610,15 @@ async fn handle_connection(
             response
         }
     };
-    tokio::time::timeout(
+    let sent = tokio::time::timeout(
         HOST_STREAM_HEARTBEAT,
         write_json_frame(&mut stream, &response),
     )
-    .await
-    .map_err(|_| ProcessHostError::Protocol("slow process-host client".into()))??;
+    .await;
     if shutdown {
         host.shutdown.notify_one();
     }
+    sent.map_err(|_| ProcessHostError::Protocol("slow process-host client".into()))??;
     Ok(())
 }
 
@@ -816,7 +759,6 @@ fn spawn_stdout_reader(
                 }
             }
         }
-        let _ = notices.send(OutputNotice::StdoutClosed).await;
     });
 }
 
@@ -855,446 +797,265 @@ fn spawn_stderr_reader(
                 }
             }
         }
-        let _ = notices.send(OutputNotice::StderrClosed).await;
     });
 }
 
-#[allow(clippy::too_many_arguments)]
+impl HostObservations {
+    fn provider_result(&mut self, success: bool) {
+        // A drained success cannot erase an earlier failure.
+        self.provider_success = Some(success && self.provider_success != Some(false));
+    }
+
+    fn stop_failed(&mut self, error: impl std::fmt::Display) {
+        self.stop_error = Some(match self.stop_error.take() {
+            Some(previous) => format!("{previous}; {error}"),
+            None => error.to_string(),
+        });
+    }
+
+    async fn observe_output(&mut self, host: &SharedHost, notice: OutputNotice) -> bool {
+        match notice {
+            OutputNotice::Projected {
+                durable_events,
+                live_events,
+                native_ref,
+                _byte_budget,
+            } => {
+                for event in &durable_events {
+                    if let executors::runtime::AgentEventPayload::Error { error } = &event.payload {
+                        self.provider_error = Some(error.clone());
+                    }
+                }
+                if let Err(error) = host
+                    .append_event(HostEventPayload::Projected {
+                        durable_events,
+                        live_events,
+                        native_ref,
+                    })
+                    .await
+                {
+                    self.audit_error = Some(error.to_string());
+                } else {
+                    return false;
+                }
+            }
+            OutputNotice::ProviderTerminal(status) => {
+                self.provider_result(status == AgentRunStatus::Succeeded)
+            }
+            OutputNotice::AuditFailure(message) => self.audit_error = Some(message),
+            OutputNotice::ProtocolFailure(message) => self.protocol_error = Some(message),
+        }
+        true
+    }
+}
+
+async fn record_control(
+    writer: &Mutex<NativeAuditWriter>,
+    correlation_id: Uuid,
+    bytes: &[u8],
+) -> Result<(), String> {
+    if !bytes.is_empty() {
+        writer
+            .lock()
+            .await
+            .append_native_input(
+                NativeAuditChannel::Stdin,
+                "application/x-ndjson",
+                correlation_id,
+                bytes,
+            )
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+// Poll the whole command lane alongside the child and cancellation. Dropping
+// it at cleanup interrupts even a stuck write or RPC without losing ownership
+// of the process or the native peer.
+async fn drive_controls(
+    mut commands: mpsc::Receiver<ProcessCommand>,
+    control: Option<&dyn ExecutorControl>,
+    mut stdin: Option<tokio::process::ChildStdin>,
+    writer: &Mutex<NativeAuditWriter>,
+    correlation_id: Uuid,
+) -> String {
+    while let Some(command) = commands.recv().await {
+        if command.result.is_closed() {
+            continue;
+        }
+        let sent = match (control, command.control, stdin.as_mut()) {
+            (Some(peer), Some(payload), _) => {
+                peer.send(payload).await.map_err(|error| error.to_string())
+            }
+            (None, _, Some(stdin)) => async {
+                stdin.write_all(&command.bytes).await?;
+                stdin.flush().await?;
+                Ok::<_, std::io::Error>(command.bytes)
+            }
+            .await
+            .map_err(|error| error.to_string()),
+            _ => Err("provider control unavailable".into()),
+        };
+        let result = match sent {
+            Ok(bytes) => record_control(writer, correlation_id, &bytes).await,
+            Err(message) => {
+                let _ = command.result.send(Err(message));
+                continue;
+            }
+        };
+        let _ = command.result.send(result.clone());
+        if let Err(message) = result {
+            return message;
+        }
+    }
+    std::future::pending().await
+}
+
 async fn monitor_process(
     host: Arc<SharedHost>,
-    provider: DirectProvider,
     correlation_id: Uuid,
-    mut child: command_group::AsyncGroupChild,
-    mut stdin: Option<tokio::process::ChildStdin>,
-    cancellation: Option<CancellationToken>,
-    exit_signal: Option<executors::executors::ExecutorExitSignal>,
-    control: Option<Arc<dyn ExecutorControl>>,
+    spawned: SpawnedChild,
     writer: Arc<Mutex<NativeAuditWriter>>,
     mut notices: mpsc::Receiver<OutputNotice>,
-    mut commands: mpsc::Receiver<ProcessCommand>,
+    commands: mpsc::Receiver<ProcessCommand>,
 ) {
+    let SpawnedChild {
+        mut child,
+        cancel,
+        mut exit_signal,
+        control,
+    } = spawned;
+    let stdin = child.inner().stdin.take();
+    let mut observed = HostObservations::default();
     let mut ownership = utils::process::OwnedProcessGroup::capture(&mut child, "agent-run");
-    let mut stdout_closed = false;
-    let mut stderr_closed = false;
-    let mut provider_error = None;
-    let mut cancel_result = None;
-    let mut cancellation_requested = false;
-    let mut exit_signal: Pin<
-        Box<
-            dyn Future<Output = Result<ExecutorExitResult, tokio::sync::oneshot::error::RecvError>>
-                + Send,
-        >,
-    > = match exit_signal {
-        Some(signal) => Box::pin(signal),
-        None => Box::pin(std::future::pending::<
-            Result<ExecutorExitResult, tokio::sync::oneshot::error::RecvError>,
-        >()),
-    };
-    let mut cause = loop {
-        let ownership = match ownership.as_mut() {
-            Ok(ownership) => ownership,
-            Err(error) => break ExitCause::WaitFailure(error.to_string()),
-        };
-        tokio::select! {
-            _ = host.journal_failed.notified() => break ExitCause::AuditFailure("Host journal flush failed".into()),
-            status = ownership.wait(&mut child) => {
-                break match status {
-                    Ok(status) => ExitCause::Process {
-                        success: status.success(),
-                        code: status.code().map(i64::from),
-                    },
-                    Err(error) => ExitCause::WaitFailure(error.to_string()),
-                };
-            }
-            result = &mut exit_signal => {
-                break match result {
-                    Ok(result) => ExitCause::Executor(result),
-                    Err(_) => ExitCause::ExecutorChannelClosed,
-                };
-            }
-            notice = notices.recv(), if !(stdout_closed && stderr_closed) => {
-                match notice {
-                    Some(OutputNotice::StdoutClosed) => stdout_closed = true,
-                    Some(OutputNotice::StderrClosed) => stderr_closed = true,
-                    Some(OutputNotice::Projected { durable_events, live_events, native_ref, _byte_budget }) => {
-                        remember_provider_error(&durable_events, &mut provider_error);
-                        if let Err(error) = host.append_event(HostEventPayload::Projected {
-                            durable_events,
-                            live_events,
-                            native_ref,
-                        }).await { break ExitCause::AuditFailure(error.to_string()); }
-                    }
-                    Some(OutputNotice::ProviderTerminal(status)) => break ExitCause::ProviderTerminal(status),
-                    Some(OutputNotice::AuditFailure(error)) => break ExitCause::AuditFailure(error),
-                    Some(OutputNotice::ProtocolFailure(error)) => break ExitCause::ProtocolFailure(error),
-                    None => {
-                        stdout_closed = true;
-                        stderr_closed = true;
-                    }
-                }
-            }
-            command = commands.recv() => {
-                let Some(ProcessCommand::Control { bytes, control: direct_control, cancel, result }) = command else {
-                    continue;
-                };
-                // Snapshot before native interrupt can reparent tool children.
-                let descendants = if cancel {
-                    utils::process::CancelledDescendants::capture(child.inner().id())
-                } else {
-                    Ok(utils::process::CancelledDescendants::default())
-                };
-                let sent_bytes = if let Some(control_peer) = control.as_ref() {
-                    match direct_control {
-                        Some(direct_control) => control_peer
-                            .send(direct_control)
-                            .await
-                            .map_err(|error| error.to_string()),
-                        None if !cancel => {
-                            Err("provider control payload is missing".to_string())
-                        }
-                        None => Ok(Vec::new()),
-                    }
-                } else if !bytes.is_empty() {
-                    if let Some(stdin) = stdin.as_mut() {
-                        let write_result = stdin.write_all(&bytes).await;
-                        let write_result = match write_result {
-                            Ok(()) => stdin.flush().await,
-                            Err(error) => Err(error),
-                        };
-                        write_result
-                            .map(|_| bytes)
-                            .map_err(|error| error.to_string())
-                    } else if !cancel {
-                        Err("provider stdin is owned by its protocol adapter".to_string())
-                    } else {
-                        Ok(Vec::new())
-                    }
-                } else {
-                    Ok(Vec::new())
-                };
-                let sent_bytes = match sent_bytes {
-                    Ok(sent_bytes) => sent_bytes,
-                    Err(message) => {
-                        if !cancel {
-                            let _ = result.send(Err(message));
-                            continue;
-                        }
-                        // Cancellation is still authoritative when the
-                        // provider-native interrupt is unavailable (for
-                        // example before Codex has established its thread).
-                        // Continue to token/process cleanup instead of
-                        // turning a recoverable control race into a protocol
-                        // failure.
-                        tracing::warn!(%message, "provider-native cancellation was unavailable; using process cleanup");
-                        Vec::new()
-                    }
-                };
-                if !sent_bytes.is_empty() {
-                    let audit_result = {
-                        let mut writer = writer.lock().await;
-                        writer.append_native_input(
-                            NativeAuditChannel::Stdin,
-                            "application/x-ndjson",
-                            correlation_id,
-                            &sent_bytes,
-                        )
-                    };
-                    if let Err(error) = audit_result {
-                        let message = error.to_string();
-                        let _ = result.send(Err(message.clone()));
-                        break ExitCause::AuditFailure(message);
-                    }
-                }
-                if cancel {
-                    cancellation_requested = true;
-                    // Native interrupt is asynchronous. Closing its transport
-                    // immediately can kill the provider before it terminates
-                    // tool jobs in their own process groups. Never require an
-                    // acknowledgement: unavailable/unresponsive control still
-                    // falls back to bounded process cleanup below.
-                    cancel_provider_transport(
-                        !sent_bytes.is_empty(),
-                        &mut exit_signal,
-                        cancellation.as_ref(),
-                        PROVIDER_CANCEL_GRACE,
-                    ).await;
-                    cancel_result = Some(result);
-                    // Both cleanups are bounded and run concurrently so the
-                    // native grace + process cleanup + audit drain fit inside
-                    // the cancellation protocol deadline.
-                    let (kill_result, descendant_result) = tokio::join!(
-                        ownership.terminate(&mut child),
-                        async {
-                            match descendants {
-                                Ok(descendants) => descendants.terminate().await,
-                                Err(error) => Err(error),
+    let mut output_open = true;
+    let mut descendants = Ok(utils::process::CancelledDescendants::default());
+    if let Ok(owner) = ownership.as_mut() {
+        let controls = drive_controls(commands, control.as_deref(), stdin, &writer, correlation_id);
+        tokio::pin!(controls);
+        loop {
+            tokio::select! {
+                _ = host.cancel.cancelled() => {
+                    // Interrupting the native turn can orphan tool jobs. Pin
+                    // them before attempting any writes to the provider.
+                    descendants = utils::process::CancelledDescendants::capture(child.inner().id());
+                    if let Some(peer) = control.as_ref() {
+                        let _ = tokio::time::timeout(PROVIDER_CANCEL_GRACE, async {
+                            if let Ok(bytes) = peer.send(DirectControl::Cancel).await
+                                && !bytes.is_empty()
+                            {
+                                if let Err(error) = record_control(&writer, correlation_id, &bytes).await {
+                                    observed.audit_error = Some(error);
+                                }
+                                if let Some(signal) = exit_signal.take()
+                                    && let Ok(result) = signal.await
+                                {
+                                    observed.provider_result(matches!(result, ExecutorExitResult::Success));
+                                }
                             }
+                        }).await;
+                    }
+                    break;
+                }
+                _ = host.journal_failed.notified() => {
+                    observed.audit_error = Some("Host journal flush failed".into());
+                    break;
+                }
+                error = &mut controls => {
+                    observed.audit_error = Some(error);
+                    break;
+                }
+                status = owner.wait(&mut child) => {
+                    match status {
+                        Ok(status) => {
+                            observed.natural_exit = true;
+                            observed.process_exited = true;
+                            observed.exit_code = status.code().map(i64::from);
                         }
-                    );
-                    match (kill_result, descendant_result) {
-                        (Ok(()), Ok(())) => break ExitCause::Cancelled,
-                        (Err(group), Err(descendants)) => break ExitCause::WaitFailure(format!(
-                            "group cleanup failed: {group}; descendant cleanup failed: {descendants}")),
-                        (Err(error), _) | (_, Err(error)) => break ExitCause::WaitFailure(error.to_string()),
+                        Err(error) => observed.stop_failed(error),
+                    }
+                    break;
+                }
+                result = async { exit_signal.as_mut().unwrap().await }, if exit_signal.is_some() => {
+                    exit_signal = None;
+                    match result {
+                        Ok(result) => observed.provider_result(matches!(result, ExecutorExitResult::Success)),
+                        Err(_) => observed.protocol_error = Some("provider exit channel closed".into()),
+                    }
+                    break;
+                }
+                notice = notices.recv(), if output_open => {
+                    match notice {
+                        Some(notice) => if observed.observe_output(&host, notice).await { break; },
+                        None => output_open = false,
                     }
                 }
-                let _ = result.send(Ok(()));
             }
         }
-    };
-
-    // Release approval tasks even when the provider exits without a cancel
-    // command (EOF, crash, protocol failure, or ordinary completion).
-    if let Some(cancellation) = cancellation.as_ref() {
+    }
+    // Capture any simultaneous result before shutdown. The adapter
+    // itself reports Failure when this token closes its transport.
+    if let Some(mut signal) = exit_signal
+        && let Ok(result) = signal.try_recv()
+    {
+        observed.provider_result(matches!(result, ExecutorExitResult::Success));
+    }
+    if let Some(cancellation) = cancel {
         cancellation.cancel();
     }
 
-    // Only Linux wait retains an unreaped identity anchor. Preserve other
-    // platforms' natural-exit behavior; never introduce post-reap PGID signals.
-    let needs_group_cleanup = cfg!(target_os = "linux")
-        || !matches!(cause, ExitCause::Process { .. } | ExitCause::Cancelled);
-    if !cancellation_requested
-        && needs_group_cleanup
-        && let Ok(ownership) = ownership.as_mut()
-        && let Err(error) = ownership.terminate(&mut child).await
-    {
-        cause = ExitCause::WaitFailure(error.to_string());
+    // Linux wait keeps the leader unreaped for the final group scan. Never
+    // signal a numeric PGID after a natural exit on other platforms.
+    let ((group, descendants), pinned) = tokio::join!(
+        async {
+            match ownership.as_mut() {
+                Ok(owner) if cfg!(target_os = "linux") || !observed.natural_exit => {
+                    owner.terminate_with_descendants(&mut child).await
+                }
+                Ok(_) => (Ok(()), Ok(())),
+                Err(error) => (
+                    Err(std::io::Error::other(error.to_string())),
+                    Err(std::io::Error::other("descendant identity unavailable")),
+                ),
+            }
+        },
+        async { descendants?.terminate().await }
+    );
+    observed.group_stopped = group.is_ok();
+    observed.descendants_stopped = descendants.is_ok() && pinned.is_ok();
+    if let Err(error) = group {
+        observed.stop_failed(error);
     }
-
-    // Codex's control peer retains AppServerClient -> LogWriter -> stdout.
-    // No further controls are processed after leaving the loop. Release that
-    // writer ownership after process cleanup, so EOF can arrive while we drain
-    // the remaining output instead of waiting for our own handle's lifetime.
+    for error in [descendants, pinned].into_iter().filter_map(Result::err) {
+        observed.stop_failed(format!("descendant cleanup failed: {error}"));
+    }
+    // terminate reaps the leader. Tokio caches its measured ExitStatus,
+    // including code-less signal exits. Never derive this from CLI output.
+    if let Ok(Some(status)) = child.inner().try_wait() {
+        observed.process_exited = true;
+        observed.exit_code = status.code().map(i64::from);
+    }
+    // Codex's control peer owns a writer to the audited output pipe.
     drop(control);
-
-    let drain_result = tokio::time::timeout(PROCESS_OUTPUT_DRAIN_TIMEOUT, async {
-        while !(stdout_closed && stderr_closed) {
-            match notices.recv().await {
-                Some(OutputNotice::StdoutClosed) => stdout_closed = true,
-                Some(OutputNotice::StderrClosed) => stderr_closed = true,
-                Some(OutputNotice::Projected {
-                    durable_events,
-                    live_events,
-                    native_ref,
-                    _byte_budget,
-                }) => {
-                    remember_provider_error(&durable_events, &mut provider_error);
-                    if let Err(error) = host
-                        .append_event(HostEventPayload::Projected {
-                            durable_events,
-                            live_events,
-                            native_ref,
-                        })
-                        .await
-                    {
-                        return Some(ExitCause::AuditFailure(error.to_string()));
-                    }
-                }
-                Some(OutputNotice::AuditFailure(error)) => {
-                    return Some(ExitCause::AuditFailure(error));
-                }
-                Some(OutputNotice::ProtocolFailure(error)) => {
-                    return Some(ExitCause::ProtocolFailure(error));
-                }
-                Some(OutputNotice::ProviderTerminal(status)) => {
-                    // A fast CLI may exit before its final stdout frame reaches
-                    // the monitor. Successful process exit alone is not enough,
-                    // but the audited terminal frame completes that evidence.
-                    // Never override cancellation, audit errors or a nonzero exit.
-                    if matches!(cause, ExitCause::Process { success: true, .. }) {
-                        cause = ExitCause::ProviderTerminal(status);
-                    }
-                }
-                None => break,
+    let deadline = tokio::time::Instant::now() + PROCESS_OUTPUT_DRAIN_TIMEOUT;
+    while output_open {
+        match tokio::time::timeout_at(deadline, notices.recv()).await {
+            Ok(Some(notice)) => {
+                observed.observe_output(&host, notice).await;
+            }
+            Ok(None) => break,
+            Err(_) => {
+                tracing::warn!(
+                    "provider output streams did not close before the audit drain deadline"
+                );
+                break;
             }
         }
-        None
-    })
-    .await;
-    match drain_result {
-        Ok(Some(post_exit_cause)) => cause = post_exit_cause,
-        Ok(None) => {}
-        Err(_) => {
-            tracing::warn!(
-                "provider output streams did not close before the audit drain deadline; preserving provider terminal status"
-            );
-        }
     }
-
-    let (status, error, exit_code) = terminal_from_exit(cause, provider, provider_error);
-    let cancel_error = error.as_ref().map(|error| error.message.clone());
-    let manifest = {
-        let mut writer = writer.lock().await;
-        let close_result = if status == AgentRunStatus::AuditFailed {
-            writer.fail_closed()
-        } else {
-            writer.close_with_status(NativeAuditIntegrityStatus::Complete)
-        };
-        match close_result {
-            Ok(manifest) => manifest,
-            Err(error) => match writer.fail_closed() {
-                Ok(manifest) => {
-                    if let Err(journal_error) = host
-                        .append_terminal(
-                            AgentRunStatus::AuditFailed,
-                            Some(
-                                AgentRuntimeError::new(
-                                    AgentRuntimeErrorKind::Unknown,
-                                    error.to_string(),
-                                )
-                                .with_provider(Some(provider.id())),
-                            ),
-                            exit_code,
-                            manifest,
-                        )
-                        .await
-                    {
-                        tracing::error!(%journal_error, "terminal journal commit failed");
-                        host.shutdown.notify_one();
-                    }
-                    if let Some(result) = cancel_result {
-                        let _ = result.send(Err(error.to_string()));
-                    }
-                    return;
-                }
-                Err(final_error) => {
-                    tracing::error!(%final_error, "process host could not finalize Native Audit");
-                    if let Some(result) = cancel_result {
-                        let _ = result.send(Err(final_error.to_string()));
-                    }
-                    return;
-                }
-            },
-        }
-    };
-    if let Err(error) = host
-        .append_terminal(status, error, exit_code, manifest)
-        .await
-    {
+    if let Err(error) = host.finish(observed, &mut *writer.lock().await).await {
         tracing::error!(%error, "terminal journal commit failed");
         host.shutdown.notify_one();
-        if let Some(result) = cancel_result {
-            let _ = result.send(Err(error.to_string()));
-        }
-        return;
     }
-    if let Some(result) = cancel_result {
-        let acknowledgement = if status == AgentRunStatus::Cancelled {
-            Ok(())
-        } else {
-            Err(cancel_error
-                .unwrap_or_else(|| format!("cancellation converged to terminal status {status:?}")))
-        };
-        let _ = result.send(acknowledgement);
-    }
-}
-
-async fn cancel_provider_transport<T>(
-    native_interrupt_sent: bool,
-    provider_exit: impl Future<Output = T>,
-    cancellation: Option<&CancellationToken>,
-    grace: Duration,
-) {
-    if native_interrupt_sent {
-        let _ = tokio::time::timeout(grace, provider_exit).await;
-    }
-    if let Some(cancellation) = cancellation {
-        cancellation.cancel();
-    }
-}
-
-fn remember_provider_error(events: &[AgentEventEnvelope], latest: &mut Option<AgentRuntimeError>) {
-    for event in events {
-        if let executors::runtime::AgentEventPayload::Error { error } = &event.payload {
-            *latest = Some(error.clone());
-        }
-    }
-}
-
-fn terminal_from_exit(
-    cause: ExitCause,
-    provider: DirectProvider,
-    provider_error: Option<AgentRuntimeError>,
-) -> (AgentRunStatus, Option<AgentRuntimeError>, Option<i64>) {
-    let runtime_error = |kind, message: String| {
-        Some(AgentRuntimeError::new(kind, message).with_provider(Some(provider.id())))
-    };
-    match cause {
-        ExitCause::Executor(ExecutorExitResult::Success) => {
-            (AgentRunStatus::Succeeded, None, Some(0))
-        }
-        ExitCause::Executor(ExecutorExitResult::Failure) => (
-            AgentRunStatus::Failed,
-            provider_error.or_else(|| {
-                runtime_error(
-                    AgentRuntimeErrorKind::Unknown,
-                    "provider executor reported failure".to_string(),
-                )
-            }),
-            Some(1),
-        ),
-        ExitCause::ExecutorChannelClosed => (
-            AgentRunStatus::Crashed,
-            runtime_error(
-                AgentRuntimeErrorKind::ProcessCrashed,
-                "provider exit channel closed".to_string(),
-            ),
-            None,
-        ),
-        ExitCause::ProviderTerminal(status) => (
-            status,
-            None,
-            (status == AgentRunStatus::Succeeded).then_some(0),
-        ),
-        ExitCause::Cancelled => (AgentRunStatus::Cancelled, None, None),
-        ExitCause::AuditFailure(message) => (
-            AgentRunStatus::AuditFailed,
-            runtime_error(AgentRuntimeErrorKind::Unknown, message),
-            None,
-        ),
-        ExitCause::ProtocolFailure(message) => (
-            AgentRunStatus::Failed,
-            runtime_error(AgentRuntimeErrorKind::OutputParseFailed, message),
-            None,
-        ),
-        ExitCause::WaitFailure(message) => (
-            AgentRunStatus::Crashed,
-            runtime_error(AgentRuntimeErrorKind::ProcessCrashed, message),
-            None,
-        ),
-        ExitCause::Process {
-            success: false,
-            code,
-        } => (
-            AgentRunStatus::Failed,
-            provider_error.or_else(|| {
-                runtime_error(
-                    AgentRuntimeErrorKind::ProcessCrashed,
-                    "provider process exited unsuccessfully".to_string(),
-                )
-            }),
-            code,
-        ),
-        ExitCause::Process {
-            success: true,
-            code,
-        } => (
-            AgentRunStatus::Crashed,
-            runtime_error(
-                AgentRuntimeErrorKind::ProcessCrashed,
-                "provider process exited without provider success evidence".to_string(),
-            ),
-            code,
-        ),
-    }
-}
-
-fn close_writer_failed(
-    writer: &mut NativeAuditWriter,
-) -> Result<NativeAuditManifest, ProcessHostError> {
-    writer
-        .fail_closed()
-        .map_err(|error| ProcessHostError::Audit(error.to_string()))
 }
 
 pub(crate) async fn send_host_command(
@@ -1304,11 +1065,12 @@ pub(crate) async fn send_host_command(
 ) -> Result<HostResponse, TransportError> {
     let timeout = match &command {
         HostCommand::Launch(_) => HOST_LAUNCH_COMMAND_TIMEOUT,
-        HostCommand::Control { cancel: true, .. } => HOST_CANCEL_COMMAND_TIMEOUT,
+
         HostCommand::Control { cancel: false, .. } => HOST_CONTROL_COMMAND_TIMEOUT,
-        HostCommand::Attach { .. }
+        HostCommand::Control { cancel: true, .. }
+        | HostCommand::ReleaseIfIdle
         | HostCommand::Subscribe { .. }
-        | HostCommand::AckTerminal { .. } => HOST_ATTACH_COMMAND_TIMEOUT,
+        | HostCommand::AckTerminal { .. } => HOST_HANDSHAKE_TIMEOUT,
     };
     send_host_command_with_timeout(endpoint, auth_token, command, timeout).await
 }
@@ -1318,7 +1080,7 @@ pub(crate) async fn subscribe_host_events(
     token: &str,
     after_sequence: u64,
 ) -> Result<TcpStream, TransportError> {
-    tokio::time::timeout(HOST_ATTACH_COMMAND_TIMEOUT, async {
+    tokio::time::timeout(HOST_HANDSHAKE_TIMEOUT, async {
         let mut stream = TcpStream::connect(endpoint)
             .await
             .map_err(|error| TransportError::TemporarilyUnavailable(error.to_string()))?;
@@ -1375,6 +1137,9 @@ async fn send_host_command_with_timeout(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    use super::*;
 
     #[test]
     fn rejects_obsolete_mapped_payload() {
@@ -1390,14 +1155,316 @@ mod tests {
             run_attempt_id: attempt,
             host_instance_id: instance,
             auth_token: "fixture-token".into(),
-            runtime: RwLock::new(HostRuntimeState::default()),
+            process_commands: RwLock::new(None),
             journal: Mutex::new(HostJournal::create(path, attempt, instance).await.unwrap()),
             changes: watch::channel(0).0,
             journal_failed: Notify::new(),
-            launch_lock: Mutex::new(()),
+            launch_claimed: AtomicBool::new(false),
+            cancel: CancellationToken::new(),
             terminal: AtomicBool::new(false),
             shutdown: Notify::new(),
         })
+    }
+
+    fn metadata(host: &SharedHost, root: &Path, provider: DirectProvider) -> NativeAuditMetadata {
+        NativeAuditMetadata {
+            session_id: Uuid::new_v4(),
+            agent_run_id: Uuid::new_v4(),
+            turn_id: Uuid::new_v4(),
+            run_attempt_id: host.run_attempt_id,
+            run_attempt_number: 1,
+            provider_id: provider.id().into(),
+            runtime_profile_id: "test".into(),
+            workspace_path: root.display().to_string(),
+            runtime_version: None,
+            protocol_version: None,
+            adapter_version: "1".into(),
+            mapper_version: "1".into(),
+            created_at: Utc::now(),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn both_providers_wait_for_started_commit() {
+        let root = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+        let instance = root.path().join("instance");
+        std::fs::create_dir_all(instance.join("data")).unwrap();
+        std::fs::write(
+            instance.join("data/profiles.json"),
+            serde_json::json!({"executors": {
+                "CODEX": {"DEFAULT": {"CODEX": {
+                    "base_command_override": format!("python3 '{}/supervised/codex_fixture.py'", fixtures.display())
+                }}},
+                "CLAUDE_CODE": {"DEFAULT": {"CLAUDE_CODE": {
+                    "base_command_override": format!("python3 '{}/claude-subscription/cli_fixture.py'", fixtures.display()),
+                    "model":"sonnet", "effort":"medium"
+                }}}
+            }}).to_string(),
+        ).unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "process_host::tests::launch_worker",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", root.path())
+            .env("LVK_INSTANCE_DIR", instance)
+            .env("LVK_TEST_STARTED", "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    #[ignore = "invoked in an isolated fixture process by both_providers_wait_for_started_commit"]
+    async fn launch_worker() {
+        use executors::{executors::BaseCodingAgent, runtime::AgentRuntimeMessageRole};
+        assert_eq!(std::env::var("LVK_TEST_STARTED").as_deref(), Ok("1"));
+        for (agent, sent) in [
+            (BaseCodingAgent::Codex, "turn/start"),
+            (BaseCodingAgent::ClaudeCode, "\"event\": \"user\""),
+        ] {
+            let provider = DirectProvider::from_base_agent(agent).unwrap();
+            for fail in [false, true] {
+                let root = tempfile::tempdir().unwrap();
+                let trace = root.path().join("trace");
+                std::fs::create_dir(&trace).unwrap();
+                let host = test_host(&root.path().join("host.jsonl")).await;
+                let launch = HostLaunchRequest {
+                    run_attempt_id: host.run_attempt_id,
+                    provider,
+                    executor_config: ExecutorConfig::new(agent),
+                    intent: DirectIntent::Initial,
+                    prompt: "User feedback: fixture".into(),
+                    provider_session: None,
+                    reset_to_message_id: None,
+                    selected_skills: vec![],
+                    current_dir: root.path().into(),
+                    env: HostExecutionEnv {
+                        vars: ["LVK_APPROVAL_FIXTURE_TRACE", "LVK_CLAUDE_FIXTURE_TRACE"]
+                            .into_iter()
+                            .map(|key| (key.into(), trace.display().to_string()))
+                            .collect(),
+                        workspace_root: root.path().into(),
+                        repo_names: vec![],
+                    },
+                    audit_metadata: metadata(&host, root.path(), provider),
+                    canonical_input: CanonicalMessage {
+                        message_id: Uuid::new_v4(),
+                        role: AgentRuntimeMessageRole::User,
+                        content: "fixture".into(),
+                    },
+                    correlation_id: Uuid::new_v4(),
+                    audited_launch_payload: b"{}".to_vec(),
+                };
+                // Hold the write fence across CLI spawn. Even a fast provider
+                // cannot receive the first turn while this is locked.
+                let mut journal = host.journal.lock().await;
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let endpoint = listener.local_addr().unwrap().to_string();
+                let send = async |command| {
+                    let (handled, reply) = tokio::join!(
+                        async {
+                            let (stream, _) = listener.accept().await.unwrap();
+                            handle_connection(stream, host.clone()).await
+                        },
+                        send_host_command(&endpoint, "fixture-token", command)
+                    );
+                    handled.unwrap();
+                    assert!(reply.unwrap().error.is_none());
+                };
+                send(HostCommand::Launch(Box::new(launch))).await;
+                send(HostCommand::ReleaseIfIdle).await;
+                let traces = || {
+                    std::fs::read_dir(&trace)
+                        .unwrap()
+                        .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+                        .collect::<String>()
+                };
+                let wait = async |condition: &dyn Fn() -> bool| {
+                    tokio::time::timeout(Duration::from_secs(10), async {
+                        while !condition() {
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                    })
+                    .await
+                    .unwrap_or_else(|_| {
+                        panic!("missing fixture signal {provider:?}: {}", traces())
+                    });
+                };
+                wait(&|| match provider {
+                    DirectProvider::ClaudeCode => traces().contains("\"event\": \"launch\""),
+                    DirectProvider::Codex => std::fs::read_dir(&trace).unwrap().next().is_some(),
+                })
+                .await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                assert!(!traces().contains(sent));
+                if fail {
+                    journal.deny_writes(&root.path().join("host.jsonl")).await;
+                }
+                drop(journal);
+                if fail {
+                    tokio::time::timeout(Duration::from_secs(3), host.shutdown.notified())
+                        .await
+                        .unwrap();
+                    assert_eq!(host.journal.lock().await.committed_sequence(), 0);
+                    assert!(!traces().contains(sent));
+                } else {
+                    wait(&|| host.terminal.load(Ordering::Acquire)).await;
+                    assert!(traces().contains(sent));
+                    let response = host.response_after(0).await.unwrap();
+                    assert!(matches!(
+                        response.events[0].payload,
+                        HostEventPayload::Started { .. }
+                    ));
+                    assert_eq!(observations(&host).await.provider_success, Some(true));
+                }
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn cancel_bypasses_stuck_control_and_unresponsive_interrupt() {
+        use utils::command_ext::GroupSpawnNoWindowExt;
+        #[derive(Debug, Default)]
+        struct StuckPeer(Notify, AtomicBool);
+        #[async_trait::async_trait]
+        impl ExecutorControl for StuckPeer {
+            async fn send(
+                &self,
+                command: DirectControl,
+            ) -> Result<Vec<u8>, executors::executors::ExecutorError> {
+                match command {
+                    DirectControl::Cancel => self.1.store(true, Ordering::Release),
+                    _ => self.0.notify_one(),
+                }
+                std::future::pending().await
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        let host = test_host(&root.path().join("host")).await;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = listener.local_addr().unwrap().to_string();
+        let server = tokio::spawn(serve(listener, host.clone()));
+        let peer = Arc::new(StuckPeer::default());
+        let child = tokio::process::Command::new("sleep")
+            .arg("60")
+            .kill_on_drop(true)
+            .group_spawn_no_window()
+            .unwrap();
+        let writer = NativeAuditWriter::create_in(
+            root.path(),
+            metadata(&host, root.path(), DirectProvider::Codex),
+        )
+        .unwrap();
+        let (commands, rx) = mpsc::channel(1);
+        *host.process_commands.write().await = Some(commands);
+        let monitor = tokio::spawn(monitor_process(
+            host.clone(),
+            Uuid::new_v4(),
+            SpawnedChild {
+                control: Some(peer.clone()),
+                ..child.into()
+            },
+            Arc::new(Mutex::new(writer)),
+            mpsc::channel(1).1,
+            rx,
+        ));
+        let command = |cancel| {
+            send_host_command(
+                &endpoint,
+                "fixture-token",
+                HostCommand::Control {
+                    control: Some(DirectControl::Steer {
+                        text: "fixture".into(),
+                    }),
+                    bytes: vec![],
+                    cancel,
+                    after_sequence: 0,
+                },
+            )
+        };
+        let stop = async {
+            peer.0.notified().await;
+            let reply = tokio::time::timeout(Duration::from_secs(1), command(true))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(reply.error.is_none() && !reply.terminal);
+            monitor.await.unwrap();
+        };
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let _ = tokio::join!(command(false), stop);
+        })
+        .await
+        .unwrap();
+        assert!(peer.1.load(Ordering::Acquire));
+        let result = observations(&host).await;
+        assert!(result.process_exited && result.group_stopped && result.descendants_stopped);
+        host.shutdown.notify_one();
+        server.await.unwrap().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn host_exits_after_monitor_even_if_closing_audit_or_journal_fails() {
+        use utils::command_ext::GroupSpawnNoWindowExt;
+        for journal_failure in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let path = root.path().join("host");
+            let host = test_host(&path).await;
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let server = tokio::spawn(serve(listener, host.clone()));
+            let writer = NativeAuditWriter::create_in(
+                root.path(),
+                metadata(&host, root.path(), DirectProvider::Codex),
+            )
+            .unwrap();
+            // Force both close_with_status and fail_closed to fail.
+            std::fs::rename(writer.directory(), root.path().join("unavailable")).unwrap();
+            if journal_failure {
+                host.journal.lock().await.deny_writes(&path).await;
+            }
+            let child = tokio::process::Command::new("true")
+                .group_spawn_no_window()
+                .unwrap();
+            monitor_process(
+                host.clone(),
+                Uuid::new_v4(),
+                child.into(),
+                Arc::new(Mutex::new(writer)),
+                mpsc::channel(1).1,
+                mpsc::channel(1).1,
+            )
+            .await;
+            tokio::time::timeout(Duration::from_secs(3), server)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            if !journal_failure {
+                let observed = observations(&host).await;
+                assert!(observed.audit_error.is_some() && observed.process_exited);
+                assert_eq!(observed.exit_code, Some(0));
+                assert!(
+                    matches!(&host.response_after(0).await.unwrap().events[0].payload,
+                        HostEventPayload::Terminal { audit_manifest, .. } if audit_manifest.closed_at.is_none() && audit_manifest.integrity_status == NativeAuditIntegrityStatus::AuditFailed
+                    )
+                );
+            }
+        }
     }
 
     // Codex's control peer owns AppServerClient -> LogWriter -> stdout pipe.
@@ -1446,32 +1513,18 @@ mod tests {
                 }
             }
         }
-        for (exit_code, terminal, expected) in [
-            (0, AgentRunStatus::Succeeded, AgentRunStatus::Succeeded),
-            (0, AgentRunStatus::Failed, AgentRunStatus::Failed),
-            (1, AgentRunStatus::Succeeded, AgentRunStatus::Failed),
-            (-1, AgentRunStatus::Cancelled, AgentRunStatus::Cancelled),
+        for (exit_code, terminal) in [
+            (0, AgentRunStatus::Succeeded),
+            (0, AgentRunStatus::Failed),
+            (1, AgentRunStatus::Succeeded),
+            (-1, AgentRunStatus::Cancelled),
         ] {
             let root = tempfile::tempdir().unwrap();
             let host = test_host(&root.path().join("host.jsonl")).await;
             let writer = Arc::new(Mutex::new(
                 NativeAuditWriter::create_in(
                     root.path(),
-                    NativeAuditMetadata {
-                        session_id: Uuid::new_v4(),
-                        agent_run_id: Uuid::new_v4(),
-                        turn_id: Uuid::new_v4(),
-                        run_attempt_id: host.run_attempt_id,
-                        run_attempt_number: 1,
-                        provider_id: "claude_code".into(),
-                        runtime_profile_id: "test".into(),
-                        workspace_path: root.path().display().to_string(),
-                        runtime_version: None,
-                        protocol_version: None,
-                        adapter_version: "1".into(),
-                        mapper_version: "1".into(),
-                        created_at: Utc::now(),
-                    },
+                    metadata(&host, root.path(), DirectProvider::ClaudeCode),
                 )
                 .unwrap(),
             ));
@@ -1534,31 +1587,18 @@ mod tests {
                         .await
                         .unwrap();
                 }
-                notices_tx.send(OutputNotice::StdoutClosed).await.unwrap();
-                notices_tx.send(OutputNotice::StderrClosed).await.unwrap();
             });
-            let (commands_tx, commands_rx) = mpsc::channel(1);
-            let (result_tx, result_rx) = oneshot::channel();
+            let (_commands_tx, commands_rx) = mpsc::channel(1);
             if exit_code < 0 {
-                commands_tx
-                    .send(ProcessCommand::Control {
-                        bytes: Vec::new(),
-                        control: None,
-                        cancel: true,
-                        result: result_tx,
-                    })
-                    .await
-                    .unwrap();
+                host.cancel.cancel();
             }
             monitor_process(
                 host.clone(),
-                DirectProvider::ClaudeCode,
                 Uuid::new_v4(),
-                child,
-                None,
-                Some(cancellation),
-                None,
-                None,
+                SpawnedChild {
+                    cancel: Some(cancellation),
+                    ..child.into()
+                },
                 writer,
                 notices_rx,
                 commands_rx,
@@ -1583,22 +1623,17 @@ mod tests {
                     "owned child survived monitor cleanup"
                 );
             }
-            if exit_code < 0 {
-                result_rx.await.unwrap().unwrap();
+            let observed = observations(&host).await;
+            assert!(
+                observed.process_exited && observed.group_stopped && observed.descendants_stopped
+            );
+            assert_eq!(observed.natural_exit, exit_code >= 0);
+            if exit_code >= 0 {
+                assert_eq!(observed.exit_code, Some(exit_code));
             }
-            let response = host.response_after(0).await.unwrap();
-            let terminal_statuses: Vec<_> = response
-                .events
-                .iter()
-                .filter_map(|event| match &event.payload {
-                    HostEventPayload::Terminal { status, .. } => Some(*status),
-                    _ => None,
-                })
-                .collect();
             assert_eq!(
-                terminal_statuses,
-                [expected],
-                "exit={exit_code}, terminal={terminal:?}"
+                observed.provider_success,
+                Some(terminal == AgentRunStatus::Succeeded)
             );
         }
     }
@@ -1612,21 +1647,7 @@ mod tests {
             let writer = Arc::new(Mutex::new(
                 NativeAuditWriter::create_in(
                     root.path(),
-                    NativeAuditMetadata {
-                        session_id: Uuid::new_v4(),
-                        agent_run_id: Uuid::new_v4(),
-                        turn_id: Uuid::new_v4(),
-                        run_attempt_id: host.run_attempt_id,
-                        run_attempt_number: 1,
-                        provider_id: "codex".into(),
-                        runtime_profile_id: "test".into(),
-                        workspace_path: root.path().display().to_string(),
-                        runtime_version: None,
-                        protocol_version: None,
-                        adapter_version: "1".into(),
-                        mapper_version: "1".into(),
-                        created_at: Utc::now(),
-                    },
+                    metadata(&host, root.path(), DirectProvider::Codex),
                 )
                 .unwrap(),
             ));
@@ -1659,8 +1680,7 @@ mod tests {
                     Uuid::new_v4(),
                     &bytes,
                 );
-                let _ = notices_tx.send(OutputNotice::StdoutClosed).await;
-                let _ = notices_tx.send(OutputNotice::StderrClosed).await;
+                drop(notices_tx);
                 result
             });
             let (_commands_tx, commands_rx) = mpsc::channel(1);
@@ -1668,15 +1688,13 @@ mod tests {
             let started = std::time::Instant::now();
             monitor_process(
                 host.clone(),
-                DirectProvider::Codex,
                 Uuid::new_v4(),
-                child,
-                None,
-                None,
-                None,
-                Some(Arc::new(OutputOwningControl {
-                    _writer: Mutex::new(Box::new(output)),
-                })),
+                SpawnedChild {
+                    control: Some(Arc::new(OutputOwningControl {
+                        _writer: Mutex::new(Box::new(output)),
+                    })),
+                    ..child.into()
+                },
                 writer.clone(),
                 notices_rx,
                 commands_rx,
@@ -1703,20 +1721,21 @@ mod tests {
                 manifest.frame_count, 1,
                 "tail must be audited before terminal"
             );
-            let response = host.response_after(0).await.unwrap();
-            assert!(response.terminal);
-            // Exit code zero alone is deliberately NOT provider success proof.
-            // Releasing a writer must not weaken that classification either.
-            let expected = if success {
-                AgentRunStatus::Crashed
-            } else {
-                AgentRunStatus::Failed
-            };
-            assert!(response.events.iter().any(|event| matches!(
-                &event.payload,
-                HostEventPayload::Terminal { status, .. } if *status == expected
-            )));
+            let observed = observations(&host).await;
+            assert_eq!(observed.exit_code, Some(if success { 0 } else { 1 }));
+            assert!(observed.provider_success.is_none());
         }
+    }
+
+    async fn observations(host: &SharedHost) -> HostObservations {
+        let response = host.response_after(0).await.unwrap();
+        assert!(response.terminal);
+        let HostEventPayload::Terminal { observations, .. } =
+            response.events.into_iter().last().unwrap().payload
+        else {
+            panic!("no terminal")
+        };
+        observations
     }
 
     fn test_payload(host: &SharedHost) -> HostEventPayload {
@@ -1781,10 +1800,8 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(
-            control.error.as_deref(),
-            Some("provider process is not running")
-        );
+        assert!(control.error.is_none());
+        assert!(host.cancel.is_cancelled());
         drop(stream);
         let mut stream = subscribe_host_events(&endpoint, "fixture-token", 300)
             .await
@@ -1848,99 +1865,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn native_interrupt_can_clean_up_before_transport_closes() {
-        let cancellation = CancellationToken::new();
-        let native_cleanup = async {
-            tokio::task::yield_now().await;
-            assert!(!cancellation.is_cancelled());
-        };
-        cancel_provider_transport(
-            true,
-            native_cleanup,
-            Some(&cancellation),
-            Duration::from_secs(1),
-        )
-        .await;
-        assert!(cancellation.is_cancelled());
-    }
-
-    #[tokio::test]
-    async fn unresponsive_or_unavailable_native_interrupt_cannot_block_cancel() {
-        for available in [true, false] {
-            let cancellation = CancellationToken::new();
-            tokio::time::timeout(
-                Duration::from_secs(1),
-                cancel_provider_transport(
-                    available,
-                    std::future::pending::<()>(),
-                    Some(&cancellation),
-                    Duration::from_millis(10),
-                ),
-            )
-            .await
-            .unwrap();
-            assert!(cancellation.is_cancelled());
-        }
-    }
-
-    #[test]
-    fn process_exit_zero_requires_provider_success_evidence() {
-        let (status, error, _) = super::terminal_from_exit(
-            super::ExitCause::Process {
-                success: true,
-                code: Some(0),
-            },
-            executors::executors::provider_adapter::DirectProvider::Codex,
-            None,
-        );
-        assert_eq!(status, executors::runtime::AgentRunStatus::Crashed);
-        assert!(
-            error
-                .unwrap()
-                .message
-                .contains("without provider success evidence")
-        );
-        let (status, _, _) = super::terminal_from_exit(
-            super::ExitCause::Executor(executors::executors::ExecutorExitResult::Success),
-            executors::executors::provider_adapter::DirectProvider::Codex,
-            None,
-        );
-        assert_eq!(status, executors::runtime::AgentRunStatus::Succeeded);
-    }
-
-    #[test]
-    fn terminal_failure_retains_provider_reason_but_cancel_does_not() {
-        let error = executors::runtime::AgentRuntimeError::new(
-            executors::runtime::AgentRuntimeErrorKind::Unknown,
-            "goal objective must be at most 4000 characters",
-        );
-        let (status, detail, _) = super::terminal_from_exit(
-            super::ExitCause::Executor(executors::executors::ExecutorExitResult::Failure),
-            executors::executors::provider_adapter::DirectProvider::Codex,
-            Some(error.clone()),
-        );
-        assert_eq!(status, executors::runtime::AgentRunStatus::Failed);
-        assert_eq!(detail.unwrap().message, error.message);
-        let (_, detail, code) = super::terminal_from_exit(
-            super::ExitCause::Process {
-                success: false,
-                code: Some(1),
-            },
-            executors::executors::provider_adapter::DirectProvider::ClaudeCode,
-            Some(error.clone()),
-        );
-        assert_eq!(detail.unwrap().message, error.message);
-        assert_eq!(code, Some(1));
-        let (_, detail, _) = super::terminal_from_exit(
-            super::ExitCause::Cancelled,
-            executors::executors::provider_adapter::DirectProvider::Codex,
-            Some(error),
-        );
-        assert!(detail.is_none());
-    }
-    use super::*;
-
-    #[tokio::test]
     async fn host_command_response_read_is_bounded() {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let endpoint = listener.local_addr().expect("local address").to_string();
@@ -1952,7 +1876,7 @@ mod tests {
         let error = send_host_command_with_timeout(
             &endpoint,
             "test-auth-token",
-            HostCommand::Attach { after_sequence: 0 },
+            HostCommand::ReleaseIfIdle,
             Duration::from_millis(25),
         )
         .await
@@ -1961,14 +1885,5 @@ mod tests {
         assert!(matches!(error, TransportError::TemporarilyUnavailable(_)));
         assert!(error.to_string().contains("timed out"));
         server.abort();
-    }
-
-    #[test]
-    fn cancellation_has_a_larger_protocol_budget_than_attach() {
-        assert!(HOST_CANCEL_COMMAND_TIMEOUT > HOST_ATTACH_COMMAND_TIMEOUT);
-        assert!(HOST_CANCEL_COMMAND_TIMEOUT > HOST_CANCEL_RESULT_TIMEOUT);
-        assert!(HOST_CANCEL_RESULT_TIMEOUT > PROCESS_OUTPUT_DRAIN_TIMEOUT);
-        assert!(HOST_CANCEL_COMMAND_TIMEOUT > PROCESS_OUTPUT_DRAIN_TIMEOUT);
-        assert!(HOST_TERMINAL_ACK_GRACE_PERIOD > HOST_CANCEL_COMMAND_TIMEOUT);
     }
 }

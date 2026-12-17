@@ -1,7 +1,10 @@
 //! Durable answers to Codex's nonblocking questions. Both the Workspace UI and
 //! external MCP use this client of the existing steering path.
 use axum::{Extension, Json, extract::State};
-use db::models::session::Session;
+use db::models::{
+    agent_runtime::{AsyncAnswer, CommandTarget},
+    session::Session,
+};
 use deployment::Deployment;
 use executors::runtime::AgentRunPortCommand;
 use serde::{Deserialize, Serialize};
@@ -21,6 +24,7 @@ pub struct PendingAgentQuestion {
     pub title: String,
     pub options: Vec<String>,
     pub delivery_status: Option<String>,
+    pub retry_of: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -29,7 +33,7 @@ pub struct AnswerAgentQuestion {
     pub question_id: String,
     pub answer: String,
     #[serde(default)]
-    pub retry_unconfirmed: bool,
+    pub retry_of: Option<Uuid>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -40,6 +44,7 @@ struct AsyncQuestionRow {
     title: String,
     options: String,
     delivery_status: Option<String>,
+    retry_of: Option<Uuid>,
 }
 
 async fn pending_snapshot(
@@ -54,11 +59,14 @@ async fn pending_snapshot(
     Ok(sqlx::query_as(concat!(
         include_str!("../../../../db/src/models/question_commands.sql"),
         ", question_runs AS (SELECT id,status FROM agent_runs WHERE session_id=?) ",
-        include_str!("active_question_attempts.sql"),
+        include_str!("../../../../db/src/models/active_question_attempts.sql"),
         include_str!("../../../../db/src/models/pending_async_questions.sql"),
-        "SELECT id, agent_run_id, workspace_id, title, options,
-                CASE WHEN has_command THEN 'unconfirmed' END AS delivery_status
-         FROM pending_async_questions
+        include_str!("../../../../db/src/models/async_question_history.sql"),
+        "SELECT q.id,q.agent_run_id,q.workspace_id,title,options,
+                CASE WHEN h.busy THEN 'in_progress' WHEN h.uncertain THEN 'unconfirmed'
+                     WHEN has_command THEN 'undelivered' END AS delivery_status,
+                (SELECT command_id FROM agent_run_commands WHERE rowid=h.latest) AS retry_of
+         FROM pending_async_questions q LEFT JOIN history h ON h.question=q.id
          WHERE title IS NOT NULL
            AND (? IS NULL OR (agent_run_id=? AND run_attempt_id=? AND message_id=?))
          ORDER BY created_at,ordinal",
@@ -119,6 +127,7 @@ pub(crate) async fn pending(
             workspace_id: question.workspace_id,
             title: question.title,
             delivery_status: question.delivery_status,
+            retry_of: question.retry_of,
             options: options
                 .into_iter()
                 .filter_map(|option| option.as_str().map(str::to_owned))
@@ -159,8 +168,10 @@ pub(crate) async fn answer(
         session,
         request,
         actor,
-        |run, identity, command| async move {
-            let response = agent_runs::dispatch_control(&owner, run, identity, command).await?;
+        |run, identity, command, target| async move {
+            let response =
+                agent_runs::dispatch_control_for_input(&owner, run, identity, command, target)
+                    .await?;
             Ok(json!({"accepted":true,"agent_run_id":run,"state":response.0.into_data()}))
         },
     )
@@ -179,7 +190,7 @@ pub(crate) async fn answer_with_dispatch<F, Fut>(
     dispatch: F,
 ) -> Result<Value, ApiError>
 where
-    F: FnOnce(Uuid, agent_runs::AgentRunControlIdentity, AgentRunPortCommand) -> Fut,
+    F: FnOnce(Uuid, agent_runs::AgentRunControlIdentity, AgentRunPortCommand, CommandTarget) -> Fut,
     Fut: std::future::Future<Output = Result<Value, ApiError>> + Send + 'static,
 {
     if request.answer.trim().is_empty() || request.answer.len() > 32_000 {
@@ -189,41 +200,63 @@ where
     }
     let session_id = session.id;
     let lock = queue.lock_session(session_id).await;
-    // Reconcile under the same lock as delivery. GET/list must never release a
-    // reservation while its sender is still between reservation and dispatch.
-    reconcile_answers(pool, session_id).await?;
-    release_unstarted_answer(pool, session_id, &request.question_id).await?;
-    let existing: Option<(Uuid, String, Option<String>, Uuid)> = sqlx::query_as(
-        "SELECT session_id,answer,result,request_id FROM agent_question_answers WHERE question_id=?",
+    // Replays must read the receipt and its command from one snapshot.
+    // Only legacy data can have a receipt without a command.
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    reconcile_answers(&mut *tx, session_id).await?;
+    let orphan = AsyncAnswer::unstarted(&mut *tx, session_id, &request.question_id).await?;
+    let existing: Option<(Uuid, Uuid, String, Option<String>)> = sqlx::query_as(
+        "SELECT session_id,request_id,answer,result FROM agent_question_answers WHERE question_id=? AND request_id IS NOT ?",
     )
-    .bind(&request.question_id)
-    .fetch_optional(pool)
+    .bind(&request.question_id).bind(orphan)
+    .fetch_optional(&mut *tx)
     .await?;
-    if let Some((answer_session_id, answer, result, previous_request)) = &existing {
+    // A later retry may have filled the shared answer receipt. A replay of
+    // an earlier failed command must still report that command's own outcome.
+    let prior: Option<(String, Option<String>, Option<Uuid>, Option<Uuid>)> =
+        sqlx::query_as(concat!(
+        include_str!("../../../../db/src/models/question_commands.sql"),
+        "SELECT c.delivery_status,c.failure_kind,q.session_id,c.retry_of FROM agent_run_commands c
+         LEFT JOIN question_commands q ON q.command_id=c.command_id AND q.question_id=?
+         WHERE c.command_id=?"
+    ))
+        .bind(&request.question_id)
+        .bind(request.request_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    if let Some((status, failure, owner, retry_of)) = &prior {
+        if *owner != Some(session_id)
+            || request.retry_of != *retry_of
+            || !existing
+                .as_ref()
+                .is_some_and(|(_, _, answer, _)| answer.trim() == request.answer.trim())
+        {
+            return Err(ApiError::Conflict(
+                "Request ID already used for a different target or answer".into(),
+            ));
+        }
+        if status != "delivered" {
+            return Err(ApiError::Conflict(format!(
+                "Answer command {status}. {}",
+                match failure.as_deref() {
+                    Some("undelivered") => "Interrupted before delivery.",
+                    _ => "Delivery unconfirmed. Repeating may duplicate delivery.",
+                }
+            )));
+        }
+    }
+    if let Some((answer_session_id, _, answer, result)) = &existing {
         if *answer_session_id != session_id || answer.trim() != request.answer.trim() {
             return Err(ApiError::Conflict("Question already has an answer".into()));
         }
-        if !request.retry_unconfirmed {
-            return result.as_ref().map(|s|serde_json::from_str(s).map_err(|_|ApiError::Conflict("Unreadable answer receipt".into()))).unwrap_or_else(||Err(ApiError::Conflict("Answer delivery is unconfirmed. Inspect the Session before explicitly retrying.".into())));
+        if let Some(result) = result {
+            if prior.is_none() {
+                return Err(ApiError::Conflict("Question already answered".into()));
+            }
+            return serde_json::from_str(result)
+                .map_err(|_| ApiError::Conflict("Unreadable answer receipt".into()));
         }
-        if result.is_some() || *previous_request == request.request_id {
-            return Err(ApiError::Conflict(
-                "Only an unconfirmed answer can be retried with a new request".into(),
-            ));
-        }
-        let status = question_command_status(pool, session_id, &request.question_id).await?;
-        // Holding the Session lock means the original answer handler is no
-        // longer running here. A stranded delivering command is uncertain as
-        // well; the explicit retry may duplicate a still-finishing host write.
-        if !matches!(status.as_deref(), Some("failed" | "pending" | "delivering")) {
-            return Err(ApiError::Conflict(
-                "Answer delivery cannot be retried".into(),
-            ));
-        }
-    } else if request.retry_unconfirmed {
-        return Err(ApiError::Conflict(
-            "There is no unconfirmed answer to retry".into(),
-        ));
     }
     if queue.has_queued(session_id) {
         return Err(ApiError::Conflict(
@@ -239,12 +272,31 @@ where
                 "Question has expired, has already been answered, or does not belong to this Session".into(),
             )
         })?;
+    if question.delivery_status.as_deref() == Some("in_progress")
+        || question.retry_of != request.retry_of
+    {
+        return Err(ApiError::Conflict(match question.delivery_status.as_deref(){
+            Some("unconfirmed")=>"Delivery unconfirmed. Repeating may duplicate delivery. Refresh before explicitly retrying.",
+            Some("undelivered")=>"Interrupted before delivery. Refresh before retrying.",
+            _=>"Answer already in progress or previous command changed. Refresh the Session.",
+        }.into()));
+    }
     // Always steer the run which asked. Never start a follow-up or redirect a
     // late answer to a different run; dispatch revalidates lifecycle as well.
     let run_id = question.agent_run_id;
-    if existing.is_none() {
-        sqlx::query("INSERT INTO agent_question_answers(question_id,session_id,request_id,actor,answer) VALUES(?,?,?,?,?)").bind(&request.question_id).bind(session_id).bind(request.request_id).bind(actor).bind(&request.answer).execute(pool).await?;
-    }
+    let receipt_id = existing.as_ref().map_or(request.request_id, |row| row.1);
+    let target = CommandTarget {
+        attempt: question.id.split(':').next().and_then(|v| v.parse().ok()),
+        retry_of: request.retry_of,
+        answer: Some(AsyncAnswer {
+            session_id,
+            receipt_id,
+            question_id: question.id.clone(),
+            actor: actor.to_owned(),
+            answer: request.answer.clone(),
+        }),
+        ..Default::default()
+    };
     let content = format!(
         "Question: {}\nAnswer: {}\n\nLVK question: {}\nLVK question answer: {}",
         question.title,
@@ -261,6 +313,7 @@ where
             created_at: chrono::Utc::now(),
         },
         AgentRunPortCommand::Steer { content },
+        target,
     );
     // After admission, retain the Session lock through both command and
     // receipt persistence even if the HTTP/MCP caller disconnects. At most
@@ -273,50 +326,38 @@ where
             Some(actor) => server_access::ACTOR.scope(actor, delivery).await,
             None => delivery.await,
         };
-        let result = match outcome {
-            Ok(result) => result,
-            Err(error) => {
-                // A validation/database failure before dispatch is safe to retry.
-                // Once a matching command exists, preserve the receipt: an error may
-                // have happened after delivery. Only an explicit retry may duplicate it.
-                if existing.is_none() {
-                    release_unstarted_answer(&pool, session_id, &request.question_id).await?;
-                }
-                return Err(error);
-            }
-        };
-        sqlx::query("UPDATE agent_question_answers SET result=? WHERE question_id=?")
-            .bind(result.to_string())
-            .bind(&request.question_id)
-            .execute(&pool)
-            .await?;
-        Ok(result)
+        let result = outcome?;
+        // A concurrent replay can reconcile the same delivered command
+        // first. Preserve that result and never update another receipt.
+        let saved: Option<String> = sqlx::query_scalar(concat!(
+            include_str!("../../../../db/src/models/question_commands.sql"),
+            "UPDATE agent_question_answers SET result=coalesce(result,?)
+             WHERE session_id=? AND question_id=? AND request_id=?
+               AND EXISTS(SELECT 1 FROM question_commands c
+                   WHERE c.session_id=agent_question_answers.session_id
+                     AND c.question_id=agent_question_answers.question_id
+                     AND c.command_id=? AND c.delivery_status='delivered')
+             RETURNING result"
+        ))
+        .bind(result.to_string())
+        .bind(session_id)
+        .bind(&request.question_id)
+        .bind(receipt_id)
+        .bind(request.request_id)
+        .fetch_optional(&pool)
+        .await?;
+        let saved = saved.ok_or_else(|| ApiError::Conflict("Answer receipt changed".into()))?;
+        serde_json::from_str(&saved)
+            .map_err(|_| ApiError::Conflict("Unreadable answer receipt".into()))
     })
     .await
     .map_err(|_| ApiError::BadGateway("Question dispatch interrupted".into()))?
 }
 
-/// Caller must hold the session queue lock across this check and dispatch.
-async fn release_unstarted_answer(
-    pool: &SqlitePool,
+async fn reconcile_answers<'e>(
+    pool: impl sqlx::SqliteExecutor<'e>,
     session: Uuid,
-    question: &str,
 ) -> Result<(), ApiError> {
-    sqlx::query(concat!(
-        include_str!("../../../../db/src/models/question_commands.sql"),
-        "DELETE FROM agent_question_answers WHERE session_id=? AND question_id=? AND result IS NULL
-         AND NOT EXISTS(SELECT 1 FROM question_commands c
-                        WHERE c.question_id=agent_question_answers.question_id
-                          AND c.session_id=agent_question_answers.session_id)",
-    ))
-    .bind(session)
-    .bind(question)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
-async fn reconcile_answers(pool: &SqlitePool, session: Uuid) -> Result<(), ApiError> {
     let result = json!({"accepted":true,"reconciled":true,"agent_run_id":null,
         "command_delivery":"delivered","completion_unverified":true});
     sqlx::query(concat!(
@@ -334,33 +375,30 @@ async fn reconcile_answers(pool: &SqlitePool, session: Uuid) -> Result<(), ApiEr
     Ok(())
 }
 
-async fn question_command_status(
-    pool: &SqlitePool,
-    session: Uuid,
-    question: &str,
-) -> Result<Option<String>, ApiError> {
-    Ok(sqlx::query_scalar(concat!(
-        include_str!("../../../../db/src/models/question_commands.sql"),
-        "SELECT delivery_status FROM question_commands WHERE session_id=? AND question_id=?
-         ORDER BY CASE delivery_status WHEN 'delivered' THEN 0 WHEN 'delivering' THEN 1 ELSE 2 END
-         LIMIT 1",
-    ))
-    .bind(session)
-    .bind(question)
-    .fetch_optional(pool)
-    .await?)
-}
-
 /// Shared projection of unresolved canonical questions and approvals. No inference.
 pub(crate) async fn pending_blocking<'e>(
     pool: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
     workspace_id: Uuid,
 ) -> anyhow::Result<Vec<Value>> {
-    let questions:Vec<String> = sqlx::query_scalar("SELECT e.event_envelope FROM agent_events e JOIN agent_runs r ON r.id=e.agent_run_id JOIN agent_run_state s ON s.agent_run_id=r.id JOIN agent_run_attempts a ON a.id=e.run_attempt_id AND a.agent_run_id=r.id WHERE r.workspace_id=? AND a.status IN ('pending','starting','running','awaiting_input','awaiting_approval') AND NOT EXISTS(SELECT 1 FROM agent_run_attempts newer WHERE newer.agent_run_id=r.id AND newer.attempt_number>a.attempt_number) AND e.run_attempt_number=s.last_run_attempt_number AND r.status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed') AND json_extract(e.event_envelope,'$.payload.type') IN ('input_requested','approval_requested') AND NOT EXISTS(SELECT 1 FROM agent_events x WHERE x.agent_run_id=e.agent_run_id AND x.run_attempt_number=e.run_attempt_number AND x.sequence>e.sequence AND json_extract(x.event_envelope,'$.payload.type') IN ('input_resolved','approval_resolved') AND (json_extract(x.event_envelope,'$.payload.data.input_id')=json_extract(e.event_envelope,'$.payload.data.input_id') OR json_extract(x.event_envelope,'$.payload.data.approval_id')=json_extract(e.event_envelope,'$.payload.data.approval_id'))) AND NOT EXISTS(SELECT 1 FROM agent_run_commands c WHERE c.agent_run_id=e.agent_run_id AND c.created_at>=e.created_at AND json_extract(c.command_envelope,'$.command.type')='submit_input' AND json_extract(c.command_envelope,'$.command.data.input_id')=json_extract(e.event_envelope,'$.payload.data.input_id')) AND NOT EXISTS(SELECT 1 FROM agent_run_commands c WHERE c.agent_run_id=e.agent_run_id AND json_extract(c.command_envelope,'$.command.type')='resolve_approval' AND json_extract(c.command_envelope,'$.command.data.approval_id')=json_extract(e.event_envelope,'$.payload.data.approval_id')) ORDER BY e.created_at").bind(workspace_id).fetch_all(pool).await?;
-    Ok(questions
+    let rows =
+        sqlx::query_as::<_, (sqlx::types::Json<Value>, Option<Uuid>, Option<String>)>(concat!(
+            "SELECT event_envelope,retry_of,delivery_status FROM (",
+            include_str!("../../../../db/src/models/pending_controls.sql"),
+            ") ORDER BY created_at"
+        ))
+        .bind(workspace_id)
+        .bind(None::<Uuid>)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows
         .into_iter()
-        .map(|s| serde_json::from_str(&s))
-        .collect::<Result<Vec<_>, _>>()?)
+        .map(|(event, retry, status)| {
+            let mut event = event.0;
+            event["retry_of"] = json!(retry);
+            event["delivery_status"] = json!(status);
+            event
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -374,7 +412,7 @@ mod tests {
              CREATE TABLE agent_run_attempts (id BLOB, agent_run_id BLOB, attempt_number INTEGER, status TEXT);
              CREATE TABLE agent_events (run_attempt_id BLOB, agent_run_id BLOB, session_id BLOB, event_envelope TEXT, created_at TEXT, sequence INTEGER);
              CREATE TABLE agent_run_commands (command_id BLOB, delivery_status TEXT, idempotency_key TEXT,
-                agent_run_id BLOB, command_envelope TEXT, created_at TEXT);
+                agent_run_id BLOB, command_envelope TEXT, created_at TEXT, failure_kind TEXT, delivery_attempts INTEGER DEFAULT 0);
              CREATE TABLE agent_question_answers (question_id TEXT PRIMARY KEY, session_id BLOB, request_id BLOB, result TEXT);",
         ).execute(&pool).await.unwrap();
         pool
@@ -396,7 +434,7 @@ mod tests {
             .await
             .unwrap();
         for (id, status) in [(original, "failed"), (retry, "delivered")] {
-            sqlx::query("INSERT INTO agent_run_commands VALUES(?,?,?,?,?,NULL)")
+            sqlx::query("INSERT INTO agent_run_commands VALUES(?,?,?,?,?,NULL,NULL,0)")
                 .bind(id)
                 .bind(status)
                 .bind(format!("question:{question}:{id}"))
@@ -467,7 +505,7 @@ mod tests {
                 .await
                 .unwrap();
             let command = json!({"command_id":id,"command":{"type":"steer","data":{"content":format!("Answer\nLVK question: {question}\nLVK question answer: {id}")}}});
-            sqlx::query("INSERT INTO agent_run_commands VALUES(?,'pending',?,?,?,'now')")
+            sqlx::query("INSERT INTO agent_run_commands VALUES(?,'pending',?,?,?,'now',NULL,0)")
                 .bind(id)
                 .bind(format!("question:{question}"))
                 .bind(run)
@@ -636,29 +674,18 @@ mod tests {
                     .await
                     .unwrap();
             }
-            // Neither a foreign Session nor listing can release a reservation.
-            release_unstarted_answer(&pool, Uuid::new_v4(), &question)
-                .await
-                .unwrap();
             assert_eq!(
-                question_command_status(&pool, session, &question)
+                AsyncAnswer::unstarted(&pool, Uuid::new_v4(), &question)
                     .await
-                    .unwrap()
-                    .is_some(),
-                started
+                    .unwrap(),
+                None
             );
-            let exists = || {
-                sqlx::query_scalar::<_, bool>(
-                    "SELECT EXISTS(SELECT 1 FROM agent_question_answers WHERE question_id=?)",
-                )
-                .bind(&question)
-                .fetch_one(&pool)
-            };
-            assert!(exists().await.unwrap());
-            release_unstarted_answer(&pool, session, &question)
-                .await
-                .unwrap();
-            assert_eq!(exists().await.unwrap(), evidence != "none", "{evidence}");
+            assert_eq!(
+                AsyncAnswer::unstarted(&pool, session, &question)
+                    .await
+                    .unwrap(),
+                (evidence == "none").then_some(request)
+            );
             if started {
                 reconcile_answers(&pool, session).await.unwrap();
                 let result: Option<String> = sqlx::query_scalar(

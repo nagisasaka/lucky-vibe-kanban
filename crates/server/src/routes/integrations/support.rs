@@ -110,7 +110,7 @@ pub(crate) fn require_code_mode(config: &ExecutorConfig) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub(super) fn worker_request(
+pub(crate) fn worker_request(
     run: &IntegrationRun,
     workspace_path: String,
     content: String,

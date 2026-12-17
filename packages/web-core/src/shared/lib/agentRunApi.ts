@@ -1,5 +1,6 @@
 import type {
   AgentEventCursor,
+  AgentHostStatus,
   AgentRunHistoryPage,
   AgentRunSummary,
   AgentGoalStatus,
@@ -14,6 +15,11 @@ import type {
 } from 'shared/types';
 import { handleApiResponse } from './api';
 import { makeLocalApiRequest } from './localApiTransport';
+
+export type ResponseTarget = Pick<
+  SubmitAgentRunInputRequest,
+  'event_id' | 'retry_of'
+>;
 
 function cursorParams(cursor: AgentEventCursor | null | undefined): string {
   if (!cursor) return '';
@@ -57,7 +63,7 @@ export const agentRunsApi = {
     sessionId: string,
     questionId: string,
     answer: string,
-    retryUnconfirmed = false
+    retryOf?: string | null
   ) {
     return handleApiResponse<unknown>(
       await makeLocalApiRequest(`/api/sessions/${sessionId}/questions/answer`, {
@@ -67,7 +73,7 @@ export const agentRunsApi = {
           request_id: crypto.randomUUID(),
           question_id: questionId,
           answer,
-          retry_unconfirmed: retryUnconfirmed,
+          retry_of: retryOf ?? null,
         }),
       })
     );
@@ -98,9 +104,20 @@ export const agentRunsApi = {
     );
   },
 
-  async cancel(agentRunId: string, reason: string): Promise<RunState> {
+  async hostStatus(agentRunId: string): Promise<AgentHostStatus> {
+    return handleApiResponse<AgentHostStatus>(
+      await makeLocalApiRequest(`/api/agent-runs/${agentRunId}/host`)
+    );
+  },
+
+  async cancel(
+    agentRunId: string,
+    reason: string,
+    target: Pick<CancelAgentRunRequest, 'run_attempt_id' | 'force'>
+  ): Promise<RunState> {
     const request: CancelAgentRunRequest = {
       ...controlIdentity('cancel', agentRunId),
+      ...target,
       reason,
     };
     return postControl(agentRunId, 'cancel', request);
@@ -143,13 +160,26 @@ export const agentRunsApi = {
     );
   },
 
+  async responseStatus(agentRunId: string, eventId: string) {
+    return handleApiResponse<{
+      delivery_status: 'undelivered' | 'unconfirmed' | 'unavailable' | null;
+      retry_of?: string | null;
+    }>(
+      await makeLocalApiRequest(
+        `/api/agent-runs/${agentRunId}/responses/${eventId}`
+      )
+    );
+  },
+
   async submitInput(
     agentRunId: string,
     inputId: string,
+    target: ResponseTarget,
     content: string
   ): Promise<RunState> {
     const request: SubmitAgentRunInputRequest = {
       ...controlIdentity('input', `${agentRunId}:${inputId}`),
+      ...target,
       input_id: inputId,
       content,
     };
@@ -159,11 +189,13 @@ export const agentRunsApi = {
   async resolveApproval(
     agentRunId: string,
     approvalId: string,
+    target: ResponseTarget,
     approved: boolean,
     reason?: string
   ): Promise<RunState> {
     const request: ResolveAgentRunApprovalRequest = {
       ...controlIdentity('approval', `${agentRunId}:${approvalId}`),
+      ...target,
       approval_id: approvalId,
       approved,
       ...(reason ? { reason } : {}),
