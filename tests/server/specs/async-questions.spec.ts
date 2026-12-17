@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import type { PendingAgentQuestion } from "../../../shared/types";
 
 const colour: PendingAgentQuestion = {
@@ -138,7 +138,9 @@ test("asynchronous questions keep drafts and submit answers by question ID", asy
   await expect(panel.getByLabel("Which colour?")).toHaveValue("");
 });
 
-test("a delayed answer stays with its original session", async ({ page }) => {
+test("a late poll cannot restore an answer delivered while its session is hidden", async ({
+  page,
+}) => {
   test.skip(
     !process.env.LVK_E2E_SOURCE_ROOT,
     "Requires the development Vite server",
@@ -162,6 +164,16 @@ test("a delayed answer stays with its original session", async ({ page }) => {
   const panel = await mount(page);
   await panel.getByRole("button", { name: /unanswered|未回答/ }).click();
   await panel.getByRole("button", { name: "Blue", exact: true }).click();
+
+  // Hold the periodic GET with the list from before the answer.
+  const list = "**/api/sessions/a/questions";
+  let capture!: (route: Route) => void;
+  const nextPoll = new Promise<Route>((resolve) => {
+    capture = resolve;
+  });
+  await page.route(list, capture, { times: 1 });
+  const poll = await nextPoll;
+  const beforeAnswer = sessions.a;
   await panel
     .getByRole("button", { name: /Send answer|回答を送信/ })
     .first()
@@ -182,12 +194,27 @@ test("a delayed answer stays with its original session", async ({ page }) => {
       ),
     )
     .toEqual({ drafts: {} });
+
+  await poll.fulfill({ json: { success: true, data: beforeAnswer } });
+  await (await poll.request().response())!.finished();
   await expect(panel.getByLabel("Which colour?")).toHaveValue(
     "Other session draft",
   );
+
+  // A failed refresh must leave only the other question in A's cache.
+  await page.route(list, (route) => route.fulfill({ status: 503 }));
+  const refresh = page.waitForResponse(list);
   await panel.getByRole("button", { name: "Switch session" }).click();
+  expect((await refresh).status()).toBe(503);
   await panel.getByRole("button", { name: /unanswered|未回答/ }).click();
+  await expect(panel.getByLabel("Any constraints?")).toBeVisible();
   await expect(panel.getByLabel("Which colour?")).toHaveCount(0);
+  await expect(
+    panel.getByRole("button", { name: "Blue", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    panel.getByRole("button", { name: /Send answer|回答を送信/ }),
+  ).toHaveCount(1);
   expect(requests).toBe(1);
 });
 

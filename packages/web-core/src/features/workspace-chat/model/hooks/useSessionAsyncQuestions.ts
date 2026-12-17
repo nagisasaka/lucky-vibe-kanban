@@ -24,13 +24,14 @@ export function useSessionAsyncQuestions(sessionId: string | undefined) {
         answer,
         question.retry_of
       );
-      // Reflect the successful POST even if refreshing fails. The next
-      // Server snapshot replaces this list, including any retryable questions.
+      // An inactive Session won't refetch on invalidation. Cancel its earlier
+      // poll before updating the cache so a late result can't restore the question.
+      await queryClient.cancelQueries({ queryKey, exact: true });
       queryClient.setQueryData<PendingAgentQuestion[]>(queryKey, (current) =>
         current?.filter((item) => item.id !== question.id)
       );
     } finally {
-      await queryClient.invalidateQueries({ queryKey });
+      await queryClient.invalidateQueries({ queryKey, exact: true });
     }
   }
 
