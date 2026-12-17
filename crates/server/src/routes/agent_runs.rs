@@ -430,7 +430,7 @@ async fn dispatch_control_inner(
     };
     let service = AgentRunCommandService::new(&deployment.db().pool, deployment.agent_run_port());
     if service
-        .recorded(&envelope, target)
+        .recorded(&envelope, &target)
         .await
         .map_err(command_api_error)?
     {
@@ -446,7 +446,7 @@ async fn dispatch_control_inner(
             .lock_session(run.session_id)
             .await;
         if service
-            .recorded(&envelope, target)
+            .recorded(&envelope, &target)
             .await
             .map_err(command_api_error)?
         {
@@ -457,7 +457,7 @@ async fn dispatch_control_inner(
             run.workspace_id,
             agent_run_id,
             command,
-            target,
+            target.clone(),
         )
         .await?;
         Some(guard)
@@ -840,7 +840,7 @@ fn read_api_error(error: AgentRuntimeReadError) -> ApiError {
     }
 }
 
-pub(super) fn command_api_error(error: AgentRunCommandError) -> ApiError {
+pub(crate) fn command_api_error(error: AgentRunCommandError) -> ApiError {
     match error {
         AgentRunCommandError::Persistence(
             db::models::agent_runtime::AgentRuntimePersistenceError::Database(error),

@@ -2,10 +2,17 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use anyhow::Context;
+use executors::runtime::{
+    AGENT_RUN_COMMAND_SCHEMA_VERSION, AgentRunPortCommand, AgentRunPortCommandEnvelope,
+};
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, SqliteConnection, SqlitePool};
 use ts_rs::TS;
 use uuid::Uuid;
+
+use super::agent_runtime::{
+    AgentRunCommandRecord, AgentRuntimePersistenceError, CommandAdmission, CommandTarget,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct IntegrationSelection {
@@ -407,43 +414,80 @@ impl IntegrationRun {
             .bind(resource_key(workspace)).bind(workspace).bind(session).bind(agent).fetch_one(pool).await
     }
 
-    /// Commit the publication fence and the caller's Cancel in one writer
-    /// transaction. An invalid Attempt or duplicate ID cannot change the owner.
-    pub(super) async fn request_worker_cancel(
-        db: &mut SqliteConnection,
+    /// Registration and cancellation compete for the same SQLite writer.
+    /// Once fenced, a worker is either absent, already stopping/terminal, or
+    /// has a Cancel reserved by this explicit operation before we commit.
+    pub async fn request_cancel(
+        pool: &SqlitePool,
         id: Uuid,
-        workspace: Uuid,
-        agent: Uuid,
-    ) -> sqlx::Result<bool> {
-        Ok(sqlx::query(
-            "UPDATE integration_runs SET cancel_requested=1,status='cancelling',agent_run_id=?,updated_at=datetime('now','subsec')
-             WHERE id=? AND workspace_id=? AND json_extract(payload,'$.publication_intent')=0
+        supplied: Option<(AgentRunPortCommandEnvelope, CommandTarget)>,
+    ) -> Result<(Self, Option<CommandAdmission>), AgentRuntimePersistenceError> {
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let conflict = || AgentRuntimePersistenceError::IdentityConflict {
+            entity: "integration cancellation",
+            key: id.to_string(),
+        };
+        let updated = sqlx::query_as::<_, Self>(
+            "UPDATE integration_runs SET cancel_requested=1,status='cancelling',
+             agent_run_id=(SELECT id FROM agent_runs WHERE session_id=integration_runs.session_id
+                           ORDER BY created_at DESC,id DESC LIMIT 1),
+             updated_at=datetime('now','subsec')
+             WHERE id=? AND json_extract(payload,'$.publication_intent')=0
                AND status IN ('queued','integrating','validating','cancelling','blocked')
-               AND ?=(SELECT r.id FROM agent_runs r WHERE r.session_id=integration_runs.session_id
-                     ORDER BY r.created_at DESC,r.id DESC LIMIT 1)
-               AND EXISTS(SELECT 1 FROM agent_runs WHERE id=? AND workspace_id=? AND correlation_id=?)"
-        ).bind(agent).bind(id).bind(workspace).bind(agent).bind(agent).bind(workspace).bind(id)
-         .execute(db).await?.rows_affected()==1)
-    }
-
-    /// Retain source reservations until the running agent has confirmed its stop.
-    pub async fn request_cancel(pool: &SqlitePool, id: Uuid) -> Result<Self, sqlx::Error> {
-        let mut tx = pool.begin().await?;
-        // A prepared worker ID can predate its agent_runs row. Snapshot the
-        // accepted worker at the cancellation fence, before monitoring starts.
-        sqlx::query("UPDATE integration_runs SET cancel_requested=1,
-            agent_run_id=(SELECT id FROM agent_runs WHERE session_id=integration_runs.session_id
-                          ORDER BY created_at DESC,id DESC LIMIT 1),
-            status=CASE WHEN status='blocked' THEN 'cancelling' ELSE status END,updated_at=datetime('now','subsec')
-            WHERE id=? AND json_extract(payload,'$.publication_intent')=0
-            AND status IN ('queued','integrating','validating','cancelling','blocked')")
-            .bind(id).execute(&mut *tx).await?;
-        let run = sqlx::query_as("SELECT * FROM integration_runs WHERE id=?")
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
+             RETURNING *",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let worker = if let Some(run) = &updated {
+            sqlx::query_scalar::<_,Uuid>(
+                "SELECT id FROM agent_runs WHERE id=? AND workspace_id=? AND correlation_id=?
+                 AND status IN ('pending','starting','running','awaiting_input','awaiting_approval')"
+            ).bind(run.agent_run_id).bind(run.workspace_id).bind(id).fetch_optional(&mut *tx).await?
+        } else {
+            None
+        };
+        let delivery = if let Some(agent) = worker {
+            let (command, target) = supplied.unwrap_or_else(|| {
+                let command_id = Uuid::new_v4();
+                (
+                    AgentRunPortCommandEnvelope {
+                        schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
+                        command_id,
+                        idempotency_key: format!("integration:{id}:cancel-worker:{command_id}"),
+                        agent_run_id: agent,
+                        correlation_id: id,
+                        created_at: chrono::Utc::now(),
+                        command: AgentRunPortCommand::Cancel {
+                            reason: "Auto-merge cancellation requested".into(),
+                        },
+                    },
+                    CommandTarget::default(),
+                )
+            });
+            if command.agent_run_id != agent
+                || !matches!(command.command, AgentRunPortCommand::Cancel { .. })
+            {
+                return Err(conflict());
+            }
+            let admission = AgentRunCommandRecord::admit_in(&mut tx, &command, target).await?;
+            Some(admission)
+        } else if supplied.is_some() {
+            return Err(conflict());
+        } else {
+            None
+        };
+        let run = match updated {
+            Some(run) => run,
+            None => {
+                sqlx::query_as("SELECT * FROM integration_runs WHERE id=?")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await?
+            }
+        };
         tx.commit().await?;
-        Ok(run)
+        Ok((run, delivery))
     }
 
     /// Used inside the same writer transaction as target reservations. Exactly
@@ -1107,7 +1151,9 @@ pub(crate) mod tests {
         .await
         .unwrap();
         // Cancellation wins after the optimistic guard, before the actual INSERT.
-        IntegrationRun::request_cancel(&pool, run.id).await.unwrap();
+        IntegrationRun::request_cancel(&pool, run.id, None)
+            .await
+            .unwrap();
         let result=sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,request_envelope) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','{}')")
             .bind(Uuid::new_v4()).bind(run.session_id).bind(run.workspace_id).bind(Uuid::new_v4()).bind("late-dispatch").bind(run.id).execute(&pool).await;
         assert!(
@@ -1460,9 +1506,10 @@ pub(crate) mod tests {
         run.status = "integrating".into();
         run.save(&pool).await.unwrap();
         assert!(
-            IntegrationRun::request_cancel(&pool, run.id)
+            IntegrationRun::request_cancel(&pool, run.id, None)
                 .await
                 .unwrap()
+                .0
                 .cancel_requested
         );
         run.payload.publication_intent = true;
@@ -1490,7 +1537,9 @@ pub(crate) mod tests {
             .await
             .unwrap();
         tx.commit().await.unwrap();
-        let late = IntegrationRun::request_cancel(&pool, run.id).await.unwrap();
+        let (late, _) = IntegrationRun::request_cancel(&pool, run.id, None)
+            .await
+            .unwrap();
         assert!(!late.cancel_requested);
         assert_eq!(late.status, "publishing");
         assert!(late.payload.publication_intent);

@@ -813,9 +813,96 @@ pub async fn check_issue_run_mode(
     Ok(())
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Clone)]
+pub struct AsyncAnswer {
+    pub receipt_id: Uuid,
+    pub session_id: Uuid,
+    pub question_id: String,
+    pub actor: String,
+    pub answer: String,
+}
+
+impl AsyncAnswer {
+    /// Before atomic admission an interrupted request could leave only
+    /// a receipt. Readers ignore it, but only a new admission can replace it.
+    pub async fn unstarted<'e>(
+        db: impl sqlx::SqliteExecutor<'e>,
+        session: Uuid,
+        question: &str,
+    ) -> sqlx::Result<Option<Uuid>> {
+        sqlx::query_scalar(concat!(
+            include_str!("question_commands.sql"),
+            "SELECT request_id FROM agent_question_answers a
+             WHERE a.session_id=? AND a.question_id=? AND a.result IS NULL
+               AND NOT EXISTS(SELECT 1 FROM question_commands c
+                              WHERE c.session_id=a.session_id AND c.question_id=a.question_id)"
+        ))
+        .bind(session)
+        .bind(question)
+        .fetch_optional(db)
+        .await
+    }
+
+    async fn reserve(
+        &self,
+        db: &mut SqliteConnection,
+        command: &AgentRunPortCommandEnvelope,
+        retry_of: Option<Uuid>,
+    ) -> Result<(), AgentRuntimePersistenceError> {
+        let conflict = || AgentRuntimePersistenceError::IdentityConflict {
+            entity: "Async answer owner",
+            key: self.question_id.clone(),
+        };
+        if !matches!(command.command, AgentRunPortCommand::Steer { .. })
+            || command.idempotency_key
+                != format!("question:{}:{}", self.question_id, command.command_id)
+        {
+            return Err(conflict());
+        }
+        if retry_of.is_some() {
+            let original: Option<String> = sqlx::query_scalar(
+                "SELECT answer FROM agent_question_answers
+                 WHERE session_id=? AND question_id=? AND request_id=? AND result IS NULL",
+            )
+            .bind(self.session_id)
+            .bind(&self.question_id)
+            .bind(self.receipt_id)
+            .fetch_optional(db)
+            .await?;
+            return if original.as_deref().map(str::trim) == Some(self.answer.trim()) {
+                Ok(())
+            } else {
+                Err(conflict())
+            };
+        }
+        if self.receipt_id != command.command_id {
+            return Err(conflict());
+        }
+        if let Some(orphan) = Self::unstarted(&mut *db, self.session_id, &self.question_id).await? {
+            sqlx::query("DELETE FROM agent_question_answers WHERE session_id=? AND question_id=? AND request_id=?")
+                .bind(self.session_id).bind(&self.question_id).bind(orphan).execute(&mut *db).await?;
+        }
+        let inserted = sqlx::query(
+            "INSERT INTO agent_question_answers(question_id,session_id,request_id,actor,answer)
+             VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING",
+        )
+        .bind(&self.question_id)
+        .bind(self.session_id)
+        .bind(command.command_id)
+        .bind(&self.actor)
+        .bind(&self.answer)
+        .execute(db)
+        .await?;
+        if inserted.rows_affected() != 1 {
+            return Err(conflict());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Default, Clone)]
 pub struct CommandTarget {
-    pub integration: Option<Uuid>,
+    pub answer: Option<AsyncAnswer>,
     pub attempt: Option<Uuid>,
     pub event: Option<Uuid>,
     pub retry_of: Option<Uuid>,
@@ -865,7 +952,7 @@ impl DeliveryOwner {
 
 pub struct NewCommand {
     owner: DeliveryOwner,
-    id: Uuid,
+    command: Box<AgentRunPortCommandEnvelope>,
     pub attempt: Uuid,
 }
 
@@ -873,9 +960,9 @@ impl NewCommand {
     pub async fn claim(
         self,
         pool: &SqlitePool,
-    ) -> Result<DeliveryOwner, AgentRuntimePersistenceError> {
-        AgentRunCommandRecord::claim(pool, self.id).await?;
-        Ok(self.owner)
+    ) -> Result<(DeliveryOwner, AgentRunPortCommandEnvelope), AgentRuntimePersistenceError> {
+        AgentRunCommandRecord::claim(pool, self.command.command_id).await?;
+        Ok((self.owner, *self.command))
     }
 }
 
@@ -890,7 +977,7 @@ impl AgentRunCommandRecord {
     pub async fn recorded(
         db: &mut SqliteConnection,
         command: &AgentRunPortCommandEnvelope,
-        target: CommandTarget,
+        target: &CommandTarget,
     ) -> Result<Option<Self>, AgentRuntimePersistenceError> {
         let record = sqlx::query_as::<_, Self>(
             "SELECT * FROM agent_run_commands WHERE command_id=? OR idempotency_key=? LIMIT 1",
@@ -926,13 +1013,22 @@ impl AgentRunCommandRecord {
         command: &AgentRunPortCommandEnvelope,
         target: CommandTarget,
     ) -> Result<CommandAdmission, AgentRuntimePersistenceError> {
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let admission = Self::admit_in(&mut tx, command, target).await?;
+        tx.commit().await?;
+        Ok(admission)
+    }
+
+    pub(super) async fn admit_in(
+        tx: &mut SqliteConnection,
+        command: &AgentRunPortCommandEnvelope,
+        target: CommandTarget,
+    ) -> Result<CommandAdmission, AgentRuntimePersistenceError> {
         command.validate_current()?;
         if matches!(command.command, AgentRunPortCommand::Create { .. }) {
             return Err(AgentRuntimePersistenceError::InvalidDirectCommand);
         }
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-        if let Some(record) = Self::recorded(&mut tx, command, target).await? {
-            tx.commit().await?;
+        if let Some(record) = Self::recorded(tx, command, &target).await? {
             return Ok(CommandAdmission::Existing(Box::new(record)));
         }
         let (attempt, workspace): (Uuid, Uuid) = sqlx::query_as(
@@ -977,6 +1073,9 @@ impl AgentRunCommandRecord {
                 });
             }
         }
+        if let Some(answer) = &target.answer {
+            answer.reserve(tx, command, target.retry_of).await?;
+        }
         // Session locks are local to one server. Recheck the receipt and
         // predecessor under the same writer lock as the new reservation.
         if matches!(command.command, AgentRunPortCommand::Steer { .. })
@@ -1012,22 +1111,7 @@ impl AgentRunCommandRecord {
                 });
             }
         }
-        if let Some(owner) = target.integration
-            && (!matches!(command.command, AgentRunPortCommand::Cancel { .. })
-                || !super::integration::IntegrationRun::request_worker_cancel(
-                    &mut tx,
-                    owner,
-                    workspace,
-                    command.agent_run_id,
-                )
-                .await?)
-        {
-            return Err(AgentRuntimePersistenceError::IdentityConflict {
-                entity: "integration cancellation",
-                key: owner.to_string(),
-            });
-        }
-        let owner = DeliveryOwner::acquire(&mut tx, command.command_id)
+        let owner = DeliveryOwner::acquire(tx, command.command_id)
             .await?
             .ok_or_else(|| AgentRuntimePersistenceError::IdentityConflict {
                 entity: "command delivery owner",
@@ -1040,10 +1124,9 @@ impl AgentRunCommandRecord {
         ).bind(command.command_id).bind(command.agent_run_id).bind(&command.idempotency_key)
          .bind(i64::from(command.schema_version)).bind(Json(command)).bind(attempt)
          .bind(target.event).bind(target.retry_of).execute(&mut *tx).await?;
-        tx.commit().await?;
         Ok(CommandAdmission::New(NewCommand {
             owner,
-            id: command.command_id,
+            command: Box::new(command.clone()),
             attempt,
         }))
     }

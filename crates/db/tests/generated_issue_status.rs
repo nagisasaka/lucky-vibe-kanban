@@ -202,7 +202,7 @@ async fn generated_columns_are_internal_but_auto_merge_outcomes_are_public() {
             let batch = events.try_recv().unwrap();
             assert_eq!(batch.len(), 1);
             assert_eq!(batch[0].name(), "auto_merge.failed");
-            IntegrationRun::request_cancel(&f.pool, f.run)
+            IntegrationRun::request_cancel(&f.pool, f.run, None)
                 .await
                 .unwrap();
             f.assert_status("In Progress").await;

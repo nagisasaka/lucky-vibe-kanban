@@ -120,7 +120,7 @@ where
     pub async fn recorded(
         &self,
         command: &AgentRunPortCommandEnvelope,
-        target: CommandTarget,
+        target: &CommandTarget,
     ) -> Result<bool, AgentRunCommandError> {
         let mut conn = self
             .pool
@@ -163,13 +163,21 @@ where
         command: AgentRunPortCommandEnvelope,
         target: CommandTarget,
     ) -> Result<(), AgentRunCommandError> {
-        let fresh = match AgentRunCommandRecord::admit(self.pool, &command, target).await? {
+        let admission = AgentRunCommandRecord::admit(self.pool, &command, target).await?;
+        self.deliver_admitted(admission).await
+    }
+
+    pub async fn deliver_admitted(
+        &self,
+        admission: CommandAdmission,
+    ) -> Result<(), AgentRunCommandError> {
+        let fresh = match admission {
             CommandAdmission::Existing(record) => return Self::result(*record),
             CommandAdmission::New(fresh) => fresh,
         };
-        let command_id = command.command_id;
         let attempt = fresh.attempt;
-        let _owner = fresh.claim(self.pool).await?;
+        let (_owner, command) = fresh.claim(self.pool).await?;
+        let command_id = command.command_id;
         let outcome = self.port.control(command, attempt).await;
         let saved = match &outcome {
             Ok(()) => AgentRunCommandRecord::mark_delivered(self.pool, command_id).await?,
