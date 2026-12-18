@@ -316,7 +316,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 target_branch: "main".into(),
                 selections: vec![selected.clone()],
                 executor_config: None,
-                skip_validation: None,
+                validation_mode: None,
                 instructions: None,
             };
             if mode == "target-change" {
@@ -1227,7 +1227,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                     repository_id: repo.id,
                     target_branch: "main".into(),
                     executor_config: None,
-                    skip_validation: None,
+                    validation_mode: None,
                     instructions: None,
                     selections: vec![IntegrationSelection {
                         card_id: end.payload.card_id.unwrap(),
@@ -1618,7 +1618,7 @@ async fn reject_wiki_setup(
         repository_id: repo.id,
         target_branch: "main".into(),
         executor_config: None,
-        skip_validation: None,
+        validation_mode: None,
         instructions: None,
         selections: vec![IntegrationSelection {
             card_id: stopped.payload.card_id.unwrap(),

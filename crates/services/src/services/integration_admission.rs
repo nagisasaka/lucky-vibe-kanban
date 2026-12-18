@@ -13,7 +13,19 @@ pub fn worker_context(
     root: &std::path::Path,
     wiki_skill: Option<&std::path::Path>,
 ) -> String {
+    use db::models::integration::IntegrationValidationMode;
     use utils::repository_memory::DocumentationMode;
+    let verification = match run.payload.validation_mode {
+        IntegrationValidationMode::Auto => {
+            include_str!("../../../../assets/instructions/auto-merge/verification-auto.md")
+        }
+        IntegrationValidationMode::Skip => {
+            include_str!("../../../../assets/instructions/auto-merge/verification-skip.md")
+        }
+        IntegrationValidationMode::Full => {
+            include_str!("../../../../assets/instructions/auto-merge/verification-full.md")
+        }
+    };
     let documentation = if let Some(skill) = wiki_skill {
         include_str!("../../../../assets/instructions/auto-merge/wiki.md")
             .replace("{openwiki_skill_path}", &skill.to_string_lossy())
@@ -23,6 +35,7 @@ pub fn worker_context(
         include_str!("../../../../assets/instructions/auto-merge/disabled.md").to_owned()
     };
     let mut instructions = include_str!("../../../../assets/instructions/auto-merge/execution.md")
+        .replace("{verification_instructions}", verification.trim_end())
         .replace("{documentation_instructions}", documentation.trim_end());
     if wiki_skill.is_some() {
         instructions.push('\n');
@@ -43,7 +56,7 @@ pub fn worker_context(
         "integration_id":run.id, "repository_path":root.to_string_lossy(),
         "candidate_branch":branch, "target_branch":run.target_ref.trim_start_matches("refs/heads/"),
         "base_commit":run.payload.observed_target, "sources":sources,
-        "skip_validation":run.payload.skip_validation,
+        "validation_mode":run.payload.validation_mode,
         "validation_suggestions":run.payload.validation_suggestions
     });
     format!(

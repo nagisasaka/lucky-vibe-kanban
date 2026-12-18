@@ -6,7 +6,7 @@ test("validation choice survives retries and reloads on desktop and mobile", asy
   const requests: any[] = [];
   const runs: any[] = [];
   let fail = true;
-  let config = { integration_skip_validation: false };
+  let config = { integration_validation_mode: "auto" };
   await page.route("**/api/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
@@ -53,7 +53,7 @@ test("validation choice survives retries and reloads on desktop and mobile", asy
         target_ref: "refs/heads/main",
         created_at: "2026-10-18",
         payload: {
-          skip_validation: body.skip_validation,
+          validation_mode: body.validation_mode,
           published: true,
           sources: [],
           // A stored legacy report must not replace the normal Run conversation.
@@ -90,31 +90,28 @@ test("validation choice survives retries and reloads on desktop and mobile", asy
       .selectOption("workspace");
   };
   await open(false);
-  const skip = page.getByRole("checkbox", {
-    name: /Skip additional verification/,
-  });
-  await expect(skip).not.toBeChecked();
-  await expect(page.getByText(/No skip requested/)).toBeVisible();
+  const mode = page.getByRole("combobox", { name: "Validation policy" });
+  await expect(mode).toHaveValue("auto");
   await select();
   const start = page.getByRole("button", {
     name: "Start Auto-merge",
   });
   await start.click();
   await expect(page.getByRole("alert")).toContainText("Fixture retry");
-  expect(requests[0].skip_validation).toBe(false);
+  expect(requests[0].validation_mode).toBe("auto");
   expect(requests[0].selections[0].expected_commit).toBe("a".repeat(40));
-  await skip.click();
-  await expect(skip).toBeChecked();
+  await mode.selectOption("skip");
+  await expect(mode).toHaveValue("skip");
   await start.click();
   await expect.poll(() => requests.length).toBe(2);
   expect(requests[1].request_id).not.toBe(requests[0].request_id);
-  expect(requests[1].skip_validation).toBe(true);
+  expect(requests[1].validation_mode).toBe("skip");
   fail = false;
   await expect(start).toBeEnabled();
   await start.click();
   await expect(page.getByText("Succeeded", { exact: true })).toBeVisible();
   expect(requests[2]).toEqual(requests[1]);
-  await expect(skip).toBeChecked();
+  await expect(mode).toHaveValue("skip");
   const conversation = page.getByRole("button", {
     name: "Open agent conversation and questions",
   });
@@ -122,10 +119,7 @@ test("validation choice survives retries and reloads on desktop and mobile", asy
     // A fresh page reads the persisted choice from server configuration, not local form state.
     await open(mobile);
     await expect(page.getByText("Succeeded", { exact: true })).toBeVisible();
-    await expect(skip).toBeChecked();
-    await expect(
-      page.getByText(/Skip requested for additional verification/),
-    ).toBeVisible();
+    await expect(mode).toHaveValue("skip");
     await expect(page.getByText("Legacy dedicated report")).toHaveCount(0);
     await expect(conversation).toBeVisible();
     await page.screenshot({
@@ -139,11 +133,11 @@ test("validation choice survives retries and reloads on desktop and mobile", asy
     ).toBe(true);
   }
   await select();
-  await skip.click();
-  await expect(skip).not.toBeChecked();
+  await mode.selectOption("full");
+  await expect(mode).toHaveValue("full");
   await start.click();
   await expect.poll(() => requests.length).toBe(4);
-  expect(requests[3].skip_validation).toBe(false);
+  expect(requests[3].validation_mode).toBe("full");
   await expect(conversation).toHaveCount(2);
   await conversation.first().click();
   await expect(page).toHaveURL(/#agent-workspace$/);

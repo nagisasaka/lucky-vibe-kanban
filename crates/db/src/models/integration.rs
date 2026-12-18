@@ -94,6 +94,18 @@ pub struct IntegrationPublicationRequest {
     pub candidate_commit: String,
 }
 
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[schemars(inline)]
+pub enum IntegrationValidationMode {
+    #[default]
+    Auto,
+    Skip,
+    Full,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
 pub struct IntegrationPayload {
     #[serde(default)]
@@ -127,9 +139,8 @@ pub struct IntegrationPayload {
     /// Adopted public Manifests, saved alongside the initial dispatch.
     #[serde(default)]
     pub reference_materials: Option<serde_json::Value>,
-    /// Resolved request to omit additional verification.
     #[serde(default)]
-    pub skip_validation: bool,
+    pub validation_mode: IntegrationValidationMode,
     #[serde(default)]
     pub card_id: Option<Uuid>,
     #[serde(default)]
@@ -340,11 +351,6 @@ impl IntegrationRun {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        let description = if self.payload.skip_validation {
-            format!("Omission of additional verification requested.\n\n{description}")
-        } else {
-            description
-        };
         sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,description,sort_order,creator_user_id) VALUES(?,?,?,?,?,?,?,0,?)")
         .bind(card_id).bind(self.project_id).bind(number).bind(simple_id).bind(status).bind(name).bind(description).bind(Uuid::from_u128(1)).execute(&mut *tx).await?;
         crate::issue_search::sync(&mut tx, card_id).await?;
@@ -1608,52 +1614,33 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn skipped_validation_survives_storage_and_is_visible_on_the_integration_card() {
+    async fn validation_mode_is_saved_without_changing_the_generated_issue() {
+        use IntegrationValidationMode::*;
         let (pool, mut run, _) = fixture().await;
-        sqlx::query("DELETE FROM integration_reservations")
-            .execute(&pool)
-            .await
-            .unwrap();
-        run.id = Uuid::new_v4();
-        run.request_key = run.id.to_string();
-        run.workspace_id = Some(Uuid::new_v4());
-        run.payload.card_id = Some(Uuid::new_v4());
-        run.payload.skip_validation = true;
-        run.create_with_card(&pool, "unverified", "Auto merge without validation")
-            .await
-            .unwrap();
-        let saved = IntegrationRun::find(&pool, run.id).await.unwrap();
-        assert!(saved.payload.skip_validation);
-        assert!(saved.payload.validation_suggestions.is_empty());
-        let description: String =
-            sqlx::query_scalar("SELECT description FROM local_issues WHERE id=?")
-                .bind(saved.payload.card_id)
-                .fetch_one(&pool)
+        let source = &run.payload.sources[0];
+        let expected = format!(
+            "- [request](/projects/{0}/issues/{1}): [Workspace](/projects/{0}/issues/{1}/workspaces/{2}) · `{3}`",
+            run.project_id, source.selection.card_id, source.selection.workspace_id, source.commit
+        );
+        for mode in [Auto, Skip, Full] {
+            run.id = Uuid::new_v4();
+            run.request_key = run.id.to_string();
+            run.workspace_id = Some(Uuid::new_v4());
+            run.payload.card_id = Some(Uuid::new_v4());
+            run.payload.validation_mode = mode;
+            run.create_with_card(&pool, &run.request_key, "Auto-merge")
                 .await
                 .unwrap();
-        assert!(description.contains("additional verification"));
-        assert!(description.contains(&run.payload.sources[0].commit));
-        let indexed: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM issue_search_fts
-             JOIN issue_search_keys k ON k.key=issue_search_fts.rowid
-             WHERE k.issue_id=? AND issue_search_fts MATCH ?)",
-        )
-        .bind(saved.payload.card_id)
-        .bind(crate::issue_search::keyword_match(&["omission".into()], false).unwrap())
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert!(indexed);
-        let mut resumed = saved;
-        resumed.status = "integrating".into();
-        resumed.save(&pool).await.unwrap();
-        assert!(
-            IntegrationRun::find(&pool, run.id)
-                .await
-                .unwrap()
-                .payload
-                .skip_validation
-        );
+            let saved = IntegrationRun::find(&pool, run.id).await.unwrap();
+            assert_eq!(saved.payload.validation_mode, mode);
+            let description: String =
+                sqlx::query_scalar("SELECT description FROM local_issues WHERE id=?")
+                    .bind(saved.payload.card_id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(description, expected);
+        }
     }
 
     #[tokio::test]

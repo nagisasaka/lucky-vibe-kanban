@@ -377,20 +377,25 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
                 .iter()
                 .find(|tool| tool["name"] == "start_auto_merge")
                 .unwrap();
+            assert_eq!(
+                integration["description"].as_str().unwrap().lines().next(),
+                Some(
+                    "Start Auto-merge to integrate work from one or more Workspaces into the target branch."
+                )
+            );
             let schema = &integration["inputSchema"];
+            let mode = &schema["properties"]["validation_mode"];
             assert_eq!(
-                schema["properties"]["skip_validation"]["description"],
-                "True requests skipping additional verification. False leaves the scope to the assigned agent based on integration risk.\nOmit or null to inherit the server integration_skip_validation preference."
+                mode["description"],
+                "auto lets the agent decide. skip omits additional verification. full runs all repository-configured verification commands. Omit or null to inherit the server setting."
             );
-            assert_eq!(
-                schema["properties"]["skip_validation"]["type"],
-                json!(["boolean", "null"])
-            );
+            assert_eq!(mode["type"], json!(["string", "null"]));
+            assert_eq!(mode["enum"], json!(["auto", "skip", "full", null]));
             assert!(
                 !schema["required"]
                     .as_array()
                     .unwrap()
-                    .contains(&json!("skip_validation"))
+                    .contains(&json!("validation_mode"))
             );
             let listed: BTreeSet<_> = body["result"]["tools"]
                 .as_array()

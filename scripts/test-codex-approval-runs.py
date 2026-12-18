@@ -145,7 +145,7 @@ def main():
                     api(f'/api/workspaces/{workspace["id"]}/links', {"project_id": project["id"], "issue_id": issue["id"]})
                     offline.Responses.tool, offline.Responses.issued = "get_auto_merge_context", False
                     before = wire.stat().st_size
-                    integration = api("/api/integrations", {"request_id": str(uuid.uuid4()), "project_id": project["id"], "repository_id": registered["id"], "target_branch": "main", "selections": [{"card_id": issue["id"], "workspace_id": workspace["id"], "expected_commit": source}], "executor_config": {"executor": "CODEX", "variant": variant}, "skip_validation": True, "instructions": "Call get_auto_merge_context with section=status once, then finish. Never request publication. Do not modify files or publish."})
+                    integration = api("/api/integrations", {"request_id": str(uuid.uuid4()), "project_id": project["id"], "repository_id": registered["id"], "target_branch": "main", "selections": [{"card_id": issue["id"], "workspace_id": workspace["id"], "expected_commit": source}], "executor_config": {"executor": "CODEX", "variant": variant}, "validation_mode": "skip", "instructions": "Call get_auto_merge_context with section=status once, then finish. Never request publication. Do not modify files or publish."})
                     run = poll(lambda: api(f'/api/integrations/{integration["id"]}'), lambda r: r.get("agent_run_id") is not None or r["status"] == "blocked")
                     assert run.get("agent_run_id"), run.get("error")
                     agent = run["agent_run_id"]

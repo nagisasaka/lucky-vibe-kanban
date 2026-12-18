@@ -12,7 +12,7 @@ use axum::{
 };
 use db::models::{
     agent_runtime::CommandTarget,
-    integration::{IntegrationRun, IntegrationSelection},
+    integration::{IntegrationRun, IntegrationSelection, IntegrationValidationMode},
 };
 use deployment::Deployment;
 use executors::{profile::ExecutorConfig, runtime::AgentRunPortCommandEnvelope};
@@ -51,15 +51,18 @@ pub struct CreateIntegrationRequest {
     pub executor_config: Option<ExecutorConfig>,
     #[serde(default)]
     #[ts(optional)]
-    pub skip_validation: Option<bool>,
+    pub validation_mode: Option<IntegrationValidationMode>,
     #[serde(default)]
     #[ts(optional)]
     pub instructions: Option<String>,
 }
 
 impl CreateIntegrationRequest {
-    pub(crate) fn resolved_skip_validation(&self, server_default: bool) -> bool {
-        self.skip_validation.unwrap_or(server_default)
+    pub(crate) fn resolved_validation_mode(
+        &self,
+        server_default: IntegrationValidationMode,
+    ) -> IntegrationValidationMode {
+        self.validation_mode.unwrap_or(server_default)
     }
 }
 

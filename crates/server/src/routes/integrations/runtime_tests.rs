@@ -159,6 +159,65 @@ fn workers_require_code_mode() {
 }
 
 #[test]
+fn worker_verification_matches_the_frozen_mode_and_commands() {
+    use db::models::integration::IntegrationValidationMode::*;
+    use services::services::integration_admission::worker_context;
+    let mut run = frozen_run();
+    let commands = serde_json::json!([
+        {"command":"first","cwd":".","evidence":"saved"},
+        {"command":"second","cwd":".","evidence":"saved"}
+    ]);
+    let policies = [
+        (
+            Auto,
+            include_str!("../../../../../assets/instructions/auto-merge/verification-auto.md"),
+        ),
+        (
+            Skip,
+            "Skip all additional verification during this Auto-merge.",
+        ),
+        (
+            Full,
+            "Run every command in `validation_suggestions`, the repository-configured verification commands fixed at admission.",
+        ),
+    ];
+    for (mode, _) in policies {
+        run.payload.validation_suggestions = serde_json::from_value(commands.clone()).unwrap();
+        run.payload.validation_mode = mode;
+        let text = worker_context(&run, "candidate", Path::new("/repo"), None);
+        let (instructions, data) = text.rsplit_once('\n').unwrap();
+        for (choice, policy) in policies {
+            assert_eq!(
+                instructions.matches(policy.trim()).count(),
+                usize::from(mode == choice)
+            );
+        }
+        assert_eq!(
+            instructions
+                .matches("Report the verification performed")
+                .count(),
+            1
+        );
+        assert!(
+            instructions
+                .trim_end()
+                .ends_with("# Auto-merge Execution Context")
+        );
+        let context: serde_json::Value = serde_json::from_str(data).unwrap();
+        assert_eq!(context["validation_mode"], serde_json::json!(mode));
+        assert_eq!(context["validation_suggestions"], commands);
+        if mode == Full {
+            run.payload.validation_suggestions.clear();
+            let empty = worker_context(&run, "candidate", Path::new("/repo"), None);
+            let (same, data) = empty.rsplit_once('\n').unwrap();
+            assert_eq!(same, instructions);
+            let empty: serde_json::Value = serde_json::from_str(data).unwrap();
+            assert_eq!(empty["validation_suggestions"], serde_json::json!([]));
+        }
+    }
+}
+
+#[test]
 fn worker_input_preserves_user_text_and_separates_fixed_instructions_and_context() {
     use executors::{
         executors::BaseCodingAgent,
@@ -209,7 +268,6 @@ fn worker_input_preserves_user_text_and_separates_fixed_instructions_and_context
         let wiki = mode == DocumentationMode::OpenWiki;
         run.payload.documentation_mode = mode;
         run.payload.wiki_enabled = wiki;
-        run.payload.skip_validation = mode == DocumentationMode::General;
         let text = worker_context(
             &run,
             "candidate",
@@ -247,14 +305,13 @@ fn worker_input_preserves_user_text_and_separates_fixed_instructions_and_context
         assert!(
             fixed.contains("`get_auto_merge_context`") && fixed.contains("`publish_auto_merge`")
         );
-        assert!(dynamic.contains("It does not require running all checks"));
+
         let context: serde_json::Value =
             serde_json::from_str(dynamic.lines().last().unwrap()).unwrap();
         assert_eq!(context["repository_path"], "/candidate/repo");
         assert_eq!(context["candidate_branch"], "candidate");
         assert_eq!(context["target_branch"], "main");
         assert_eq!(context["base_commit"], run.payload.observed_target);
-        assert_eq!(context["skip_validation"], run.payload.skip_validation);
         assert_eq!(
             context["sources"].as_array().unwrap().len(),
             run.payload.sources.len()

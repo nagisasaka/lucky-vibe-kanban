@@ -159,7 +159,7 @@ async fn one_time_import_of_confirmed_local503_commands_and_legacy_payload() {
     let payload = db::models::integration::IntegrationPayload {
         validation_suggestions: commands,
         validation_settings_revision: revision,
-        skip_validation: true,
+        validation_mode: db::models::integration::IntegrationValidationMode::Full,
         ..Default::default()
     };
     let frozen = serde_json::to_string(&payload).unwrap();
@@ -186,7 +186,10 @@ async fn one_time_import_of_confirmed_local503_commands_and_legacy_payload() {
         .payload
         .0;
     assert_eq!(resumed.validation_suggestions.len(), 5);
-    assert!(resumed.skip_validation);
+    assert_eq!(
+        resumed.validation_mode,
+        db::models::integration::IntegrationValidationMode::Full
+    );
     assert_eq!(serde_json::to_string(&resumed).unwrap(), frozen);
     let mut legacy = serde_json::to_value(&payload).unwrap();
     legacy
@@ -199,6 +202,13 @@ async fn one_time_import_of_confirmed_local503_commands_and_legacy_payload() {
         serde_json::from_value(legacy.clone()).unwrap();
     assert!(old.validation_settings_revision.is_none());
     assert_eq!(serde_json::to_value(old).unwrap(), legacy);
+    legacy.as_object_mut().unwrap().remove("validation_mode");
+    let missing: db::models::integration::IntegrationPayload =
+        serde_json::from_value(legacy).unwrap();
+    assert_eq!(
+        missing.validation_mode,
+        db::models::integration::IntegrationValidationMode::Auto
+    );
 }
 
 #[test]

@@ -1,5 +1,6 @@
 use std::str::FromStr;
 
+use db::models::integration::IntegrationValidationMode;
 use executors::{executors::BaseCodingAgent, profile::ExecutorProfileId};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -116,7 +117,7 @@ pub struct Config {
     pub hidden_agents: Vec<BaseCodingAgent>,
     /// Default for new Auto-merge runs, including chat/MCP submissions.
     #[serde(default)]
-    pub integration_skip_validation: bool,
+    pub integration_validation_mode: IntegrationValidationMode,
 }
 
 impl Config {
@@ -143,7 +144,7 @@ impl Config {
             issue_archive_enabled: old.issue_archive_enabled,
             send_message_shortcut: old.send_message_shortcut,
             hidden_agents: old.hidden_agents,
-            integration_skip_validation: old.integration_skip_validation,
+            integration_validation_mode: Default::default(),
         }
     }
 }
@@ -447,11 +448,17 @@ mod tests {
         value
             .as_object_mut()
             .unwrap()
-            .remove("integration_skip_validation");
-        assert!(!Config::from(value.to_string()).integration_skip_validation);
-        value["integration_skip_validation"] = serde_json::json!(true);
+            .remove("integration_validation_mode");
+        assert_eq!(
+            Config::from(value.to_string()).integration_validation_mode,
+            IntegrationValidationMode::Auto
+        );
+        value["integration_validation_mode"] = serde_json::json!("full");
         let config = Config::from(value.to_string());
-        assert!(Config::from(serde_json::to_string(&config).unwrap()).integration_skip_validation);
+        assert_eq!(
+            Config::from(serde_json::to_string(&config).unwrap()).integration_validation_mode,
+            IntegrationValidationMode::Full
+        );
     }
 
     #[test]

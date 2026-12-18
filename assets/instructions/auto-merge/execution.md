@@ -18,11 +18,7 @@ Report how significant conflicts and integration-related problems were resolved,
 
 ## Verification
 
-Use the relevant Change Manifests and acceptance results to understand the verification already performed on the selected changes. Do not repeat verification whose results remain valid for the integrated candidate.
-
-Focus additional verification on risks introduced by integration, including conflict resolution, corrective changes, shared dependencies, and interactions between selected changes.
-
-Determine the necessary scope of verification based on these risks. Repository-configured verification commands are references, not mandatory steps. Broader verification should be performed when justified by the actual risks.
+{verification_instructions}
 
 Report the verification performed, its results, and the rationale and remaining risks for omitted verification. Distinguish omissions requested by the user from your own decisions. Never report unperformed verification as passed.
 

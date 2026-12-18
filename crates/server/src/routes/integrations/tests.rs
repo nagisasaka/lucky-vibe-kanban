@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use db::models::{
-    integration::IntegrationPayload,
+    integration::{IntegrationPayload, IntegrationValidationMode::*},
     repo::Repo,
     workspace::{CreateWorkspace, Workspace},
     workspace_repo::{CreateWorkspaceRepo, WorkspaceRepo},
@@ -198,7 +198,7 @@ async fn failed_admission_reconciles_durable_identity_without_replaying_or_leaki
         selections: vec![selection.clone()],
         instructions: None,
         executor_config: None,
-        skip_validation: Some(false),
+        validation_mode: Some(Auto),
     };
     for (error, expected_code) in [
         (
@@ -261,18 +261,18 @@ async fn failed_admission_reconciles_durable_identity_without_replaying_or_leaki
         admission::reconcile_failed_admission(&pool, &request, "changed-target", &lost_ack).await,
         Err(admission::AdmissionFailure::Uncertain)
     ));
-    request.skip_validation = Some(true);
+    request.validation_mode = Some(Skip);
     assert!(matches!(
         admission::reconcile_failed_admission(&pool, &request, "target-head", &lost_ack).await,
         Err(admission::AdmissionFailure::Uncertain)
     ));
     // Omitted preference on an idempotent retry keeps the original admitted choice.
-    request.skip_validation = None;
+    request.validation_mode = None;
     let retried = admission::reconcile_failed_admission(&pool, &request, "target-head", &lost_ack)
         .await
         .unwrap();
-    assert!(!retried.payload.skip_validation);
-    request.skip_validation = Some(false);
+    assert_eq!(retried.payload.validation_mode, Auto);
+    request.validation_mode = Some(Auto);
     request.selections[0].expected_commit = "different-source".into();
     assert!(matches!(
         admission::reconcile_failed_admission(&pool, &request, "target-head", &lost_ack).await,
@@ -291,33 +291,26 @@ async fn failed_admission_reconciles_durable_identity_without_replaying_or_leaki
 }
 
 #[test]
-fn omitted_validation_choice_preserves_default_and_rejects_non_boolean() {
+fn omitted_validation_choice_preserves_default_and_rejects_unknown_modes() {
     let mut value = serde_json::json!({
         "request_id": Uuid::new_v4(), "project_id": Uuid::new_v4(),
         "repository_id": Uuid::new_v4(), "target_branch": "main", "selections": []
     });
-    for choice in [
-        None,
-        Some(serde_json::Value::Null),
-        Some(serde_json::json!(true)),
-        Some(serde_json::json!(false)),
+    for (choice, expected) in [
+        (None, Full),
+        (Some(serde_json::Value::Null), Full),
+        (Some(serde_json::json!("auto")), Auto),
+        (Some(serde_json::json!("skip")), Skip),
+        (Some(serde_json::json!("full")), Full),
     ] {
-        value.as_object_mut().unwrap().remove("skip_validation");
-        if let Some(choice) = &choice {
-            value["skip_validation"] = choice.clone();
+        let mut input = value.clone();
+        if let Some(choice) = choice {
+            input["validation_mode"] = choice;
         }
-        let request: super::CreateIntegrationRequest =
-            serde_json::from_value(value.clone()).unwrap();
-        let explicit = choice.as_ref().and_then(serde_json::Value::as_bool);
-        assert_eq!(request.skip_validation, explicit);
-        for default in [false, true] {
-            assert_eq!(
-                request.resolved_skip_validation(default),
-                explicit.unwrap_or(default)
-            );
-        }
+        let request: super::CreateIntegrationRequest = serde_json::from_value(input).unwrap();
+        assert_eq!(request.resolved_validation_mode(Full), expected);
     }
-    value["skip_validation"] = serde_json::json!("true");
+    value["validation_mode"] = serde_json::json!("true");
     assert!(serde_json::from_value::<super::CreateIntegrationRequest>(value).is_err());
 }
 

@@ -394,8 +394,8 @@ pub(super) async fn submit_with_expected_target(
         observed_target,
         card_id: Some(card_id),
 
-        skip_validation: request
-            .resolved_skip_validation(deployment.config().read().await.integration_skip_validation),
+        validation_mode: request
+            .resolved_validation_mode(deployment.config().read().await.integration_validation_mode),
         executor_config: Some(serde_json::to_value(config)?),
         ..Default::default()
     };
@@ -470,8 +470,8 @@ fn matches_request(
             && run.repository_id == request.repository_id
             && run.target_ref == target_ref
             && request
-                .skip_validation
-                .is_none_or(|choice| run.payload.skip_validation == choice)
+                .validation_mode
+                .is_none_or(|choice| run.payload.validation_mode == choice)
             && expected_target.is_none_or(|expected| expected == run.payload.observed_target)
             && run.payload.executor_config
                 == Some(serde_json::to_value(

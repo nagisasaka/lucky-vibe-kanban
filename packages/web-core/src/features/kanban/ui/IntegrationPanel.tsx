@@ -41,6 +41,7 @@ import type {
   CreateIntegrationRequest,
   RepositoryMemoryState,
   IntegrationSelection,
+  IntegrationValidationMode,
 } from 'shared/types';
 
 /** Local Board only. Selection is deliberate, including the adopted Workspace;
@@ -73,11 +74,11 @@ export function IntegrationPanel({
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const pendingRequest = useRef<CreateIntegrationRequest | null>(null);
   const { profiles, config, updateAndSaveConfig } = useUserSystem();
-  const skipValidation = config?.integration_skip_validation ?? false;
+  const validationMode = config?.integration_validation_mode;
   const preference = useMutation({
-    mutationFn: async (value: boolean) => {
+    mutationFn: async (value: IntegrationValidationMode) => {
       if (
-        !(await updateAndSaveConfig({ integration_skip_validation: value }))
+        !(await updateAndSaveConfig({ integration_validation_mode: value }))
       ) {
         throw new Error(t('integrationPanel.saveError'));
       }
@@ -220,7 +221,7 @@ export function IntegrationPanel({
       target_branch: target,
       selections: Object.values(selected),
       executor_config: agent.executorConfig,
-      skip_validation: skipValidation,
+      validation_mode: validationMode,
       instructions,
     };
     pendingRequest.current = request;
@@ -554,29 +555,25 @@ export function IntegrationPanel({
                 </li>
               ))}
             </ol>
-            <label className="flex items-start gap-half">
-              <input
-                type="checkbox"
-                checked={skipValidation}
+            <label>
+              {t('integrationPanel.validationPolicy')}
+              <select
+                className="block w-full bg-secondary border p-half"
+                value={validationMode ?? 'auto'}
                 disabled={create.isPending || preference.isPending || !config}
                 onChange={(e) => {
-                  preference.mutate(e.target.checked);
+                  preference.mutate(
+                    e.target.value as IntegrationValidationMode
+                  );
                   resetRequest();
                 }}
-              />
-              <span>
-                {t('integrationPanel.skip')}
-                <span className="block text-low">
-                  {t('integrationPanel.skipHelp')}
-                </span>
-              </span>
+              >
+                <option value="auto">{t('integrationPanel.auto')}</option>
+                <option value="skip">{t('integrationPanel.skip')}</option>
+                <option value="full">{t('integrationPanel.full')}</option>
+              </select>
             </label>
-            <p>
-              {t('integrationPanel.validationPolicy')}:{' '}
-              {skipValidation
-                ? t('integrationPanel.skipRequested')
-                : t('integrationPanel.riskBased')}
-            </p>
+            <p className="text-low">{t('integrationPanel.validationHelp')}</p>
             <p>
               {t('settings:repositoryMemory.mode')}:{' '}
               {wiki.data && !wiki.isError

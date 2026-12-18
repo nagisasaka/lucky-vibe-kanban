@@ -228,6 +228,8 @@ export type IntegrationValidationSuggestion = { command: string, cwd: string, ev
 
 export type IntegrationPublicationRequest = { request_id: string, agent_run_id: string, code_commit: string, wiki_commit: string | null, candidate_commit: string, };
 
+export type IntegrationValidationMode = "auto" | "skip" | "full";
+
 export type IntegrationPayload = { issue_archive_enabled: boolean,
 /**
  * Public origin frozen at admission, used only for the Git body projection.
@@ -244,11 +246,7 @@ worker_dispatch: JsonValue | null,
 /**
  * Adopted public Manifests, saved alongside the initial dispatch.
  */
-reference_materials: JsonValue | null,
-/**
- * Resolved request to omit additional verification.
- */
-skip_validation: boolean, card_id: string | null, card_done_result: string | null, stop: IntegrationStop | null, history: Array<JsonValue>, sources: Array<IntegrationSource>, observed_target: string, base_commit: string | null, result_commit: string | null, validation_suggestions: Array<IntegrationValidationSuggestion>,
+reference_materials: JsonValue | null, validation_mode: IntegrationValidationMode, card_id: string | null, card_done_result: string | null, stop: IntegrationStop | null, history: Array<JsonValue>, sources: Array<IntegrationSource>, observed_target: string, base_commit: string | null, result_commit: string | null, validation_suggestions: Array<IntegrationValidationSuggestion>,
 /**
  * DB revision fixed at admission; absent on historical Git-backed runs.
  */
@@ -258,7 +256,7 @@ export type IntegrationStop = { stage: string, category: string, next_action: st
 
 export type IntegrationRun = { id: string, request_key: string, project_id: string, repository_id: string, storage_identity: string, target_ref: string, status: string, workspace_id: string | null, session_id: string | null, agent_run_id: string | null, payload: IntegrationPayload, cancel_requested: boolean, error: string | null, created_at: string, updated_at: string, };
 
-export type CreateIntegrationRequest = { request_id: string, project_id: string, repository_id: string, target_branch: string, selections: Array<IntegrationSelection>, executor_config: ExecutorConfig | null, skip_validation?: boolean, instructions?: string, };
+export type CreateIntegrationRequest = { request_id: string, project_id: string, repository_id: string, target_branch: string, selections: Array<IntegrationSelection>, executor_config: ExecutorConfig | null, validation_mode?: IntegrationValidationMode, instructions?: string, };
 
 export type PendingAgentQuestion = { id: string, session_id: string, agent_run_id: string, workspace_id: string, title: string, options: Array<string>, delivery_status: string | null, retry_of: string | null, };
 
@@ -816,7 +814,7 @@ issue_archive_enabled: boolean, send_message_shortcut: SendMessageShortcut, hidd
 /**
  * Default for new Auto-merge runs, including chat/MCP submissions.
  */
-integration_skip_validation: boolean, };
+integration_validation_mode: IntegrationValidationMode, };
 
 export enum ThemeMode { LIGHT = "LIGHT", DARK = "DARK", SYSTEM = "SYSTEM" }
 

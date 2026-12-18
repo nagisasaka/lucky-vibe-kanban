@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use anyhow::ensure;
 use async_trait::async_trait;
 use db::models::{
-    integration::{IntegrationRun, IntegrationSelection},
+    integration::{IntegrationRun, IntegrationSelection, IntegrationValidationMode},
     repo::Repo,
     requests::{
         CreateAndStartWorkspaceRequest, CreateWorkspaceMode, LinkedIssueInfo, WorkspaceRepoInput,
@@ -217,9 +217,8 @@ struct MergeArgs {
     expected_target_commit: String,
     #[schemars(length(min = 1, max = 100))]
     selections: Vec<Selection>,
-    /// True requests skipping additional verification. False leaves the scope to the assigned agent based on integration risk.
-    /// Omit or null to inherit the server integration_skip_validation preference.
-    skip_validation: Option<bool>,
+    /// auto lets the agent decide. skip omits additional verification. full runs all repository-configured verification commands. Omit or null to inherit the server setting.
+    validation_mode: Option<IntegrationValidationMode>,
     instructions: Option<String>,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -434,7 +433,7 @@ impl LaunchActions for ExistingLaunch {
     }
 }
 pub(super) fn integration_result(run: &IntegrationRun) -> Value {
-    json!({"auto_merge_id":run.id,"status":run.status,"auto_merge_accepted":true,"published":run.payload.published,"skip_validation":run.payload.skip_validation,"wiki":"not_verified","issue_id":run.payload.card_id,"workspace_id":run.workspace_id,"session_id":run.session_id,"agent_run_id":run.agent_run_id})
+    json!({"auto_merge_id":run.id,"status":run.status,"auto_merge_accepted":true,"published":run.payload.published,"validation_mode":run.payload.validation_mode,"wiki":"not_verified","issue_id":run.payload.card_id,"workspace_id":run.workspace_id,"session_id":run.session_id,"agent_run_id":run.agent_run_id})
 }
 
 fn branch(value: &str) -> anyhow::Result<()> {
@@ -465,7 +464,11 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     start["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     start["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
-    let mut merge=serde_json::to_value(definition::<MergeArgs>("start_auto_merge","Start Auto-merge to integrate work from one or more Workspaces into the target branch. The assigned agent assesses verification needs and updates documentation as configured. You can request skipping additional verification or give the agent additional instructions.")).unwrap();
+    let mut merge = serde_json::to_value(definition::<MergeArgs>(
+        "start_auto_merge",
+        "Start Auto-merge to integrate work from one or more Workspaces into the target branch.",
+    ))
+    .unwrap();
     merge["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     merge["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:merge"]}]});
@@ -914,7 +917,7 @@ pub(super) async fn call(
                     if !WorkspaceRepo::find_by_workspace_and_repo_id(&owned.pool,selection.workspace_id,args.repository_id).await.is_ok_and(|repo|repo.is_some()) {return ("failed",json!({"code":"workspace_repository_changed"}));}
                     match owned.require_workspace(args.project_id,selection.workspace_id).await {Ok(issue) if issue==selection.issue_id=>{},_=>return ("failed",json!({"code":"selection_scope_changed"}))}
                 }
-                let request=integrations::CreateIntegrationRequest {request_id:operation,project_id:args.project_id,repository_id:args.repository_id,target_branch:args.target_branch,selections:args.selections.into_iter().map(|s|IntegrationSelection {card_id:s.issue_id,workspace_id:s.workspace_id,expected_commit:s.expected_commit}).collect(),instructions: args.instructions, executor_config:None,skip_validation:args.skip_validation};
+                let request=integrations::CreateIntegrationRequest {request_id:operation,project_id:args.project_id,repository_id:args.repository_id,target_branch:args.target_branch,selections:args.selections.into_iter().map(|s|IntegrationSelection {card_id:s.issue_id,workspace_id:s.workspace_id,expected_commit:s.expected_commit}).collect(),instructions: args.instructions, executor_config:None,validation_mode:args.validation_mode};
                 let url=owned.config.project_url(args.project_id);
                 match launch.integration(request,args.expected_target_commit).await {
                     Ok(mut value)=>{value["url"]=json!(url);("succeeded",value)},
