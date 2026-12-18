@@ -346,7 +346,7 @@ archive_issue:
 prepare_workspace_delete:
   before: |-
     - Consider whether Workspace records and execution history need to be retained. If the objective is to release the work environment, consider archiving rather than permanent deletion.
-    - Also consider whether the Git branches are worth referring to in the future when deciding whether to delete them.
+    - When permanently deleting Workspaces, normally delete their local Git branches as well unless they contain changes worth retaining or the user explicitly instructs you to keep them.
   after: |-
     Present the deletion targets and the information that will be lost through deletion to the user, and obtain approval for permanent deletion. If clear approval has already been obtained for the same targets and scope, do not ask again.
 
@@ -359,7 +359,7 @@ confirm_workspace_delete:
 prepare_issue_delete:
   before: |-
     - Consider whether the Issue's specification, discussion, and implementation history need to be retained. If the objective is to remove it from active management, consider archiving rather than permanent deletion. Also consider whether its Workspaces need to be permanently deleted.
-    - When permanently deleting the Issue's Workspaces, also consider whether their Git branches are worth referring to in the future when deciding whether to delete them.
+    - When permanently deleting Workspaces, normally delete their local Git branches as well unless they contain changes worth retaining or the user explicitly instructs you to keep them.
   after: |-
     Present the deletion targets and the information that will be lost through deletion to the user, and obtain approval for permanent deletion. If clear approval has already been obtained for the same targets and scope, do not ask again.
 
