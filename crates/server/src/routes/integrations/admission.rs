@@ -403,9 +403,7 @@ pub(super) async fn submit_with_expected_target(
     (
         payload.validation_settings_revision,
         payload.validation_suggestions,
-    ) = super::support::validation_suggestions(&deployment.db().pool, repo.id)
-        .await
-        .unwrap_or_default();
+    ) = super::support::validation_suggestions(&deployment.db().pool, repo.id).await?;
     payload.instructions = request.instructions.clone().unwrap_or_default();
     freeze_documentation(&deployment.db().pool, &repo, &mut payload).await?;
     let run = IntegrationRun {
