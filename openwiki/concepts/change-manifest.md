@@ -5,7 +5,7 @@ description: Run の目的と判断を Git の実際の変更に結び付ける�
 tags: [manifest, repository-memory, agent-run]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:57:16.058Z
+    at: 2026-12-18T13:09:47.571Z
 sources:
   - id: openwiki-source-b3365a628bda5eb07022f8b4
     resource: repo://crates/db/migrations/20261217080804_manifest_search.sql
@@ -17,19 +17,23 @@ sources:
     resource: repo://crates/db/src/models/repository_state/manifests.rs
   - id: openwiki-source-dbe8e23a7fcb7bf62d21a097
     resource: repo://crates/server/src/change_manifests.rs
+  - id: openwiki-source-d83950a9a869ea7c9c41259c
+    resource: repo://crates/server/src/routes/local_remote/issue_delete.rs
   - id: openwiki-source-6067be8d6f85caa8ac03638f
     resource: repo://crates/services/src/services/repository_memory.rs
   - id: openwiki-source-fd6453471e243a7f8780b56d
     resource: repo://crates/utils/src/git_record_paths.rs
   - id: openwiki-source-a171e1a170f941fa2a4ba003
     resource: repo://crates/utils/src/repository_memory.rs
+  - id: openwiki-source-965b490de6f8364cb7695944
+    resource: repo://crates/workspace-manager/src/workspace_manager.rs
   - id: openwiki-source-836e84e1482a0c9fd9b1bba1
     resource: repo://packages/web-core/src/features/change-history/ChangeHistory.tsx
   - id: openwiki-source-08b0defd8494ff32a0973c3b
     resource: repo://packages/web-core/src/features/change-history/history.ts
   - id: openwiki-source-1e74fe18c679cf9314faa5d5
     resource: repo://packages/web-core/src/features/change-history/ManifestDiff.tsx
-generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
+generated: { by: "codex", at: "2026-12-18T13:09:47.571Z" }
 ---
 
 # Change Manifest
@@ -49,6 +53,14 @@ Project の「変更履歴」には、確定した Manifest が未統合分も�
 本文や判断をキーワードで探し、Issue、Repository、Workspace、期間、変更パス、source SHA で絞り込める。キーワードには既存 Issue 検索と同じ Unicode 正規化と2文字単位の FTS5 を使う。パスと source SHA は独立した条件で、本文での言及は一致に含まない。検索用データは原本から再構築でき、候補を抽出してから必要な原本を確認する。[検索条件とページング](../../crates/server/src/change_manifests.rs)・[索引補完](../../crates/db/src/manifest_search.rs)
 
 詳細画面の Diff は Manifest に記録された base と source の比較であり、現在のブランチ先端の比較は行わない。共有 URL は `/projects/{projectId}/change-history` を使う。`manifests` に `Repository UUID.イベント UUID` のカンマ区切りを渡すと選んだ記録に固定され、`issues` や検索条件のリンクは開いた時点の該当記録を表示する。検索集合は[カンバングラフ](kanban-graph.md)へ渡せる。通常 MCP での取得は[外部アクセス](../integrations/remote-access.md#mcp-で確定した変更履歴を読む)を参照する。[画面](../../packages/web-core/src/features/change-history/ChangeHistory.tsx)・[記録時の差分](../../packages/web-core/src/features/change-history/ManifestDiff.tsx)・[リンク状態](../../packages/web-core/src/features/change-history/history.ts)
+
+## 確定記録の保持期間
+
+履歴を残したいときは [Workspace](workspace.md) をアーカイブする。worktree の片付けや Workspace を残す Issue 削除でも記録は残る。完全削除の前に[削除予告](../integrations/remote-access.md#workspace-のターゲット変更と完全削除)で対象を確認する。
+
+単独削除でも Issue との同時削除でも、実際に完全削除する Workspace の ID で全 Repository・全 Run の確定記録を削除する。統合済みの変更や Run 行がない記録も対象になる。Workspace 本体と検索索引を含む削除は同じトランザクションで確定する。[共通の削除処理](../../crates/workspace-manager/src/workspace_manager.rs)
+
+遅れて届く保存で履歴が復活しないよう、[確定処理](../../crates/db/src/models/repository_state/manifests.rs)は SQLite の書き込み権を取得してから Workspace の存在を確認する。削除が先に確定していれば保存を拒否する。
 
 ## Git に記録するパス
 

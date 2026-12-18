@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T20:46:44.127Z
+    at: 2026-12-18T13:09:47.571Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -121,7 +121,7 @@ sources:
     resource: repo://docs/changes/2026-12-11-LOCAL-648-26613678.md
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-17T20:46:44.127Z" }
+generated: { by: "codex", at: "2026-12-18T13:09:47.571Z" }
 ---
 
 # 外部アクセス・MCP
@@ -146,7 +146,7 @@ remote と stdio の公開カタログでは、ツールの説明に操作の目
 
 LOCAL-692 で、remote と stdio の公開 MCP から Help の `ask_help`、`get_help_conversation`、`cancel_help_conversation`、`delete_help_conversation` と固定 preset 用の `workflow` を撤去した。旧名は `tools/list` に現れず、`tools/call` で指定すると `Unknown tool` を返す。[共通カタログと dispatch](../../crates/server/src/remote_mcp/mod.rs)・[公開契約の回帰テスト](../../crates/server/src/remote_mcp/tests.rs)
 
-製品に関する質問や会話の操作には Help UI を使う。稼働版のソース調査には remote MCP の `query_repository` に `source: "lvk"` を指定する。上位AIは通常の Issue、Workspace、Session、Run、Goal の操作を組み合わせて手順を決める。旧固定 preset の UI と専用実行基盤は退役した。[対話ヘルプ](../concepts/interactive-help.md)・[上位AI](../concepts/coordinating-ai.md)・[固定 Workflow の退役](../architecture/workflow-runtime.md)・[Git 履歴の絞り込みと継続](../operations/workspace-inspection.md#mcp-でリポジトリを調べる)
+製品に関する質問や会話の操作には Help UI を使う。[同梱ソースが使えない場合の切替手順](../concepts/interactive-help.md#質問せずに-source-を確認する)も参照する。稼働版のソース調査には remote MCP の `query_repository` に `source: "lvk"` を指定する。上位AIは通常の Issue、Workspace、Session、Run、Goal の操作を組み合わせて手順を決める。旧固定 preset の UI と専用実行基盤は退役した。[対話ヘルプ](../concepts/interactive-help.md)・[上位AI](../concepts/coordinating-ai.md)・[固定 Workflow の退役](../architecture/workflow-runtime.md)・[Git 履歴の絞り込みと継続](../operations/workspace-inspection.md#mcp-でリポジトリを調べる)
 
 公開契約の回帰テストはテスト環境の remote と stdio の一覧・旧名の直接呼び出しを扱う。配布済み環境の実 OAuth 接続は対象外である。
 
@@ -183,6 +183,8 @@ Workspace を伴うアーカイブでは、操作記録の `targets.archive_comm
 ### Workspace のターゲット変更と完全削除
 
 `change_workspace_target_branch` は指定 Workspace と Repository のターゲットを、画面と同じ手続きで変更する。候補は `list_repository_branches` で調べ、変更結果は receipt と `list_merge_statuses` で確認できる。rebase やマージはそれぞれ別の操作である。[ターゲット変更](../../crates/server/src/remote_mcp/workspace_target.rs)
+
+完全削除の予告では、Workspace 単体なら `message`、Issue なら `change_manifests_warning` で[確定済み Change Manifest の削除範囲](../concepts/change-manifest.md#確定記録の保持期間)を確認する。ブランチを残しても、完全削除する Workspace の記録は消える。
 
 完全削除では `prepare_workspace_delete` または `prepare_issue_delete` で対象を確認し、対応する `confirm_*` に返却された確認トークンを渡す。Git ブランチは既定で保持する。削除する場合は事前確認で `delete_branches: true` を指定し、表示されたローカルブランチを確認する。Issue の場合は `delete_workspaces: true` も指定する。確定時はトークンに保存された対象と選択を使う。オープン PR があるブランチは保護される。receipt で完了範囲と部分失敗を確認する。[Workspace 削除](../../crates/server/src/remote_mcp/workspace_delete.rs)・[Issue 削除](../../crates/server/src/routes/local_remote/issue_delete.rs)
 
@@ -314,10 +316,21 @@ remote と stdio の `create_issue` は対象 Project の列 ID を `status_id` 
 
 1. `get_issue` は Project 内の Issue UUID または `simple_id` を一つ指定し、現在版の本文と受入条件を読む。次ページでは返却された `next_offset` と `page_revision` を `offset` と `expected_revision` に渡す。版が変わった場合は最初のページから取得し直す。
 2. `list_issue_versions` は既定でメタデータを返す。本文も含める場合は `include_description=true`、特定版を読む場合は `get_issue_version` を使う。結果欄は `section=acceptance_result` で読み、ページ継続時は `expected_acceptance_result_updated_at` も渡す。未編集の結果時刻は明示的な null を使う。
-3. `update_issue` は `get_issue` の `edit_token` を使って現在版の本文・受入条件と Issue 属性を更新する。仕様とステータスは一回の要求で保存できる。ステータスだけなら同じ読み取りトークンを使って `set_issue_status` を呼ぶ。特定版の閲覧用 `get_issue_version` は編集トークンを発行しない。編集時は `get_issue` で現在版を観測する。[Issue 更新](../../crates/server/src/remote_mcp/issue_write.rs)・[版更新](../../crates/server/src/remote_mcp/issue_versions.rs)
+3. 初回の `update_issue` は `get_issue` の `edit_token` を使って現在版の本文・受入条件と Issue 属性を更新する。仕様とステータスは一回の要求で保存できる。ステータスだけなら同じ読み取りトークンを使って `set_issue_status` を呼ぶ。特定版の閲覧用 `get_issue_version` は編集トークンを発行しない。[Issue 更新](../../crates/server/src/remote_mcp/issue_write.rs)・[版更新](../../crates/server/src/remote_mcp/issue_versions.rs)
 4. `set_issue_acceptance_result` は Issue と `get_issue` の `edit_token` を指定して、観測した現在版の受入結果を保存・消去する。保存時に版が現行かを検査し、仕様 revision と結果更新時刻を照合する。受入結果とステータスは別々の要求で保存する。[結果更新と競合検査](../../crates/server/src/remote_mcp/issue_versions.rs)
 5. `diff_issue_versions` は本文と受入条件を比較する。両方の版 ID を省略すると最大番号の現在版を直前の番号と比べる。結果の `diff_format` は `issue-diff-jsonl-v1` で、JSON Lines の各行が差分範囲、置換部分と前後の文脈を表す。位置は Unicode スカラー値単位で扱う。続きは `next_offset` と返却された両方の版 ID・revision を使う。比較対象の仕様が編集されると競合し、受入結果だけの更新後は継続できる。[読取とページング](../../crates/server/src/remote_mcp/read.rs)・[版の比較](../../crates/server/src/remote_mcp/issue_versions.rs)
 6. `create_issue_version` は `source_version_id`、`get_issue` で取得した現行版の `edit_token`、安定した `request_id` を指定する。複製元にかかわらず、固定される現行版の ID と仕様 revision を作成時に照合する。必要な評価は固定前に記録する。成功後の同一入力・同一 ID の再送は確定済み receipt に戻る。競合時は Issue を読み直す。[複製](../../crates/server/src/remote_mcp/issue_versions.rs)
+
+### 仕様を続けて編集する
+
+remote・stdio の `update_issue` では本文と受入条件を欄ごとに全文または部分編集で指定する。空欄への初回入力は全文を使う。部分編集では `description_edits` または `acceptance_criteria_edits` に空でない配列を渡す。同じ欄の全文は併記しない。
+
+1. 各要素に空でない `old_text` と置換後の `new_text` を指定する。例えば `[{"old_text":"保存する","new_text":"保存して通知する"}]` のように一意に特定できる前後の語を含める。削除には空の `new_text` を使う。
+2. 本文、受入条件の順に処理し、各置換は直前の結果に対して一度だけ一致する必要がある。重なる一致も数える。現行版と仕様 revision、属性も変更するときは Issue の更新時刻の競合を照合前に検査する。
+3. 一致しなければ先行置換も属性も保存されない。`edit_match_failed` の `field`、0 始まりの `index`、`reason`（`no_match` または `multiple_matches`）を確認し、修正した要求には新しい `request_id` を使う。
+4. `update_issue` と `create_issue_version` の成功時は `result.edit_token` を次の `update_issue` に渡せる。入力時の観測と書込み直前の状態が一致するときだけ発行される。他者が属性や受入結果を変更していても仕様の保存だけは成功する場合がある。トークンがなければ `get_issue` で変更内容を確認し直す。
+
+同じ要求の再送と `get_operation` では、保存済みの失敗理由やトークンの有無を含む元の結果が返る。取得したトークンはその後の変更を反映しない。競合時には読み直す。
 
 remote・stdio の Issue、コメント、タグ、関係、Notes などの短い書込みは既存の operation receipt を待ち、確定時には状態と結果を返す。処理中または応答不明の場合は同じ `request_id` と入力で receipt を確認する。子 Issue は `list_issues` の `parent_issue_id` で一覧できる。関係を追加したときは応答の関係 ID を保存し、その関係の削除に使う。[Issue 書込み](../../crates/server/src/remote_mcp/issue_write.rs)・[stdio の関係](../../crates/server/src/remote_mcp/issue_relationships.rs)
 

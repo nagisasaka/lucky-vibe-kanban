@@ -5,10 +5,12 @@ description: 稼働版の公開 source に基づく質問と版固定読取。
 tags: [help, source, mcp, distribution]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:33:27.549Z
+    at: 2026-12-18T13:09:47.571Z
 sources:
   - id: openwiki-source-137643156f359f0f06e93cc6
     resource: repo://assets/instructions/workspace/help.md
+  - id: openwiki-source-a373f9a8da41f89b1ce1d5bd
+    resource: repo://crates/server/src/bundled_source.rs
   - id: openwiki-source-71f837a8aa36443ad9688945
     resource: repo://crates/server/src/remote_mcp/mod.rs
   - id: openwiki-source-2ac65265d4518e3d0e1d338e
@@ -19,7 +21,7 @@ sources:
     resource: repo://crates/server/src/routes/help.rs
   - id: openwiki-source-2a0e145e456438352b2e8e59
     resource: repo://packages/web-core/src/shared/components/InteractiveHelp.tsx
-generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
+generated: { by: "codex", at: "2026-12-18T13:09:47.571Z" }
 ---
 
 # 稼働版に基づく対話ヘルプ
@@ -37,6 +39,10 @@ REVIEW は強制 read-only sandbox ではない。ヘルプの目的は公開資
 ## 質問せずに source を確認する
 
 稼働版のソースを直接調べるには、remote MCP の `query_repository` に `source: "lvk"` を指定する。Project ID は不要で、target を省略すると配布 commit を読む。履歴を調べるときは commit を明示する。読取範囲は同梱リポジトリの Git オブジェクトに限られる。[repository reader](../../crates/server/src/repository_read.rs)・[外部 MCP の公開範囲](../integrations/remote-access.md#対話ヘルプと通常-run-の入口)・[固定 head での Git 履歴と日次集計](../operations/workspace-inspection.md#mcp-でリポジトリを調べる)
+
+同梱ソースを利用できないとき、[MCP の応答](../../crates/server/src/remote_mcp/repository_read.rs)はビルドの版が不明、ソースが存在しない、履歴が浅い、版が一致しない、読み取れない、のどれに該当するかを示す。ホストの絶対パスや Git の生のエラーは返さない。検査結果はプロセス単位で保持されるため、同じ Server への再試行では解消しない。
+
+`recovery` が `use_project_repository` で登録済みの Repository を調べる場合は、`source` を省いて `project_id` と `repository_id` を指定する。その内容が稼働版と一致するかは別途確認する。
 
 Workspace の stdio 接続では、同梱 Git を調べるときに確認済みの配布 commit を指定した `git show` や `git log` を使う。[配布ソースの検査](../../crates/server/src/bundled_source.rs)
 

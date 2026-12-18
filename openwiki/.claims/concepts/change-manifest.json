@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:50d24ebc55ea5fc4a6f84bc5a39a3de21203eba74a3f7ed5cfd34e4d1b6be041",
+  "pageVersion": "sha256:ade49db33ecd44c00710ae5ed12e67ba5500837c8477ce74c6b1f25ea0094444",
   "claims": [
     {
       "id": "claim_961932a1854840988e257ee3764c8574",
@@ -111,10 +111,38 @@
           "version": "repo-file-v1:sha256:261c4335b8c9a579e8c5d787cfe68ffb0cd0f6d65fa60106118f48a0c0a8152f"
         }
       ]
+    },
+    {
+      "id": "claim_eaf20d2f96f14265a015d1907d70694c",
+      "statement": "完全削除する Workspace の全確定記録と検索項目は本体と一括で消え、残す Workspace の記録は保持される。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/local_remote/issue_delete.rs#L1204-L1285",
+          "version": "repo-lines-v1:sha256:b61626244354add2e21f8db2fe2b2d4b14a517fb24fe10865eb4d6f2d55d589a:eyJzZWxlY3RlZExpbmVDb3VudCI6ODIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImViNjY3Y2UzY2I5OWY5NjA3YTUzZmY1MTBkMmVmM2YxN2FlNTBhOTMwZDg0YWYwN2E0ZGMzZGJjNThiNzNlZjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkxY2M0MDY4N2QyNDRlOWRhZjkxY2VkNDY1MjMyNjU2OWE0ZmI2ZGZjODFkMDNmYmU3MjNhNWVhM2NjYmU5ZGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE3YTU4MDA3MGY1NTVjNGE5NWI4M2E2ZTA0NTk1NzVkODg1NGQ1YzEzODQ1MGJkNDMwZjE5NmM2NzcwNTcyYTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMxNzFlNmIyYzllODJlZWM4NTZkOGE4MDVlNmZiNWE5MWIzYjNhOTk4MjQ2MDQyMTlmNDJjNjAxNDY3NjEyZTQifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/local_remote/issue_delete.rs#L889-L907",
+          "version": "repo-lines-v1:sha256:12cb9ebd02b8d3898c80035b3725848d105b562b948199a29ef081113ba07015:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxZDM1MmE5MDBhMDE2ZWM2OGI1YTA5NmM2NWYwYTdlNDJiNmUwZmZiNTMzODhiMjM3ZWMxYTUzNWMzZmRkMGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZjY2RjYzBmOGE1MmUyZDEwMDMwODZmYWYwNDNlZGMzNmU5MTcyOGIyMDVlM2RiNjQ3Y2Y0NDA0NWQ4MGM3MWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJlNmY5MmQwYTNmOTI3ZDkzMGMxYjBhNDExYjM4YTFkZDY3ZDNmNGQxMTc0MTY3ZThiZmQ5MjkwMTdkZWMwOWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM1NWRkZTVmZDhmNTJjNGExN2Q0MjUxYzdmZTk2Y2ZiZTRlOTFhNzU3NjI0NGJmYzJiMWMyNjE1OTZlZGI5NzcifQ"
+        },
+        {
+          "resource": "repo://crates/workspace-manager/src/workspace_manager.rs#L304-L324",
+          "version": "repo-lines-v1:sha256:9845c047ea12d540221135479606304bb73b8b3d2551384047939837b9ed5d3b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjMzYxNmY5YTQ1MjE1ZjNhZTllNWIzNmY0MjczOTAwNzQzZDg2ZjdhODg1MjNiMGEyNDBhZTcyNzM0NGYxNWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJmZjAwZjFkZDM1NGQ4NWFlN2ViN2U1OTk1NmE1YjYwNjBhZTBkYTMwODUwMWQ3YmYzMDg3NmI3YTRhZTJkOTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEyY2MwZDQ0ZGRlMzkxMDE4YTQ1OWMwNmIwOTBlZWVjOGRmNTA0MTg4Mjk3MzIwMmQwYTc2NWZjOTM1NjRjYTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgyYzM3ODc1Yzk1NGFjODMyMjkyMTBjZTNlYWI2ZDFmNzM3Y2IzYmZjN2VlZWQ3NGIxYWZiYjRhZDYwZmFkZjMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_ad8eada8e34d437bae435a16a8dabc4a",
+      "statement": "確定記録の保存は書き込み権取得後に削除済み Workspace を拒否する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/src/models/repository_state/manifests.rs#L138-L157",
+          "version": "repo-lines-v1:sha256:8297e1f24ebcf86b71612429503755b87e4d94c05b13e6df7af99ad80ceb1d7d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNlMmNlNjIyNDQ4NGZhZjNhMjU3MDJhNDFjNDZjNTdlMWJlMzNjMjFlY2ZiMTNmYTNkYzU0Yjc1OWQ5MzU5ZTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2MmVlNTdlNDFhOGMyMGFlMDE2NGRmMjYxNDM5ZGNjNDk5ZDM1MjA4MzQxNTE1MTZkMDQ3ZThkZWFlOGE0NjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNiZDQwZjYwZGZmNmNjZGY0ZjY5OWUwNDE0M2Y0MDUxM2JiNWI4ODc4NTA2ZjY4MTc2YWJjNDcxOTA2NzFiNzMifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-17T09:57:16.058Z"
+    "at": "2026-12-18T13:09:47.571Z"
   }
 }
