@@ -75,7 +75,7 @@ function render(data: WorkspaceExecutionStatus) {
 }
 
 describe('Workspace host controls', () => {
-  it('preserves an offline selection while blocking submission and lets a pending move retry', () => {
+  it('preserves an offline selection while blocking submission and blocks sync during a move', () => {
     const hosts = {
       isError: false,
       data: {
@@ -96,7 +96,7 @@ describe('Workspace host controls', () => {
     expect(hostAvailable(hosts, 'worker')).toBe(false);
     expect(hostAvailable(hosts, 'main')).toBe(true);
     expect(render({ ...status, sync_status: 'moving' })).toContain(
-      '<button>executionHosts.sync</button>'
+      '<button disabled="">executionHosts.sync</button>'
     );
   });
   it('keeps sync and move available for connected Workers', () => {
@@ -111,16 +111,20 @@ describe('Workspace host controls', () => {
   it('separates collection failure from execution and offers collection retry', () => {
     const failed = {
       ...status,
-      collecting_attempt_id: 'original',
+      retry_attempt_id: 'original',
       collection_error: 'Storage full',
     };
     const markup = render(failed);
     expect(markup).toContain('Storage full');
     expect(markup).toContain('executionHosts.collect');
-    expect(inspectionOnly(failed)).toBe(true);
-    expect(render({ ...failed, collection_error: null })).toContain(
-      'executionHosts.collecting'
-    );
+    expect(inspectionOnly(failed)).toBe(false);
+    expect(
+      render({
+        ...failed,
+        collecting_attempt_id: 'original',
+        collection_error: null,
+      })
+    ).toContain('executionHosts.collecting');
   });
   it('shows rescue and possible loss on disconnection, without a queued retry', () => {
     const lost = {

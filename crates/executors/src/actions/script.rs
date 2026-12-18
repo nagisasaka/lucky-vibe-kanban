@@ -125,6 +125,8 @@ impl ScriptRequest {
 /// replication cursor or second execution history is needed.
 #[derive(Serialize, Deserialize, Default)]
 pub struct WorkerScriptObservation {
+    #[serde(default)]
+    pub stop_unconfirmed: bool,
     pub running: bool,
     pub complete: bool,
     pub exit: Option<i64>,

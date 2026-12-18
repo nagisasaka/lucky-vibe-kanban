@@ -74,7 +74,7 @@ fn tick(pairs: &[Pair], name: &str) -> Result<()> {
         published(&pair.main.store)
     })?;
     let tips = run(pairs, name, "worker-scan", |_, pair| {
-        capture(&pair.worker, None, false)
+        capture(&pair.worker, false).map(|v| v.0)
     })?;
     let bundles = run(pairs, name, "worker-bundle", |i, pair| {
         let file = pair.dir.path().join("transfer.bundle");
@@ -91,11 +91,10 @@ fn tick(pairs: &[Pair], name: &str) -> Result<()> {
     })?;
     run(pairs, name, "main-apply", |i, pair| {
         let file = pair.dir.path().join("transfer.bundle");
-        let (_, changed) = publish(
+        let changed = publish(
             &pair.main,
             &tips[i],
             (bundles[i] > 0).then_some(file.as_path()),
-            None,
             false,
         )?;
         assert_eq!(changed, name != "idle");
@@ -221,6 +220,6 @@ fn concurrent_workspaces() -> Result<()> {
     tick(&pairs, "many")?;
     fs::remove_dir_all(pair.worker.root.join(".lvk/local/many"))?;
     tick(&pairs, "delete")?;
-    pair.sync(Some(Uuid::new_v4()), false)?;
+    pair.sync(false)?;
     Ok(())
 }

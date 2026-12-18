@@ -36,9 +36,6 @@ const USAGE: &str = "Set LVK_INSTANCE_DIR to a dedicated absolute Worker directo
 
 pub(super) async fn run() -> Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
-    if args == ["--script-host"] {
-        return crate::scripts::host().await;
-    }
     if args == ["--version"] {
         println!(
             "lvk-worker {} (protocol {PROTOCOL})",
@@ -77,7 +74,15 @@ pub(super) async fn run() -> Result<()> {
             identity.display();
             let main = Main::new(&identity.main, identity.ca.as_deref())?;
             native::start(&root)?;
-            reconnect(&main, &identity).await
+            let mut term =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+            let result = tokio::select! {
+                result=reconnect(&main,&identity)=>result,
+                _=term.recv()=>Ok(()),
+                _=tokio::signal::ctrl_c()=>Ok(()),
+            };
+            crate::scripts::shutdown().await;
+            result
         }
         _ => bail!("{USAGE}"),
     }

@@ -144,10 +144,16 @@ export function WorkspaceExecutionHost({
   const time = data.last_synced_at
     ? new Date(data.last_synced_at).toLocaleString()
     : t('executionHosts.never');
-  const rescue = !local && (!data.connected || data.sync_status === 'revoked');
+  const rescue =
+    !local &&
+    data.sync_status !== 'placement_failed' &&
+    (!data.connected || data.sync_status === 'revoked');
   const moving = ['moving', 'archiving', 'syncing'].includes(data.sync_status);
   const collecting = !!data.collecting_attempt_id;
-  const locked = busy || (moving && !rescue);
+  const locked =
+    busy ||
+    moving ||
+    ['placing', 'placement_failed'].includes(data.sync_status);
   const action = async (request: WorkspaceHostAction) => {
     if (busy) return;
     const queryKey = workspaceSessionKeys.byWorkspace(workspaceId, hostId);
@@ -156,16 +162,13 @@ export function WorkspaceExecutionHost({
     setError('');
     try {
       // A disconnected browser must never enqueue a cancellation or a move.
-      await workspacesApi.changeExecutionHost(
+      const warnings = await workspacesApi.changeExecutionHost(
         workspaceId,
         data.generation,
         request
       );
-      if (
-        request.action === 'relocate' ||
-        request.action === 'rescue' ||
-        (request.action === 'sync' && data.sync_status === 'moving')
-      ) {
+      if (warnings?.length) window.alert(warnings.join('\n'));
+      if (request.action === 'relocate') {
         setDestination('');
         // Moving creates a Session on Main. Select it instead of opening a
         // blank composer that would create an extra Session on submit.
@@ -201,7 +204,7 @@ export function WorkspaceExecutionHost({
     void action(
       rescue
         ? {
-            action: 'rescue',
+            action: 'relocate',
             execution_host_id: destination,
             confirm_loss: true,
           }
@@ -237,11 +240,7 @@ export function WorkspaceExecutionHost({
               <PrimaryButton
                 type="button"
                 variant="secondary"
-                disabled={
-                  busy ||
-                  collecting ||
-                  (moving && data.sync_status !== 'moving')
-                }
+                disabled={locked || collecting}
                 onClick={() => void action({ action: 'sync' })}
               >
                 {t('executionHosts.sync')}
@@ -285,10 +284,22 @@ export function WorkspaceExecutionHost({
             }
             onClick={move}
           >
-            {t(rescue ? 'executionHosts.rescue' : 'executionHosts.move')}
+            {t('executionHosts.move')}
           </PrimaryButton>
         </div>
       </details>
+      {[...new Set([data.sync_warning, data.final_sync_error])].map(
+        (w) =>
+          w && (
+            <p
+              key={w}
+              role="alert"
+              className="whitespace-pre-wrap break-words text-error"
+            >
+              {w}
+            </p>
+          )
+      )}
       {data.collection_error ? (
         <div
           role="alert"
@@ -297,7 +308,7 @@ export function WorkspaceExecutionHost({
           <span className="break-words">
             {t('executionHosts.collectionFailed')} {data.collection_error}
           </span>
-          {data.collecting_attempt_id && !rescue && (
+          {data.retry_attempt_id && !rescue && (
             <PrimaryButton
               type="button"
               variant="secondary"
@@ -305,7 +316,7 @@ export function WorkspaceExecutionHost({
               onClick={() =>
                 void action({
                   action: 'collect',
-                  attempt_id: data.collecting_attempt_id!,
+                  attempt_id: data.retry_attempt_id!,
                 })
               }
             >

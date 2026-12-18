@@ -15,6 +15,7 @@ use uuid::Uuid;
 #[derive(Default)]
 pub struct Lane {
     pub lock: AsyncMutex<()>,
+    pub warning: Mutex<Option<String>>,
     clock: Mutex<Option<(Instant, &'static str)>>,
 }
 static LANES: LazyLock<DashMap<Uuid, Arc<Lane>>> = LazyLock::new(DashMap::new);

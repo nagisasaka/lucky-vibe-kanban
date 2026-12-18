@@ -84,12 +84,12 @@ impl Pair {
             repos: worker.repos.clone(),
         };
         let pair = Self { dir, worker, main };
-        let (_, changed, size) = pair.sync(None, false)?;
+        let (_, changed, size) = pair.sync(false)?;
         assert!(changed && size > 0);
         Ok(pair)
     }
-    fn sync(&self, request: Option<Uuid>, rebuild: bool) -> Result<(String, bool, u64)> {
-        let tip = capture(&self.worker, request, rebuild)?;
+    fn sync(&self, rebuild: bool) -> Result<(String, bool, u64)> {
+        let (tip, _) = capture(&self.worker, rebuild)?;
         let file = self.dir.path().join("sync.bundle");
         let have: Vec<_> = if rebuild {
             vec![]
@@ -98,7 +98,7 @@ impl Pair {
         };
         let offered =
             bundle::create(&self.worker.store, &tip, &have, &file)?.then_some(file.as_path());
-        let (_, changed) = publish(&self.main, &tip, offered, request, rebuild)?;
+        let changed = publish(&self.main, &tip, offered, rebuild)?;
         Ok((
             tip,
             changed,
@@ -115,7 +115,7 @@ impl Pair {
 #[test]
 fn membership_raw_bytes_and_move_without_main_checkout() -> Result<()> {
     let pair = Pair::new()?;
-    assert_eq!(pair.sync(None, false)?, (pair.public(), false, 0));
+    assert_eq!(pair.sync(false)?, (pair.public(), false, 0));
     let w = &pair.worker.root;
     let s = w.join("alpha");
     fs::remove_file(s.join("file"))?;
@@ -133,7 +133,7 @@ fn membership_raw_bytes_and_move_without_main_checkout() -> Result<()> {
     symlink("../../shared//cache", s.join("link"))?;
     put(s.join("subdir/.env.server"), "worker private");
     let index = fs::read(s.join(".git/index"))?;
-    let (tip, changed, _) = pair.sync(None, false)?;
+    let (tip, changed, _) = pair.sync(false)?;
     assert!(changed && !pair.dir.path().join("main/work").exists());
     assert_eq!(fs::read(s.join(".git/index"))?, index);
     let tree = git(
@@ -184,7 +184,7 @@ fn membership_raw_bytes_and_move_without_main_checkout() -> Result<()> {
     );
     git(&s, &["rm", "--cached", "tracked.env"]);
     put(s.join(".gitignore"), "*.env\n.env.server\nnew\n");
-    pair.sync(None, false)?;
+    pair.sync(false)?;
     let tree = git(
         &pair.main.store,
         &["ls-tree", "-r", "--name-only", PUBLISHED],
@@ -195,34 +195,59 @@ fn membership_raw_bytes_and_move_without_main_checkout() -> Result<()> {
 }
 
 #[test]
-fn different_requests_create_parented_commits_and_retries_reuse_one_tree() -> Result<()> {
+fn special_entries_are_skipped_and_reconsidered() -> Result<()> {
     let pair = Pair::new()?;
-    let first = pair.public();
-    let request = Uuid::new_v4();
-    let tip = capture(&pair.worker, Some(request), false)?;
-    put(pair.worker.root.join("alpha/file"), "later write");
-    let file = pair.dir.path().join("final.bundle");
-    bundle::create(
-        &pair.worker.store,
-        &tip,
-        std::slice::from_ref(&first),
-        &file,
-    )?;
-    assert!(publish(&pair.main, &tip, Some(&file), Some(Uuid::new_v4()), false).is_err());
-    assert_eq!(pair.public(), first);
-    let (id, changed, _) = pair.sync(Some(request), false)?;
-    assert_eq!(tip, id);
-    assert!(!changed);
-    verify_final(&pair.main, request)?;
-    assert!(verify_final(&pair.main, Uuid::new_v4()).is_err());
-    assert_eq!(pair.sync(Some(request), false)?, (id, false, 0));
-    let (_, changed, _) = pair.sync(Some(Uuid::new_v4()), false)?;
-    assert!(changed);
+    let path = pair.worker.root.join("alpha/pipe");
+    assert!(Command::new("mkfifo").arg(&path).status()?.success());
+    let (_, warnings) = capture(&pair.worker, false)?;
+    assert!(warnings.iter().any(|w| w.contains("alpha/pipe")));
+    fs::remove_file(&path)?;
+    put(&path, "file");
+    assert!(pair.sync(false)?.1);
+    Ok(())
+}
+
+#[test]
+fn unreadable_paths_are_retried_from_the_worktree() -> Result<()> {
+    let pair = Pair::new()?;
+    let dir = pair.worker.root.join("alpha/hidden");
+    let path = pair.worker.root.join("alpha/private");
+    put(dir.join("child"), "nested");
+    put(&path, "original");
+    pair.sync(false)?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0))?;
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0))?;
+    if fs::File::open(&path).is_ok() {
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+        return Ok(());
+    }
+    put(pair.worker.root.join("beta/available"), "still readable");
+    let result = capture(&pair.worker, false);
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+    let (tip, warnings) = result?;
+    for name in ["alpha/hidden", "alpha/private"] {
+        assert!(warnings.iter().any(|warning| warning.contains(name)));
+    }
+    let paths = git(&pair.worker.store, &["ls-tree", "-r", "--name-only", &tip]);
+    assert!(paths.contains("beta/available"));
+    assert!(!paths.contains("alpha/hidden/child") && !paths.contains("alpha/private"));
+    let (tip, warnings) = capture(&pair.worker, false)?;
+    assert!(warnings.is_empty());
     assert_eq!(
-        git(&pair.main.store, &["rev-parse", "refs/lvk/published~2"]),
-        first
+        git(
+            &pair.worker.store,
+            &["show", &format!("{tip}:alpha/hidden/child")]
+        ),
+        "nested"
     );
-    assert!(publish(&pair.main, &first, None, None, false).is_err());
+    assert_eq!(
+        git(
+            &pair.worker.store,
+            &["show", &format!("{tip}:alpha/private")]
+        ),
+        "original"
+    );
     Ok(())
 }
 
@@ -232,14 +257,14 @@ fn broken_refs_and_objects_rebuild_without_replacing_public_on_failure() -> Resu
     let old = pair.public();
     put(pair.worker.root.join("beta/file"), "changed");
     put(pair.main.store.join(format!("{PUBLISHED}.lock")), "locked");
-    assert!(pair.sync(None, false).is_err());
+    assert!(pair.sync(false).is_err());
     assert_eq!(pair.public(), old);
-    let tip = capture(&pair.worker, None, true)?;
+    let (tip, _) = capture(&pair.worker, true)?;
     let partial = pair.dir.path().join("cut.bundle");
     put(&partial, b"invalid");
-    assert!(publish(&pair.main, &tip, Some(&partial), None, true).is_err());
+    assert!(publish(&pair.main, &tip, Some(&partial), true).is_err());
     assert_eq!(pair.public(), old);
-    pair.sync(None, true)?;
+    pair.sync(true)?;
     let blob = git(&pair.worker.store, &["rev-parse", "refs/lvk/tip:beta/file"]);
     let path = pair
         .worker
@@ -249,14 +274,14 @@ fn broken_refs_and_objects_rebuild_without_replacing_public_on_failure() -> Resu
         .join(&blob[2..]);
     fs::remove_file(&path)?;
     put(&path, "broken");
-    assert!(capture(&pair.worker, None, false).is_err());
-    pair.sync(None, true)?;
+    assert!(capture(&pair.worker, false).is_err());
+    pair.sync(true)?;
     fs::remove_file(pair.worker.store.join(TIP))?;
-    assert!(capture(&pair.worker, None, false).is_err());
-    pair.sync(None, true)?;
+    assert!(capture(&pair.worker, false).is_err());
+    pair.sync(true)?;
     fs::remove_file(pair.main.store.join(PUBLISHED))?;
     assert!(published(&pair.main.store).is_err());
-    pair.sync(None, true)?;
+    pair.sync(true)?;
     assert_eq!(
         git(&pair.main.store, &["show", "refs/lvk/published:beta/file"]),
         "changed"

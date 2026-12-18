@@ -126,38 +126,24 @@ pub async fn initial(
     let pool = &container.db().pool;
     let lane = lane(ws.id);
     let _lane = lane.lock.lock().await;
-    let a = {
-        let _guard = workspace_lifecycle::lock(ws.id).await;
-        let entries =
-            WorkspaceRepo::find_repos_with_target_branch_for_workspace(pool, ws.id).await?;
-        ensure!(
-            !entries.is_empty() && ws.container_ref.is_none(),
-            "Expected fresh Workspace"
-        );
-        let a = if let Some(a) = Assignment::find(pool, ws.id).await? {
+    let mut created = vec![];
+    let placement = async {
+        let a = {
+            let _guard = workspace_lifecycle::lock(ws.id).await;
+            let entries =
+                WorkspaceRepo::find_repos_with_target_branch_for_workspace(pool, ws.id).await?;
+            ensure!(
+                !entries.is_empty() && ws.container_ref.is_none(),
+                "Expected fresh Workspace"
+            );
+            let a = Assignment::find(pool, ws.id)
+                .await?
+                .context("Initial assignment missing")?;
             ensure!(
                 matches!(a.pending, Some(Intent::Place { .. })) && a.worker_id == worker,
                 "Placement changed"
             );
-            a
-        } else {
-            for entry in &entries {
-                ensure!(
-                    !container
-                        .git()
-                        .check_branch_exists(&entry.repo.path, &ws.branch)?,
-                    "Workspace branch already exists"
-                );
-            }
-            Assignment::assign(pool, ws.id, worker, Uuid::new_v4()).await?
-        };
-        // A crash may have interrupted branch creation part-way through the set.
-        // Keep each established start even if its integration target has moved.
-        for entry in entries {
-            if !container
-                .git()
-                .check_branch_exists(&entry.repo.path, &ws.branch)?
-            {
+            for entry in entries {
                 let repo = descriptor(&entry, ws, &entry.target_branch)?;
                 GitCli::new().git(
                     &entry.repo.path,
@@ -169,13 +155,32 @@ pub async fn initial(
                         "",
                     ],
                 )?;
+                created.push((entry.repo.path.clone(), repo.start));
+            }
+            a
+        };
+        let path = place_remote(container, ws, &a, target(&a), None).await?;
+        lane.mark("synced");
+        Ok(path)
+    }
+    .await;
+    if placement.is_err() {
+        for (path, sha) in created {
+            if let Err(error) = GitCli::new().git(
+                &path,
+                [
+                    "update-ref",
+                    "--no-deref",
+                    "-d",
+                    &format!("refs/heads/{}", ws.branch),
+                    &sha,
+                ],
+            ) {
+                tracing::warn!(%error,"Could not remove incomplete Workspace branch");
             }
         }
-        a
-    };
-    let path = place_remote(container, ws, &a, target(&a), None).await?;
-    lane.mark("synced");
-    Ok(path)
+    }
+    placement
 }
 
 async fn place_remote(
@@ -229,7 +234,8 @@ async fn place_remote(
             send_bundle(pool, &t, entry.repo.path.clone(), &base, true).await?;
         }
     }
-    sync_locked(pool, a, t, None).await?;
+    let (warning, _) = sync_locked(pool, a, t).await?;
+    *lane(ws.id).warning.lock().unwrap() = warning;
     Ok(from_value(path)?)
 }
 
@@ -250,7 +256,7 @@ async fn restore_local(
     container: &(impl ContainerService + Sync),
     ws: &Workspace,
     a: &Assignment,
-    tip: String,
+    tip: Option<String>,
     request: Uuid,
 ) -> Result<PathBuf> {
     let pool = &container.db().pool;
@@ -281,7 +287,9 @@ async fn restore_local(
     WorkspaceManager::ensure_workspace_exists(&root, &inputs, &ws.branch).await?;
     layout.root = root.clone();
     tokio::task::spawn_blocking(move || -> Result<()> {
-        snapshot::restore(&layout, &tip)?;
+        if let Some(tip) = tip {
+            snapshot::restore(&layout, &tip)?;
+        }
         remote::unpack_extras(&p, &layout.root, &archive)?;
         workspace_manager::shared_resources::ensure_for_workspace(&layout.root, p.project)?;
         Ok(())
@@ -306,10 +314,13 @@ pub async fn relocate(
     expected: i64,
     destination: Option<Uuid>,
     rescue: bool,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     let pool = &container.db().pool;
     let lane = lane(id);
-    let _lane = lane.lock.lock().await;
+    let _lane = lane
+        .lock
+        .try_lock()
+        .context("Workspace synchronization in progress")?;
     if let Some(worker) = destination {
         ensure!(online(pool, worker).await, "Destination disconnected");
     }
@@ -342,13 +353,6 @@ pub async fn relocate(
         );
         let request = Uuid::new_v4();
         let a = match current {
-            Some(a)
-                if matches!(a.pending,Some(Intent::Move{destination:d,..}) if d==destination)
-                    && a.generation == expected
-                    && a.revoked == rescue =>
-            {
-                a
-            }
             Some(a) => {
                 ensure!(
                     a.generation == expected
@@ -359,7 +363,7 @@ pub async fn relocate(
                 let intent = Intent::Move {
                     request,
                     destination,
-                    generation: a.generation + 1,
+                    generation: 1 + (request.as_u128() % 4503599627370495) as i64,
                 };
                 if rescue {
                     sqlx::query_as("UPDATE workspace_assignments SET pending=? WHERE workspace_id=? AND revoked=1 RETURNING *")
@@ -386,37 +390,114 @@ pub async fn relocate(
         };
         (ws, a)
     };
+    let Some(Intent::Move { request, .. }) = a.pending else {
+        unreachable!()
+    };
+    let mut warnings = Vec::new();
+    let store = store_path(&a);
+    let repos = match build_and_switch(container, &ws, &a, rescue, &mut warnings).await {
+        Ok(repos) => repos,
+        Err(error) => {
+            abort_move(pool, &a).await?;
+            drop(_lane);
+            discard_destination(pool, &a).await;
+            return Err(error);
+        }
+    };
+    lane.mark("synced");
+    drop(_lane);
+    let cleanup = async {
+        if let Some(root) = ws.container_ref {
+            WorkspaceManager::cleanup_workspace_strict(Path::new(&root), &repos).await?;
+        } else if !rescue {
+            ensure!(
+                remove(pool, &a, request, false, vec![]).await?,
+                "Source cleanup incomplete"
+            );
+        }
+        if store.try_exists()? {
+            tokio::fs::remove_dir_all(store).await?;
+        }
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    if let Err(error) = cleanup {
+        warnings.push(format!(
+            "Relocated Workspace, source cleanup incomplete: {error:#}"
+        ));
+    }
+    Ok(warnings)
+}
+
+async fn build_and_switch(
+    container: &(impl ContainerService + Sync),
+    ws: &Workspace,
+    a: &Assignment,
+    rescue: bool,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<db::models::repo::Repo>> {
     let Some(Intent::Move {
         request,
         generation,
-        ..
+        destination,
     }) = a.pending
     else {
         unreachable!()
     };
+
+    let pool = &container.db().pool;
+    let id = ws.id;
+    let store = store_path(a);
     let repos = WorkspaceRepo::find_repos_for_workspace(pool, id).await?;
-    let store = store_path(&a);
-    let tip = if let Some(root) = &ws.container_ref {
-        let mut layout = layout(pool, &a).await?;
-        layout.root = root.into();
-        for r in &repos {
-            bundle::head(&r.worktree_dir(&layout.root), &ws.branch)?;
-        }
-        tokio::task::spawn_blocking(move || snapshot::capture(&layout, Some(request), false))
-            .await??
+    let tip = if rescue {
+        Some(snapshot::published(&store)?.context("No usable published snapshot")?)
     } else {
-        if !rescue {
-            collect(pool, &a, target(&a), request, false).await?;
+        let captured = if let Some(root) = &ws.container_ref {
+            let mut layout = layout(pool, a).await?;
+            layout.root = root.into();
+            for r in &repos {
+                bundle::head(&r.worktree_dir(&layout.root), &ws.branch)?;
+            }
+            tokio::task::spawn_blocking(move || snapshot::capture(&layout, false))
+                .await?
+                .map(|(tip, paths)| {
+                    if !paths.is_empty() {
+                        warnings.push(format!(
+                            "一部ファイルの同期に失敗しました\n{}",
+                            paths.join("\n")
+                        ));
+                    }
+                    Some(tip)
+                })
+        } else {
+            let t = target(a);
+            let sync = sync_locked(pool, a, t).await;
+            let result = call(pool, &t, "finalize", json!((request, false)), None, None).await?;
+            collect(pool, a, t, request, result).await?;
+            sync.and_then(|(warning, _)| {
+                warnings.extend(warning);
+                snapshot::published(&store)
+            })
+        };
+        let tip = match captured {
+            Ok(tip) => tip,
+            Err(e) => {
+                warnings.push(format!("Snapshot: {e:#}"));
+                None
+            }
+        };
+        if !warnings.is_empty() {
+            warnings.push("Unsynchronized changes may be lost when the source is deleted.".into());
         }
-        snapshot::published(&store)?.context("No usable published snapshot")?
+        tip
     };
     let root = if let Some(worker) = destination {
         let t = Target {
             worker_id: worker,
             generation,
-            ..target(&a)
+            ..target(a)
         };
-        place_remote(container, &ws, &a, t, Some((&store, tip))).await?;
+        place_remote(container, ws, a, t, tip.map(|tip| (store.as_path(), tip))).await?;
         let scripts = workspace_scripts(&repos, ScriptContext::SetupScript);
         if !scripts.is_empty() {
             call(pool, &t, "setup", json!(scripts), None, None).await?;
@@ -424,7 +505,7 @@ pub async fn relocate(
         None
     } else {
         Some(
-            restore_local(container, &ws, &a, tip, request)
+            restore_local(container, ws, a, tip, request)
                 .await?
                 .to_string_lossy()
                 .into_owned(),
@@ -472,24 +553,90 @@ pub async fn relocate(
         .await?;
         db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
     }
-    lane.mark("synced");
-    let cleanup = async {
-        if let Some(root) = ws.container_ref {
-            WorkspaceManager::cleanup_workspace_strict(Path::new(&root), &repos).await?;
-        } else if !rescue {
-            ensure!(
-                remove(pool, &a, request, false, vec![]).await?,
-                "Source cleanup incomplete"
-            );
-        }
-        if store.try_exists()? {
-            tokio::fs::remove_dir_all(store).await?;
-        }
-        Ok::<_, anyhow::Error>(())
+    Ok(repos)
+}
+
+async fn discard(pool: &SqlitePool, a: &Assignment) {
+    let store = store_path(a);
+    if store.exists() {
+        let _ = tokio::fs::remove_dir_all(store).await;
     }
-    .await;
-    if let Err(error) = cleanup {
-        tracing::warn!(%id,%error,"Relocated Workspace, source cleanup incomplete");
+    if online(pool, a.worker_id).await {
+        let pool = pool.clone();
+        let t = target(a);
+        tokio::spawn(async move {
+            if let Err(error) = call(&pool, &t, "discard", json!(null), None, None).await {
+                tracing::warn!(%error,"Incomplete destination cleanup");
+            }
+        });
+    }
+}
+
+pub async fn fail_initial(pool: &SqlitePool, id: Uuid) -> Result<(), sqlx::Error> {
+    if let Some(a) = Assignment::find(pool, id).await?
+        && matches!(a.pending, Some(Intent::Place { .. }))
+    {
+        a.revoke(pool).await?;
+        discard(pool, &a).await;
+    }
+    Ok(())
+}
+
+async fn abort_move(pool: &SqlitePool, a: &Assignment) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query("DELETE FROM workspace_assignments WHERE workspace_id=? AND generation=? AND pending=? AND EXISTS(SELECT 1 FROM workspaces WHERE id=? AND container_ref IS NOT NULL)")
+        .bind(a.workspace_id).bind(a.generation).bind(sqlx::types::Json(a.pending)).bind(a.workspace_id).execute(&mut *tx).await?;
+    sqlx::query("UPDATE workspace_assignments SET pending=NULL,revoked=0 WHERE workspace_id=? AND generation=? AND pending=?")
+        .bind(a.workspace_id).bind(a.generation).bind(sqlx::types::Json(a.pending)).execute(&mut *tx).await?;
+    tx.commit().await
+}
+
+async fn discard_destination(pool: &SqlitePool, a: &Assignment) {
+    if let Some(Intent::Move {
+        request,
+        destination,
+        generation,
+    }) = a.pending
+    {
+        if let Some(worker_id) = destination {
+            discard(
+                pool,
+                &Assignment {
+                    worker_id,
+                    generation,
+                    ..a.clone()
+                },
+            )
+            .await;
+        } else if let Ok(repos) =
+            WorkspaceRepo::find_repos_for_workspace(pool, a.workspace_id).await
+        {
+            let root = WorkspaceManager::get_workspace_base_dir().join(format!(
+                "{}-restored-{request}",
+                utils::text::short_uuid(&a.workspace_id)
+            ));
+            if root.exists() {
+                let _ = WorkspaceManager::cleanup_workspace_strict(&root, &repos).await;
+            }
+        }
+    }
+}
+
+pub async fn close_interrupted(pool: &SqlitePool) -> Result<(), sqlx::Error> {
+    for a in sqlx::query_as::<_, Assignment>(
+        "SELECT * FROM workspace_assignments WHERE pending IS NOT NULL",
+    )
+    .fetch_all(pool)
+    .await?
+    {
+        match a.pending {
+            Some(Intent::Place { .. }) => fail_initial(pool, a.workspace_id).await?,
+            Some(Intent::Move { .. }) => {
+                abort_move(pool, &a).await?;
+                discard_destination(pool, &a).await;
+            }
+            _ => {}
+        }
     }
     Ok(())
 }

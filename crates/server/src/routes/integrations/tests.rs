@@ -448,12 +448,30 @@ async fn remote_assignment_source_requires_matching_offline_receipt() -> anyhow:
         .await?;
     assert!(resolve().await.is_err());
     let target = Assignment::find(&pool, ws.id).await?.unwrap();
-    let tree = cli.git(&path, ["rev-parse", "HEAD^{tree}"])?;
+    let [run, turn, attempt] = std::array::from_fn(|_| Uuid::new_v4());
+    sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,
+            schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope)
+            VALUES(?,?,?,?,?,?,1,1,'CODEX:default','codex','shared_workspace','/fixture','succeeded','{}')")
+            .bind(run).bind(_session.id).bind(ws.id).bind(Uuid::new_v4()).bind(run.to_string()).bind(Uuid::new_v4())
+            .execute(&pool).await?;
+    sqlx::query(
+        "INSERT INTO agent_turns(id,agent_run_id,request_id,intent) VALUES(?,?,?,'initial')",
+    )
+    .bind(turn)
+    .bind(run)
+    .bind(Uuid::new_v4())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,
+                  mode,transport,schema_version,payload_version,worker_id,assignment_generation,capability_snapshot,request_envelope,status)
+                  VALUES(?,?,?,?,?,?,'launch','stdio_rpc',1,1,?,?,'{}','{}','succeeded')")
+            .bind(attempt).bind(run).bind(turn).bind(Uuid::new_v4()).bind(attempt.to_string()).bind(1).bind(target.worker_id).bind(target.generation)
+            .execute(&pool).await?;
     target
         .record(
             &mut *pool.acquire().await?,
-            Uuid::new_v4(),
-            tree.trim(),
+            attempt,
             &std::collections::BTreeMap::from([(repo.id, sha.clone())]),
         )
         .await?;

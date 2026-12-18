@@ -39,7 +39,7 @@ pub struct Assignment {
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Collection {
     pub request_id: Uuid,
-    pub tree: String,
+
     #[sqlx(json)]
     pub heads: BTreeMap<Uuid, String>,
     pub completed_at: DateTime<Utc>,
@@ -63,7 +63,16 @@ impl Assignment {
             .await
     }
 
-    /// Also reserve revoked workspaces until the user completes recovery.
+    pub async fn failed_placement(
+        db: impl SqliteExecutor<'_>,
+        workspace: Uuid,
+    ) -> Result<bool, Error> {
+        Ok(Self::find(db, workspace)
+            .await?
+            .is_some_and(|a| a.revoked && a.last_synced_at.is_none() && a.pending.is_none()))
+    }
+
+    /// An archived assignment still identifies the generation for formal review.
     pub async fn is_remote<'e>(
         db: impl SqliteExecutor<'e>,
         workspace: Uuid,
@@ -79,7 +88,7 @@ impl Assignment {
     /// Reserve before sending placement files. Reconnection to
     /// an existing assignment reads its pending intent instead of creating one.
     pub async fn assign(
-        pool: &SqlitePool,
+        pool: impl SqliteExecutor<'_>,
         workspace: Uuid,
         worker: Uuid,
         request: Uuid,
@@ -97,19 +106,31 @@ impl Assignment {
         .await
     }
 
-    /// All attempts in this generation matter, even before the terminal callback.
     async fn settled(&self, conn: &mut SqliteConnection) -> Result<(), Error> {
         let outstanding: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM agent_runs r JOIN agent_run_attempts a ON a.agent_run_id=r.id
-             LEFT JOIN workspace_collections c ON c.workspace_id=r.workspace_id
-                AND c.generation=a.assignment_generation AND c.request_id=a.id
              WHERE r.workspace_id=? AND a.assignment_generation=? AND
-             (c.id IS NULL OR r.status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed')))"
+             (a.remote_terminal IS NOT NULL OR a.collecting OR r.status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed')
+             OR a.status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed')))"
         ).bind(self.workspace_id).bind(self.generation).fetch_one(conn).await?;
         require(
             !outstanding,
             "Workspace has an outstanding Run or collection",
         )
+    }
+
+    pub async fn latest(&self, conn: &mut SqliteConnection) -> Result<Option<Uuid>, Error> {
+        sqlx::query_scalar("SELECT a.id FROM agent_run_attempts a JOIN agent_runs r ON r.id=a.agent_run_id
+          WHERE r.workspace_id=? AND a.assignment_generation=? AND a.worker_id=? ORDER BY a.rowid DESC LIMIT 1")
+          .bind(self.workspace_id).bind(self.generation).bind(self.worker_id).fetch_optional(conn).await
+    }
+
+    pub async fn uncollected(&self, conn: &mut SqliteConnection) -> Result<bool, Error> {
+        let Some(id) = self.latest(conn).await? else {
+            return Ok(false);
+        };
+        sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM workspace_collections WHERE workspace_id=? AND generation=? AND request_id=?)")
+        .bind(self.workspace_id).bind(self.generation).bind(id).fetch_one(conn).await
     }
 
     pub async fn check_next_run(&self, conn: &mut SqliteConnection) -> Result<(), Error> {
@@ -129,11 +150,11 @@ impl Assignment {
         let matches:bool=sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM agent_runs r JOIN agent_run_attempts a ON a.agent_run_id=r.id
             WHERE r.workspace_id=? AND r.id=? AND a.id=? AND a.worker_id=? AND a.assignment_generation=?
-            AND (a.remote_terminal IS NOT NULL)=? AND (? OR a.status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed'))
+            AND (a.remote_terminal IS NOT NULL OR a.collecting)=? AND (? OR a.status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed'))
             AND NOT EXISTS (SELECT 1 FROM agent_run_attempts newer WHERE newer.agent_run_id=r.id AND newer.attempt_number>a.attempt_number))"
-        ).bind(self.workspace_id).bind(run).bind(attempt).bind(self.worker_id).bind(self.generation).bind(collecting).bind(collecting).fetch_one(conn).await?;
+        ).bind(self.workspace_id).bind(run).bind(attempt).bind(self.worker_id).bind(self.generation).bind(collecting).bind(collecting).fetch_one(&mut *conn).await?;
         require(
-            self.pending.is_none() && matches,
+            self.pending.is_none() && matches && self.latest(conn).await? == Some(attempt),
             "Wrong Run/Attempt or execution state",
         )
     }
@@ -143,14 +164,14 @@ impl Assignment {
         // but can no longer authorize a new command.
         let current: Self = sqlx::query_as(
             "SELECT a.* FROM workspace_assignments a JOIN workspaces w ON w.id=a.workspace_id
-             WHERE w.id=? AND (NOT ? OR (w.archived=0 AND w.worktree_deleted=0))",
+             WHERE w.id=? AND ((NOT ? AND (w.archived OR NOT a.revoked)) OR (w.archived=0 AND w.worktree_deleted=0 AND NOT a.revoked))",
         )
         .bind(self.workspace_id)
         .bind(active)
         .fetch_one(&mut *conn)
         .await?;
         require(
-            !current.revoked
+            (!current.revoked || !active)
                 && self.worker_id == current.worker_id
                 && self.generation == current.generation,
             "Stale Workspace assignment",
@@ -222,7 +243,7 @@ impl Assignment {
         )?;
         self.require_current(conn).await?;
         sqlx::query(
-            "UPDATE workspace_assignments SET pending=NULL WHERE workspace_id=? AND revoked=0",
+            "UPDATE workspace_assignments SET pending=NULL,revoked=1 WHERE workspace_id=? AND revoked=0",
         )
         .bind(self.workspace_id)
         .execute(conn)
@@ -252,13 +273,13 @@ impl Assignment {
         &self,
         conn: &mut SqliteConnection,
         request: Uuid,
-        tree: &str,
+
         heads: &BTreeMap<Uuid, String>,
     ) -> Result<(), Error> {
         self.require_current(conn).await?;
         self.check_repos(conn, heads).await?;
-        sqlx::query("INSERT INTO workspace_collections(workspace_id,generation,request_id,tree,heads) VALUES(?,?,?,?,?)")
-            .bind(self.workspace_id).bind(self.generation).bind(request).bind(tree).bind(Json(heads)).execute(conn).await?;
+        sqlx::query("INSERT INTO workspace_collections(workspace_id,generation,request_id,heads) VALUES(?,?,?,?)")
+            .bind(self.workspace_id).bind(self.generation).bind(request).bind(Json(heads)).execute(conn).await?;
         Ok(())
     }
 
@@ -269,11 +290,12 @@ impl Assignment {
         )?;
         self.settled(conn).await?;
         require(self.pending.is_none(), "Workspace operation incomplete")?;
+        let attempt = self.latest(conn).await?.ok_or(Error::RowNotFound)?;
         let result: Collection = sqlx::query_as(
-            "SELECT * FROM workspace_collections WHERE workspace_id=? AND generation=? ORDER BY id DESC LIMIT 1",
+            "SELECT * FROM workspace_collections WHERE workspace_id=? AND generation=? AND request_id=?",
         )
         .bind(self.workspace_id)
-        .bind(self.generation)
+        .bind(self.generation).bind(attempt)
         .fetch_one(&mut *conn)
         .await?;
         self.check_repos(conn, &result.heads).await?;
@@ -403,7 +425,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_a_confirmed_end_can_be_collected_or_release_the_next_run() -> Result<(), Error> {
+    async fn only_the_latest_attempt_needs_a_receipt_for_integration() -> Result<(), Error> {
         let (pool, a, repo) = fixture().await;
         let allowed = async || a.check_next_run(&mut *pool.acquire().await?).await;
         allowed().await?;
@@ -414,7 +436,8 @@ mod tests {
             .bind(a.generation)
             .execute(&pool)
             .await?;
-        assert!(allowed().await.is_err());
+        allowed().await?;
+        assert!(a.current_collection(&pool).await.is_err());
         let mut conn = pool.acquire().await?;
         assert!(
             a.check_attempt(&mut conn, run, attempt, true)
@@ -431,15 +454,43 @@ mod tests {
                 .is_err()
         );
         assert!(a.check_next_run(&mut conn).await.is_err());
-        a.record(
-            &mut conn,
-            attempt,
-            "tree",
-            &BTreeMap::from([(repo, "head".into())]),
-        )
-        .await?;
+        a.record(&mut conn, attempt, &BTreeMap::from([(repo, "head".into())]))
+            .await?;
+        sqlx::query("UPDATE agent_run_attempts SET remote_terminal=NULL")
+            .execute(&mut *conn)
+            .await?;
         drop(conn);
         allowed().await?;
+        assert_eq!(a.current_collection(&pool).await?.request_id, attempt);
+        let (_, _, missing) = add_run(&pool, a.workspace_id).await;
+        sqlx::query("UPDATE agent_run_attempts SET worker_id=?,assignment_generation=?")
+            .bind(a.worker_id)
+            .bind(a.generation)
+            .execute(&pool)
+            .await?;
+        allowed().await?;
+        assert!(a.current_collection(&pool).await.is_err());
+        let (_, _, latest) = add_run(&pool, a.workspace_id).await;
+        sqlx::query("UPDATE agent_run_attempts SET worker_id=?,assignment_generation=?,sync_error='disk full' WHERE id=?")
+            .bind(a.worker_id).bind(a.generation).bind(latest).execute(&pool).await?;
+        let mut conn = pool.acquire().await?;
+        assert_ne!(a.latest(&mut conn).await?, Some(missing));
+        a.record(&mut conn, latest, &BTreeMap::from([(repo, "head".into())]))
+            .await?;
+        drop(conn);
+        assert_eq!(a.current_collection(&pool).await?.request_id, latest);
+        a.revoke(&pool).await?;
+        sqlx::query("UPDATE workspaces SET archived=1 WHERE id=?")
+            .bind(a.workspace_id)
+            .execute(&pool)
+            .await?;
+        assert!(allowed().await.is_err());
+        assert_eq!(a.current_collection(&pool).await?.request_id, latest);
+        sqlx::query("DELETE FROM workspace_collections WHERE request_id=?")
+            .bind(latest)
+            .execute(&pool)
+            .await?;
+        assert!(a.current_collection(&pool).await.is_err());
         Ok(())
     }
 }

@@ -134,7 +134,7 @@ export async function verifyMove({
     await summary.click();
     const controls = summary.locator("..");
     const submit = controls.getByRole("button", {
-      name: rescue ? "Recover" : "Move",
+      name: "Move",
       exact: true,
     });
     await expect(submit).toBeDisabled();
@@ -142,9 +142,7 @@ export async function verifyMove({
     await expect(submit).toBeEnabled();
     if (rescue) {
       await expect(summary).toContainText("Offline");
-      await expect(controls).toContainText(
-        "Unsynced or uncollected work may be missing",
-      );
+      await expect(controls).toContainText("Unsynced changes may be lost");
       await expect(
         controls.getByRole("button", { name: "Sync now" }),
       ).toHaveCount(0);
@@ -181,10 +179,10 @@ export async function verifyMove({
     const response = await result;
     assert.match(
       text,
-      rescue ? /Uncollected work may be missing/ : /Ignored untracked files/,
+      rescue ? /Unsynced changes may be lost/ : /Ignored untracked files/,
     );
     assert.deepEqual(response.request().postDataJSON(), {
-      action: rescue ? "rescue" : "relocate",
+      action: "relocate",
       generation: before.generation,
       execution_host_id: destination,
       ...(rescue ? { confirm_loss: true } : {}),

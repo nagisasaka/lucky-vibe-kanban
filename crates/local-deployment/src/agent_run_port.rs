@@ -173,7 +173,7 @@ pub struct LocalAgentRunPort {
     event_write_lock: Arc<Mutex<()>>,
     command_locks: RunLocks,
     control_locks: RunLocks,
-    collection_locks: RunLocks,
+    pub(crate) publications: Option<tokio::sync::mpsc::UnboundedSender<Uuid>>,
 }
 
 struct FrozenDirectProviderLaunchSpec {
@@ -352,7 +352,7 @@ impl LocalAgentRunPort {
             event_write_lock: Arc::new(Mutex::new(())),
             command_locks: RunLocks::default(),
             control_locks: RunLocks::default(),
-            collection_locks: RunLocks::default(),
+            publications: None,
         }
     }
 
@@ -3249,7 +3249,7 @@ mod tests {
             .expect("enable foreign keys");
         sqlx::raw_sql(
             r#"
-            CREATE TABLE workspaces (id BLOB PRIMARY KEY, execution_owner TEXT);
+            CREATE TABLE workspaces (id BLOB PRIMARY KEY, execution_owner TEXT, archived INTEGER DEFAULT 0);
             CREATE TABLE sessions (
                 id BLOB PRIMARY KEY,
                 workspace_id BLOB NOT NULL,
@@ -3268,6 +3268,12 @@ mod tests {
         .expect("create runtime schema");
         sqlx::raw_sql(include_str!(
             "../../db/migrations/20261217160216_workspace_assignments.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../db/migrations/20261218202731_remote_workspace_lifecycle.sql"
         ))
         .execute(&pool)
         .await

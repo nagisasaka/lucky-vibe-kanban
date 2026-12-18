@@ -422,7 +422,7 @@ async fn independent_base_refresh_and_move_overlay_before_copies() -> Result<()>
     fs::write(worker.root(&p).join(".lvk/local/note"), "retain")?;
     let exported = tmp.path().join("move.bundle");
     let layout = worker.layout(&p)?;
-    let tip = snapshot::capture(&layout, Some(Uuid::new_v4()), false)?;
+    let (tip, _) = snapshot::capture(&layout, false)?;
     bundle::create(&layout.store, &tip, &[], &exported)?;
     let mut moved = p.clone();
     moved.workspace = Uuid::new_v4();

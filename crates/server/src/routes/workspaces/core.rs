@@ -70,6 +70,18 @@ pub async fn update_workspace(
             "Use the archive confirmation flow".into(),
         ));
     }
+    if workspace.archived
+        && db::models::workspace_assignment::Assignment::is_remote(pool, workspace.id).await?
+    {
+        if request.archived != Some(false) || request.name.is_some() || request.pinned.is_some() {
+            return Err(ApiError::Conflict("Only unarchive is allowed".into()));
+        }
+        let updated = deployment
+            .restore_remote_archive(workspace.id)
+            .await
+            .map_err(super::remote::conflict)?;
+        return Ok(ResponseJson(ApiResponse::success(updated)));
+    }
     if request.archived == Some(false)
         && workspace.archived
         && (workspace.is_direct_folder()
@@ -161,7 +173,12 @@ impl ConfirmedWorkspaceDeletion {
         context: &mut WorkspaceDeletionContext,
         project_ids: &BTreeSet<Uuid>,
     ) -> Result<(), ApiError> {
-        check_workspace_mutation(&mut *conn, workspace, false, false).await?;
+        let failed = db::models::workspace_assignment::Assignment::failed_placement(
+            &mut *conn,
+            workspace.id,
+        )
+        .await?;
+        check_workspace_mutation(&mut *conn, workspace, false, failed).await?;
         if workspace_membership(conn, workspace.id, project_ids).await? != Some(self.membership) {
             return Err(ApiError::Conflict("Workspace scope changed".into()));
         }

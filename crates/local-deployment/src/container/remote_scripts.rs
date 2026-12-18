@@ -155,6 +155,15 @@ impl LocalContainerService {
         if !page.complete {
             return Ok(false);
         }
+        if page.stop_unconfirmed {
+            let msg = utils::log_msg::LogMsg::Stderr(
+                "Worker lost script management. Stop unconfirmed.".into(),
+            );
+            writer
+                .append_jsonl_line(&format!("{}\n", serde_json::to_string(&msg)?))
+                .await?;
+            store.push(msg);
+        }
         let status = if page.killed {
             ExecutionProcessStatus::Killed
         } else if page.exit == Some(0) {

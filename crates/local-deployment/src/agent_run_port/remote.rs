@@ -173,14 +173,14 @@ impl LocalAgentRunPort {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(port_database)?;
-        let saved=sqlx::query("UPDATE agent_run_attempts SET remote_terminal=? WHERE id=? AND worker_id IS NOT NULL
+        let saved=sqlx::query("UPDATE agent_run_attempts SET collecting=?,remote_terminal=? WHERE id=? AND worker_id IS NOT NULL
             AND remote_terminal IS NULL AND status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed')
             AND EXISTS(SELECT 1 FROM agent_runs r JOIN workspace_assignments w ON r.workspace_id=w.workspace_id
             WHERE r.id=agent_run_attempts.agent_run_id AND w.worker_id=agent_run_attempts.worker_id
             AND w.generation=agent_run_attempts.assignment_generation AND NOT w.revoked)
             AND NOT EXISTS(SELECT 1 FROM agent_run_attempts later WHERE later.agent_run_id=agent_run_attempts.agent_run_id
             AND later.attempt_number>agent_run_attempts.attempt_number)")
-            .bind(Json(result)).bind(attempt.run_attempt_id).execute(&mut *tx).await.map_err(port_database)?;
+            .bind(result.status().map_err(unavailable)?==AgentRunStatus::Succeeded).bind(Json(result)).bind(attempt.run_attempt_id).execute(&mut *tx).await.map_err(port_database)?;
         if saved.rows_affected() != 1 {
             return Err(AgentRunPortError::Rejected(
                 "Remote result is no longer current".into(),
@@ -194,41 +194,85 @@ impl LocalAgentRunPort {
         Ok(())
     }
 
-    pub async fn retry_collection(&self, workspace: Uuid, attempt: Uuid) -> anyhow::Result<()> {
-        let _collection = self.collection_locks.get(attempt).await.lock_owned().await;
-        let (run,Json(pending)):(Uuid,Json<Pending>)=sqlx::query_as("SELECT r.id,a.remote_terminal FROM agent_runs r JOIN agent_run_attempts a ON a.agent_run_id=r.id
-            WHERE r.workspace_id=? AND a.id=? AND a.worker_id IS NOT NULL AND a.remote_terminal IS NOT NULL")
-            .bind(workspace).bind(attempt).fetch_optional(&self.db.pool).await?.context("No matching pending collection")?;
-        let result = self
-            .finish_collection(workspace, run, attempt, pending)
-            .await;
-        if let Err(error) = &result {
-            // A durable receipt can precede a failed terminal DB write. This
-            // is recoverable through the same collection action as a transfer.
-            let mut tx = self.db.pool.begin().await?;
-            sqlx::query("UPDATE agent_run_attempts SET collection_error=? WHERE id=? AND remote_terminal IS NOT NULL")
-                .bind(format!("{error:#}")).bind(attempt).execute(&mut *tx).await?;
-            db::ui_changes::commit(tx, &self.db.pool, db::ui_changes::UiChange::Workspaces).await?;
-        }
-        result
+    pub(crate) async fn close_interrupted_collections(&self) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE agent_run_attempts AS a SET collecting=0,
+            collection_error=CASE WHEN EXISTS(SELECT 1 FROM workspace_collections c WHERE c.request_id=a.id AND c.generation=a.assignment_generation) THEN NULL ELSE coalesce(collection_error,'Collection interrupted') END
+            WHERE collecting OR remote_terminal IS NOT NULL")
+            .execute(&self.db.pool).await?;
+        Ok(())
     }
 
-    async fn finish_collection(
+    pub async fn retry_collection(&self, workspace: Uuid, attempt: Uuid) -> anyhow::Result<()> {
+        let pool = &self.db.pool;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let a = Assignment::find(&mut *tx, workspace)
+            .await?
+            .context("No remote assignment")?;
+        a.check_next_run(&mut tx).await?;
+        ensure!(
+            a.latest(&mut tx).await? == Some(attempt) && a.uncollected(&mut tx).await?,
+            "Stale collection request"
+        );
+        let run=sqlx::query_scalar("UPDATE agent_run_attempts SET collecting=1 WHERE id=? AND status='succeeded' AND collection_error IS NOT NULL RETURNING agent_run_id")
+           .bind(attempt).fetch_one(&mut *tx).await?;
+        tx.commit().await?;
+        self.transfer_result(workspace, run, attempt, true).await
+    }
+
+    async fn transfer_result(
         &self,
         workspace: Uuid,
         run: Uuid,
         attempt: Uuid,
-        pending: Pending,
+        retry: bool,
     ) -> anyhow::Result<()> {
-        let status = pending.status()?;
-        collect_run(
-            &self.db.pool,
-            workspace,
-            run,
-            attempt,
-            status == AgentRunStatus::Succeeded,
-        )
-        .await?;
+        let result = collect_run(&self.db.pool, workspace, run, attempt, retry).await;
+        let error = result.as_ref().err().map(|e| format!("{e:#}"));
+        sqlx::query("UPDATE agent_run_attempts SET collecting=0,collection_error=? WHERE id=? AND (collecting OR remote_terminal IS NOT NULL)")
+            .bind(error).bind(attempt).execute(&self.db.pool).await?;
+        if let Some(sender) = &self.publications {
+            let _ = sender.send(workspace);
+        }
+        result
+    }
+
+    pub(super) async fn finish_collection(
+        &self,
+        workspace: Uuid,
+        run: Uuid,
+        attempt: Uuid,
+    ) -> anyhow::Result<()> {
+        let (Json(pending), start): (Json<Pending>, bool) =
+            sqlx::query_as("SELECT remote_terminal,collecting FROM agent_run_attempts WHERE id=?")
+                .bind(attempt)
+                .fetch_one(&self.db.pool)
+                .await?;
+        if pending.status()? == AgentRunStatus::Succeeded && start {
+            // Consume the automatic attempt before any RPC. The saved terminal
+            // still blocks admission until projection, including on DB errors.
+            let claimed=sqlx::query("UPDATE agent_run_attempts SET collecting=0,collection_error='Collection interrupted' WHERE id=? AND collecting AND remote_terminal IS NOT NULL")
+                .bind(attempt).execute(&self.db.pool).await?;
+            ensure!(claimed.rows_affected() == 1, "Collection superseded");
+            if let Err(error) = self.transfer_result(workspace, run, attempt, false).await {
+                tracing::warn!(%error,%attempt,"Remote collection failed");
+            }
+        } else if pending.status()? != AgentRunStatus::Succeeded {
+            sqlx::query("UPDATE agent_run_attempts SET collection_error=NULL WHERE id=?")
+                .bind(attempt)
+                .execute(&self.db.pool)
+                .await?;
+        }
+        self.project_remote(run, attempt, pending, ProcessSettlement::Released)
+            .await
+    }
+
+    async fn project_remote(
+        &self,
+        run: Uuid,
+        attempt: Uuid,
+        pending: Pending,
+        process: ProcessSettlement,
+    ) -> anyhow::Result<()> {
         let guard = self.event_write_lock.lock().await;
         let committed = AgentEventRecord::append_and_project_host_batch(
             &self.db.pool,
@@ -238,7 +282,7 @@ impl LocalAgentRunPort {
             attempt,
             pending.through,
             Some(&HostSettlement {
-                process: ProcessSettlement::Released,
+                process,
                 manifest: pending.manifest,
             }),
         )
@@ -322,12 +366,8 @@ impl LocalAgentRunPort {
             return Ok(false);
         }
         if host.collecting {
-            if let Err(error) = self
-                .retry_collection(request.workspace.workspace_id, id)
-                .await
-            {
-                tracing::warn!(%error,%id,"Remote collection pending");
-            }
+            self.finish_collection(request.workspace.workspace_id, request.agent_run_id, id)
+                .await?;
             return Ok(false);
         }
         require_host_protocol(host.host_protocol_version)?;
@@ -409,6 +449,7 @@ impl LocalAgentRunPort {
             };
             let terminal = match page.stopped {
                 Some(AgentStop::Unsent(reason)) if cursor == 0 => Terminal::launch_failed(reason),
+                Some(AgentStop::Unconfirmed(reason)) => Terminal::unconfirmed(reason),
                 Some(AgentStop::AuditFailed(reason)) => missing().audit_failure(reason),
                 Some(AgentStop::MissingTerminal) if cursor > 0 => missing(),
                 _ => anyhow::bail!("Missing remote stop evidence"),
@@ -448,8 +489,7 @@ impl LocalAgentRunPort {
 }
 
 impl LocalAgentRunPort {
-    /// Explicit human rescue is the only way to leave an unresolved Attempt
-    /// without authorizing formal collection. No signal is sent to that host.
+    /// Offline relocation or archival has revoked the assignment. No signal is sent.
     pub async fn abandon_remote(&self, workspace: Uuid, generation: i64) -> anyhow::Result<()> {
         let pool = &self.db.pool;
         let current = Assignment::find(pool, workspace)
@@ -464,35 +504,41 @@ impl LocalAgentRunPort {
             .bind(workspace).bind(generation).fetch_all(pool).await?;
         for run in runs {
             let _command = self.command_locks.get(run).await.lock_owned().await;
-            let guard = self.event_write_lock.lock().await;
             let (request, attempt) = self.load_request(run).await?;
             let id = attempt.run_attempt_id;
-            let terminal = Terminal::missing(ProcessSettlement::Abandoned);
-            let mut events = terminal.events(
-                &request,
-                &attempt,
-                AgentRunStatus::Running,
-                Utc::now(),
-                None,
-            );
-            // Even before Starting is observed, a Retry must enter its own
-            // lifecycle before any diagnostic can inherit the previous status.
-            events.rotate_right(1);
-            let committed = AgentEventRecord::append_and_project_host_batch(
-                pool,
-                &events,
-                &[],
-                &[],
-                id,
-                self.load_host_cursor(&attempt).await?,
-                Some(&terminal.settlement),
-            )
-            .await?;
-            drop(guard);
-            for event in committed.value {
-                self.event_senders.send(run, event);
-            }
-            db::domain_events::publish(pool, committed.events);
+            // Revocation fences new observations. Keep a terminal result already
+            // received on Main, even if its transfers did not finish.
+            let saved: Option<Json<Pending>> =
+                sqlx::query_scalar("SELECT remote_terminal FROM agent_run_attempts WHERE id=?")
+                    .bind(id)
+                    .fetch_one(pool)
+                    .await?;
+            let pending = if let Some(Json(pending)) = saved {
+                if pending.status()? == AgentRunStatus::Succeeded {
+                    sqlx::query("UPDATE agent_run_attempts SET collection_error=coalesce(collection_error,'Collection interrupted')
+                       WHERE id=? AND NOT EXISTS(SELECT 1 FROM workspace_collections WHERE request_id=? AND generation=?)")
+                       .bind(id).bind(id).bind(generation).execute(pool).await?;
+                }
+                pending
+            } else {
+                let terminal = Terminal::missing(ProcessSettlement::Abandoned);
+                let mut events = terminal.events(
+                    &request,
+                    &attempt,
+                    AgentRunStatus::Running,
+                    Utc::now(),
+                    None,
+                );
+                // A Retry must enter its own lifecycle before any diagnostic.
+                events.rotate_right(1);
+                Pending {
+                    events,
+                    through: self.load_host_cursor(&attempt).await?,
+                    manifest: None,
+                }
+            };
+            self.project_remote(run, id, pending, ProcessSettlement::Abandoned)
+                .await?;
             if let Some(observer) = self.observers.lock().unwrap().get(&id) {
                 observer.wake.notify_one();
             }

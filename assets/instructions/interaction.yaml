@@ -330,12 +330,14 @@ cancel_auto_merge:
 
 archive_workspace:
   before: |-
+    - For each remote Workspace being archived, check that necessary commits have been collected on Main. Uncollected results may be lost. Disconnected Workers retain their files and reopening uses only the Main working branch.
     - Check the state of work in the Workspace and consider whether the work environment needs to be retained. There is no need to keep the work environment solely because it might be used in the future.
     - Confirm that results and knowledge needed to resume work in the future are preserved in Git commits, Issues, or other records.
     - Consider whether uncommitted changes and files remaining in areas such as `.lvk/local/` are worth preserving. There is no need to preserve temporary files or intermediate results that have no value.
 
 archive_issue:
   before: |-
+    - For each remote Workspace being archived, check that necessary commits have been collected on Main. Uncollected results may be lost. Disconnected Workers retain their files and reopening uses only the Main working branch.
     - Consider whether the Issue needs to remain under active management. As a rule, archive its Workspaces at the same time rather than creating orphaned Workspaces.
     - There is no need to keep Issues or Workspaces active solely for the vague reason that they might be used later.
     - Confirm that results and knowledge needed for future reference or resumption of work are preserved in Git commits, Issues, or other records.

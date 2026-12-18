@@ -43,8 +43,7 @@ pub(super) async fn sync_locked(
     pool: &SqlitePool,
     authority: &Assignment,
     t: Target,
-    request: Option<Uuid>,
-) -> Result<(String, bool)> {
+) -> Result<(Option<String>, bool)> {
     let mut layout = layout(pool, authority).await?;
     if t.generation != authority.generation {
         layout.store = store_path(&Assignment {
@@ -64,10 +63,11 @@ pub(super) async fn sync_locked(
                     continue;
                 }
                 Ok(tip) => tip,
-                Err(e) => {
+                Err(e) if snapshot::rebuild_needed(&e) => {
                     tracing::warn!(%e,"Rebuilding missing or corrupt public snapshot");
                     continue;
                 }
+                Err(e) => return Err(e),
             }
         };
         let incoming = tempfile::NamedTempFile::new()?.into_temp_path();
@@ -75,7 +75,7 @@ pub(super) async fn sync_locked(
             pool,
             &t,
             "snapshot",
-            json!((base, request, rebuild)),
+            json!((base, rebuild)),
             None,
             Some(&incoming),
         )
@@ -89,14 +89,20 @@ pub(super) async fn sync_locked(
         } else {
             authority.check(pool).await?;
         }
+        if let Some(reason) = result["snapshot_error"].as_str() {
+            if !rebuild && result["rebuild"] == true {
+                continue;
+            }
+            anyhow::bail!("{reason}");
+        }
+        let warnings: Vec<String> = from_value(result["warnings"].clone()).unwrap_or_default();
+        let warning = (!warnings.is_empty())
+            .then(|| format!("一部ファイルの同期に失敗しました\n{}", warnings.join("\n")));
         let candidate = layout.clone();
         let published = tokio::task::spawn_blocking(move || {
-            if let Some(reason) = result["snapshot_error"].as_str() {
-                anyhow::bail!("{reason}")
-            }
             let tip = result["tip"].as_str().context("Missing snapshot tip")?;
             let file = (result["sent"] == true).then_some(incoming.as_ref());
-            snapshot::publish(&candidate, tip, file, request, rebuild)
+            snapshot::publish(&candidate, tip, file, rebuild)
         })
         .await?;
         match published {
@@ -104,10 +110,12 @@ pub(super) async fn sync_locked(
                 if authority.generation == t.generation && !authority.revoked {
                     authority.synced(pool).await?;
                 }
-                return Ok(pair);
+                return Ok((warning, pair));
             }
-            Err(e) if !rebuild => tracing::warn!(%e,"Rebuilding Workspace snapshot"),
-            Err(e) => return Err(e.context("Snapshot rebuild failed")),
+            Err(e) if !rebuild && snapshot::rebuild_needed(&e) => {
+                tracing::warn!(%e,"Rebuilding Workspace snapshot")
+            }
+            Err(e) => return Err(e),
         }
     }
     unreachable!()
@@ -118,14 +126,18 @@ pub async fn progress(pool: &SqlitePool, a: &Assignment) -> Result<bool> {
     let _guard = lane.lock.lock().await;
     a.check(pool).await?;
     ensure!(a.pending.is_none(), "Workspace operation incomplete");
-    // An explicit sync must never overwrite a pending final marker.
-    let collecting:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_run_attempts a JOIN agent_runs r ON a.agent_run_id=r.id WHERE r.workspace_id=? AND a.assignment_generation=? AND a.remote_terminal IS NOT NULL)")
-        .bind(a.workspace_id).bind(a.generation).fetch_one(pool).await?;
-    ensure!(!collecting, "Retry final collection first");
     lane.mark("syncing");
-    let result = sync_locked(pool, a, target(a), None).await;
+    let result = sync_locked(pool, a, target(a)).await;
+    *lane.warning.lock().unwrap() = sync_warning(&result);
     lane.mark(if result.is_ok() { "synced" } else { "failed" });
     result.map(|pair| pair.1)
+}
+
+pub(super) fn sync_warning(result: &Result<(Option<String>, bool)>) -> Option<String> {
+    match result {
+        Ok((w, _)) => w.clone(),
+        Err(e) => Some(format!("{e:#}")),
+    }
 }
 
 pub async fn collect_run(
@@ -133,7 +145,7 @@ pub async fn collect_run(
     workspace: Uuid,
     run: Uuid,
     attempt: Uuid,
-    success: bool,
+    retry: bool,
 ) -> Result<()> {
     let lane = lane(workspace);
     let _guard = lane.lock.lock().await;
@@ -147,10 +159,25 @@ pub async fn collect_run(
         attempt_id: Some(attempt),
         ..target(&a)
     };
-    lane.mark("syncing");
-    let result = collect(pool, &a, t, attempt, success).await;
-    lane.mark(if result.is_ok() { "synced" } else { "failed" });
-    result
+    let result = call(pool, &t, "finalize", json!((attempt, true)), None, None).await;
+    if !retry {
+        lane.mark("syncing");
+        let sync = sync_locked(pool, &a, t).await;
+        let warning = sync_warning(&sync);
+        *lane.warning.lock().unwrap() = warning.clone();
+        lane.mark(if sync.is_ok() { "synced" } else { "failed" });
+        if let Err(error) = sqlx::query(
+            "UPDATE agent_run_attempts SET sync_error=? WHERE id=? AND remote_terminal IS NOT NULL",
+        )
+        .bind(warning)
+        .bind(attempt)
+        .execute(pool)
+        .await
+        {
+            tracing::warn!(%error,"Cannot save sync diagnostic");
+        }
+    }
+    collect(pool, &a, t, attempt, result?).await
 }
 
 pub(super) async fn collect(
@@ -158,15 +185,16 @@ pub(super) async fn collect(
     a: &Assignment,
     t: Target,
     request: Uuid,
-    success: bool,
+    result: serde_json::Value,
 ) -> Result<()> {
+    let success = t.run_id.is_some();
     let ws = Workspace::find_by_id(pool, a.workspace_id)
         .await?
         .context("Missing Workspace")?;
     if sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM workspace_collections WHERE workspace_id=? AND generation=? AND request_id=?)")
         .bind(ws.id).bind(a.generation).bind(request).fetch_one(pool).await?{return Ok(())}
     let repos = WorkspaceRepo::find_repos_with_target_branch_for_workspace(pool, ws.id).await?;
-    let result = call(pool, &t, "finalize", json!((request, success)), None, None).await?;
+
     let heads: Heads = from_value(result["heads"].clone())?;
     let manifests: Vec<ChangeManifest> = from_value(result["manifests"].clone())?;
     ensure!(
@@ -193,7 +221,7 @@ pub(super) async fn collect(
             event,
         ));
     }
-    let (tree, _) = sync_locked(pool, a, t, Some(request)).await?;
+
     for entry in &repos {
         let repo = entry.repo.clone();
         ensure!(
@@ -222,6 +250,10 @@ pub(super) async fn collect(
         }
         let guard = workspace_lifecycle::lock(ws.id).await;
         a.check(pool).await?;
+        if let Some(run) = t.run_id {
+            a.check_attempt(&mut *pool.acquire().await?, run, request, true)
+                .await?;
+        }
         let branch = ws.branch.clone();
         tokio::task::spawn_blocking(move || {
             let _guard = guard;
@@ -233,15 +265,10 @@ pub(super) async fn collect(
         .await??;
     }
     let _guard = workspace_lifecycle::lock(ws.id).await;
-    let layout = layout(pool, a).await?;
     let branch = ws.branch;
-    let (tree, heads) = tokio::task::spawn_blocking(move || -> Result<_> {
-        ensure!(
-            snapshot::verify_final(&layout, request)? == tree,
-            "Final snapshot changed"
-        );
+    let heads = tokio::task::spawn_blocking(move || -> Result<_> {
         verify_heads(&repos, &branch, &heads)?;
-        Ok((tree, heads))
+        Ok(heads)
     })
     .await??;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -256,7 +283,7 @@ pub(super) async fn collect(
     for (store, event) in events {
         store.publish_event_on(&mut tx, &event).await?;
     }
-    a.record(&mut tx, request, &tree, &heads).await?;
+    a.record(&mut tx, request, &heads).await?;
     tx.commit().await?;
     Ok(())
 }

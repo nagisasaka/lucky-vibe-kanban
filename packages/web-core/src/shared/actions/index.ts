@@ -293,7 +293,16 @@ export const Actions = {
         const prepared = await workspacesApi.prepareArchive(workspaceId);
         const result = await ConfirmDialog.show({
           title: () => i18n.t('tasks:actionDialogs.archiveWorktree'),
-          message: () => i18n.t('tasks:actionDialogs.archiveWorktreeBody'),
+          message: () =>
+            [
+              i18n.t('tasks:actionDialogs.archiveWorktreeBody'),
+              prepared.risk?.offline &&
+                i18n.t('tasks:actionDialogs.archiveOffline'),
+              prepared.risk?.uncollected &&
+                i18n.t('tasks:actionDialogs.archiveUncollected'),
+            ]
+              .filter(Boolean)
+              .join(' '),
           confirmText: () => i18n.t('tasks:actionLabels.archive'),
           variant: 'destructive',
         });

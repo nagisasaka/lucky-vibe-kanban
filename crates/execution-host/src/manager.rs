@@ -186,11 +186,15 @@ async fn dispatch(
             s
         } else {
             let source = if dead {
-                let Some(journal) = slot
-                    .recover(path, attempt, run, after, &mut response)
-                    .await?
-                else {
-                    return Ok(response);
+                let journal = match slot.recover(path, attempt, run, after, &mut response).await {
+                    Ok(Some(journal)) => journal,
+                    Ok(None) => return Ok(response),
+                    Err(error) => {
+                        response.stopped = Some(AgentStop::Unconfirmed(format!(
+                            "APH recovery failed. Stop unconfirmed: {error:#}"
+                        )));
+                        return Ok(response);
+                    }
                 };
                 drop(guard);
                 Source::Replay(Box::new(journal))
@@ -223,7 +227,15 @@ async fn dispatch(
             .await?;
             subscription.cancel_sent = true;
         }
-        subscription.next(&mut response).await?;
+        if let Err(e) = subscription.next(&mut response).await {
+            if !dead {
+                return Err(e);
+            }
+            response.stopped = Some(AgentStop::Unconfirmed(format!(
+                "Journal replay failed. Stop unconfirmed: {e:#}"
+            )));
+            return Ok(response);
+        }
         if response.stopped.is_none()
             && !response
                 .event
@@ -323,7 +335,8 @@ impl Slot {
             self.instance,
             after,
         )
-        .await?;
+        .await
+        .context("APH Journal unreadable or invalid")?;
         let observed = journal.terminal.as_ref().and_then(|t| match &t.payload {
             HostEventPayload::Terminal { observations, .. } => Some(observations),
             _ => None,

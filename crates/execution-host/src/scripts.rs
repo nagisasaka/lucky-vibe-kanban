@@ -1,23 +1,43 @@
-//! One Worker-local supervisor per accepted ExecutionProcess. It owns the
-//! process group and log writer across Worker and Main restarts.
+//! Worker-owned tasks live independently of the control socket.
 use std::{
+    collections::HashMap,
     fs,
     io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
-    process::Stdio,
+    sync::{LazyLock, Mutex},
     time::Duration,
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use execution_host::Target;
 use executors::actions::script::{ScriptRequest, WorkerScriptObservation as Observation};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
+use tokio_util::sync::CancellationToken;
 use utils::{log_msg::LogMsg, process::OwnedProcessGroup};
 use uuid::Uuid;
 
-#[derive(Serialize, Deserialize)]
+static RUNNING: LazyLock<Mutex<HashMap<Uuid, CancellationToken>>> = LazyLock::new(Default::default);
+pub async fn shutdown() {
+    for token in RUNNING.lock().unwrap().values() {
+        token.cancel();
+    }
+    let _ = tokio::time::timeout(Duration::from_secs(10), async {
+        while !RUNNING.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(50)).await
+        }
+    })
+    .await;
+}
+
+struct Running(Uuid);
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING.lock().unwrap().remove(&self.0);
+    }
+}
+
 struct Start {
     target: Target,
     id: Uuid,
@@ -49,7 +69,8 @@ fn read_logs(dir: &Path, offset: u64, out: &mut Observation) -> Result<()> {
     let mut bytes = vec![];
     file.take(512 * 1024).read_to_end(&mut bytes)?;
     let end = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
-    if offset + (end as u64) < size {
+    // A dead Worker can leave a partial last log record.
+    if offset + (end as u64) < size && !(out.complete && offset + bytes.len() as u64 == size) {
         out.complete = false;
     }
     bytes.truncate(end);
@@ -65,113 +86,58 @@ pub async fn handle(ctx: crate::worker::Request, method: &str, input: Value) -> 
     let _guard = crate::manager::reservation_lock(&path)?;
     if method == "script.start" {
         let scripts = serde_json::from_value(input["scripts"].clone())?;
-        let data = serde_json::to_vec(&Start {
-            target,
-            id,
-            scripts,
-        })?;
         fs::create_dir(&path)?;
         record(&path, "target", &target)?;
-        // Re-enter this exact Worker even if the installed executable was
-        // replaced during a long-running connection.
-        let child = tokio::process::Command::new("/proc/self/exe")
-            .arg("--script-host")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .spawn();
-        let mut child = match child {
-            Ok(child) => child,
-            Err(error) => {
-                record(
-                    &path,
-                    "result",
-                    &Observation {
-                        complete: true,
-                        ..Default::default()
-                    },
-                )?;
-                return Err(error.into());
-            }
-        };
-        let pid = child.id().context("Missing script host")?;
-        record(
-            &path,
-            "supervisor",
-            &(
-                pid,
-                executors::aph::process_start_identity(pid)?.context("Unverified script host")?,
-            ),
-        )?;
-        let mut stdin = child.stdin.take().context("script host stdin")?;
+        let token = CancellationToken::new();
+        RUNNING.lock().unwrap().insert(id, token.clone());
         tokio::spawn(async move {
-            let _ = child.wait().await;
+            let _running = Running(id);
+            if let Err(e) = execute(
+                Start {
+                    target,
+                    id,
+                    scripts,
+                },
+                token,
+            )
+            .await
+            {
+                eprintln!("Script {id}: {e:#}");
+            }
         });
-        stdin.write_all(&data).await?;
         return Ok(Value::Null);
     }
-    // The launcher records the owner and supervisor identity before
-    // writing any executable input to the supervisor. The same lock fences a
-    // delayed start and lets recovery settle an interrupted reservation.
-    if method == "script.observe" && !path.join("target").try_exists()? {
-        fs::create_dir_all(&path)?;
+    if !path.try_exists()? && method == "script.observe" {
+        // Fence a delayed start after an unacknowledged request.
+        fs::create_dir(&path)?;
         record(&path, "target", &target)?;
     }
     let owner: Target = serde_json::from_reader(fs::File::open(path.join("target"))?)?;
     ensure!(owner == target, "foreign script target");
-    if method == "script.observe"
-        && !path.join("supervisor").try_exists()?
-        && !path.join("result").try_exists()?
-    {
-        ensure!(
-            !path.join("started").try_exists()?,
-            "script launch evidence missing"
-        );
-        record(
-            &path,
-            "result",
-            &Observation {
-                complete: true,
-                ..Default::default()
-            },
-        )?;
-    }
+    let task = RUNNING.lock().unwrap().get(&id).cloned();
     if method == "script.stop" {
-        fs::write(path.join("stop"), [])?;
+        if let Some(token) = task {
+            token.cancel();
+        }
         return Ok(Value::Null);
     }
     ensure!(
-        method == "script.observe" || method == "script.status",
+        matches!(method, "script.observe" | "script.status"),
         "unknown script operation"
     );
     let mut observation = if path.join("result").try_exists()? {
         serde_json::from_reader(fs::File::open(path.join("result"))?)?
+    } else if task.is_some() {
+        Observation {
+            running: true,
+            ..Default::default()
+        }
     } else {
-        let mut state = Observation::default();
-        if path.join("started").try_exists()? {
-            let (pid, identity): (u32, String) =
-                serde_json::from_reader(fs::File::open(path.join("started"))?)?;
-            state.running = !crate::manager::exited(pid, &identity)?;
+        Observation {
+            complete: true,
+            stop_unconfirmed: true,
+            ..Default::default()
         }
-        if !state.running && path.join("supervisor").try_exists()? {
-            let (pid, identity): (u32, String) =
-                serde_json::from_reader(fs::File::open(path.join("supervisor"))?)?;
-            if crate::manager::exited(pid, &identity)? {
-                if path.join("result").try_exists()? {
-                    state = serde_json::from_reader(fs::File::open(path.join("result"))?)?;
-                } else {
-                    if path.join("started").try_exists()? {
-                        let (leader, _): (u32, String) =
-                            serde_json::from_reader(fs::File::open(path.join("started"))?)?;
-                        ensure!(
-                            !crate::manager::group_present(leader)?,
-                            "Script group stop unconfirmed"
-                        );
-                    }
-                    state.complete = true;
-                }
-            }
-        }
-        state
     };
     if method == "script.observe" {
         read_logs(
@@ -183,7 +149,7 @@ pub async fn handle(ctx: crate::worker::Request, method: &str, input: Value) -> 
     Ok(json!(observation))
 }
 
-async fn run(start: Start, dir: &Path, logs: &mut fs::File) -> Result<Observation> {
+async fn run(start: Start, token: CancellationToken, logs: &mut fs::File) -> Result<Observation> {
     let placement = crate::workspace::placement(&start.target)?;
     let repos = placement
         .repos
@@ -194,7 +160,7 @@ async fn run(start: Start, dir: &Path, logs: &mut fs::File) -> Result<Observatio
     ensure!(!start.scripts.is_empty(), "empty script chain");
     let mut outcome = Observation::default();
     for script in start.scripts {
-        if dir.join("stop").try_exists()? {
+        if token.is_cancelled() {
             outcome.killed = true;
             break;
         }
@@ -204,20 +170,11 @@ async fn run(start: Start, dir: &Path, logs: &mut fs::File) -> Result<Observatio
         let mut group = OwnedProcessGroup::capture(&mut child, "remote-script")?;
         let mut out = child.inner().stdout.take().context("stdout missing")?;
         let mut err = child.inner().stderr.take().context("stderr missing")?;
-        let pid = child.inner().id().context("missing process")?;
-        record(
-            dir,
-            "started",
-            &(
-                pid,
-                executors::aph::process_start_identity(pid)?.context("unverified script")?,
-            ),
-        )?;
         let mut a = [0; 8192];
         let mut b = [0; 8192];
         let mut open_out = true;
         let mut open_err = true;
-        let mut interval = tokio::time::interval(Duration::from_millis(150));
+
         let mut done = false;
         while !done || open_out || open_err {
             tokio::select! {
@@ -226,12 +183,10 @@ async fn run(start: Start, dir: &Path, logs: &mut fs::File) -> Result<Observatio
                     group.terminate(&mut child).await?;
                     done=true;
                 },
-                _=interval.tick(), if !done=>{
-                    if dir.join("stop").try_exists()?{
-                        group.terminate(&mut child).await?;
-                        outcome.killed=true;
-                        done=true;
-                    }
+                _=token.cancelled(), if !done=>{
+                    group.terminate(&mut child).await?;
+                    outcome.killed=true;
+                    done=true;
                 },
                 read=out.read(&mut a),if open_out=>{
                     let n=read?;open_out=n!=0;
@@ -251,11 +206,10 @@ async fn run(start: Start, dir: &Path, logs: &mut fs::File) -> Result<Observatio
     Ok(outcome)
 }
 
-pub async fn host() -> Result<()> {
-    let start: Start = serde_json::from_reader(std::io::stdin().lock())?;
+async fn execute(start: Start, token: CancellationToken) -> Result<()> {
     let path = dir(start.id)?;
     let mut logs = fs::File::create_new(path.join("logs"))?;
-    let result = match run(start, &path, &mut logs).await {
+    let result = match run(start, token, &mut logs).await {
         Ok(outcome) => outcome,
         Err(error) => {
             writeln!(
@@ -263,13 +217,6 @@ pub async fn host() -> Result<()> {
                 "{}",
                 serde_json::to_string(&LogMsg::Stderr(format!("Script failed: {error:#}")))?
             )?;
-            if path.join("started").try_exists()? {
-                let (pid, _): (u32, String) =
-                    serde_json::from_reader(fs::File::open(path.join("started"))?)?;
-                if crate::manager::group_present(pid)? {
-                    bail!("script stop unconfirmed")
-                }
-            }
             Observation {
                 complete: true,
                 ..Default::default()
@@ -304,5 +251,14 @@ fn script_replay_never_skips_the_tail_of_completed_output() -> Result<()> {
         }
     }
     assert_eq!(recovered, logs);
+    fs::write(dir.path().join("logs"), b"ok\ntruncated")?;
+    let mut page = Observation {
+        complete: true,
+        stop_unconfirmed: true,
+        ..Default::default()
+    };
+    read_logs(dir.path(), 0, &mut page)?;
+    assert!(page.complete);
+    assert_eq!(page.logs, "ok\n");
     Ok(())
 }

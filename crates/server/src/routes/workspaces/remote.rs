@@ -58,12 +58,19 @@ pub(crate) async fn location(
         );
     };
     let connected = !a.revoked && transport::online(pool, a.worker_id).await;
-    let pending:Option<(Uuid,Option<String>)>=sqlx::query_as(
-        "SELECT a.id,a.collection_error FROM agent_run_attempts a JOIN agent_runs r ON r.id=a.agent_run_id
-         WHERE r.workspace_id=? AND a.assignment_generation=? AND a.remote_terminal IS NOT NULL")
+    let latest:Option<(Uuid,bool,Option<String>,Option<String>)>=sqlx::query_as(
+        "SELECT a.id,a.remote_terminal IS NOT NULL OR a.collecting,a.collection_error,a.sync_error FROM agent_run_attempts a JOIN agent_runs r ON r.id=a.agent_run_id
+         WHERE r.workspace_id=? AND a.assignment_generation=? ORDER BY a.rowid DESC LIMIT 1")
         .bind(workspace).bind(a.generation).fetch_optional(pool).await?;
-    let (attempt, error) = pending.unzip();
+    let collecting = latest.as_ref().filter(|l| l.1).map(|l| l.0);
+    let retry = latest
+        .as_ref()
+        .filter(|l| !l.1 && l.2.is_some())
+        .map(|l| l.0);
+    let lane = schedule::lane(workspace);
+    let warning = lane.warning.lock().unwrap().clone();
     let sync = match a.pending {
+        _ if a.revoked && a.last_synced_at.is_none() => "placement_failed",
         _ if a.revoked => "revoked",
         Some(Intent::Place { .. }) => "placing",
         Some(Intent::Move { .. }) => "moving",
@@ -73,7 +80,9 @@ pub(crate) async fn location(
     };
     Ok(
         json!({"execution_host_id":a.worker_id,"generation":a.generation,"connected":connected,
-        "last_synced_at":a.last_synced_at,"sync_status":sync,"collecting_attempt_id":attempt,"collection_error":error}),
+        "last_synced_at":a.last_synced_at,"sync_status":sync,"collecting_attempt_id":collecting,"retry_attempt_id":retry,
+        "sync_warning":warning,"final_sync_error":latest.as_ref().and_then(|l|l.3.as_ref()),
+        "collection_error":latest.as_ref().filter(|l|!l.1).and_then(|l|l.2.as_ref())}),
     )
 }
 
@@ -99,15 +108,15 @@ pub(super) async fn post(
     Extension(ws): Extension<Workspace>,
     Extension(user): Extension<server_access::Principal>,
     Json(op): Json<Operation>,
-) -> Result<Json<ApiResponse<()>>, ApiError> {
-    if op.action == "rescue"
-        && (!op.confirm_loss || !matches!(user.channel, "local" | "web" | "basic"))
+) -> Result<Json<ApiResponse<Vec<String>>>, ApiError> {
+    if op.confirm_loss
+        && (op.action != "relocate" || !matches!(user.channel, "local" | "web" | "basic"))
     {
         return Err(ApiError::Forbidden(
             "Only a person in the UI can revoke a lost Worker".into(),
         ));
     }
-    tokio::spawn(async move {
+    let warnings = tokio::spawn(async move {
         operate(
             &d,
             ws.id,
@@ -115,12 +124,13 @@ pub(super) async fn post(
             op.generation,
             op.execution_host_id.as_deref(),
             op.attempt_id,
+            op.confirm_loss,
         )
         .await
     })
     .await
     .map_err(|e| ApiError::Conflict(e.to_string()))??;
-    Ok(Json(ApiResponse::success(())))
+    Ok(Json(ApiResponse::success(warnings)))
 }
 
 pub(crate) async fn operate(
@@ -130,7 +140,8 @@ pub(crate) async fn operate(
     generation: i64,
     destination: Option<&str>,
     attempt: Option<Uuid>,
-) -> Result<(), ApiError> {
+    rescue: bool,
+) -> Result<Vec<String>, ApiError> {
     let pool = &d.db().pool;
     let assignment = Assignment::find(pool, workspace).await?;
     if assignment.as_ref().map_or(0, |a| a.generation) != generation {
@@ -143,13 +154,16 @@ pub(crate) async fn operate(
     if ws.archived || ws.worktree_deleted {
         return Err(ApiError::Conflict("Archived Workspace".into()));
     }
-    if matches!(action, "relocate" | "rescue") {
+    let mut warnings = vec![];
+    if action == "relocate" {
         let destination =
             host_id(destination.ok_or(ApiError::BadRequest("Choose destination".into()))?)?;
-        let rescue = action == "rescue";
+
         if rescue {
             let a = assignment.ok_or(ApiError::BadRequest("Cannot rescue Main".into()))?;
-            if destination == Some(a.worker_id)
+            if a.pending.is_some()
+                || a.last_synced_at.is_none()
+                || destination == Some(a.worker_id)
                 || (!a.revoked && transport::online(pool, a.worker_id).await)
             {
                 return Err(ApiError::Conflict(
@@ -165,7 +179,7 @@ pub(crate) async fn operate(
                 let lane = schedule::lane(workspace);
                 let _lane = lane.lock.lock().await;
                 let _guard = services::services::workspace_lifecycle::lock(workspace).await;
-                if transport::online(pool, a.worker_id).await || a.last_synced_at.is_none() {
+                if transport::online(pool, a.worker_id).await || a.check(pool).await.is_err() {
                     return Err(ApiError::Conflict(
                         "Worker reconnected or no synchronized content".into(),
                     ));
@@ -177,7 +191,7 @@ pub(crate) async fn operate(
                 .await
                 .map_err(conflict)?;
         }
-        placement::relocate(d.container(), workspace, generation, destination, rescue)
+        warnings = placement::relocate(d.container(), workspace, generation, destination, rescue)
             .await
             .map_err(conflict)?;
     } else {
@@ -186,25 +200,12 @@ pub(crate) async fn operate(
             return Err(ApiError::Conflict("Worker disconnected".into()));
         }
         match action {
-            "sync" if matches!(a.pending, Some(Intent::Move { .. })) && !a.revoked => {
-                let Some(Intent::Move { destination, .. }) = a.pending else {
-                    unreachable!()
-                };
-                placement::relocate(d.container(), workspace, generation, destination, false)
-                    .await
-                    .map_err(conflict)?;
-            }
-            "sync" if matches!(a.pending, Some(Intent::Place { .. })) => {
-                placement::initial(d.container(), &ws, a.worker_id)
-                    .await
-                    .map_err(conflict)?;
-            }
             "sync" => {
                 if !remote::progress(pool, &a).await.map_err(conflict)? {
-                    return Ok(());
+                    return Ok(warnings);
                 }
             }
-            "refresh-base" => return placement::refresh_base(pool, &a).await.map_err(conflict),
+            "refresh-base" => placement::refresh_base(pool, &a).await.map_err(conflict)?,
             "collect" => d
                 .agent_run_port()
                 .retry_collection(
@@ -217,7 +218,7 @@ pub(crate) async fn operate(
         }
     }
     d.refresh_published_workspace_diff(workspace);
-    Ok(())
+    Ok(warnings)
 }
 
 pub(crate) async fn reconnect(
@@ -237,20 +238,6 @@ pub(crate) async fn reconnect(
         crate::routes::sessions::setup_gate::reconcile_setup_launch_gates(&deployment).await
     {
         tracing::warn!(%error,%worker,"Workspace setup recovery failed");
-    }
-    let pool = &deployment.db().pool;
-    if let Ok(active)=sqlx::query_as::<_,Assignment>("SELECT a.* FROM workspace_assignments a JOIN workspaces w ON w.id=a.workspace_id WHERE a.worker_id=? AND a.revoked=0 AND a.pending IS NULL AND w.archived=0 AND w.worktree_deleted=0")
-        .bind(worker).fetch_all(pool).await{
-        for a in active{
-            let d=deployment.clone();
-            tokio::spawn(async move{
-                match remote::progress(&d.db().pool,&a).await{
-                    Ok(true)=>d.refresh_published_workspace_diff(a.workspace_id),
-                    Ok(false)=>{},
-                    Err(error)=>tracing::warn!(%error,workspace=%a.workspace_id,"Workspace synchronization deferred"),
-                }
-            });
-        }
     }
     if let Err(error) = super::archive::recover_remote(&deployment.db().pool, worker).await {
         tracing::warn!(%error,%worker,"Workspace archive recovery failed");

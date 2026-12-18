@@ -111,7 +111,10 @@ async fn catch_up_terminal_outcome(
     Ok(processes
         .iter()
         .rev()
-        .filter(|process| process.created_at >= gate.created_at)
+        .filter(|process| {
+            process.created_at >= gate.created_at
+                && (!remote || Some(process.id) == gate.setup_execution_process_id)
+        })
         .find_map(|process| {
             if remote
                 && process.run_reason == ExecutionProcessRunReason::SetupScript

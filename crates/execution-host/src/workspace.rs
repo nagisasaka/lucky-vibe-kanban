@@ -308,6 +308,8 @@ pub async fn handle(ctx: Request, method: &str, input: Value) -> Result<Value> {
             let file = archive.path().join("extras");
             ctx.download(&file).await?;
             let seed = incoming.join(Uuid::nil().to_string());
+            fs::create_dir_all(&directory)?;
+            save(&directory.join("placement.json"), &p)?;
             w.place_with_snapshot(
                 &p,
                 &incoming,
@@ -316,7 +318,6 @@ pub async fn handle(ctx: Request, method: &str, input: Value) -> Result<Value> {
             )
             .await?;
             save(&directory.join("targets.json"), &targets)?;
-            save(&directory.join("placement.json"), &p)?;
             if incoming.exists() {
                 fs::remove_dir_all(incoming)?
             }
@@ -337,13 +338,13 @@ pub async fn handle(ctx: Request, method: &str, input: Value) -> Result<Value> {
             tokio::task::spawn_blocking(move || finalize(&t, id, success)).await?
         }
         "snapshot" => {
-            let (base, request, rebuild): (Option<String>, Option<Uuid>, bool) = from_value(input)?;
+            let (base, rebuild): (Option<String>, bool) = from_value(input)?;
             let temp = tempfile::tempdir()?;
             let file = temp.path().join("snapshot");
             let dest = file.clone();
             let capture = tokio::task::spawn_blocking(move || -> Result<_> {
                 let layout = w.layout(&placement(&t)?)?;
-                let tip = workspace_snapshot::capture(&layout, request, rebuild)?;
+                let (tip, warnings) = workspace_snapshot::capture(&layout, rebuild)?;
                 let send = base.as_ref() != Some(&tip);
                 if send {
                     bundle::create(
@@ -353,16 +354,18 @@ pub async fn handle(ctx: Request, method: &str, input: Value) -> Result<Value> {
                         &dest,
                     )?;
                 }
-                Ok((tip, send))
+                Ok((tip, send, warnings))
             })
             .await?;
             match capture {
-                Err(e) => Ok(json!({"snapshot_error":format!("{e:#}")})),
-                Ok((tip, send)) => {
+                Err(e) => Ok(
+                    json!({"snapshot_error":format!("{e:#}"),"rebuild":workspace_snapshot::rebuild_needed(&e)}),
+                ),
+                Ok((tip, send, warnings)) => {
                     if send {
                         ctx.upload(&file).await?;
                     }
-                    Ok(json!({"tip":tip,"sent":send}))
+                    Ok(json!({"tip":tip,"sent":send,"warnings":warnings}))
                 }
             }
         }
@@ -389,6 +392,16 @@ pub async fn handle(ctx: Request, method: &str, input: Value) -> Result<Value> {
             scripts(&w, &placement(&t)?, from_value(input)?).await?;
             Ok(Value::Null)
         }
+        "discard" => {
+            if directory.join("placement.json").try_exists()?
+                && (directory.join("placed").exists() || directory.join("placing").exists())
+            {
+                w.remove(&placement(&t)?).await?;
+            } else if incoming.try_exists()? {
+                fs::remove_dir_all(&incoming)?;
+            }
+            Ok(Value::Null)
+        }
         "remove" | "absent" => {
             let (id, requests): (Uuid, Vec<ScriptRequest>) = from_value(input)?;
             let marker = w
@@ -403,7 +416,11 @@ pub async fn handle(ctx: Request, method: &str, input: Value) -> Result<Value> {
                 }
                 let p = placement(&t)?;
                 w.layout(&p)?;
-                scripts(&w, &p, requests).await?;
+                for request in requests {
+                    if let Err(e) = scripts(&w, &p, vec![request]).await {
+                        eprintln!("Archive script failed: {e:#}");
+                    }
+                }
                 fs::create_dir_all(marker.parent().unwrap())?;
                 save(&marker, &p)?;
                 p

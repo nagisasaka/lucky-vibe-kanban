@@ -48,6 +48,16 @@ pub(crate) async fn create_workspace_record_with_identity(
     owner: Option<&WorkspaceExecutionOwner>,
     workspace_id: Uuid,
 ) -> Result<Workspace, ApiError> {
+    create_at(deployment, name, owner, workspace_id, None).await
+}
+
+async fn create_at(
+    deployment: &DeploymentImpl,
+    name: Option<String>,
+    owner: Option<&WorkspaceExecutionOwner>,
+    workspace_id: Uuid,
+    worker: Option<Uuid>,
+) -> Result<Workspace, ApiError> {
     let branch_label = name
         .as_deref()
         .filter(|branch_label| !branch_label.is_empty())
@@ -57,7 +67,7 @@ pub(crate) async fn create_workspace_record_with_identity(
         .git_branch_from_workspace(&workspace_id, branch_label)
         .await;
 
-    let workspace = Workspace::create_with_owner(
+    let workspace = Workspace::create_with_initial_assignment(
         &deployment.db().pool,
         &CreateWorkspace {
             branch: git_branch_name,
@@ -65,6 +75,7 @@ pub(crate) async fn create_workspace_record_with_identity(
         },
         workspace_id,
         owner,
+        worker,
     )
     .await?;
 
@@ -287,71 +298,65 @@ pub(crate) async fn create_and_start_workspace_checked(
         }
     }
 
-    let managed_workspace = match mode {
+    let id = workspace_id.unwrap_or_else(Uuid::new_v4);
+    let record = match mode {
         CreateWorkspaceMode::Worktree => {
             if repos.is_empty() {
                 return Err(ApiError::BadRequest(
-                    "At least one repository is required".to_string(),
+                    "At least one repository is required".into(),
                 ));
             }
-
-            let mut managed_workspace = deployment
-                .workspace_manager()
-                .load_managed_workspace(
-                    create_workspace_record_with_identity(
-                        &deployment,
-                        name,
-                        None,
-                        workspace_id.unwrap_or_else(Uuid::new_v4),
-                    )
-                    .await?,
-                )
-                .await?;
-
+            create_at(&deployment, name, None, id, worker).await?
+        }
+        CreateWorkspaceMode::DirectFolder => {
+            create_direct_folder_workspace_record(&deployment, name, directory_path).await?
+        }
+    };
+    let placement = async {
+        let mut managed_workspace = deployment
+            .workspace_manager()
+            .load_managed_workspace(record)
+            .await?;
+        if matches!(mode, CreateWorkspaceMode::Worktree) {
             managed_workspace
                 .add_repositories(&repos, deployment.git())
                 .await
                 .map_err(ApiError::from)?;
-
-            managed_workspace
         }
-        CreateWorkspaceMode::DirectFolder => {
-            deployment
-                .workspace_manager()
-                .load_managed_workspace(
-                    create_direct_folder_workspace_record(&deployment, name, directory_path)
-                        .await?,
-                )
-                .await?
+        let workspace = managed_workspace.workspace.clone();
+        tracing::info!("Created workspace {}", workspace.id);
+
+        if let Some(linked_issue) = &linked_issue {
+            link_new_workspace_to_issue(
+                &deployment.db().pool,
+                &workspace,
+                linked_issue.remote_project_id,
+                linked_issue.issue_id,
+            )
+            .await?;
         }
-    };
 
-    let workspace = managed_workspace.workspace.clone();
-    tracing::info!("Created workspace {}", workspace.id);
-
-    if let Some(linked_issue) = &linked_issue {
-        link_new_workspace_to_issue(
-            &deployment.db().pool,
-            &workspace,
-            linked_issue.remote_project_id,
-            linked_issue.issue_id,
-        )
-        .await?;
+        let path = if let Some(worker) = worker {
+            let path = services::services::remote_workspace::placement::initial(
+                deployment.container(),
+                &workspace,
+                worker,
+            )
+            .await
+            .map_err(super::remote::conflict)?;
+            deployment.refresh_published_workspace_diff(workspace.id);
+            path
+        } else {
+            deployment.container().create(&workspace).await?
+        };
+        Ok::<_, ApiError>((workspace, path))
     }
-
-    let path = if let Some(worker) = worker {
-        let path = services::services::remote_workspace::placement::initial(
-            deployment.container(),
-            &workspace,
-            worker,
-        )
-        .await
-        .map_err(super::remote::conflict)?;
-        deployment.refresh_published_workspace_diff(workspace.id);
-        path
-    } else {
-        deployment.container().create(&workspace).await?
-    };
+    .await;
+    if placement.is_err() && worker.is_some() {
+        services::services::remote_workspace::placement::fail_initial(&deployment.db().pool, id)
+            .await?;
+    }
+    let (workspace, path) = placement?;
     let workspace = Workspace::find_by_id(&deployment.db().pool, workspace.id)
         .await?
         .ok_or_else(|| ApiError::BadRequest("Created workspace was not found".to_string()))?;

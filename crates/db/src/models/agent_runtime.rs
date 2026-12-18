@@ -2284,11 +2284,14 @@ impl AgentEventRecord {
         }
         if let Some(exit) = exit {
             if remote {
-                let cleared=sqlx::query("UPDATE agent_run_attempts SET remote_terminal=NULL,collection_error=NULL
-                    WHERE id=? AND (? OR (remote_terminal IS NOT NULL AND EXISTS(
-                        SELECT 1 FROM workspace_collections c WHERE c.workspace_id=(SELECT workspace_id FROM agent_runs WHERE id=agent_run_attempts.agent_run_id)
-                        AND c.request_id=agent_run_attempts.id AND c.generation=agent_run_attempts.assignment_generation)))")
-                    .bind(run_attempt_id).bind(abandoned).execute(&mut *transaction).await?;
+                let cleared = sqlx::query(
+                    "UPDATE agent_run_attempts SET remote_terminal=NULL,collecting=0
+                    WHERE id=? AND (? OR remote_terminal IS NOT NULL)",
+                )
+                .bind(run_attempt_id)
+                .bind(abandoned)
+                .execute(&mut *transaction)
+                .await?;
                 if cleared.rows_affected() != 1 {
                     return Err(AgentRuntimePersistenceError::AwaitingCollection);
                 }
@@ -2617,13 +2620,6 @@ impl AgentEventRecord {
         }
 
         let mut notices = notices.finish(&mut transaction).await;
-        if abandoned {
-            // This is the human's decision to revoke the old assignment.
-            // Do not announce an execution result for an uncollected Attempt.
-            notices.retain(|event| {
-                !matches!(event.detail, crate::domain_events::Detail::RunFailed { .. })
-            });
-        }
         if let Some(start) = remote_start {
             notices.insert(0, start);
         }
@@ -3046,6 +3042,12 @@ mod tests {
         .expect("create runtime schema");
         sqlx::raw_sql(include_str!(
             "../../migrations/20261217160216_workspace_assignments.sql"
+        ))
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../migrations/20261218202731_remote_workspace_lifecycle.sql"
         ))
         .execute(pool)
         .await

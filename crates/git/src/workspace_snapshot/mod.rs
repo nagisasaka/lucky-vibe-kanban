@@ -11,7 +11,6 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use git2::{Commit, ErrorClass, ErrorCode, Oid, Repository, Signature, Time};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
-use uuid::Uuid;
 
 use crate::bundle;
 
@@ -102,25 +101,37 @@ fn advance(repo: &Repository, name: &str, old: Option<Oid>, id: Oid) -> Result<(
     Ok(())
 }
 
-fn marker(request: Uuid) -> String {
-    format!("final {request}")
+#[derive(Debug)]
+struct BrokenBase;
+impl std::fmt::Display for BrokenBase {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Missing or inconsistent snapshot base")
+    }
+}
+impl std::error::Error for BrokenBase {}
+pub fn rebuild_needed(error: &anyhow::Error) -> bool {
+    error.is::<BrokenBase>()
+        || error.downcast_ref::<git2::Error>().is_some_and(|e| {
+            matches!(
+                e.code(),
+                ErrorCode::NotFound | ErrorCode::Invalid | ErrorCode::InvalidSpec
+            ) || matches!(
+                e.class(),
+                ErrorClass::Odb | ErrorClass::Object | ErrorClass::Zlib
+            ) && e.code() == ErrorCode::GenericError
+                && !e.message().contains("Permission denied")
+                && !e.message().contains("No space left")
+        })
 }
 
-// The operation ID belongs to the commit so a repeated request can
-// reuse its frozen result without an acknowledgement ledger.
-fn write_commit(
-    repo: &Repository,
-    tree: Oid,
-    parent: Option<&Commit<'_>>,
-    request: Option<Uuid>,
-) -> Result<Oid> {
+fn write_commit(repo: &Repository, tree: Oid, parent: Option<&Commit<'_>>) -> Result<Oid> {
     let signature = Signature::new("LVK", "snapshot@localhost", &Time::new(0, 0))?;
-    let message = request.map(marker).unwrap_or_else(|| "snapshot".into());
+
     Ok(repo.commit(
         None,
         &signature,
         &signature,
-        &message,
+        "snapshot",
         &repo.find_tree(tree)?,
         parent.as_slice(),
     )?)
@@ -147,7 +158,7 @@ fn update<T>(
     let exists = layout.store.try_exists()?;
     if exists && !rebuild {
         let repo = open(&layout.store)?;
-        let old = read_ref(&repo, reference)?.context("Missing snapshot base ref")?;
+        let old = read_ref(&repo, reference)?.context(BrokenBase)?;
         return apply(&repo, Some(old));
     }
     let parent = layout.store.parent().context("Missing snapshot parent")?;
@@ -172,37 +183,35 @@ fn verify(repo: &Repository, id: Oid) -> Result<()> {
         .current_dir(repo.path())
         .args(["fsck", "--no-reflogs", "--no-dangling", &id.to_string()])
         .output()?;
-    ensure!(
-        output.status.success(),
-        "Invalid snapshot objects: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        if detail.contains("corrupt")
+            || detail.contains("missing ")
+            || String::from_utf8_lossy(&output.stdout).contains("missing ")
+        {
+            return Err(anyhow::anyhow!("{detail}").context(BrokenBase));
+        }
+        anyhow::bail!("Snapshot validation failed: {detail}")
+    }
     Ok(())
 }
 
-/// Worker. A repeated final request freezes the same tree despite later writes.
-pub fn capture(layout: &Layout, final_request: Option<Uuid>, rebuild: bool) -> Result<String> {
+pub fn capture(layout: &Layout, rebuild: bool) -> Result<(String, Vec<String>)> {
     ensure!(layout.root.is_absolute(), "Missing Worker root");
     update(layout, TIP, rebuild, |repo, old| {
         let parent = old.map(|id| repo.find_commit(id)).transpose()?;
-        if let (Some(request), Some(parent)) = (final_request, parent.as_ref())
-            && parent.message() == Some(marker(request).as_str())
-        {
-            verify(repo, parent.id())?;
-            return Ok(parent.id().to_string());
-        }
-        let tree = files::snapshot(layout, repo)?;
+        let mut warnings = Vec::new();
+        let tree = files::snapshot(layout, repo, &mut warnings)?;
         if let Some(parent) = parent.as_ref()
-            && final_request.is_none()
             && parent.tree_id() == tree
         {
             verify(repo, parent.id())?;
-            return Ok(parent.id().to_string());
+            return Ok((parent.id().to_string(), warnings));
         }
-        let id = write_commit(repo, tree, parent.as_ref(), final_request)?;
+        let id = write_commit(repo, tree, parent.as_ref())?;
         verify(repo, id)?;
         advance(repo, TIP, old, id)?;
-        Ok(id.to_string())
+        Ok((id.to_string(), warnings))
     })
 }
 
@@ -212,43 +221,25 @@ pub fn published(store: &Path) -> Result<Option<String>> {
         return Ok(None);
     }
     let repo = open(store)?;
-    let id = read_ref(&repo, PUBLISHED)?.context("Missing published snapshot ref")?;
+    let id = read_ref(&repo, PUBLISHED)?.context(BrokenBase)?;
     repo.find_commit(id)?.tree()?;
     Ok(Some(id.to_string()))
 }
 
-fn check_request(commit: &Commit<'_>, request: Uuid) -> Result<()> {
-    ensure!(
-        commit.message() == Some(marker(request).as_str()),
-        "Unexpected final snapshot request"
-    );
-    Ok(())
-}
-
 /// Main. Validate the complete candidate before advancing the one public ref.
 /// A final commit need not change its tree or trigger another diff calculation.
-pub fn publish(
-    layout: &Layout,
-    tip: &str,
-    file: Option<&Path>,
-    final_request: Option<Uuid>,
-    rebuild: bool,
-) -> Result<(String, bool)> {
+pub fn publish(layout: &Layout, tip: &str, file: Option<&Path>, rebuild: bool) -> Result<bool> {
     let id = parse(tip)?;
     update(layout, PUBLISHED, rebuild, |repo, old| {
         if let Some(file) = file {
             bundle::import(repo.path(), tip, file)?;
         }
         let commit = repo.find_commit(id)?;
-        if let Some(request) = final_request {
-            check_request(&commit, request)?;
-        }
         verify(repo, id)?;
         let changed = if let Some(old) = old {
-            ensure!(
-                old == id || repo.graph_descendant_of(id, old)?,
-                "Divergent snapshot"
-            );
+            if old != id && !repo.graph_descendant_of(id, old)? {
+                return Err(BrokenBase.into());
+            }
             repo.find_commit(old)?.tree_id() != commit.tree_id()
         } else {
             true
@@ -257,18 +248,8 @@ pub fn publish(
             files::entries(layout, &commit.tree()?)?;
         }
         advance(repo, PUBLISHED, old, id)?;
-        Ok((commit.tree_id().to_string(), changed))
+        Ok(changed)
     })
-}
-
-/// Main. Called before recording completion of the formal collection.
-pub fn verify_final(layout: &Layout, request: Uuid) -> Result<String> {
-    let repo = open(&layout.store)?;
-    let id = read_ref(&repo, PUBLISHED)?.context("Missing final snapshot")?;
-    let commit = repo.find_commit(id)?;
-    check_request(&commit, request)?;
-    verify(&repo, id)?;
-    Ok(commit.tree_id().to_string())
 }
 
 /// Restore only onto a fresh destination checkout before extra files and

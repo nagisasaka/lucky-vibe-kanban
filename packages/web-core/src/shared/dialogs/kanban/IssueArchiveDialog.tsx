@@ -157,6 +157,14 @@ const Impl = create<Props>(({ projectId, issueId }) => {
                   : !archiveWorkspaces
                     ? t('issueArchive.unchanged')
                     : ''}
+                {archiveWorkspaces &&
+                  prepared.risks?.[ws.workspace_id]?.offline && (
+                    <p>{t('actionDialogs.archiveOffline')}</p>
+                  )}
+                {archiveWorkspaces &&
+                  prepared.risks?.[ws.workspace_id]?.uncollected && (
+                    <p>{t('actionDialogs.archiveUncollected')}</p>
+                  )}
               </li>
             ))}
           </ul>

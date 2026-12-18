@@ -952,10 +952,10 @@ mod tests {
             store: dir.path().join("main.git"),
             repos: worker.repos.clone(),
         };
-        let tip = workspace_snapshot::capture(&worker, None, false)?;
+        let (tip, _) = workspace_snapshot::capture(&worker, false)?;
         let file = dir.path().join("snapshot.bundle");
         bundle::create(&worker.store, &tip, &[], &file)?;
-        workspace_snapshot::publish(&main, &tip, Some(&file), None, false)?;
+        workspace_snapshot::publish(&main, &tip, Some(&file), false)?;
         fs::remove_dir_all(worker.root)?;
         fs::remove_dir_all(worker.store)?;
         let repo = Repo {

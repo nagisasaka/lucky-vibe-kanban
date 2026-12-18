@@ -117,7 +117,11 @@ fn inspect(layout: &Layout, repo: &Repository, path: &Path) -> Result<Option<Ent
             id: blob(repo, text.as_os_str().as_bytes())?,
         }));
     }
-    ensure!(meta.is_file(), "Unsupported Workspace entry");
+    if !meta.is_file() {
+        return Err(
+            io::Error::new(io::ErrorKind::Unsupported, "Unsupported Workspace entry").into(),
+        );
+    }
     let file = open_file(&layout.root, path)?;
     let mode = if file.metadata()?.permissions().mode() & 0o100 == 0 {
         0o100644
@@ -132,32 +136,96 @@ fn inspect(layout: &Layout, repo: &Repository, path: &Path) -> Result<Option<Ent
 
 /// Walk only supplied roots. In particular never recurse through .git or a
 /// link to any shared or host directory.
-fn walk(layout: &Layout, dir: &Path, visit: &mut impl FnMut(&Path) -> Result<()>) -> Result<()> {
-    let handle = match open_dir(&layout.root, dir, false) {
-        Ok(handle) => handle,
-        Err(e) if e.kind() == io::ErrorKind::NotFound && dir == Path::new(LOCAL) => return Ok(()),
-        Err(e) => return Err(e.into()),
+fn warn(path: &Path, error: &io::Error, warnings: &mut Vec<String>) {
+    if !matches!(
+        error.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    ) {
+        warnings.push(format!("{}: {error}", path.display()));
+    }
+}
+
+// Git omits untracked sockets and FIFOs even from ls-files --others.
+// Inspect directory entries only, without following links or opening devices.
+fn walk(
+    layout: &Layout,
+    dir: &Path,
+    git: Option<&Repository>,
+    warnings: &mut Vec<String>,
+    visit: &mut impl FnMut(&Path, &mut Vec<String>) -> Result<()>,
+) -> Result<()> {
+    let entries = match open_dir(&layout.root, dir, false).and_then(|fd| fs::read_dir(anchor(&fd)))
+    {
+        Ok(entries) => entries,
+        Err(e) => {
+            warn(dir, &e, warnings);
+            return Ok(());
+        }
     };
-    for item in fs::read_dir(anchor(&handle))? {
-        let item = item?;
+    for item in entries {
+        let item = match item {
+            Ok(i) => i,
+            Err(e) => {
+                warn(dir, &e, warnings);
+                continue;
+            }
+        };
         if item.file_name() == ".git" {
             continue;
         }
         let path = dir.join(item.file_name());
-        if item.file_type()?.is_dir() {
-            walk(layout, &path, visit)?;
+        let kind = match item.file_type() {
+            Ok(t) => t,
+            Err(e) => {
+                warn(&path, &e, warnings);
+                continue;
+            }
+        };
+        if let Some(repo) = git {
+            if kind.is_file() || kind.is_symlink() {
+                continue;
+            }
+            let relative = path.iter().skip(1).collect::<std::path::PathBuf>();
+            if repo.status_should_ignore(&relative)? {
+                continue;
+            }
+            if kind.is_dir() && layout.root.join(&path).join(".git").exists() {
+                continue;
+            }
+        }
+        if kind.is_dir() {
+            walk(layout, &path, git, warnings, visit)?;
         } else {
             ensure!(allowed(layout, &path), "Invalid Workspace path");
-            visit(&path)?;
+            visit(&path, warnings)?;
         }
     }
     Ok(())
 }
 
-pub(super) fn snapshot(layout: &Layout, repo: &Repository) -> Result<Oid> {
+pub(super) fn snapshot(
+    layout: &Layout,
+    repo: &Repository,
+    warnings: &mut Vec<String>,
+) -> Result<Oid> {
     let mut index = Index::new()?;
-    let mut add = |path: &Path| -> Result<()> {
-        if let Some(Entry { id, mode }) = inspect(layout, repo, path)? {
+    let mut add = |path: &Path, warnings: &mut Vec<String>| -> Result<()> {
+        let entry = match inspect(layout, repo, path) {
+            Ok(entry) => entry,
+            Err(e) => match e.downcast_ref::<io::Error>() {
+                Some(io)
+                    if !matches!(
+                        io.kind(),
+                        io::ErrorKind::StorageFull | io::ErrorKind::BrokenPipe
+                    ) =>
+                {
+                    warn(path, io, warnings);
+                    return Ok(());
+                }
+                _ => return Err(e),
+            },
+        };
+        if let Some(Entry { id, mode }) = entry {
             let time = IndexTime::new(0, 0);
             index.add(&IndexEntry {
                 ctime: time,
@@ -176,14 +244,17 @@ pub(super) fn snapshot(layout: &Layout, repo: &Repository) -> Result<Oid> {
         }
         Ok(())
     };
-    visit(layout, true, &mut add)?;
+    visit(layout, true, warnings, &mut add)?;
+    warnings.sort();
+    warnings.dedup();
     Ok(index.write_tree_to(repo)?)
 }
 
 fn visit(
     layout: &Layout,
     include_untracked: bool,
-    add: &mut impl FnMut(&Path) -> Result<()>,
+    warnings: &mut Vec<String>,
+    add: &mut impl FnMut(&Path, &mut Vec<String>) -> Result<()>,
 ) -> Result<()> {
     for name in &layout.repos {
         let dir = open_dir(&layout.root, Path::new(name), false)?;
@@ -214,11 +285,15 @@ fn visit(
             ensure!(relative.is_relative(), "Invalid Git path");
             let path = Path::new(name).join(relative);
             ensure!(allowed(layout, &path), "Invalid snapshot path");
-            add(&path)?;
+            add(&path, warnings)?;
+        }
+        if include_untracked {
+            let git = Repository::open(anchor(&dir))?;
+            walk(layout, Path::new(name), Some(&git), warnings, add)?;
         }
     }
     if include_untracked {
-        walk(layout, Path::new(LOCAL), add)?;
+        walk(layout, Path::new(LOCAL), None, warnings, add)?;
     }
     Ok(())
 }
@@ -314,7 +389,7 @@ pub(super) fn entries(layout: &Layout, tree: &git2::Tree<'_>) -> Result<Index> {
 
 pub(super) fn restore(layout: &Layout, repo: &Repository, tree: &git2::Tree<'_>) -> Result<()> {
     let index = entries(layout, tree)?;
-    visit(layout, false, &mut |path| {
+    visit(layout, false, &mut vec![], &mut |path, _| {
         if index.get_path(path, 0).is_none() {
             remove(layout, path)?;
         }

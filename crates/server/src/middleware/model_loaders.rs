@@ -140,8 +140,16 @@ async fn load_workspace_from_pool(
         {
             return Err(StatusCode::CONFLICT);
         }
-        let manual_archive =
-            manual_archive || (!workspace.is_execution_only() && (location || execution));
+        let root = original_path == format!("/api/workspaces/{workspace_id}");
+        let restore = root && workspace.archived && request.method() == axum::http::Method::PUT;
+        let discard = root
+            && request.method() == axum::http::Method::DELETE
+            && db::models::workspace_assignment::Assignment::failed_placement(&pool, workspace_id)
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let manual_archive = manual_archive
+            || (!workspace.is_execution_only() && (restore || discard))
+            || (!workspace.is_execution_only() && (location || execution));
         let mut conn = pool
             .acquire()
             .await

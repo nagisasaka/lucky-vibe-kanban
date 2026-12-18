@@ -562,6 +562,7 @@ pub struct AgentResponse {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentStop {
+    Unconfirmed(String),
     Unsent(String),
     RecoveredExit,
     MissingTerminal,

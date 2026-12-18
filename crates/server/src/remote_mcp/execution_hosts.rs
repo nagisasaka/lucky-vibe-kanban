@@ -161,11 +161,11 @@ pub(super) async fn relocate(
         if !matches!(owned.workspace_membership(args.workspace_id).await,Ok((current,_)) if current==project) {
             return ("failed",json!({"code":"workspace_scope_changed"}));
         }
-        let result=crate::routes::workspaces::remote::operate(&deployment,args.workspace_id,"relocate",args.generation,Some(&args.execution_host_id),None).await;
+        let result=crate::routes::workspaces::remote::operate(&deployment,args.workspace_id,"relocate",args.generation,Some(&args.execution_host_id),None,false).await;
         let mut value=json!({"workspace_id":args.workspace_id});
         let _=owned.include_location(args.workspace_id,&mut value).await;
         match result {
-            Ok(()) => ("succeeded",value),
+            Ok(warnings) => {if !warnings.is_empty(){value["warnings"]=json!(warnings);} ("succeeded",value)},
             Err(error)=>{
                 let diagnostic=errors::diagnostic(&error.into(),false);
                 let status=if diagnostic.outcome==utils::mcp_error::Outcome::Unknown {"uncertain"} else {"failed"};

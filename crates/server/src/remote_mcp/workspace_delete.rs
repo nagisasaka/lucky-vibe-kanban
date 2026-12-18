@@ -78,7 +78,9 @@ pub(super) async fn call(
         let ws = Workspace::find_by_id(&mut *tx, a.workspace_id)
             .await?
             .ok_or_else(|| errors::rejection(Category::NotFound))?;
-        check_workspace_mutation(&mut tx, &ws, false, false).await?;
+        let failed =
+            db::models::workspace_assignment::Assignment::failed_placement(&mut *tx, ws.id).await?;
+        check_workspace_mutation(&mut tx, &ws, false, failed).await?;
         let mut context = WorkspaceDeletionContext::load(&mut tx, &ws).await?;
         validate_workspace_deletion_path(&ws, &mut context)?;
         check_workspace_deletion_path_overlap(&mut tx, &context).await?;

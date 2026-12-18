@@ -80,6 +80,18 @@ export async function verifyRemoteMcp({ main, base, api, repos, a, b }) {
       },
     },
   });
+  const board = await boardClient(base);
+  const { project_statuses } = await board(
+    "/fallback/project_statuses?project_id=" + project.id,
+  );
+  const issue = await board("/issues", {
+    project_id: project.id,
+    status_id: project_statuses.find((s) => s.name === "Ready").id,
+    title: "Archive test",
+    description: "fixture",
+    sort_order: 0,
+    extension_metadata: {},
+  });
   const start = await mutate("start_workspace", {
     name: "MCP placement",
     prompt: "User feedback: finish",
@@ -144,6 +156,46 @@ export async function verifyRemoteMcp({ main, base, api, repos, a, b }) {
     "MCP after move",
   );
   assert.notEqual(next.result.session_id, start.result.session_id);
+  await a.stop();
+  const archived = await mutate("archive_workspace", { workspace_id });
+  assert.equal(archived.status, "succeeded", JSON.stringify(archived));
+  assert.equal(archived.result.workspace_id, workspace_id);
+  assert.ok(archived.result.warning);
+  const restored = await mutate("unarchive_workspace", { workspace_id });
+  assert.equal(restored.status, "succeeded", JSON.stringify(restored));
+  assert.equal((await inspect()).execution_host_id, "main");
+  assert.equal((await inspect()).branch, before.branch);
+  await a.run();
+  assert.equal((await inspect()).execution_host_id, "main");
+  console.log(
+    "PASS one-call offline MCP archive, warning and restoration on Main",
+  );
+  const link = { project_id: project.id, issue_id: issue.id };
+  const linked = await mutate("update_workspace", { ...link, workspace_id });
+  assert.equal(linked.status, "succeeded", JSON.stringify(linked));
+  const moved = await mutate("relocate_workspace", {
+    workspace_id,
+    generation: (await inspect()).generation,
+    execution_host_id: b.id,
+  });
+  assert.equal(moved.status, "succeeded", JSON.stringify(moved));
+  await b.stop();
+  const group = await mutate("archive_issue", {
+    ...link,
+    archive_workspaces: true,
+  });
+  assert.equal(group.status, "succeeded", JSON.stringify(group));
+  assert.ok(
+    group.result.workspaces.find((w) => w.workspace_id === workspace_id)
+      ?.warning,
+  );
+  const reopened = await mutate("unarchive_issue", link);
+  assert.equal(reopened.status, "succeeded", JSON.stringify(reopened));
+  assert.equal((await api("/workspaces/" + workspace_id)).archived, true);
+  await b.run();
+  console.log(
+    "PASS one-call offline MCP Issue archive and Issue-only unarchive",
+  );
   console.log(
     "PASS authenticated native MCP start_workspace, get_workspace, offline refusal, all three relocation directions, stale generation and fresh Session",
   );
@@ -235,10 +287,7 @@ export async function verifyWorkerBridge({
   );
 }
 
-let issue_id;
-let other;
-
-export async function makeLinkedIssue({ base, api, repos }) {
+async function boardClient(base) {
   const { csrf } = await (await fetch(base + "/api/access/status")).json();
   const board = async (path, data) => {
     const response = await fetch(base + "/api/local/v1" + path, {
@@ -254,6 +303,14 @@ export async function makeLinkedIssue({ base, api, repos }) {
     assert.ok(response.ok, JSON.stringify(body));
     return body.data ?? body;
   };
+  return board;
+}
+
+let issue_id;
+let other;
+
+export async function makeLinkedIssue({ base, api, repos }) {
+  const board = await boardClient(base);
   const project = await board("/projects", {
     key: "IPC",
     name: "Worker IPC",

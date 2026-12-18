@@ -26,7 +26,7 @@ impl Transport for Journal {
     ) -> anyhow::Result<Value> {
         assert_eq!(target.worker_id, self.worker);
         assert_eq!(target.attempt_id, Some(self.attempt));
-        if method == "finalize" {
+        if matches!(method, "finalize" | "snapshot") {
             anyhow::bail!("simulated collection interruption")
         }
         assert_eq!(method, "agent.call");
@@ -86,7 +86,7 @@ async fn fixture() -> (HostFixture, Arc<Journal>, Assignment) {
 }
 
 #[tokio::test]
-async fn remote_recovery_waits_for_matching_collection_without_launch_or_duplicate_events() {
+async fn remote_collection_failure_completes_once_and_allows_follow_up() {
     let ((_root, port, request, attempt), journal, assignment) = fixture().await;
     let pool = &port.db.pool;
     let workspace = request.workspace.workspace_id;
@@ -127,25 +127,14 @@ async fn remote_recovery_waits_for_matching_collection_without_launch_or_duplica
             .await
             .is_err()
     );
-    assert!(port.retry_collection(workspace, id).await.is_err());
+    port.finish_collection(workspace, run, id).await.unwrap();
     let error: String = sqlx::query_scalar("SELECT collection_error FROM agent_run_attempts")
         .fetch_one(pool)
         .await
         .unwrap();
     assert!(error.contains("interruption"));
-    assert!(
-        port.retry_collection(workspace, Uuid::new_v4())
-            .await
-            .is_err()
-    );
-    assert!(port.retry_collection(Uuid::new_v4(), id).await.is_err());
-    assert!(notices.try_recv().is_err());
-    // Simulate the transaction already committed on a previous connection.
-    sqlx::query("INSERT INTO workspace_collections(workspace_id,generation,request_id,tree,heads) VALUES(?,3,?,'tree','{}')")
-        .bind(workspace).bind(id).execute(pool).await.unwrap();
+    assert!(port.retry_collection(workspace, id).await.is_err());
     let restarted = LocalAgentRunPort::new(DBService { pool: pool.clone() });
-    let mut notices = restarted.subscribe_terminal_events();
-    restarted.retry_collection(workspace, id).await.unwrap();
     assert_eq!(
         notices.try_recv().unwrap().status,
         AgentRunStatus::Succeeded
@@ -175,6 +164,29 @@ async fn remote_recovery_waits_for_matching_collection_without_launch_or_duplica
         AgentRunCommandRecord::enqueue(pool, &retry).await,
         Err(db::models::agent_runtime::AgentRuntimePersistenceError::SuccessfulRun)
     ));
+}
+
+#[tokio::test]
+async fn revocation_keeps_an_already_observed_terminal_result() {
+    let ((_root, port, request, attempt), journal, assignment) = fixture().await;
+    let mut notices = port.subscribe_terminal_events();
+    for _ in 0..journal.events.len() {
+        port.poll_remote(&request, &attempt, &AttemptObserver::default())
+            .await
+            .unwrap();
+    }
+    assignment.revoke(&port.db.pool).await.unwrap();
+    for _ in 0..2 {
+        port.abandon_remote(assignment.workspace_id, assignment.generation)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        notices.try_recv().unwrap().status,
+        AgentRunStatus::Succeeded
+    );
+    assert!(notices.try_recv().is_err());
+    assert!(assignment.current_collection(&port.db.pool).await.is_err());
 }
 
 #[tokio::test]
@@ -268,9 +280,7 @@ async fn rescue_after_cancelled_retry_releases_the_new_reservation_and_running_s
             .await
             .is_err()
     );
-    sqlx::query("INSERT INTO workspace_collections(workspace_id,generation,request_id,tree,heads) VALUES(?,3,?,'tree','{}')")
-        .bind(workspace).bind(attempt.run_attempt_id).execute(pool).await.unwrap();
-    port.retry_collection(workspace, attempt.run_attempt_id)
+    port.finish_collection(workspace, request.agent_run_id, attempt.run_attempt_id)
         .await
         .unwrap();
     assert_eq!(
@@ -313,7 +323,7 @@ async fn rescue_after_cancelled_retry_releases_the_new_reservation_and_running_s
     port.abandon_remote(workspace, 3).await.unwrap();
     assert!(!busy().await);
     assert!(port.remote_target(&retry).await.is_err());
-    assert!(notices.try_recv().is_err());
+    assert!(notices.try_recv().unwrap().status.is_terminal());
     let scripts: Vec<String> =
         sqlx::query_scalar("SELECT status FROM execution_processes ORDER BY run_reason")
             .fetch_all(pool)
@@ -331,6 +341,6 @@ async fn rescue_after_cancelled_retry_releases_the_new_reservation_and_running_s
             .fetch_one(pool)
             .await
             .unwrap(),
-        1
+        0
     );
 }

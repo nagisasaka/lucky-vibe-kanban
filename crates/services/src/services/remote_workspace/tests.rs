@@ -131,8 +131,7 @@ impl transport::Transport for Inject {
         upload: Option<&Path>,
     ) -> Result<Value> {
         assert_eq!(method, "snapshot");
-        let (base, request, rebuild): (Option<String>, Option<Uuid>, bool) =
-            serde_json::from_value(input)?;
+        let (base, rebuild): (Option<String>, bool) = serde_json::from_value(input)?;
         let mut state = self.mode.lock().unwrap();
         state.calls.push(rebuild);
         if state.disconnect {
@@ -141,7 +140,7 @@ impl transport::Transport for Inject {
         if state.full {
             return Ok(json!({"snapshot_error":"No space left on device"}));
         }
-        let tip = snapshot::capture(&self.worker, request, rebuild)?;
+        let (tip, _) = snapshot::capture(&self.worker, rebuild)?;
         let sent = base.as_ref() != Some(&tip);
         if sent {
             assert!(bundle::create(
@@ -176,7 +175,7 @@ async fn progress_uses_public_ref_and_rebuilds_only_once_on_storage_failure() ->
     });
     transport::register(&pool, test.clone());
     let store = store_path(&a);
-    let first = publication::sync_locked(&pool, &a, target(&a), None).await?;
+    let first = publication::sync_locked(&pool, &a, target(&a)).await?;
     assert!(first.1);
     let a = active(&pool, a.workspace_id).await?;
     assert!(!progress(&pool, &a).await?);
@@ -194,10 +193,15 @@ async fn progress_uses_public_ref_and_rebuilds_only_once_on_storage_failure() ->
         ..Default::default()
     };
     assert!(progress(&pool, &a).await.is_err());
-    assert_eq!(test.mode.lock().unwrap().calls, [false, true]);
+    assert_eq!(test.mode.lock().unwrap().calls, [false]);
     assert_eq!(snapshot::published(&store)?, public);
     *test.mode.lock().unwrap() = Default::default();
     fs::write(store.join(format!("{}.lock", snapshot::PUBLISHED)), b"busy")?;
+    assert!(progress(&pool, &a).await.is_err());
+    assert_eq!(test.mode.lock().unwrap().calls, [false]);
+    assert_eq!(snapshot::published(&store)?, public);
+    fs::remove_file(store.join(format!("{}.lock", snapshot::PUBLISHED)))?;
+    fs::remove_file(store.join(snapshot::PUBLISHED))?;
     assert!(progress(&pool, &a).await?);
     assert_eq!(test.mode.lock().unwrap().calls, [false, true]);
     assert_ne!(snapshot::published(&store)?, public);

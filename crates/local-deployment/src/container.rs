@@ -96,6 +96,86 @@ pub(crate) async fn should_disable_default_commit_for_workspace(
     .await
 }
 
+impl crate::LocalDeployment {
+    /// Build from Main's retained branch while the archived assignment still
+    /// fences execution. Expose the local path and Session only after success.
+    pub async fn restore_remote_archive(&self, id: Uuid) -> anyhow::Result<Workspace> {
+        use db::models::{session::CreateSession, workspace_assignment::Assignment};
+        let pool = &self.db.pool;
+        let _guard = services::services::workspace_lifecycle::lock(id).await;
+        let ws = Workspace::find_by_id(pool, id)
+            .await?
+            .ok_or_else(|| anyhow!("Workspace missing"))?;
+        let a = Assignment::find(pool, id)
+            .await?
+            .ok_or_else(|| anyhow!("Assignment missing"))?;
+        anyhow::ensure!(
+            ws.archived && a.revoked && a.last_synced_at.is_some() && ws.container_ref.is_none(),
+            "Not an archived remote Workspace"
+        );
+        let (repos, inputs) = self.container.workspace_repo_inputs(id).await?;
+        for repo in &repos {
+            self.git.get_branch_oid(&repo.path, &ws.branch)?;
+        }
+        let root = WorkspaceManager::get_workspace_base_dir().join(format!(
+            "{}-restored-{}",
+            utils::text::short_uuid(&id),
+            Uuid::new_v4()
+        ));
+        let result = async {
+            WorkspaceManager::ensure_workspace_exists(&root, &inputs, &ws.branch).await?;
+            self.container
+                .prepare_workspace_content(&root, &repos, &ws)
+                .await?;
+            let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+            sqlx::query_scalar::<_, Uuid>(
+                "DELETE FROM workspace_assignments
+                 WHERE workspace_id=? AND generation=? AND revoked RETURNING workspace_id",
+            )
+            .bind(id)
+            .bind(a.generation)
+            .fetch_one(&mut *tx)
+            .await?;
+            sqlx::query_scalar::<_, Uuid>(
+                "UPDATE workspaces SET archived=0, worktree_deleted=0, container_ref=?,
+                 updated_at=datetime('now','subsec') WHERE id=? AND archived RETURNING id",
+            )
+            .bind(root.to_string_lossy().as_ref())
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+            Session::create_with_working_dir(
+                &mut tx,
+                &CreateSession {
+                    executor: None,
+                    name: None,
+                },
+                Uuid::new_v4(),
+                id,
+                None,
+            )
+            .await?;
+            use db::ui_changes::{UiChange, commit_many};
+            commit_many(
+                tx,
+                pool,
+                [UiChange::Workspaces, UiChange::WorkspaceSessions(id)],
+            )
+            .await?;
+            Ok::<_, anyhow::Error>(())
+        }
+        .await;
+        let current = Workspace::find_by_id(pool, id)
+            .await?
+            .ok_or_else(|| anyhow!("Workspace missing"))?;
+        if current.archived && root.exists() {
+            let _ = WorkspaceManager::cleanup_workspace_strict(&root, &repos).await;
+        }
+        result?;
+        Ok(current)
+    }
+}
+
 #[derive(Clone)]
 pub struct LocalContainerService {
     db: DBService,

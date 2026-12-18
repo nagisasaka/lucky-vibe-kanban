@@ -19,8 +19,12 @@ export function inspectionOnly(status: WorkspaceExecutionStatus | undefined) {
     !!status &&
     (!status.connected ||
       !!status.collecting_attempt_id ||
-      ['moving', 'placing', 'archiving', 'revoked'].includes(
-        status.sync_status
-      ))
+      [
+        'moving',
+        'placement_failed',
+        'placing',
+        'archiving',
+        'revoked',
+      ].includes(status.sync_status))
   );
 }

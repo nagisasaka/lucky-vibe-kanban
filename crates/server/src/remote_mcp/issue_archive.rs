@@ -61,7 +61,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<Archive>(
             "archive_issue",
-            "Archive the Issue in its current column, keeping its body, history and attachment originals. Set archive_workspaces to false to leave linked Workspaces unchanged or true to archive them as in archive_workspace.",
+            "Archive the Issue in its current column, keeping its body, history and attachment originals. Set archive_workspaces to false to leave linked Workspaces unchanged or true to archive them as in archive_workspace. Before including Workspaces check necessary commits were collected on Main. Uncollected results may be lost. Disconnected Workers retain their files.",
         ),
         definition::<Unarchive>(
             "unarchive_issue",
@@ -211,6 +211,7 @@ pub(super) async fn call(
                                 issue,
                                 include,
                                 (&owned.operations(), operation),
+                                runtime.and_then(|r| r.deployment()),
                                 settled,
                             )
                             .await

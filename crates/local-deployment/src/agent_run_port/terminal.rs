@@ -27,6 +27,19 @@ impl Terminal {
             },
         }
     }
+    pub(super) fn unconfirmed(reason: String) -> Self {
+        Self {
+            observations: HostObservations {
+                stop_error: Some(reason),
+                ..Default::default()
+            },
+            recovery_diagnostic: None,
+            settlement: HostSettlement {
+                process: ProcessSettlement::Released,
+                manifest: None,
+            },
+        }
+    }
     pub(super) fn missing(process: ProcessSettlement) -> Self {
         Self {
             observations: HostObservations::default(),
