@@ -5,8 +5,10 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-18T13:09:47.571Z
+    at: 2026-12-18T19:07:32.559Z
 sources:
+  - id: openwiki-source-e2c7a649f3ab6be373c73099
+    resource: repo://assets/instructions/interaction.yaml
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
   - id: openwiki-source-672c8da0d18c56b60df745a2
@@ -121,7 +123,7 @@ sources:
     resource: repo://docs/changes/2026-12-11-LOCAL-648-26613678.md
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-18T13:09:47.571Z" }
+generated: { by: "codex", at: "2026-12-18T19:07:32.559Z" }
 ---
 
 # 外部アクセス・MCP
@@ -186,7 +188,9 @@ Workspace を伴うアーカイブでは、操作記録の `targets.archive_comm
 
 完全削除の予告では、Workspace 単体なら `message`、Issue なら `change_manifests_warning` で[確定済み Change Manifest の削除範囲](../concepts/change-manifest.md#確定記録の保持期間)を確認する。ブランチを残しても、完全削除する Workspace の記録は消える。
 
-完全削除では `prepare_workspace_delete` または `prepare_issue_delete` で対象を確認し、対応する `confirm_*` に返却された確認トークンを渡す。Git ブランチは既定で保持する。削除する場合は事前確認で `delete_branches: true` を指定し、表示されたローカルブランチを確認する。Issue の場合は `delete_workspaces: true` も指定する。確定時はトークンに保存された対象と選択を使う。オープン PR があるブランチは保護される。receipt で完了範囲と部分失敗を確認する。[Workspace 削除](../../crates/server/src/remote_mcp/workspace_delete.rs)・[Issue 削除](../../crates/server/src/routes/local_remote/issue_delete.rs)
+[上位AI](../concepts/coordinating-ai.md) は Workspace を完全削除するとき、原則としてローカル Git ブランチも削除する。保持する価値のある変更がある場合、またはユーザーが明示的に保持を指示した場合は残す。この[事前指示](../../assets/instructions/interaction.yaml)は Workspace 単体の削除と Issue に伴う Workspace の削除に共通する。Issue だけの削除やアーカイブには適用しない。
+
+完全削除では `prepare_workspace_delete` または `prepare_issue_delete` で対象を確認し、対応する `confirm_*` に返却された確認トークンを渡す。MCP の引数 `delete_branches` を省略するとブランチは残る。削除する場合は事前確認で `delete_branches: true` を指定し、表示されたローカルブランチを確認する。Issue の場合は `delete_workspaces: true` も指定する。確定時はトークンに保存された対象と選択を使う。オープン PR があるブランチは保護される。receipt で完了範囲と部分失敗を確認する。[Workspace 削除](../../crates/server/src/remote_mcp/workspace_delete.rs)・[Issue 削除](../../crates/server/src/routes/local_remote/issue_delete.rs)
 
 実行承認は対象 Run と単発要求に結び付く。受付と provider による解決、tool 実行完了は別である。[承認](../../crates/server/src/remote_mcp/execution_approvals.rs)
 
