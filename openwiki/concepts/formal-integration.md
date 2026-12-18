@@ -5,16 +5,28 @@ description: 固定 source と target の統合、検証、Wiki と公開。
 tags: [integration, git, validation, lifecycle, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:57:16.058Z
+    at: 2026-12-18T15:38:49.967Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
   - id: openwiki-source-cc1351f56c3539955cfb58dd
     resource: repo://assets/instructions/auto-merge/execution.md
+  - id: openwiki-source-593894f87a131bec83db3351
+    resource: repo://assets/instructions/auto-merge/verification-auto.md
+  - id: openwiki-source-83dfc03f42dd457378e16d67
+    resource: repo://assets/instructions/auto-merge/verification-full.md
+  - id: openwiki-source-f459d5b83f7b847d2122189c
+    resource: repo://assets/instructions/auto-merge/verification-skip.md
   - id: openwiki-source-0b9481a1d0ac80453d40dbec
     resource: repo://crates/db/migrations/20261125110000_repository_validation_settings.sql
+  - id: openwiki-source-c01fa644be961cb7ee12d2b5
+    resource: repo://crates/db/src/models/integration.rs
   - id: openwiki-source-a63f928e1639ddcd68543253
     resource: repo://crates/git/src/wiki_projection.rs
+  - id: openwiki-source-3ec71fa8cd8936e31e523736
+    resource: repo://crates/server/src/remote_mcp/integration_read.rs
+  - id: openwiki-source-b5eef61c63c11d3fe10b3ccf
+    resource: repo://crates/server/src/remote_mcp/launch.rs
   - id: openwiki-source-54244fc34a5fffa34c37581d
     resource: repo://crates/server/src/routes/integration_validation.rs
   - id: openwiki-source-595d5d0308d670e38ef27fbf
@@ -27,19 +39,31 @@ sources:
     resource: repo://crates/server/src/routes/integrations/issue_archive_tests.rs
   - id: openwiki-source-0c7c883005a8c160cd795437
     resource: repo://crates/server/src/routes/integrations/issue_archive.rs
+  - id: openwiki-source-ecfa47de2e3842c785820c9b
+    resource: repo://crates/server/src/routes/integrations/mod.rs
   - id: openwiki-source-b393e75029374eaf9cba5f7d
     resource: repo://crates/server/src/routes/integrations/runtime.rs
+  - id: openwiki-source-e000993e074f00ebc0d68cec
+    resource: repo://crates/server/src/routes/integrations/support.rs
   - id: openwiki-source-640a4edfdcc7be664fc62f5e
     resource: repo://crates/server/src/routes/shared_storage_http_tests.rs
   - id: openwiki-source-f1f6d741731d4c0b4e9e6cac
     resource: repo://crates/server/src/routes/shared_storage.rs
+  - id: openwiki-source-68786e4ae3141d3d011de2cd
+    resource: repo://crates/services/src/services/config/versions/v10.rs
+  - id: openwiki-source-a972b036f3d3bd2b8d8fc40a
+    resource: repo://crates/services/src/services/integration_admission.rs
   - id: openwiki-source-7f008783843cbd408c77fc83
     resource: repo://crates/utils/src/auto_merge.rs
   - id: openwiki-source-e011799ef2537a0cf3151025
     resource: repo://deploy/developer/integration-validation-db-cutover.md
+  - id: openwiki-source-db035046d01e3f24722812c8
+    resource: repo://packages/web-core/src/features/kanban/ui/IntegrationPanel.tsx
+  - id: openwiki-source-ecd1a4d4b154be50d47f9a96
+    resource: repo://packages/web-core/src/i18n/locales/ja.json
   - id: openwiki-source-344aff2e68b53276f6be4e40
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx
-generated: { by: "codex", at: "2026-12-17T09:57:16.058Z" }
+generated: { by: "codex", at: "2026-12-18T15:38:49.967Z" }
 ---
 
 # Auto-merge の選択・検証・公開
@@ -65,7 +89,19 @@ Auto-merge は一つの Repository の local target に、採用した複数の 
 
 ## 検証の選択と証拠
 
-検証範囲は統合差分、依存や機能の相互作用、採用元の受入と検証証拠、依頼者の指定から担当が決める。実施したコマンドと結果、省略した検証の判断者・理由・残リスクを報告する。修復前の結果を修復後に使う場合は、その SHA の証拠と現行候補までの変更範囲を確認する。旧リポジトリ別の検証設定 UI と専用 verify/skip 操作は退役した。過去の検証記録は履歴として参照できる。[実行指示](../../assets/instructions/auto-merge/execution.md)・[旧設定の廃止](../../crates/db/migrations/20261213000001_retire_integration_validation.sql)
+自動マージ画面の「検証方針」で追加検証の範囲を選ぶ。選択はサーバー設定 `integration_validation_mode` に保存される。API や MCP の `start_auto_merge` で `validation_mode` を指定すると、その受付では指定値が優先される。省略または `null` なら受付時のサーバー設定を使う。保存済み設定や Run にモード項目がなければ、旧フラグの値にかかわらず `auto` として読む。[画面](../../packages/web-core/src/features/kanban/ui/IntegrationPanel.tsx)・[設定](../../crates/services/src/services/config/versions/v10.rs)・[受付](../../crates/server/src/routes/integrations/admission.rs)
+
+| `validation_mode` | 担当エージェントが行う追加検証 |
+| --- | --- |
+| `auto`（初期値） | 採用元の受入結果と Change Manifest を確認する。候補にも有効な検証は繰り返さず、競合修復、共有依存、変更間の相互作用に応じて選ぶ。 |
+| `skip` | 追加検証をすべて省略する。 |
+| `full` | 受付時に固定した `validation_suggestions` の全コマンドを実行する。対象はこの一覧に限る。 |
+
+参考コマンドは Repository ごとに DB に保存され、ブランチ間で共通である。Repository の「自動マージの検証」でルートから実行する Bash コマンドを追加し、「検証コマンドを保存」を選ぶ。保存だけでは実行されない。設定を解除するには JSON エディタを空にして保存する。保存が競合した場合は下書きを控えてから再読込し、差分を確認して保存し直す。[設定の保存](../../crates/server/src/routes/integration_validation.rs)
+
+全モードで受付時に一覧と revision を固定する。未設定なら空配列を渡す。取得や解析に失敗すると受付はエラーになるため、設定を再読込し、内容や DB の状態を確認してから再度申し込む。[一覧の生成](../../crates/server/src/routes/integrations/support.rs)
+
+`start_auto_merge` の受付結果と `get_auto_merge` の `validation_mode` で確定値を確認できる。生成 Issue の本文は全モードで同じ採用元リンクと commit の一覧になる。LVK は確定した方針を一つだけ実行指示に組み込む。検証の実行と結果判断は担当エージェントが担う。どのモードでも実施内容と結果を報告し、省略は依頼者の指定と自身の判断を区別して理由と残るリスクを示す。[取得結果](../../crates/server/src/remote_mcp/integration_read.rs)・[指示の組み立て](../../crates/services/src/services/integration_admission.rs)・[共通報告](../../assets/instructions/auto-merge/execution.md)
 
 移行を含む候補では、全採用元を統合し競合を解消した後、公開要求の前に全 SQLx 移行番号の重複を機械検査する。重複を見つけた場合は未統合側だけを未使用番号に改番し、参照を更新して再検査する。適用済みの移行履歴を維持する。採番、検査コマンド、再検査条件の正本は[開発規約](../../AGENTS.md#32-generated-types-and-sqlx-metadata)にある。この検査は Auto-merge 担当の作業に含まれる。
 
@@ -77,7 +113,7 @@ Auto-merge は一つの Repository の local target に、採用した複数の 
 
 取消と publication intent は DB 上で排他するが、Git の ref・index・files と DB は一つの transaction ではない。中断後は保存済み intent と実 Git を照合する。適用済み候補を推測で再 merge せず、結果不明は回復対象として保持する。公開 intent 後の取消は Git undo ではない。[公開と回復](../../crates/server/src/routes/integrations/runtime.rs)
 
-公開後の Card Done は別の条件付き処理である。採用 Workspace の現在 HEAD が固定 source と異なる、観測不能、または同 Workspace に非終端 Run がある場合、その Card の自動 Done は保留される。公開自体は取り消さない。生成 Issue の Done と専用環境の archive・物理 cleanup は各々の結果を確認する。Wiki の公開証拠には code/Wiki SHA と既存の自動マージ公開記録を使う。`get_auto_merge` は `section=validation` で検証を取得できる。[完了](../../crates/db/src/models/integration.rs)・[生成状態](../../crates/db/migrations/20261027090000_generated_issue_status.sql)
+公開後の Card Done は別の条件付き処理である。採用 Workspace の現在 HEAD が固定 source と異なる、観測不能、または同 Workspace に非終端 Run がある場合、その Card の自動 Done は保留される。公開自体は取り消さない。生成 Issue の Done と専用環境の archive・物理 cleanup は各々の結果を確認する。Wiki の公開証拠には code/Wiki SHA と既存の自動マージ公開記録を使う。[完了](../../crates/db/src/models/integration.rs)・[生成状態](../../crates/db/migrations/20261027090000_generated_issue_status.sql)
 
 初めて公開 receipt を保存したときは、通常公開と適用済み intent の復旧のどちらでも、採用した Workspace の差分統計を再計測する。画面で見る統計の扱いは [Workspace の調査](../operations/workspace-inspection.md)を参照する。[公開 receipt](../../crates/server/src/routes/integrations/runtime.rs)
 
