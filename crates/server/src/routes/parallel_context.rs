@@ -226,6 +226,10 @@ mod auth_tests {
                     ..Default::default()
                 },
             };
+            sqlx::query("INSERT INTO workspaces(id,branch) VALUES(?,'fixture')")
+                .bind(event.workspace_id)
+                .execute(&deployment.db().pool)
+                .await?;
             store.publish_event(&event).await?;
             let access = server_access::Access::from_env(
                 deployment.db().pool.clone(),

@@ -12,6 +12,42 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         "Inspect source code, file structure, history and changes in a Repository or Workspace. Supports file listings, glob, grep, file reads, Git log, diffs and line change counts.\n\nFilter log by first-parent traversal (first_parent), committer time in the half-open interval [since, until), author, committer, full commit message and file path. To find daily boundary SHAs, use the same fixed head with first_parent=true, until and limit=1. See Auto-merge history for publication times. Diff statistics exclude private paths.\n\nSet `source:\"lvk\"` to inspect the public LVK source bundled in the image.",
     )]
 }
+fn query_error(error: anyhow::Error) -> anyhow::Error {
+    use utils::mcp_error::{Category, Diagnostic, Outcome};
+
+    use crate::bundled_source::SourceError;
+
+    let Some(reason) = error.downcast_ref::<SourceError>() else {
+        return error;
+    };
+    macro_rules! unavailable {
+        ($reason:literal) => {
+            concat!(
+                $reason,
+                " Retrying in the same server process will not help.",
+                " Omit source and specify project_id and repository_id to read a registered Project repository instead."
+            )
+        };
+    }
+    let message = match reason {
+        SourceError::UnknownRevision => unavailable!(
+            "The LVK build revision is unknown, so matching source cannot be identified."
+        ),
+        SourceError::Missing => unavailable!("This environment has no bundled LVK source."),
+        SourceError::Shallow => unavailable!("Bundled LVK source history is incomplete (shallow)."),
+        SourceError::Mismatch => {
+            unavailable!("Bundled LVK source does not match the running build.")
+        }
+        SourceError::Unreadable => unavailable!("Bundled LVK source cannot be read."),
+    };
+    Diagnostic {
+        message,
+        recovery: "use_project_repository",
+        ..Diagnostic::new(Category::Unavailable, Outcome::Failed)
+    }
+    .into()
+}
+
 pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> {
     let mut request: QueryRequest = arguments(args)?;
     let (project, limit) = match &mut request {
@@ -22,7 +58,9 @@ pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> 
     if let Some(project) = project {
         remote.require_project(project).await?;
     }
-    let value = crate::repository_read::query(&remote.pool, request).await?;
+    let value = crate::repository_read::query(&remote.pool, request)
+        .await
+        .map_err(query_error)?;
     if let Some(project) = project {
         remote.require_project(project).await?;
     }
@@ -413,6 +451,65 @@ pub(super) mod tests {
             assert_eq!(item["invalid_utf8"], true);
             assert_eq!(item["total_lines"], 2);
             assert_eq!(item["actual_end_line"], 2);
+        }
+        provider.abort();
+    }
+
+    #[test]
+    fn bundled_source_failures_reach_mcp_text_and_diagnostics() {
+        use utils::mcp_error::{Category, Outcome};
+
+        use super::super::errors;
+        use crate::bundled_source::SourceError::*;
+
+        for (reason, expected) in [
+            (UnknownRevision, "build revision is unknown"),
+            (Missing, "no bundled LVK source"),
+            (Shallow, "history is incomplete"),
+            (Mismatch, "does not match the running build"),
+            (Unreadable, "cannot be read"),
+        ] {
+            let error =
+                query_error(anyhow::Error::new(reason).context("/private/path: raw git error"));
+            let message = errors::message(&error);
+            let diagnostic = errors::diagnostic(&error, false);
+            assert_eq!(diagnostic.category, Category::Unavailable);
+            assert_eq!(diagnostic.outcome, Outcome::Failed);
+            assert_eq!(diagnostic.recovery, "use_project_repository");
+            assert_eq!(diagnostic.message, message);
+            assert!(message.contains(expected), "{message}");
+            assert!(message.contains("Retrying in the same server process will not help"));
+            assert!(message.contains("project_id and repository_id"));
+            assert!(!message.contains("/private/path"));
+            assert!(!message.contains("raw git error"));
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a known build revision and a missing LVK_SOURCE_PATH"]
+    async fn repository_read_remote_reports_cached_missing_source() {
+        let (remote, auth, provider) = super::super::tests::fixture().await;
+        let external = super::super::environment_tests::serve(remote, auth).await;
+        let mut previous = None;
+        for _ in 0..2 {
+            let reply = external
+                .call(
+                    "valid",
+                    "query_repository",
+                    json!({
+                        "source":"lvk","operation":{"kind":"list"}
+                    }),
+                )
+                .await;
+            assert_eq!(reply["isError"], true, "{reply}");
+            let message = reply["content"][0]["text"].as_str().unwrap();
+            let error = &reply["structuredContent"]["error"];
+            assert_eq!(error["category"], "unavailable");
+            assert_eq!(error["message"], message);
+            assert!(message.contains("no bundled LVK source"), "{message}");
+            if let Some(first) = previous.replace(message.to_owned()) {
+                assert_eq!(first, message);
+            }
         }
         provider.abort();
     }

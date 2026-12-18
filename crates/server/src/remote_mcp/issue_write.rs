@@ -16,6 +16,7 @@ use super::{
     Remote,
     auth::Principal,
     issue_mutations::domain_failure,
+    issue_versions::EditObservation,
     operations::{Operations, Receipt},
     read::{arguments, definition},
 };
@@ -46,22 +47,58 @@ struct CreateArgs {
     #[serde(default)]
     related_issue_ids: Vec<Uuid>,
 }
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TextEdit {
+    /// Exact, unique text including whitespace and case. Include context for insertions.
+    #[schemars(length(min = 1))]
+    old_text: String,
+    /// Replacement text. Use an empty string to delete.
+    new_text: String,
+}
+
+fn apply_edits(mut text: String, edits: Vec<TextEdit>, field: &str) -> Result<String, Value> {
+    for (index, TextEdit { old_text, new_text }) in edits.into_iter().enumerate() {
+        let failure = |reason: &str| {
+            json!({
+                "code":"edit_match_failed", "field":field, "index":index, "reason":reason,
+                "message":"Review the text and use a new request_id for corrected edits.",
+                "error":{"category":"validation"}
+            })
+        };
+        let start = text.find(&old_text).ok_or_else(|| failure("no_match"))?;
+        // Resume one character after the start so overlapping matches count.
+        let next = start + old_text.ceil_char_boundary(1);
+        if text[next..].contains(&old_text) {
+            return Err(failure("multiple_matches"));
+        }
+        text.replace_range(start..start + old_text.len(), &new_text);
+    }
+    Ok(text)
+}
+
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateArgs {
     project_id: Uuid,
     request_id: Uuid,
     issue_id: Uuid,
-    /// Pass through edit_token from get_issue.
+    /// Pass edit_token from get_issue or the preceding update_issue or create_issue_version result.
     edit_token: String,
     #[schemars(length(min = 1, max = 500))]
     title: Option<String>,
-    /// Omit to preserve requirements; an empty string explicitly clears them.
+    /// Full description. An empty string clears it. Omit when using description_edits.
     #[schemars(length(max = 64000))]
     description: Option<String>,
-    /// Expected conditions for accepting the implementation. Omitted/null preserves them; an empty string clears them.
+    /// Full acceptance criteria. An empty string clears them. Omit when using acceptance_criteria_edits.
     #[schemars(length(max = 64000))]
     acceptance_criteria: Option<String>,
+    /// Ordered replacements in the saved description. Cannot combine with description.
+    #[schemars(length(min = 1))]
+    description_edits: Option<Vec<TextEdit>>,
+    /// Ordered replacements in the saved criteria. Cannot combine with acceptance_criteria.
+    #[schemars(length(min = 1))]
+    acceptance_criteria_edits: Option<Vec<TextEdit>>,
     status_id: Option<Uuid>,
     /// Omitted/null preserves priority. Set medium explicitly to reset.
     priority: Option<api_types::IssuePriority>,
@@ -70,6 +107,147 @@ struct UpdateArgs {
     /// Explicitly detach only the parent relationship. Cannot combine with a parent ID.
     clear_parent: Option<bool>,
 }
+
+impl UpdateArgs {
+    fn partial(&self) -> bool {
+        self.description_edits.is_some() || self.acceptance_criteria_edits.is_some()
+    }
+
+    fn changes_specification(&self) -> bool {
+        self.partial() || self.description.is_some() || self.acceptance_criteria.is_some()
+    }
+
+    fn changes_attributes(&self) -> bool {
+        self.title.is_some()
+            || self.status_id.is_some()
+            || self.priority.is_some()
+            || self.parent_issue_id.is_some()
+            || self.clear_parent == Some(true)
+    }
+
+    fn validate(&self) -> anyhow::Result<()> {
+        if let Some(title) = &self.title {
+            validate_text(title, 500, true)?;
+        }
+        if let Some(description) = &self.description {
+            validate_text(description, 64000, false)?;
+        }
+        for (full, edits) in [
+            (&self.description, &self.description_edits),
+            (&self.acceptance_criteria, &self.acceptance_criteria_edits),
+        ] {
+            if let Some(edits) = edits {
+                ensure!(
+                    full.is_none()
+                        && !edits.is_empty()
+                        && edits.iter().all(|edit| !edit.old_text.is_empty()),
+                    super::errors::rejection_with_message(
+                        Category::Validation,
+                        "Use either full text or nonempty edits with nonempty old_text per field"
+                    )
+                );
+            }
+        }
+        ensure!(
+            self.changes_specification() || self.changes_attributes(),
+            super::errors::rejection_with_message(
+                utils::mcp_error::Category::Validation,
+                "No Issue changes supplied"
+            )
+        );
+        ensure!(
+            !(self.parent_issue_id.is_some() && self.clear_parent == Some(true)),
+            super::errors::rejection(Category::Validation)
+        );
+        Ok(())
+    }
+
+    async fn save(
+        self,
+        remote: &Remote,
+        id: Uuid,
+        return_token: bool,
+    ) -> Result<(&'static str, Value), local_remote::IssueMutationError> {
+        let partial = self.partial();
+        let specification = self.changes_specification();
+        let attributes = self.changes_attributes();
+        let mut request = UpdateIssueRequest {
+            title: self.title,
+            description: self.description.map(Some),
+            acceptance_criteria: self.acceptance_criteria,
+            status_id: self.status_id,
+            priority: self.priority.map(Some),
+            parent_issue_id: if self.clear_parent == Some(true) {
+                Some(None)
+            } else {
+                self.parent_issue_id.map(Some)
+            },
+            ..Default::default()
+        };
+
+        let (observed, expected) =
+            EditObservation::decode(&self.edit_token, self.project_id, self.issue_id)?;
+        let mut tx = remote.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let current = observed.current_on(&mut tx).await?;
+        if specification {
+            request.expected_version_id = Some(observed.version);
+            request.expected_version_revision = Some(observed.spec_revision);
+        }
+        if partial {
+            // Fail stale writes before revealing anything about matches.
+            if current.version != observed.version
+                || current.spec_revision != observed.spec_revision
+                || (attributes && current.issue_revision != observed.issue_revision)
+            {
+                return Err(crate::error::ApiError::Conflict("Issue changed".into()).into());
+            }
+            let detail =
+                local_remote::issue_versions::detail_on(&mut tx, self.issue_id, current.version)
+                    .await?;
+            if let Some(edits) = self.description_edits {
+                let text = match apply_edits(
+                    detail.version.description.unwrap_or_default(),
+                    edits,
+                    "description",
+                ) {
+                    Ok(text) => text,
+                    Err(value) => return Ok(("failed", value)),
+                };
+                if let Err(error) = validate_text(&text, 64000, false) {
+                    return Ok(validation_failure(error));
+                }
+                request.description = Some(Some(text));
+            }
+            if let Some(edits) = self.acceptance_criteria_edits {
+                request.acceptance_criteria = Some(
+                    match apply_edits(
+                        detail.acceptance_criteria.unwrap_or_default(),
+                        edits,
+                        "acceptance_criteria",
+                    ) {
+                        Ok(text) => text,
+                        Err(value) => return Ok(("failed", value)),
+                    },
+                );
+            }
+        }
+        let edit =
+            local_remote::issue_events::Edit::begin(&remote.pool, &mut tx, self.issue_id).await;
+        let (issue, search_changed) =
+            local_remote::update_issue_on(&mut tx, self.issue_id, request, Some(expected), None)
+                .await?;
+        let mut value = json!({"issue_id":issue.id,"url":remote.config.issue_url(self.project_id,issue.id),"implementation_started":false});
+        if return_token && current == observed {
+            value["edit_token"] = json!(observed.current_on(&mut tx).await?.encode());
+        }
+        remote.operations().succeed_in(&mut tx, id, &value).await?;
+        edit.commit(&remote.pool, tx, search_changed)
+            .await
+            .map_err(local_remote::issue_commit_failure)?;
+        Ok(("succeeded", value))
+    }
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SetStatusArgs {
@@ -96,7 +274,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         definition::<UpdateArgs>(
             "update_issue",
-            "Update an Issue's specification, acceptance criteria, and attributes. A specification edit and status change can be saved atomically. For a status-only change, use set_issue_status. Save acceptance results separately with set_issue_acceptance_result. This tool does not steer or start Runs.",
+            "Update an Issue's specification, acceptance criteria, and attributes. For each field send full text (including initial input or empty to clear) or nonempty description_edits / acceptance_criteria_edits. Each old_text must match exactly once after previous replacements, including overlaps. Use empty new_text to delete. Correct failures with a new request_id. Save status atomically with edits. Use result.edit_token for the next update_issue. If omitted, re-read get_issue and review intervening changes first. For a status-only change, use set_issue_status. Save acceptance results separately with set_issue_acceptance_result. This tool does not steer or start Runs.",
         ),
         definition::<SetStatusArgs>(
             "set_issue_status",
@@ -352,29 +530,8 @@ pub(super) async fn call(
             } else {
                 arguments(input.clone())?
             };
-            if let Some(title) = &args.title {
-                validate_text(title, 500, true)?;
-            }
-            if let Some(description) = &args.description {
-                validate_text(description, 64000, false)?;
-            }
-            ensure!(
-                args.title.is_some()
-                    || args.description.is_some()
-                    || args.acceptance_criteria.is_some()
-                    || args.status_id.is_some()
-                    || args.priority.is_some()
-                    || args.parent_issue_id.is_some()
-                    || args.clear_parent == Some(true),
-                super::errors::rejection_with_message(
-                    utils::mcp_error::Category::Validation,
-                    "No Issue changes supplied"
-                )
-            );
-            ensure!(
-                !(args.parent_issue_id.is_some() && args.clear_parent == Some(true)),
-                super::errors::rejection(Category::Validation)
-            );
+            args.validate()?;
+            let return_token = name == "update_issue";
             remote.require_project(args.project_id).await?;
             remote
                 .operations()
@@ -396,43 +553,9 @@ pub(super) async fn call(
                         {
                             return validation_failure(error);
                         }
-                        let mut request = UpdateIssueRequest {
-                            title: args.title,
-                            description: args.description.map(Some),
-                            acceptance_criteria: args.acceptance_criteria,
-                            status_id: args.status_id,
-                            priority: args.priority.map(Some),
-                            parent_issue_id: if args.clear_parent == Some(true) {
-                                Some(None)
-                            } else {
-                                args.parent_issue_id.map(Some)
-                            },
-                            ..Default::default()
-                        };
-                        let result: Result<_, local_remote::IssueMutationError> = async {
-                            let expected = super::issue_versions::EditObservation::current_patch(
-                                &args.edit_token,
-                                args.project_id,
-                                args.issue_id,
-                                &mut request,
-                            )?;
-                            let mut tx = owned.pool.begin_with("BEGIN IMMEDIATE").await?;
-                            let edit=local_remote::issue_events::Edit::begin(&owned.pool,&mut tx,args.issue_id).await;
-                            let (issue, search_changed) = local_remote::update_issue_on(
-                                &mut tx, args.issue_id, request, Some(expected), None,
-                            )
-                            .await?;
-                            let value = json!({"issue_id":issue.id,"url":owned.config.issue_url(args.project_id,issue.id),"implementation_started":false});
-                            owned.operations().succeed_in(&mut tx, id, &value).await?;
-                            edit.commit(&owned.pool,tx,search_changed).await
-                            .map_err(local_remote::issue_commit_failure)?;
-                            Ok(value)
-                        }
-                        .await;
-                        match result {
-                            Ok(value) => ("succeeded", value),
-                            Err(error) => domain_failure(error),
-                        }
+                        args.save(&owned, id, return_token)
+                            .await
+                            .unwrap_or_else(domain_failure)
                     },
                 )
                 .await?
@@ -738,6 +861,7 @@ mod tests {
         status["edit_token"] = ready_issue["edit_token"].clone();
         let moved = write("set_issue_status", status.clone()).await.unwrap();
         assert_eq!(moved["status"], "succeeded", "{moved}");
+        assert!(moved["result"].get("edit_token").is_none());
         assert_eq!(moved["operation"], "set_issue_status");
         assert_eq!(
             write("set_issue_status", status.clone()).await.unwrap(),
@@ -756,6 +880,230 @@ mod tests {
         ).await.unwrap();
         assert_eq!(result["status"], "succeeded", "{result}");
         assert_eq!(read().await.unwrap()["status_id"], *initial_status);
+    }
+
+    #[tokio::test]
+    async fn clone_and_chain_partial_edits_with_durable_tokens() {
+        let (remote, _, principal, target, issue) =
+            super::super::runtime_write_tests::fixture().await;
+        let project = target.project_id;
+        let read = || {
+            super::super::read::call(
+                &remote,
+                "get_issue",
+                json!({"project_id":project,"issue_id":issue,"limit":16000}),
+            )
+        };
+        let update = |input| call(&remote, &principal, "update_issue", input);
+        let initial = read().await.unwrap();
+        let prefix = "長い本文\n".repeat(1800);
+        let full = update(json!({
+            "project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),
+            "edit_token":initial["edit_token"],"description":format!("{prefix}末尾\n削除"),
+            "acceptance_criteria":"旧条件", "description_edits":null
+        }))
+        .await
+        .unwrap();
+        let copy = json!({"project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),
+            "source_version_id":initial["current_version_id"],"edit_token":full["result"]["edit_token"]});
+        let clone = |input| {
+            super::super::issue_versions::call(&remote, &principal, "create_issue_version", input)
+        };
+        let cloned = clone(copy.clone()).await.unwrap();
+        let mut search = db::issue_search::subscribe(&remote.pool);
+        let (send, events) = std::sync::mpsc::channel();
+        let _guard = db::domain_events::register(
+            &remote.pool,
+            std::sync::Arc::new(move |batch| {
+                for event in batch {
+                    if let db::domain_events::Detail::IssueUpdated { changed_fields } = event.detail
+                    {
+                        send.send(changed_fields).unwrap();
+                    }
+                }
+            }),
+        );
+        let patch = json!({
+            "project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),
+            "edit_token":cloned["result"]["edit_token"], "title":"変更後",
+            "description_edits":[{"old_text":"末尾\n削除","new_text":"仮\n削除"},
+              {"old_text":"仮","new_text":"仮追記"},{"old_text":"\n削除","new_text":""}],
+            "acceptance_criteria":"条件\n確認"
+        });
+        let first = update(patch.clone()).await.unwrap();
+        assert_eq!(first["status"], "succeeded", "{first}");
+        assert!(search.has_changed().unwrap());
+        search.borrow_and_update();
+        let second = update(json!({
+            "project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),
+            "edit_token":first["result"]["edit_token"],
+            "description_edits":[{"old_text":"仮追記","new_text":"確定"}],
+            "acceptance_criteria_edits":[{"old_text":"条件","new_text":"必須条件"},{"old_text":"必須条件\n","new_text":""}]
+        })).await.unwrap();
+        let final_state = read().await.unwrap();
+        assert_eq!(second["result"]["edit_token"], final_state["edit_token"]);
+        assert_eq!(final_state["description_page"], format!("{prefix}確定"));
+        assert_eq!(final_state["acceptance_criteria_page"], "確認");
+        assert_eq!(final_state["title"], "変更後");
+        assert!(search.has_changed().unwrap());
+        assert_eq!(clone(copy).await.unwrap(), cloned);
+        assert_eq!(update(patch).await.unwrap(), first);
+        assert_eq!(
+            events.try_recv().unwrap(),
+            ["title", "description", "acceptance_criteria"]
+        );
+        assert_eq!(
+            events.try_recv().unwrap(),
+            ["description", "acceptance_criteria"]
+        );
+        assert!(events.try_recv().is_err());
+        for receipt in [&cloned, &first] {
+            let replay = call(
+                &remote,
+                &principal,
+                "get_operation",
+                json!({"request_id":receipt["request_id"]}),
+            )
+            .await
+            .unwrap();
+            assert_eq!(replay["result"], receipt["result"]);
+        }
+        for stale in [&full, &first] {
+            let failed = update(json!({"project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),
+                "edit_token":stale["result"]["edit_token"],"description_edits":[{"old_text":"absent","new_text":""}]})).await.unwrap();
+            assert_eq!(failed["error"]["category"], "conflict");
+        }
+    }
+
+    #[tokio::test]
+    async fn partial_edit_failures_are_atomic_private_and_replayable() {
+        let (remote, _, principal, target, issue) =
+            super::super::runtime_write_tests::fixture().await;
+        let project = target.project_id;
+        let read = || {
+            super::super::read::call(
+                &remote,
+                "get_issue",
+                json!({"project_id":project,"issue_id":issue}),
+            )
+        };
+        let update = |input| call(&remote, &principal, "update_issue", input);
+        let initial = read().await.unwrap();
+        let base = json!({"project_id":project,"issue_id":issue});
+        let input = |token: &Value, patch: Value| {
+            let mut request = base.clone();
+            request["request_id"] = json!(Uuid::new_v4());
+            request["edit_token"] = token.clone();
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(patch.as_object().unwrap().clone());
+            request
+        };
+        for patch in [
+            json!({"description_edits":[]}),
+            json!({"acceptance_criteria_edits":[{"old_text":"","new_text":"new"}]}),
+            json!({"description":"","description_edits":[{"old_text":"x","new_text":""}]}),
+            json!({"acceptance_criteria":"x","acceptance_criteria_edits":[{"old_text":"x","new_text":""}]}),
+        ] {
+            assert!(update(input(&initial["edit_token"], patch)).await.is_err());
+        }
+        update(input(
+            &initial["edit_token"],
+            json!({"description":"private body","acceptance_criteria":"aaaa\n秘密"}),
+        ))
+        .await
+        .unwrap();
+        let before = read().await.unwrap();
+        let token = &before["edit_token"];
+        for (old, reason) in [
+            ("aaa", "multiple_matches"),
+            ("AAAA", "no_match"),
+            ("aaaa\r\n", "no_match"),
+        ] {
+            let request = input(
+                token,
+                json!({
+                    "title":"rollback","description_edits":[{"old_text":"private","new_text":"sensitive"}],
+                    "acceptance_criteria_edits":[{"old_text":"秘密","new_text":"private"},{"old_text":old,"new_text":"sensitive"}]
+                }),
+            );
+            let failed = update(request.clone()).await.unwrap();
+            assert_eq!(failed["status"], "failed");
+            assert_eq!(failed["result"]["field"], "acceptance_criteria");
+            assert_eq!(failed["result"]["index"], 1);
+            assert_eq!(failed["result"]["reason"], reason);
+            for secret in ["private", "sensitive", "秘密", "\"aaa\"", "count"] {
+                assert!(!failed.to_string().contains(secret));
+            }
+            assert_eq!(update(request).await.unwrap(), failed);
+            assert_eq!(
+                call(
+                    &remote,
+                    &principal,
+                    "get_operation",
+                    json!({"request_id":failed["request_id"]})
+                )
+                .await
+                .unwrap(),
+                failed
+            );
+        }
+        for (field, old) in [
+            ("description_edits", "private"),
+            ("acceptance_criteria_edits", "秘密"),
+        ] {
+            let failed = update(input(
+                token,
+                json!({(field):[{"old_text":old,"new_text":"字".repeat(64000)}]}),
+            ))
+            .await
+            .unwrap();
+            assert_eq!(failed["error"]["category"], "validation");
+        }
+        assert_eq!(read().await.unwrap(), before);
+        let renamed = update(input(token, json!({"title":"preserve"})))
+            .await
+            .unwrap();
+        assert_eq!(
+            renamed["result"]["edit_token"],
+            read().await.unwrap()["edit_token"]
+        );
+        let stale = update(input(
+            token,
+            json!({"title":"reject","description_edits":[{"old_text":"absent","new_text":""}]}),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(stale["error"]["category"], "conflict");
+        let request = input(
+            token,
+            json!({"description_edits":[{"old_text":"private body","new_text":""}]}),
+        );
+        let saved = update(request.clone()).await.unwrap();
+        assert_eq!(saved["status"], "succeeded");
+        assert!(saved["result"].get("edit_token").is_none());
+        let after = read().await.unwrap();
+        assert_eq!(after["title"], "preserve");
+        let fresh = update(input(&after["edit_token"], json!({"description":"再入力"})))
+            .await
+            .unwrap();
+        assert_eq!(
+            fresh["result"]["edit_token"],
+            read().await.unwrap()["edit_token"]
+        );
+        assert_eq!(update(request).await.unwrap(), saved);
+        assert_eq!(
+            call(
+                &remote,
+                &principal,
+                "get_operation",
+                json!({"request_id":saved["request_id"]})
+            )
+            .await
+            .unwrap(),
+            saved
+        );
     }
 
     #[test]

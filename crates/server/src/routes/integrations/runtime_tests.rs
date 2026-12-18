@@ -304,10 +304,20 @@ async fn integration_memory_reads_only_frozen_db_ids_without_legacy_event_files(
             ..Default::default()
         },
     };
+    sqlx::query("INSERT INTO workspaces(id,branch) VALUES(?,'selected')")
+        .bind(event.workspace_id)
+        .execute(&pool)
+        .await
+        .unwrap();
     store.publish_event(&event).await.unwrap();
     let mut unrelated = event.clone();
     unrelated.event_id = Uuid::new_v4();
     unrelated.workspace_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO workspaces(id,branch) VALUES(?,'other')")
+        .bind(unrelated.workspace_id)
+        .execute(&pool)
+        .await
+        .unwrap();
     store.publish_event(&unrelated).await.unwrap();
     let missing = Uuid::new_v4();
     source.event_ids = vec![event.event_id, missing];

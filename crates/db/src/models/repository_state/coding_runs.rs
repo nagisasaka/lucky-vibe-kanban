@@ -222,7 +222,15 @@ mod upgrade_tests {
                 ..Default::default()
             },
         };
-        store.publish_event(&manifest).await.unwrap();
+        // Seed an imported historical record without a live Workspace.
+        sqlx::query("INSERT INTO repository_change_manifests VALUES(?,?,?,?)")
+            .bind(repo)
+            .bind(manifest.event_id)
+            .bind(manifest.workspace_id)
+            .bind(serde_json::to_string(&manifest).unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::query(
             "INSERT INTO repository_manifest_imports(repository_id,imported_count) VALUES(?,387)",
         )

@@ -946,6 +946,8 @@ mod tests {
             .await?;
         let (project, id, _) = issue(&pool, ProjectStatusKind::Ready).await;
         link(&pool, ws.id, project, id).await;
+        crate::change_manifests::tests::publish_fixture(&pool, repo.id, ws.id, id, Uuid::new_v4())
+            .await;
         let shared = files
             .store_workspace_file(b"issue", "issue.txt", ws.id, tree)
             .await?;
@@ -970,6 +972,15 @@ mod tests {
         )
         .await?;
         assert!(!tree.exists());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM repository_change_manifests WHERE workspace_id=?"
+            )
+            .bind(ws.id)
+            .fetch_one(&pool)
+            .await?,
+            1
+        );
         for branch in ["second", "third"] {
             let child = Workspace::create(
                 &pool,

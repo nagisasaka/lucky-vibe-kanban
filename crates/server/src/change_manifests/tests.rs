@@ -54,6 +54,24 @@ fn event(n: u128, issue: u128) -> ChangeManifest {
     .unwrap()
 }
 
+pub(crate) async fn publish_fixture(
+    pool: &SqlitePool,
+    repo: Uuid,
+    workspace: Uuid,
+    issue: Uuid,
+    id: Uuid,
+) {
+    let mut m = event(1, issue.as_u128());
+    m.repository_id = repo;
+    m.workspace_id = workspace;
+    m.event_id = id;
+    let files = utils::repository_memory::RepositoryMemoryStore::paths_for_repository(repo);
+    RepositoryMemoryStore::with_artifacts(pool, repo, files)
+        .publish_event(&m)
+        .await
+        .unwrap();
+}
+
 async fn import(conn: &mut SqliteConnection, m: &ChangeManifest) -> sqlx::Result<()> {
     sqlx::query("INSERT INTO repository_change_manifests VALUES(?,?,?,?)")
         .bind(m.repository_id)
@@ -86,6 +104,13 @@ async fn indexed_history_lifecycle() -> anyhow::Result<()> {
 
     // Publishing writes FTS immediately. Direct imports leave pending keys.
     let m = event(25, 1);
+    sqlx::query("CREATE TABLE workspaces(id BLOB PRIMARY KEY)")
+        .execute(&pool)
+        .await?;
+    sqlx::query("INSERT INTO workspaces VALUES(?)")
+        .bind(m.workspace_id)
+        .execute(&pool)
+        .await?;
     let files = utils::repository_memory::RepositoryMemoryStore::at_artifacts(dir.path())?;
     RepositoryMemoryStore::with_artifacts(&pool, m.repository_id, files)
         .publish_event(&m)

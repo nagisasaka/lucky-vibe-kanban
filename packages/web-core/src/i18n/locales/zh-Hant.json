@@ -128,7 +128,7 @@
         "deleteError": "刪除工作區失敗",
         "deleteDialog": {
           "title": "刪除工作區",
-          "description": "刪除此工作區及其附件原檔？此操作無法復原。",
+          "description": "刪除此工作區、附件原檔及其所有執行和儲存庫的已確定 Change Manifest？此操作無法復原。",
           "deleteBranchLabel": "刪除分支",
           "cannotDeleteOpenPr": "PR 開啟時無法刪除分支",
           "unlinkFromIssueLabel": "同時取消與議題的關聯"
@@ -1687,6 +1687,10 @@
         "openBrowser": "Open in browser",
         "addressHint": "This address belongs to the server. On a remote host or WSL, use a reachable application URL or forward its port with an SSH tunnel. Running does not prove application readiness.",
         "failed": "Failed"
+      },
+      "issueDelete": {
+        "warning": "將刪除目標工作區及其對話、執行歷程、附件原檔和所有執行及儲存庫的已確定 Change Manifest。LVK 管理的 worktree 及未提交和未追蹤的檔案也會遺失。排除的工作區將保留其紀錄。此操作無法復原。",
+        "issueOnly": "將刪除 Issue 及其附件原檔。關聯的工作區及其已確定的 Change Manifest、程序、worktree 檔案和工作區附件原檔將保留。"
       }
     }
   }

@@ -95,7 +95,7 @@ pub(super) async fn call(
             "confirmation_token":token,"expires_at":chrono::Utc::now()+chrono::Duration::minutes(10),
             "delete_branches":a.delete_branches,"branches":branches.as_deref().unwrap_or_default(),
             "managed_files_warning":context.workspace_dir.is_some().then_some(MANAGED_FILES_WARNING),
-            "message":if a.delete_branches {"Confirm permanent removal of the Workspace and the listed local branches. External folders are kept."} else {"Confirm permanent removal of this Workspace and its history. Keep Git branches and external folders."}
+            "message":if a.delete_branches {"Confirm permanent removal of the Workspace, its history, all finalized Change Manifests across all Runs and Repositories of this Workspace, and the listed local branches. External folders are kept."} else {"Confirm permanent removal of this Workspace, its history and all its finalized Change Manifests across all Runs and Repositories. Keep Git branches and external folders."}
         });
         let mut tokens = PREPARED.lock().await;
         tokens.retain(|_, p| p.expires > Instant::now());
@@ -340,12 +340,30 @@ mod tests {
             for mcp in [false, true] {
                 let branch = format!("test-{mcp}-{delete_branches}-{open_pr}");
                 let (workspace, dir) = create_checkout(pool, &repo, &base, &branch).await?;
+                let event = Uuid::new_v4();
+                crate::change_manifests::tests::publish_fixture(
+                    pool, repo.id, workspace, issue, event,
+                )
+                .await;
+                let detail = || {
+                    crate::routes::repo::get_change_manifest(
+                        axum::extract::State(deployment.clone()),
+                        axum::extract::Path((repo.id, event)),
+                    )
+                };
+                assert_eq!(detail().await?.0, StatusCode::OK);
                 if !delete_branches {
                     cli.git(&repo.worktree_dir(&dir), ["checkout", "--detach"])?;
                 }
 
                 if mcp {
                     let preview = prepare(workspace, delete_branches).await?;
+                    assert!(
+                        preview["message"]
+                            .as_str()
+                            .unwrap()
+                            .contains("finalized Change Manifests")
+                    );
                     assert_eq!(
                         preview["branches"].as_array().unwrap().len(),
                         usize::from(delete_branches)
@@ -383,6 +401,7 @@ mod tests {
                 }
 
                 assert!(Workspace::find_by_id(pool, workspace).await?.is_none());
+                assert_eq!(detail().await?.0, StatusCode::NOT_FOUND);
                 let branch_exists = || deployment.git().get_branch_oid(&source, &branch).is_ok();
                 tokio::time::timeout(Duration::from_secs(5), async {
                     while dir.exists() || (delete_branches && !open_pr && branch_exists()) {

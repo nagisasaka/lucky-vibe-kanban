@@ -346,13 +346,14 @@ async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_e
         utils::repository_memory::RepositoryMemoryStore::at_artifacts(&temp.path().join("memory"))
             .unwrap();
     let store = RepositoryMemoryStore::with_artifacts(&pool, repo.id, files);
+    let (project_id, issue) = project(&pool, "TEST").await;
     let workspace = Uuid::new_v4();
     let event = ChangeManifest {
         version: 1,
         event_id: Uuid::new_v4(),
         repository_id: repo.id,
         workspace_id: workspace,
-        task_id: None,
+        task_id: Some(issue),
         created_at: chrono::Utc::now(),
         base_commit: selected.clone(),
         source_commit: selected.clone(),
@@ -363,6 +364,11 @@ async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_e
             ..Default::default()
         },
     };
+    sqlx::query("INSERT INTO workspaces(id,branch) VALUES(?,'selected')")
+        .bind(event.workspace_id)
+        .execute(&pool)
+        .await
+        .unwrap();
     store.publish_event(&event).await.unwrap();
     let mut future = event.clone();
     future.event_id = Uuid::new_v4();
@@ -371,6 +377,11 @@ async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_e
     let mut peer = event.clone();
     peer.event_id = Uuid::new_v4();
     peer.workspace_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO workspaces(id,branch) VALUES(?,'other')")
+        .bind(peer.workspace_id)
+        .execute(&pool)
+        .await
+        .unwrap();
     store.publish_event(&peer).await.unwrap();
     assert!(!temp.path().join("memory/knowledge/events").exists());
     assert_eq!(
@@ -383,5 +394,75 @@ async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_e
         )
         .await,
         vec![event.event_id]
+    );
+
+    let scope = utils::repository_memory::RepositoryWikiSyncScope::SinceCommit {
+        base_commit: selected.clone(),
+    };
+    let hints = || {
+        services::services::openwiki::sync_scope::manifest_hints(&store, &root, &selected, &scope)
+    };
+    assert_eq!(hints().await.len(), 2);
+
+    let search = async || {
+        use crate::change_manifests::{ManifestQuery, Selection, search};
+        let mut conn = pool.acquire().await.unwrap();
+        search(
+            &mut conn,
+            project_id,
+            ManifestQuery {
+                keywords: Some(vec!["selected".into()]),
+                ..Default::default()
+            },
+            Selection::default(),
+        )
+        .await
+        .unwrap()
+        .items
+    };
+    assert_eq!(search().await.len(), 3);
+    let mut tx = pool.begin().await.unwrap();
+    workspace_manager::delete_workspace_record_in_transaction(&mut tx, workspace)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // A delayed completion must not recreate either a deleted or a new event.
+    let mut late = event.clone();
+    late.event_id = Uuid::new_v4();
+    for deleted in [&event, &future, &late] {
+        assert_eq!(
+            store.publish_event(deleted).await.unwrap_err().kind(),
+            std::io::ErrorKind::NotFound
+        );
+        assert_eq!(store.event(deleted.event_id).await.unwrap(), None);
+    }
+    assert_eq!(hints().await, vec![peer.clone()]);
+    let remaining = search().await;
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(
+        serde_json::json!(remaining[0])["workspace_id"],
+        serde_json::json!(peer.workspace_id)
+    );
+    assert!(
+        admission::selected_manifest_ids(
+            &store,
+            &git::GitService::new(),
+            &repo,
+            workspace,
+            &selected
+        )
+        .await
+        .is_empty()
+    );
+    assert_eq!(
+        admission::selected_manifest_ids(
+            &store,
+            &git::GitService::new(),
+            &repo,
+            peer.workspace_id,
+            &selected
+        )
+        .await,
+        vec![peer.event_id]
     );
 }

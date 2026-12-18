@@ -72,7 +72,7 @@ const DeleteWorkspaceDialogImpl = NiceModal.create<DeleteWorkspaceDialogProps>(
             <DialogDescription className="text-left pt-2">
               {t(
                 'workspaces.deleteDialog.description',
-                'Are you sure you want to delete this workspace? This action cannot be undone.'
+                'Delete this Workspace, its attachment originals and all its finalized Change Manifests across all Runs and Repositories? This cannot be undone.'
               )}
             </DialogDescription>
           </DialogHeader>
