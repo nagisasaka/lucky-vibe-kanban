@@ -2,11 +2,19 @@
 // shared MCP tools. OAuth/JWT admission is covered by the server tests.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-export async function verifyRemoteMcp({ main, base, api, repos, a, b }) {
+export async function verifyRemoteMcp({
+  main,
+  base,
+  api,
+  repos,
+  a,
+  b,
+  cleanupWarning,
+}) {
   const token = (
     await readFile(join(main, "data/access-internal.token"), "utf8")
   ).trim();
@@ -170,7 +178,19 @@ export async function verifyRemoteMcp({ main, base, api, repos, a, b }) {
         });
         assert.equal(moved.status, "succeeded", JSON.stringify(moved));
       }
+      // Fail Main cleanup for connected archives. The only client warning
+      // should still be the retained Worker in the disconnected cases.
+      const store = join(
+        main,
+        "runtime/workspace-snapshots",
+        workspace_id,
+        String((await inspect()).generation),
+      );
       if (offline) await worker.stop();
+      else {
+        await rename(store, store + ".saved");
+        await writeFile(store, "blocked");
+      }
       const archived = group
         ? await mutate("archive_issue", { ...link, archive_workspaces: true })
         : await mutate("archive_workspace", { workspace_id });
@@ -182,6 +202,7 @@ export async function verifyRemoteMcp({ main, base, api, repos, a, b }) {
         : archived.result;
       assert.equal(result.workspace_id, workspace_id);
       assert.equal(Boolean(result.warning), offline);
+      if (!offline) await cleanupWarning(store);
       if (group) {
         const reopened = await mutate("unarchive_issue", link);
         assert.equal(reopened.status, "succeeded", JSON.stringify(reopened));

@@ -199,6 +199,16 @@ async function register(name) {
     },
   };
 }
+const cleanupWarning = (path) =>
+  until("snapshot cleanup log", () =>
+    logs
+      .split("\n")
+      .some(
+        (line) =>
+          line.includes("Failed to remove Workspace snapshots") &&
+          line.includes(path),
+      ),
+  );
 function holdUpload() {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(
@@ -332,11 +342,12 @@ try {
       asId,
       idBuf,
       hold: holdUpload,
+      cleanupWarning,
     });
   } else if (!process.argv.includes("--no-mcp")) {
     await (
       await import("./remote-mcp.mjs")
-    ).verifyRemoteMcp({ main, base, api, post, repos, a, b });
+    ).verifyRemoteMcp({ main, base, api, post, repos, a, b, cleanupWarning });
   }
   if (process.argv.includes("--load")) {
     const board = async (path, data) => {
@@ -1375,10 +1386,61 @@ try {
     const local = (await api(url)).container_ref;
     if (!snapshotFault)
       assert.equal(await text(join(local, ".lvk/local/note")), "local content");
+    if (process.argv.includes("--faults")) {
+      const stores = join(main, "runtime/workspace-snapshots");
+      const keep = [join(stores, ws, "0"), join(stores, randomUUID(), "1")];
+      for (const path of keep) await mkdir(path, { recursive: true });
+      const note = join(local, ".lvk/local/note");
+      const block = join(environment(a.home).HOME, "hold-setup");
+      await writeFile(block, "block");
+      for (const fault of ["setup", "restart", "cleanup"]) {
+        await writeFile(note, fault);
+        const held = holdUpload();
+        const pending = move(a.id);
+        const release = await Promise.race([held, pending]);
+        const [source] = query(
+          "SELECT generation FROM workspace_assignments WHERE workspace_id=?",
+          idBuf(ws),
+        );
+        const path = join(stores, ws, String(source.generation));
+        assert.equal(git(path, "show", "refs/lvk/tip:.lvk/local/note"), fault);
+        const rejected = assert.rejects(
+          pending,
+          fault === "restart" ? undefined : /script failed/,
+        );
+        if (fault === "restart") {
+          const exited = once(server, "exit");
+          server.kill("SIGKILL");
+          await exited;
+        } else if (fault === "cleanup") {
+          await rm(path, { recursive: true });
+          await writeFile(path, "blocked");
+        }
+        release();
+        await rejected;
+        if (fault === "restart") {
+          server = await startMain();
+          await a.online(true);
+          await b.online(true);
+        }
+        if (fault === "cleanup") await cleanupWarning(path);
+        assert.equal(existsSync(path), fault === "cleanup");
+        assert.ok(keep.every(existsSync));
+        assert.equal(await text(note), fault);
+        assert.equal((await location()).execution_host_id, "main");
+      }
+      await rm(block);
+      await writeFile(note, "latest");
+      console.log(
+        "PASS provisional Main snapshots after Setup failure, restart and cleanup warning",
+      );
+    }
     await move(a.id);
     assert.ok(!existsSync(local));
     console.log("PASS all three relocation directions");
     const orphan = await workerRoot(a);
+    if (process.argv.includes("--faults"))
+      assert.equal(await text(join(orphan, ".lvk/local/note")), "latest");
     const [fresh] = query(
       "SELECT s.id FROM sessions s JOIN workspace_assignments w ON w.workspace_id=s.workspace_id AND s.assignment_generation=w.generation WHERE s.workspace_id=?",
       idBuf(ws),

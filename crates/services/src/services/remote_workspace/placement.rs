@@ -574,11 +574,17 @@ pub async fn fail_initial(pool: &SqlitePool, id: Uuid) -> Result<(), sqlx::Error
 
 async fn abort_move(pool: &SqlitePool, a: &Assignment) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::query("DELETE FROM workspace_assignments WHERE workspace_id=? AND generation=? AND pending=? AND EXISTS(SELECT 1 FROM workspaces WHERE id=? AND container_ref IS NOT NULL)")
+    let temporary = sqlx::query("DELETE FROM workspace_assignments WHERE workspace_id=? AND generation=? AND pending=? AND EXISTS(SELECT 1 FROM workspaces WHERE id=? AND container_ref IS NOT NULL)")
         .bind(a.workspace_id).bind(a.generation).bind(sqlx::types::Json(a.pending)).bind(a.workspace_id).execute(&mut *tx).await?;
     sqlx::query("UPDATE workspace_assignments SET pending=NULL WHERE workspace_id=? AND generation=? AND pending=?")
         .bind(a.workspace_id).bind(a.generation).bind(sqlx::types::Json(a.pending)).execute(&mut *tx).await?;
-    tx.commit().await
+    tx.commit().await?;
+    // Only a Main source loses its provisional assignment. A revoked
+    // Worker still needs its published snapshot for the next rescue.
+    if temporary.rows_affected() != 0 {
+        super::remove_generation(a).await;
+    }
+    Ok(())
 }
 
 async fn discard_destination(pool: &SqlitePool, a: &Assignment) {

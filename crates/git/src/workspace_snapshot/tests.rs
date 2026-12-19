@@ -294,23 +294,6 @@ fn broken_refs_and_objects_rebuild_without_replacing_public_on_failure() -> Resu
     assert!(publish(&pair.main, &tip, Some(&partial), true).is_err());
     assert_eq!(pair.public(), old);
     pair.sync(true)?;
-    let blob = git(&pair.worker.store, &["rev-parse", "refs/lvk/tip:beta/file"]);
-    let path = pair
-        .worker
-        .store
-        .join("objects")
-        .join(&blob[..2])
-        .join(&blob[2..]);
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o000))?;
-    if fs::File::open(&path).is_err() {
-        let error = capture(&pair.worker, false).unwrap_err();
-        assert!(!rebuild_needed(&error), "{error:?}");
-    }
-    fs::remove_file(&path)?;
-    put(&path, "broken");
-    let error = capture(&pair.worker, false).unwrap_err();
-    assert!(rebuild_needed(&error), "{error:?}");
-    pair.sync(true)?;
     fs::remove_file(pair.worker.store.join(TIP))?;
     let error = capture(&pair.worker, false).unwrap_err();
     assert!(rebuild_needed(&error), "{error:?}");
@@ -322,6 +305,45 @@ fn broken_refs_and_objects_rebuild_without_replacing_public_on_failure() -> Resu
         git(&pair.main.store, &["show", "refs/lvk/published:beta/file"]),
         "changed"
     );
+    Ok(())
+}
+
+#[test]
+fn unchanged_blobs_are_not_read_until_a_new_candidate_is_validated() -> Result<()> {
+    let pair = Pair::new()?;
+    let mut bytes = vec![0; 128 * 1024];
+    std::io::Read::read_exact(&mut fs::File::open("/dev/urandom")?, &mut bytes)?;
+    put(pair.worker.root.join("beta/file"), bytes);
+    let old = pair.sync(false)?.0;
+    let blob = git(&pair.worker.store, &["rev-parse", "refs/lvk/tip:beta/file"]);
+    let path = pair
+        .worker
+        .store
+        .join("objects")
+        .join(&blob[..2])
+        .join(&blob[2..]);
+    // Git still checks object headers when writing a tree. Damage only the
+    // payload so that a full blob read, but not tree construction, fails.
+    let mut object = fs::read(&path)?;
+    *object.last_mut().unwrap() ^= 1;
+    fs::remove_file(&path)?;
+    put(path, object);
+    assert_eq!(capture(&pair.worker, false)?.0, old);
+    put(pair.worker.root.join("alpha/file"), "next");
+    let next = capture(&pair.worker, false)?.0;
+    assert_ne!(next, old);
+
+    // Use loose Worker objects as a Main store with the old publication
+    // and a new candidate sharing the same unreadable blob.
+    git(&pair.worker.store, &["update-ref", PUBLISHED, &old]);
+    let main = Layout {
+        store: pair.worker.store.clone(),
+        ..pair.main
+    };
+    assert!(!publish(&main, &old, None, false)?);
+    let error = publish(&main, &next, None, false).unwrap_err();
+    assert!(rebuild_needed(&error), "{error:?}");
+    assert_eq!(published(&main.store)?, Some(old));
     Ok(())
 }
 

@@ -290,6 +290,7 @@ pub(crate) async fn delete_workspace_and_start_cleanup(
     )
     .await
     .map_err(WorkspaceDeleteError::Commit)?;
+    services::services::remote_workspace::remove_workspace_stores(workspace_id).await;
 
     let cleanup = tokio::spawn(async move {
         let report = WorkspaceManager::cleanup_workspace_deletion(&context).await;

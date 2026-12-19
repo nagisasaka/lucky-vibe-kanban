@@ -14,11 +14,31 @@ pub use publication::*;
 #[cfg(target_os = "linux")]
 pub mod schedule;
 
-pub fn store_path(assignment: &Assignment) -> PathBuf {
+fn workspace_stores(workspace: Uuid) -> PathBuf {
     utils::path::get_vibe_kanban_temp_dir_uninitialized()
         .join("workspace-snapshots")
-        .join(assignment.workspace_id.to_string())
-        .join(assignment.generation.to_string())
+        .join(workspace.to_string())
+}
+
+pub fn store_path(assignment: &Assignment) -> PathBuf {
+    workspace_stores(assignment.workspace_id).join(assignment.generation.to_string())
+}
+
+async fn remove_store(path: PathBuf) {
+    if let Err(error) = tokio::fs::remove_dir_all(&path).await
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(path=%path.display(), %error, "Failed to remove Workspace snapshots");
+    }
+}
+
+pub async fn remove_generation(assignment: &Assignment) {
+    remove_store(store_path(assignment)).await;
+}
+
+/// Only after permanent deletion commits, including generations without an assignment.
+pub async fn remove_workspace_stores(workspace: Uuid) {
+    remove_store(workspace_stores(workspace)).await;
 }
 
 pub async fn snapshot_store(

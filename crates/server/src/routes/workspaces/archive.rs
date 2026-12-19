@@ -72,7 +72,7 @@ pub struct ArchiveResult {
 // admission barrier. Persisted unfinished host work also counts as busy after
 // its AgentRun ends; usage alone never determines whether work is active.
 use db::models::workspace_assignment::{Assignment, Intent};
-use services::services::remote_workspace::{placement, store_path, transport};
+use services::services::remote_workspace::{placement, remove_generation, transport};
 
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
 pub(crate) struct Risk {
@@ -683,12 +683,7 @@ pub(crate) async fn commit_archive(
     // Revocation alone does not retire the published Snapshot. A failed
     // batch may still need it to relocate a disconnected Workspace.
     for a in assignments {
-        if let Err(error) = tokio::fs::remove_dir_all(store_path(a)).await
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(workspace=%a.workspace_id, generation=a.generation, %error,
-                "Failed to remove archived Workspace snapshots");
-        }
+        remove_generation(a).await;
     }
     Ok(())
 }

@@ -256,16 +256,12 @@ mod tests {
     use crate::DeploymentImpl;
 
     #[tokio::test]
-    #[ignore = "requires an empty, isolated LVK_INSTANCE_DIR"]
     async fn workspace_mcp_deletion_matches_http_branch_selection() -> anyhow::Result<()> {
+        if !crate::routes::workspaces::archive::tests::in_retry_test_instance() {
+            return Ok(());
+        }
         let instance = PathBuf::from(std::env::var("LVK_INSTANCE_DIR")?);
-        ensure!(
-            instance.is_absolute()
-                && instance.file_name().is_some_and(|name| name
-                    .to_string_lossy()
-                    .starts_with("lvk701-workspace-delete-"))
-                && !instance.join("data/db.v2.sqlite").exists()
-        );
+        ensure!(instance.is_absolute() && !instance.join("data/db.v2.sqlite").exists());
         let shutdown = tokio_util::sync::CancellationToken::new();
         let deployment = DeploymentImpl::new(shutdown.clone()).await?;
         let result = compare_branch_selection(&deployment, &instance).await;
@@ -429,6 +425,10 @@ mod tests {
             )
             .await?;
             a.synced(pool).await?;
+            let store = services::services::remote_workspace::store_path(&a);
+            let stores = store.parent().unwrap();
+            std::fs::create_dir_all(&store)?;
+            std::fs::create_dir(stores.join("0"))?;
             if mcp {
                 assert_eq!(
                     errors::message(&prepare(id, true).await.unwrap_err()),
@@ -440,6 +440,7 @@ mod tests {
                     StatusCode::CONFLICT
                 );
             }
+            assert!(store.exists());
             a.revoke(pool).await?;
             if mcp {
                 let preview = prepare(id, true).await?;
@@ -452,6 +453,7 @@ mod tests {
                     StatusCode::ACCEPTED
                 );
             }
+            assert!(!stores.exists());
             assert!(Workspace::find_by_id(pool, id).await?.is_none());
             assert_eq!(
                 deployment.git().get_branch_oid(&source, &branch).is_ok(),

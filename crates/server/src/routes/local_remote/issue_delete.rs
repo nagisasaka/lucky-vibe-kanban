@@ -599,6 +599,9 @@ where
             json!({"outcome":"uncertain","issue_deleted":null,"attachment_cleanup_completed":null,"message":error.to_string(),"workspaces":[]}),
         );
     }
+    for context in &contexts {
+        services::services::remote_workspace::remove_workspace_stores(context.workspace_id).await;
+    }
     let files = FileService::new(pool.clone());
     let attachment_cleanup_completed = files
         .cleanup_originals(Some(AttachmentOwner::Issue(issue)))

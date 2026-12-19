@@ -207,9 +207,6 @@ pub(super) fn snapshot(
             },
         };
         if let Some(Entry { id, mode }) = entry {
-            // Verify reused objects before writing the tree, while the ODB
-            // error can still distinguish corruption from an I/O failure.
-            repo.find_blob(id)?;
             let time = IndexTime::new(0, 0);
             index.add(&IndexEntry {
                 ctime: time,

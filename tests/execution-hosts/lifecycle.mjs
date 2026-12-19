@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { verifyCreate, disconnectDuringRestore } from "./workspace-browser.mjs";
 import { makeLinkedIssue } from "./remote-mcp.mjs";
@@ -22,6 +23,7 @@ export async function verifyLifecycle({
   asId,
   idBuf,
   hold,
+  cleanupWarning,
 }) {
   const [repo] = repos;
   const url = (id) => "/workspaces/" + id;
@@ -30,13 +32,9 @@ export async function verifyLifecycle({
     db
       .prepare("SELECT * FROM " + table + " WHERE workspace_id=?")
       .all(idBuf(id));
+  const stores = (id) => join(main, "runtime/workspace-snapshots", id);
   const store = async (id) =>
-    join(
-      main,
-      "runtime/workspace-snapshots",
-      id,
-      String((await location(id)).generation),
-    );
+    join(stores(id), String((await location(id)).generation));
   const root = async (worker, id) =>
     join(
       worker.home,
@@ -70,7 +68,15 @@ export async function verifyLifecycle({
       );
       await b.run();
       assert.equal(rows("agent_runs", id).length, 0);
+      // Force ENOTDIR after commit without depending on the test user's privileges.
+      await rm(stores(id), { recursive: true, force: true });
+      await mkdir(join(main, "runtime/workspace-snapshots"), {
+        recursive: true,
+      });
+      await writeFile(stores(id), "blocked");
       await discard(id, true);
+      await cleanupWarning(stores(id));
+      assert.ok(existsSync(stores(id)));
       continue;
     }
     await until("launch after browser close", () =>
@@ -140,7 +146,9 @@ export async function verifyLifecycle({
       await rm(marker);
       await rm(join(main, "resume"));
     }
+    await mkdir(join(stores(id), "0"), { recursive: true });
     await discard(id, true);
+    assert.ok(!existsSync(stores(id)));
     console.log(
       "PASS Chromium disconnected during placement and unarchive, success and failure, single Setup, Run and restore",
     );
@@ -256,21 +264,47 @@ export async function verifyLifecycle({
       confirm_loss: true,
     });
   await a.run();
-  const third = await launch(a);
-  const left = await root(a, third.id);
+  const direct = await launch(a);
+  const viaIssue = await launch(a);
+  const left = await root(a, direct.id);
+  const retained = await root(a, viaIssue.id);
+  const workerTips = () =>
+    [left, retained].map((path) =>
+      git(join(path, "sync.git"), "rev-parse", "refs/lvk/tip"),
+    );
   await a.stop();
+  const tips = workerTips();
   const block = join(b.home + "-home", "hold-setup");
   await writeFile(block, "");
-  await assert.rejects(relocate(third.id, b.id), /script failed/);
+  for (const { id } of [direct, viaIssue]) {
+    const snapshot = await store(id);
+    const published = () => git(snapshot, "rev-parse", "refs/lvk/published");
+    const tip = published();
+    await mkdir(join(stores(id), "0"));
+    await assert.rejects(relocate(id, b.id), /script failed/);
+    assert.equal((await location(id)).sync_status, "revoked");
+    assert.equal((await api(url(id))).container_ref, null);
+    assert.equal(published(), tip);
+  }
   await rm(block);
-  assert.equal((await location(third.id)).sync_status, "revoked");
-  assert.equal((await api(url(third.id))).container_ref, null);
-  await discard(third.id, false);
-  assert.ok(git(repo.path, "rev-parse", third.branch));
+  // Reject the transaction after SQLite has processed the Workspace row.
+  const inject = new DatabaseSync(join(main, "data/db.v2.sqlite"));
+  inject.exec(`PRAGMA busy_timeout=5000;
+    CREATE TRIGGER reject_delete AFTER DELETE ON workspaces
+    BEGIN SELECT RAISE(ABORT, 'injected deletion failure'); END;`);
+  try {
+    await assert.rejects(
+      api(url(direct.id) + "?delete_branches=false", "DELETE"),
+    );
+    assert.ok(existsSync(await store(direct.id)));
+  } finally {
+    inject.exec("DROP TRIGGER reject_delete");
+  }
+  await discard(direct.id, false);
+  assert.ok(!existsSync(stores(direct.id)));
+  assert.ok(existsSync(await store(viaIssue.id)) && existsSync(sx));
+  assert.ok(git(repo.path, "rev-parse", direct.branch));
   assert.ok(existsSync(left));
-  console.log(
-    "PASS permanent deletion after failed offline relocation preserves Worker and selected Main branch",
-  );
 
   await relocate(x, b.id);
   assert.ok(existsSync(old) && !existsSync(sx));
@@ -285,10 +319,28 @@ export async function verifyLifecycle({
     "branch deleted",
     () => !git(repo.path, "branch", "--list", first.branch),
   );
+  assert.ok(existsSync(await store(viaIssue.id)));
+  inject.exec(`CREATE TRIGGER reject_issue AFTER DELETE ON local_issues
+    BEGIN SELECT RAISE(ABORT, 'injected Issue deletion failure'); END;`);
+  try {
+    assert.equal(
+      (await confirm("delete", await prepare("delete"))).status,
+      "failed",
+    );
+    assert.ok(existsSync(await store(viaIssue.id)));
+  } finally {
+    inject.exec("DROP TRIGGER reject_issue");
+    inject.close();
+  }
   const deleted = await confirm("delete", await prepare("delete"));
   assert.equal(deleted.status, "succeeded", deleted.result);
   for (const table of ["workspace_assignments", "workspace_collections"])
-    assert.equal(rows(table, y).length, 0);
+    for (const id of [y, viaIssue.id]) assert.equal(rows(table, id).length, 0);
+  assert.ok(!existsSync(stores(viaIssue.id)));
+  assert.deepEqual(workerTips(), tips);
+  console.log(
+    "PASS failed offline relocation, both permanent deletions remove all Main generations and preserve Worker stores",
+  );
   assert.ok(git(repo.path, "rev-parse", second.branch));
   assert.ok(existsSync(old));
   console.log(

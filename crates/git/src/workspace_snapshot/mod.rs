@@ -236,8 +236,11 @@ pub fn publish(layout: &Layout, tip: &str, file: Option<&Path>, rebuild: bool) -
             bundle::unbundle(repo.path(), tip, file)?;
         }
         let commit = repo.find_commit(id)?;
+        if old == Some(id) {
+            return Ok(false);
+        }
         let changed = if let Some(old) = old {
-            if old != id && !repo.graph_descendant_of(id, old)? {
+            if !repo.graph_descendant_of(id, old)? {
                 return Err(BrokenBase.into());
             }
             repo.find_commit(old)?.tree_id() != commit.tree_id()

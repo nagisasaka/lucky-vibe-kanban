@@ -1,4 +1,4 @@
-# LOCAL-800 第2版 rev.29 のLinux結合試験
+# LOCAL-800 第2版 rev.34 のLinux結合試験
 
 ## 再現方法
 
@@ -11,6 +11,8 @@ node scripts/dev-cargo.mjs build --bin server --bin lvk-worker --bin agent-proce
 node tests/execution-hosts/live.mjs
 node tests/execution-hosts/phase3.mjs --browser-create
 node tests/execution-hosts/phase3.mjs --lifecycle
+node tests/execution-hosts/phase3.mjs --mcp-only
+node scripts/dev-cargo.mjs test -p server --lib workspace_mcp_deletion_matches_http_branch_selection
 node tests/execution-hosts/phase3.mjs --no-browser --no-mcp --faults
 node tests/execution-hosts/phase3.mjs --short --no-browser --no-mcp --snapshot-fault
 node tests/execution-hosts/phase3.mjs --no-mcp --load
@@ -39,6 +41,14 @@ node scripts/dev-cargo.mjs test --workspace --no-fail-fast
 | 移設・救出 | A→B→Main→Aで変更、削除、.lvk/local、Sessionを照合。`--faults` は開発用Gitの回収失敗、移動先Setupの失敗と切断、切断時移設の中断を注入。同じWorkerへの再移設で旧世代と新世代の独立と正式回収を確認。通常試験は実行中のWorkerを切断してUIから救出し、旧Workerを再接続しても旧ファイルが残り、旧Runが成功扱いされないことを確認。 |
 
 通常移設と切断時移設では、移設元の過去にだけあるblobが新世代の両端のオブジェクトに含まれず、親なしコミットのtreeが一致することを調べる。`--snapshot-fault` では公開refのロック中に通常移設して前回のSnapshotを適用しないこと、最終同期の失敗後に正式回収し、切断時に古いSnapshotを未コミット変更として復元することを検査する。
+
+## rev.34 で追加した検査
+
+- `--lifecycle` で切断時の移設に失敗した2件を、Workspace単体とIssue経由でそれぞれ永久削除する。一時DBのトリガーで削除を中止して公開ストアの残存を確認し、成功時は割当のない世代を含む親ディレクトリの消失と旧Workerの同期refの維持を照合する。初回配置失敗後の削除ではMainの削除先を通常ファイルに置き換え、HTTPの成功とログ警告を確認する。
+- `--faults` でMainからの移設中に仮世代の内容を読んでから、移動先Setup失敗、Main強制終了、Setup失敗に伴う片付け失敗を試す。移設元の作業内容、他世代と他Workspace、再移設後の最新内容を確認する。
+- `--mcp-only` で接続中のWorkspace単体・Issueアーカイブ時にMainの削除を失敗させる。サーバーログだけに警告が出ることと、切断時には引き続きWorkerの残置が結果に出ることを照合する。
+- serverのHTTP・Remote MCP永久削除比較は通常のテスト対象。アーカイブと同じヘルパーが対象の1件だけを一時インスタンスの子プロセスで実行し、終了状態と成功件数を確認する。
+- gitの `unchanged_blobs_are_not_read_until_a_new_candidate_is_validated` はloose objectの末尾だけを壊し、Gitのtree作成に必要なヘッダー検査とblob全体の読込を区別する。Workerの無変更・小変更とMainの同一SHAは成功し、同じ破損を含む新しい公開候補は拒否される。
 
 ## 境界
 
