@@ -300,10 +300,17 @@ impl RuntimeActions for ExistingRuntime {
             let workspace = Workspace::find_by_id(pool, target.workspace_id)
                 .await?
                 .ok_or_else(|| ApiError::Conflict("Workspace missing".into()))?;
-            let path = workspace
-                .container_ref
-                .as_deref()
-                .ok_or_else(|| ApiError::Conflict("Workspace path unavailable".into()))?;
+            let remote =
+                db::models::workspace_assignment::Assignment::is_remote(pool, target.workspace_id)
+                    .await?;
+            let path = if remote {
+                crate::routes::workspaces::remote::execution_path(&self.0, &workspace).await?
+            } else {
+                workspace
+                    .container_ref
+                    .ok_or_else(|| ApiError::Conflict("Workspace path unavailable".into()))?
+            };
+            let path = path.as_str();
             let model_continuation = if overrides.model_id.is_some() {
                 Some(Box::new(
                     sessions::ModelContinuation::check(
@@ -317,12 +324,22 @@ impl RuntimeActions for ExistingRuntime {
             } else {
                 None
             };
-            let config = sessions::executor_config::apply_next_run_overrides(
-                &saved,
-                overrides,
-                std::path::Path::new(path),
-            )
-            .await?;
+            let config = if remote {
+                sessions::executor_config::apply_remote_overrides(
+                    pool,
+                    target.workspace_id,
+                    &saved,
+                    overrides,
+                )
+                .await?
+            } else {
+                sessions::executor_config::apply_next_run_overrides(
+                    &saved,
+                    overrides,
+                    std::path::Path::new(path),
+                )
+                .await?
+            };
             let session = Session::find_by_id(pool, target.session_id)
                 .await?
                 .ok_or_else(|| ApiError::Conflict("Session missing".into()))?;
@@ -518,6 +535,9 @@ async fn validate_target(
             "Run selection is stale or does not belong to this Session and Workspace".into(),
         ));
     }
+    services::services::remote_workspace::check_command(pool, target.agent_run_id)
+        .await
+        .map_err(crate::routes::workspaces::remote::conflict)?;
     let status: AgentRunStatus = row.try_get("status")?;
     if status.is_terminal() != terminal
         || (status == AgentRunStatus::Cancelling

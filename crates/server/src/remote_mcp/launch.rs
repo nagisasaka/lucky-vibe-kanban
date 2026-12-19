@@ -165,6 +165,8 @@ struct RepositorySelection {
 #[derive(Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct StartArgs {
+    /// "main" (the default) or a connected Worker UUID from list_execution_hosts.
+    execution_host_id: Option<String>,
     project_id: Option<Uuid>,
     issue_id: Option<Uuid>,
     /// Describe this Workspace's task or approach.
@@ -625,7 +627,14 @@ async fn prepare_start(
         .await?
         .map_err(|_| super::errors::rejection(Category::Unavailable))?;
     }
+    if let Some(worker) = super::execution_hosts::worker(args.execution_host_id.as_deref())? {
+        ensure!(
+            services::services::remote_workspace::transport::online(pool, worker).await,
+            super::errors::rejection_with_message(Category::Unavailable, "Worker disconnected")
+        );
+    }
     Ok(CreateAndStartWorkspaceRequest {
+        execution_host_id: args.execution_host_id.clone(),
         literal_goal: supplied.is_some(),
         mode: CreateWorkspaceMode::Worktree,
         name: Some(args.name.clone()),
@@ -845,15 +854,27 @@ pub(super) async fn call(
             );
             remote.operations().submit_and_wait(actor,args.request_id,args.project_id,name.into(),input,json!({"workspace_id":args.workspace_id}),move|_|async move {
                 let issue = match owned.workspace_membership(args.workspace_id).await { Ok((project,issue)) if project==args.project_id=>issue,_=>return ("failed",json!({"code":"workspace_scope_changed"})) };
+                let worker = match db::models::workspace_assignment::Assignment::is_remote(&owned.pool,args.workspace_id).await {
+                    Ok(worker) => worker,
+                    Err(_) => return validation_error(super::errors::rejection(Category::Unavailable)),
+                };
+                if worker && services::services::remote_workspace::active(&owned.pool,args.workspace_id).await.is_err() {
+                    return ("failed",json!({"code":"worker_unavailable","execution_accepted":false}));
+                }
                 let mut config = select_engine(launch.defaults().await, args.engine);
                 if let Err(error) = apply_initial_settings(&mut config, args.model_id.as_deref(), args.reasoning_id.as_deref()).and_then(|()| apply_mode(&mut config, args.execution_mode, args.goal_token_budget)) { return validation_error(error); }
                 if let Err(error) = issue_goal::preflight(&config, &args.prompt) {
                     return goal_validation_failure(error);
                 }
                 if args.model_id.is_some() || args.reasoning_id.is_some() {
-                    let path = match Workspace::find_by_id(&owned.pool, args.workspace_id).await { Ok(Some(workspace)) => workspace.container_ref, _ => None };
-                    let Some(path) = path else { return validation_error(super::errors::rejection_with_message(Category::Unavailable, "Workspace path unavailable for model discovery")); };
-                    if let Err(error) = launch.validate_initial_config(&config, std::path::Path::new(&path)).await { return initial_validation_error(error); }
+                    let validation = if worker {
+                        sessions::executor_config::validate_remote_config(&owned.pool,args.workspace_id,&config).await
+                    } else {
+                        let path = match Workspace::find_by_id(&owned.pool, args.workspace_id).await { Ok(Some(workspace)) => workspace.container_ref, _ => None };
+                        let Some(path) = path else { return validation_error(super::errors::rejection_with_message(Category::Unavailable, "Workspace path unavailable for model discovery")); };
+                        launch.validate_initial_config(&config, std::path::Path::new(&path)).await
+                    };
+                    if let Err(error) = validation { return initial_validation_error(error); }
                 }
                 let url=owned.workspace_link(args.project_id,issue,args.workspace_id);
                 match launch.start_session(args.workspace_id,args.name,args.prompt,config).await {

@@ -66,7 +66,8 @@ def request_approval(kind):
 
 def finish(status='completed'):
     notification('item/completed', {'turnId': turn, 'item': {'type': 'agentMessage', 'id': 'final', 'text': 'LOCAL38 fixture complete'}})
-    notification('turn/completed', {'turn': {'id': turn, 'items': [], 'status': status, 'error': None}})
+    error = {'message': 'isolated provider failure', 'codexErrorInfo': None, 'additionalDetails': None} if status == 'failed' else None
+    notification('turn/completed', {'turn': {'id': turn, 'items': [], 'status': status, 'error': error}})
 
 
 for line in sys.stdin:
@@ -91,6 +92,20 @@ for line in sys.stdin:
         result = start
     elif method == 'turn/start':
         result = {'turn': {'id': turn, 'items': [], 'status': 'inProgress', 'error': None}}
+    elif method == 'turn/steer':
+        assert value['params']['expectedTurnId'] == turn
+        send({'id': value['id'], 'result': {'turnId': turn}})
+        send({'id': 'p3-question', 'method': 'item/tool/requestUserInput', 'params': {
+            'threadId': thread, 'turnId': turn, 'itemId': 'scope-item', 'isBlocking': True,
+            'questions': [{'id': 'scope', 'header': 'Scope', 'question': 'Which changes?',
+                           'options': [{'label': 'All', 'description': 'All changed files.'}]}],
+        }})
+        continue
+    elif value.get('id') == 'p3-question':
+        assert value['result']['answers']['scope']['answers'] == ['All']
+        time.sleep(3)  # Allow the Worker to disconnect before terminal delivery.
+        finish()
+        continue
     elif method == 'turn/interrupt':
         send({'id': value['id'], 'result': {}})
         finish('interrupted')
@@ -104,6 +119,8 @@ for line in sys.stdin:
         kind = pending.pop(str(value['id']))
         if scenario == 'both' and kind == 'command':
             request_approval('file')
+        elif scenario == 'fail':
+            finish('failed')
         elif not pending:
             finish('interrupted' if value['result']['decision'] == 'cancel' else 'completed')
         continue
@@ -118,6 +135,12 @@ for line in sys.stdin:
         prompt = json.dumps(value.get('params', {}).get('input', []))
         scenario = 'parallel' if 'FIXTURE_PARALLEL' in prompt else ('file' if 'FIXTURE_FILE' in prompt else ('both' if 'FIXTURE_BOTH' in prompt else 'command'))
         notification('turn/started', {'turn': result['turn']})
+        if 'P3_FAIL' in prompt:
+            scenario = 'fail'
+            request_approval('command')
+            continue
+        if 'P3_WAIT_FOR_STEER' in prompt:
+            continue
         if 'User feedback:' in prompt:
             finish()
         elif scenario == 'parallel':

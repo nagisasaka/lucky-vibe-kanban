@@ -52,7 +52,7 @@ struct Unarchive {
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     let mut tools = vec![definition::<PrepareDelete>(
         "prepare_issue_delete",
-        "Preview permanent Issue deletion and obtain a confirmation token. Optionally include linked Workspaces and their local Git branches. This operation does not delete anything.",
+        "Preview permanent Issue deletion and obtain a confirmation token. Archive active remote Workspaces before including them in deletion. Optionally include linked Workspaces and their local Git branches. This operation does not delete anything.",
     )];
     for t in [
         definition::<ConfirmDelete>(
@@ -61,7 +61,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<Archive>(
             "archive_issue",
-            "Archive the Issue in its current column, keeping its body, history and attachment originals. Set archive_workspaces to false to leave linked Workspaces unchanged or true to archive them as in archive_workspace.",
+            "Archive the Issue in its current column, keeping its body, history and attachment originals. Set archive_workspaces to false to leave linked Workspaces unchanged or true to archive them as in archive_workspace. Before including Workspaces check necessary commits were collected on Main. Uncollected results may be lost. Disconnected Workers retain their files.",
         ),
         definition::<Unarchive>(
             "unarchive_issue",
@@ -211,6 +211,7 @@ pub(super) async fn call(
                                 issue,
                                 include,
                                 (&owned.operations(), operation),
+                                runtime.and_then(|r| r.deployment()),
                                 settled,
                             )
                             .await

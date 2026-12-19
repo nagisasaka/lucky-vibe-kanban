@@ -266,7 +266,7 @@ impl DiscoveryError {
 
 /// Live initial-session choices, including configured provider defaults. These
 /// are launch inputs, not evidence of what a provider subsequently used.
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct InitialModelCapabilities {
     pub models: Vec<crate::model_selector::ModelInfo>,
     pub effective_model_id: Option<String>,

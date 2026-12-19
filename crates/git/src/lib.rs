@@ -10,8 +10,12 @@ use thiserror::Error;
 use ts_rs::TS;
 use utils::diff::{Diff, DiffChangeKind};
 
+#[cfg(target_os = "linux")]
+pub mod bundle;
 pub mod change_history;
 mod cli;
+#[cfg(target_os = "linux")]
+pub mod confined;
 mod identity;
 pub mod publication;
 pub mod reference;
@@ -20,6 +24,8 @@ pub mod repository_read;
 pub mod snapshot;
 mod validation;
 mod wiki_projection;
+#[cfg(target_os = "linux")]
+pub mod workspace_snapshot;
 
 use cli::{ChangeType, StatusDiffEntry, StatusDiffOptions};
 pub use cli::{GitCli, GitCliError, StatusEntry, WorktreeStatus};
@@ -494,9 +500,53 @@ impl GitService {
             .find_branch(branch, git2::BranchType::Local)?
             .get()
             .peel_to_tree()?;
-        let delta = repo.diff_tree_to_tree(Some(&base), Some(&head), None)?;
+        Ok(Self::tree_diffs(&repo, base, Some(head), false)?
+            .into_iter()
+            .map(|(diff, _)| diff)
+            .collect())
+    }
+
+    /// Compare the public subtree directly to its development base.
+    pub fn snapshot_diffs(
+        &self,
+        repo_path: &Path,
+        base_commit: &Commit,
+        store: &Path,
+        placement: &str,
+    ) -> Result<Vec<(Diff, bool)>, GitServiceError> {
+        let snapshot = Repository::open_bare(store)?;
+        let published = snapshot
+            .find_reference("refs/lvk/published")?
+            .peel_to_tree()?;
+        let head = published
+            .get_name(placement)
+            .map(|entry| snapshot.find_tree(entry.id()))
+            .transpose()?;
+        // The alternate is in-memory for this reader only. Never import
+        // Snapshot objects into the development repository (or vice versa).
+        let development = Repository::open(repo_path)?;
+        let objects = development.commondir().join("objects");
+        snapshot
+            .odb()?
+            .add_disk_alternate(objects.to_str().ok_or_else(|| {
+                GitServiceError::InvalidRepository("Invalid objects directory".into())
+            })?)?;
+        let base = snapshot.find_commit(base_commit.as_oid())?.tree()?;
+        Self::tree_diffs(&snapshot, base, head, true)
+    }
+
+    fn tree_diffs(
+        repo: &Repository,
+        base: git2::Tree<'_>,
+        head: Option<git2::Tree<'_>>,
+        snapshot: bool,
+    ) -> Result<Vec<(Diff, bool)>, GitServiceError> {
+        let mut delta = repo.diff_tree_to_tree(Some(&base), head.as_ref(), None)?;
+        if snapshot {
+            delta.find_similar(Some(git2::DiffFindOptions::new().renames(true)))?;
+        }
         let mut result = Vec::new();
-        for entry in delta.deltas() {
+        for (index, entry) in delta.deltas().enumerate() {
             let added = entry.status() == git2::Delta::Added;
             let deleted = entry.status() == git2::Delta::Deleted;
             let old_path = (!added)
@@ -536,28 +586,44 @@ impl GitService {
             };
             let counts = match (binary, old_content.as_deref(), new_content.as_deref()) {
                 (true, _, _) => Some((0, 0)),
+                // Count the exact bytes even for omitted content or a change
+                // only to the final newline. Local archived diffs are unchanged.
+                _ if snapshot => {
+                    let (_, added, deleted) = git2::Patch::from_diff(&delta, index)?
+                        .map(|patch| patch.line_stats())
+                        .transpose()?
+                        .unwrap_or_default();
+                    Some((added, deleted))
+                }
                 (_, Some(old), Some(new)) => Some(compute_line_change_counts(old, new)),
                 (_, None, Some(new)) if added => Some((new.lines().count(), 0)),
                 (_, Some(old), None) if deleted => Some((0, old.lines().count())),
                 _ => None,
             };
-            result.push(Diff {
-                change: if added {
-                    DiffChangeKind::Added
-                } else if deleted {
-                    DiffChangeKind::Deleted
-                } else {
-                    DiffChangeKind::Modified
+            result.push((
+                Diff {
+                    change: if added {
+                        DiffChangeKind::Added
+                    } else if deleted {
+                        DiffChangeKind::Deleted
+                    } else if entry.status() == git2::Delta::Renamed {
+                        DiffChangeKind::Renamed
+                    } else if snapshot && entry.old_file().id() == entry.new_file().id() {
+                        DiffChangeKind::PermissionChange
+                    } else {
+                        DiffChangeKind::Modified
+                    },
+                    old_path,
+                    new_path,
+                    old_content,
+                    new_content,
+                    content_omitted,
+                    additions: counts.map(|c| c.0),
+                    deletions: counts.map(|c| c.1),
+                    repo_id: None,
                 },
-                old_path,
-                new_path,
-                old_content,
-                new_content,
-                content_omitted,
-                additions: counts.map(|c| c.0),
-                deletions: counts.map(|c| c.1),
-                repo_id: None,
-            });
+                binary,
+            ));
         }
         Ok(result)
     }

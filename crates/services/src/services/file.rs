@@ -3,7 +3,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use db::models::file::{AttachmentOwner, File};
+use db::models::{
+    file::{AttachmentOwner, File},
+    workspace_assignment::{Assignment, Intent},
+};
 use mime_guess::MimeGuess;
 use sha2::{Digest, Sha256};
 use sqlx::{SqliteConnection, SqlitePool};
@@ -82,7 +85,7 @@ fn sanitize_filename(name: &str) -> String {
     }
 }
 
-pub const MAX_SIZE: u64 = 20 * 1024 * 1024;
+pub const MAX_SIZE: u64 = execution_host::MAX_ATTACHMENT_BYTES;
 
 #[derive(Clone)]
 pub struct FileService {
@@ -197,7 +200,49 @@ impl FileService {
         workspace: Uuid,
         root: &Path,
     ) -> Result<File, FileError> {
-        let mut tx = self.begin_workspace_placement(workspace, true).await?;
+        self.store_and_copy(data, name, workspace, root, None).await
+    }
+
+    pub async fn store_remote_workspace_file(
+        &self,
+        data: &[u8],
+        name: &str,
+        assignment: &Assignment,
+    ) -> Result<File, FileError> {
+        if assignment.pending.is_some() || assignment.revoked {
+            return Err(FileError::Placement);
+        }
+        assignment.check(&self.pool).await?;
+        let staging = tempfile::tempdir()?;
+        let file = self
+            .store_and_copy(
+                data,
+                name,
+                assignment.workspace_id,
+                staging.path(),
+                Some(assignment),
+            )
+            .await?;
+        // The original and its owner are now committed. A dropped response
+        // must not cause the UI to upload it twice. Pre-launch recopy checks
+        // the destination again and refuses launch on conflicting bytes.
+        if self.send_copies(assignment, staging.path()).await.is_err() {
+            tracing::warn!(attachment_id=%file.id,"Remote copy unconfirmed; verify again before launch");
+        }
+        Ok(file)
+    }
+
+    async fn store_and_copy(
+        &self,
+        data: &[u8],
+        name: &str,
+        workspace: Uuid,
+        root: &Path,
+        assignment: Option<&Assignment>,
+    ) -> Result<File, FileError> {
+        let mut tx = self
+            .begin_workspace_placement(workspace, true, assignment)
+            .await?;
         let archived: bool = sqlx::query_scalar("SELECT archived FROM workspaces WHERE id=?")
             .bind(workspace)
             .fetch_optional(&mut *tx)
@@ -375,9 +420,59 @@ impl FileService {
         root: &Path,
         workspace: Uuid,
     ) -> Result<(), FileError> {
+        let Some(assignment) = Assignment::find(&self.pool, workspace).await? else {
+            return self.copy_for_placement(root, workspace, None).await;
+        };
+        if assignment.pending.is_some() || assignment.revoked {
+            return Err(FileError::Placement);
+        }
+        assignment.check(&self.pool).await?;
+        // Never interpret a Worker path on Main. Freeze verified originals
+        // and the Project boundary before releasing SQLite for network I/O.
+        let staging = tempfile::tempdir()?;
+        self.copy_for_placement(staging.path(), workspace, Some(&assignment))
+            .await?;
+        self.send_copies(&assignment, staging.path()).await
+    }
+
+    async fn send_copies(&self, assignment: &Assignment, staging: &Path) -> Result<(), FileError> {
+        use crate::services::remote_workspace::{target, transport};
+        let copies = staging.join(utils::path::LVK_ATTACHMENTS_DIR);
+        if copies.try_exists()? {
+            for entry in fs::read_dir(copies)? {
+                let path = entry?.path();
+                let hash = format!("{:x}", Sha256::digest(read_regular(&path)?));
+                let name = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .ok_or(FileError::Placement)?;
+                transport::call(
+                    &self.pool,
+                    &target(assignment),
+                    "attachments.copy",
+                    serde_json::json!({"name":name,"hash":hash}),
+                    Some(&path),
+                    None,
+                )
+                .await
+                .map_err(|_| FileError::Placement)?;
+            }
+        }
+        assignment.check(&self.pool).await?;
+        Ok(())
+    }
+
+    pub(crate) async fn copy_for_placement(
+        &self,
+        root: &Path,
+        workspace: Uuid,
+        initial: Option<&Assignment>,
+    ) -> Result<(), FileError> {
         // Serialize owner resolution, placement and history admission against
         // unlink, relink and deletion.
-        let mut tx = self.begin_workspace_placement(workspace, false).await?;
+        let mut tx = self
+            .begin_workspace_placement(workspace, false, initial)
+            .await?;
         let files = File::find_by_workspace_id(&mut tx, workspace).await?;
         if let Some(last) = files.iter().rev().find(|file| file.issue_id.is_some()) {
             Self::record_issue_history(&mut tx, workspace, last.sequence).await?;
@@ -391,12 +486,30 @@ impl FileService {
         &self,
         workspace: Uuid,
         upload: bool,
+        initial: Option<&Assignment>,
     ) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, FileError> {
         // Commit the Project boundary before publishing a copy. A failed or
         // interrupted placement can leave copies, so rollback must not reopen
         // this Workspace to another Project. A zero watermark grants no reads.
         loop {
             let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+            // Local destinations require an unassigned Workspace. Remote
+            // copies go only to staging for the exact observed assignment.
+            // A final sync updates last_synced_at before the destination is
+            // built. Compare authority only, never the observed sync time.
+            let identity = |a: &Assignment| (a.worker_id, a.generation, a.pending, a.revoked);
+            if Assignment::find(&mut *tx, workspace)
+                .await?
+                .as_ref()
+                .map(identity)
+                != initial.map(identity)
+                || initial.is_some_and(|a| {
+                    matches!(a.pending, Some(Intent::Archive { .. }))
+                        || a.revoked && !matches!(a.pending, Some(Intent::Move { .. }))
+                })
+            {
+                return Err(FileError::Placement);
+            }
             let needs_boundary: bool = sqlx::query_scalar(
                 "SELECT EXISTS(
                     SELECT 1 FROM local_workspace_links l
@@ -748,6 +861,38 @@ mod attachment_tests {
                 .await
                 .unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn pending_assignment_blocks_local_attachment_upload_and_recopy() {
+        let f = Fixture::new().await;
+        let root = f.workspace_root();
+        let file = f
+            .files
+            .store_workspace_file(b"original", "test.txt", f.workspace, &root)
+            .await
+            .unwrap();
+        fs::remove_file(f.copy(&file)).unwrap();
+        db::models::workspace_assignment::Assignment::assign(
+            &f.files.pool,
+            f.workspace,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            f.files.copy_workspace_files(&root, f.workspace).await,
+            Err(FileError::Placement)
+        ));
+        assert!(matches!(
+            f.files
+                .store_workspace_file(b"new", "new.txt", f.workspace, &root)
+                .await,
+            Err(FileError::Placement)
+        ));
+        assert!(!f.copy(&file).exists());
+        assert_eq!(f.files.read_original(&file).unwrap(), b"original");
     }
 
     #[tokio::test]

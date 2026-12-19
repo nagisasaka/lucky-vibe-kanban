@@ -102,11 +102,30 @@ async fn catch_up_terminal_outcome(
     let (session, _) = gate_context(deployment, gate).await?;
     let processes =
         ExecutionProcess::find_by_session_id(&deployment.db().pool, session.id, false).await?;
+    // The Worker executes the whole Setup chain as one supervised process.
+    let remote = db::models::workspace_assignment::Assignment::is_remote(
+        &deployment.db().pool,
+        session.workspace_id,
+    )
+    .await?;
     Ok(processes
         .iter()
         .rev()
-        .filter(|process| process.created_at >= gate.created_at)
-        .find_map(setup_terminal_outcome))
+        .filter(|process| {
+            process.created_at >= gate.created_at
+                && (!remote || Some(process.id) == gate.setup_execution_process_id)
+        })
+        .find_map(|process| {
+            if remote
+                && process.run_reason == ExecutionProcessRunReason::SetupScript
+                && process.status == ExecutionProcessStatus::Completed
+                && process.exit_code == Some(0)
+            {
+                Some(Ok(()))
+            } else {
+                setup_terminal_outcome(process)
+            }
+        }))
 }
 
 async fn ensure_setup_started(
@@ -181,6 +200,18 @@ async fn reconcile_gate(
     deployment: &DeploymentImpl,
     mut gate: AgentRunLaunchGateRecord,
 ) -> Result<(), ApiError> {
+    let remote:Option<(Uuid,bool)>=sqlx::query_as("SELECT worker_id,remote_terminal IS NOT NULL FROM agent_run_attempts WHERE agent_run_id=? AND worker_id IS NOT NULL ORDER BY attempt_number DESC LIMIT 1")
+        .bind(gate.agent_run_id).fetch_optional(&deployment.db().pool).await?;
+    if let Some((worker, collecting)) = remote
+        && (collecting
+            || !services::services::remote_workspace::transport::online(
+                &deployment.db().pool,
+                worker,
+            )
+            .await)
+    {
+        return Ok(());
+    }
     match gate.gate_status {
         AgentRunLaunchGateStatus::WaitingSetupStart => {
             match ensure_setup_started(deployment, &gate).await {

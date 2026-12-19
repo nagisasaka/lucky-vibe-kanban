@@ -166,7 +166,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<WorkspaceArgs>(
             "get_workspace",
-            "Read Workspace identity, working branch, each repository’s target_branch, session/run counts, cumulative token_usage (reported scope, not cost) and review link. The default response includes workspace_root, the canonical absolute common directory of an available managed interactive worktree Workspace, or null. Use it with query_filesystem and change_filesystem where authorized. Use list_runs for current execution IDs.",
+            "Read Workspace identity, working branch, each repository’s target_branch, session/run counts, cumulative token_usage (reported scope, not cost) and review link. The default response includes execution_host_id, generation, connected, last_synced_at, sync_status and workspace_root, the canonical absolute common directory of an available managed interactive worktree Workspace, or null. Use it with query_filesystem and change_filesystem where authorized. Use list_runs for current execution IDs.",
         ),
         definition::<RunListArgs>(
             "list_runs",
@@ -295,6 +295,7 @@ impl Remote {
             "SELECT name,branch,workspace_kind,container_ownership,archived,worktree_deleted,pinned,updated_at,
                     CASE WHEN workspace_kind='worktree' AND container_ownership='managed'
                               AND usage='interactive' AND NOT archived AND NOT worktree_deleted
+                              AND NOT EXISTS(SELECT 1 FROM workspace_assignments a WHERE a.workspace_id=workspaces.id)
                          THEN container_ref END AS root_ref,
                     (SELECT count(*) FROM sessions WHERE workspace_id=workspaces.id) AS session_count,
                     (SELECT count(*) FROM agent_runs WHERE workspace_id=workspaces.id) AS run_count
@@ -309,9 +310,10 @@ impl Remote {
             .and_then(|path| super::environment::workspace_path(path).ok())
             .filter(|path| path.is_dir())
             .and_then(|path| path.into_os_string().into_string().ok());
-        Ok(
-            json!({"repositories":repos,"workspace_root":workspace_root,"branch":row.try_get::<String,_>("branch")?,"kind":row.try_get::<String,_>("workspace_kind")?,"ownership":row.try_get::<String,_>("container_ownership")?,"token_usage":db::models::workspace_tokens::WorkspaceTokenUsage::get(&self.pool,args.workspace_id).await?,"workspace_id":args.workspace_id,"project_id":project,"issue_id":issue,"name":row.try_get::<Option<String>,_>("name")?,"archived":row.try_get::<bool,_>("archived")?,"worktree_deleted":row.try_get::<bool,_>("worktree_deleted")?,"pinned":row.try_get::<bool,_>("pinned")?,"updated_at":row.try_get::<String,_>("updated_at")?,"session_count":row.try_get::<i64,_>("session_count")?,"run_count":row.try_get::<i64,_>("run_count")?,"url":self.workspace_link(project,issue,args.workspace_id)}),
-        )
+        let mut result = json!({"repositories":repos,"workspace_root":workspace_root,"branch":row.try_get::<String,_>("branch")?,"kind":row.try_get::<String,_>("workspace_kind")?,"ownership":row.try_get::<String,_>("container_ownership")?,"token_usage":db::models::workspace_tokens::WorkspaceTokenUsage::get(&self.pool,args.workspace_id).await?,"workspace_id":args.workspace_id,"project_id":project,"issue_id":issue,"name":row.try_get::<Option<String>,_>("name")?,"archived":row.try_get::<bool,_>("archived")?,"worktree_deleted":row.try_get::<bool,_>("worktree_deleted")?,"pinned":row.try_get::<bool,_>("pinned")?,"updated_at":row.try_get::<String,_>("updated_at")?,"session_count":row.try_get::<i64,_>("session_count")?,"run_count":row.try_get::<i64,_>("run_count")?,"url":self.workspace_link(project,issue,args.workspace_id)});
+        self.include_location(args.workspace_id, &mut result)
+            .await?;
+        Ok(result)
     }
 
     async fn runs(&self, args: RunListArgs) -> anyhow::Result<Value> {
@@ -562,6 +564,7 @@ impl Remote {
         Ok(json!({
             "run_id":args.agent_run_id, "session_id":session, "workspace_id":args.workspace_id,
             "host":host,
+            "remote_result":sqlx::query_scalar::<_,Json<Value>>("SELECT json_object('sync_error',sync_error,'collection_error',collection_error,'collecting',json(CASE WHEN collecting THEN 'true' ELSE 'false' END)) FROM agent_run_attempts WHERE agent_run_id=? AND worker_id IS NOT NULL ORDER BY attempt_number DESC LIMIT 1").bind(args.agent_run_id).fetch_optional(&self.pool).await?,
             "provider":row.try_get::<String,_>("provider_id")?,
             "created_at":row.try_get::<String,_>("created_at")?,
             "updated_at":row.try_get::<String,_>("updated_at")?,

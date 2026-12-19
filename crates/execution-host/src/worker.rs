@@ -5,8 +5,8 @@ use std::{env, fs, time::Duration};
 use anyhow::{Result, bail, ensure};
 use ed25519_dalek::{Signer, SigningKey};
 use execution_host::{
-    IDLE, INTERVAL, MAX_WORKER_MESSAGE_BYTES, MainFrame, PROTOCOL, WorkerFrame, basic, observation,
-    proof, unknown_observation,
+    IDLE, INTERVAL, MAX_CLI_REPLY_BYTES, MAX_WORKER_MESSAGE_BYTES, MainFrame, PROTOCOL,
+    WorkerFrame, basic, observation, proof, unknown_observation,
 };
 use futures_util::{SinkExt, StreamExt};
 use tokio::{
@@ -23,6 +23,10 @@ use self::{
 
 mod client;
 mod identity;
+mod native;
+mod rpc;
+pub(crate) use native::mcp_env;
+pub(crate) use rpc::Request;
 #[cfg(test)]
 mod tests;
 
@@ -69,7 +73,16 @@ pub(super) async fn run() -> Result<()> {
             let identity = storage.load()?;
             identity.display();
             let main = Main::new(&identity.main, identity.ca.as_deref())?;
-            reconnect(&main, &identity).await
+            native::start(&root)?;
+            let mut term =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+            let result = tokio::select! {
+                result=reconnect(&main,&identity)=>result,
+                _=term.recv()=>Ok(()),
+                _=tokio::signal::ctrl_c()=>Ok(()),
+            };
+            crate::scripts::shutdown().await;
+            result
         }
         _ => bail!("{USAGE}"),
     }
@@ -87,7 +100,12 @@ async fn reconnect(main: &Main, identity: &Identity) -> Result<()> {
             Ok(Ok((socket, Ok(token)))) => {
                 eprintln!("Worker connected");
                 delay = 1;
-                let _ = serve(socket, Session::new(main, token), observation).await;
+                let _ = serve(
+                    socket,
+                    Session::new(main, token, identity.host_id),
+                    observation,
+                )
+                .await;
             }
             Ok(Ok((_, Err(reason)))) => bail!("Worker authentication rejected: {reason}"),
             _ => {}
@@ -105,12 +123,20 @@ async fn send<S: AsyncRead + AsyncWrite + Unpin>(
 ) -> Result<()> {
     // The limit includes the JSON envelope and any escaped content.
     let mut text = serde_json::to_string(&frame)?;
-    if text.len() > MAX_WORKER_MESSAGE_BYTES
-        && let WorkerFrame::Reply { id, .. } = frame
+    if text.len() > MAX_CLI_REPLY_BYTES
+        && let WorkerFrame::Reply { id, .. } = &frame
     {
         text = serde_json::to_string(&WorkerFrame::Reply {
+            id: *id,
+            value: serde_json::json!({"status":"unavailable","reason":"Worker reply exceeds the CLI limit"}),
+        })?;
+    }
+    if text.len() > MAX_WORKER_MESSAGE_BYTES
+        && let WorkerFrame::Result { id, .. } = frame
+    {
+        text = serde_json::to_string(&WorkerFrame::Result {
             id,
-            value: serde_json::json!({"status":"unavailable","reason":"Worker reply exceeds the WSS message limit"}),
+            result: Err("Worker response too large".into()),
         })?;
     }
     socket.send(Message::text(text)).await?;
@@ -176,6 +202,7 @@ async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
 
 struct Session<'a> {
     main: &'a Main,
+    host_id: uuid::Uuid,
     sent: u64,
     acknowledged: u64,
     deadline: Instant,
@@ -183,9 +210,10 @@ struct Session<'a> {
 }
 
 impl<'a> Session<'a> {
-    fn new(main: &'a Main, bearer: String) -> Self {
+    fn new(main: &'a Main, bearer: String, host_id: uuid::Uuid) -> Self {
         Self {
             main,
+            host_id,
             sent: 0,
             acknowledged: 0,
             deadline: Instant::now() + IDLE,
@@ -203,8 +231,7 @@ impl<'a> Session<'a> {
         }
     }
 
-    // Only the isolated test handler consumes this in Phase 2.
-    #[allow(dead_code)]
+    #[cfg(test)]
     fn request(&self, method: reqwest::Method, path: &str) -> Result<reqwest::RequestBuilder> {
         ensure!(Instant::now() < self.deadline, "Worker session expired");
         self.main.request(method, path, &self.bearer)
@@ -223,6 +250,9 @@ async fn serve<
     ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut samples = JoinSet::new();
     let mut replies = JoinSet::new();
+    let (events, mut outgoing) = tokio::sync::mpsc::channel(128);
+    let (credentials, current) = tokio::sync::watch::channel(session.bearer.clone());
+    let mut bridge = native::connect();
     loop {
         ensure!(Instant::now() < session.deadline, "ACK timeout");
         let frame = tokio::select! {
@@ -239,9 +269,24 @@ async fn serve<
                 }
             }
             Some(reply) = replies.join_next() => reply?,
+            Some(event) = outgoing.recv() => event,
+            Some(native) = bridge.next() => native,
             message = receive(&mut socket) => {
                 match message? {
-                    MainFrame::Ack { seq, bearer } => session.acknowledge(seq, bearer),
+                    MainFrame::Ack { seq, bearer } => {
+                        let rotate = bearer.is_some();
+                        session.acknowledge(seq, bearer);
+                        if rotate {
+                            credentials.send_replace(session.bearer.clone());
+                        }
+                    }
+                    MainFrame::Call {id, target, method, input} if target.worker_id==session.host_id => {
+                        // Accepted work owns its lifetime, including APH startup
+                        // and HTTPS file transfers admitted before WSS loss.
+                        let request = Request::new(id,target,session.main.clone(),current.clone(),events.clone());
+                        tokio::spawn(request.handle(method, input));
+                    }
+                    MainFrame::NativeReply{id,response} => bridge.complete(id,response),
                     MainFrame::Query { id, query } => {
                         replies.spawn(async move {
                             let value = executors::host_query::query(query).await;

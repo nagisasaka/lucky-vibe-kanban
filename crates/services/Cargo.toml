@@ -8,6 +8,7 @@ default = []
 qa-mode = ["executors/qa-mode"]
 
 [dependencies]
+execution-host = { path = "../execution-host" }
 api-types = { path = "../api-types" }
 utils = { path = "../utils" }
 git = { path = "../git" }

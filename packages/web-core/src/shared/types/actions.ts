@@ -117,6 +117,8 @@ export interface ActionVisibilityContext {
 
   // Workspace state
   hasWorkspace: boolean;
+  hasCheckout?: boolean;
+  archiveBlocked?: boolean;
   workspaceArchived: boolean;
   workspaceReadOnly?: boolean;
 
@@ -248,7 +250,8 @@ export function isActionVisible(
   if (
     ctx.workspaceReadOnly &&
     !isInspectionAction(action) &&
-    !isManualArchiveAction(action, ctx.workspaceArchived)
+    (ctx.archiveBlocked ||
+      !isManualArchiveAction(action, ctx.workspaceArchived))
   )
     return false;
   return action.isVisible ? action.isVisible(ctx) : true;
@@ -268,7 +271,8 @@ export function isActionEnabled(
   if (
     ctx.workspaceReadOnly &&
     !isInspectionAction(action) &&
-    !isManualArchiveAction(action, ctx.workspaceArchived)
+    (ctx.archiveBlocked ||
+      !isManualArchiveAction(action, ctx.workspaceArchived))
   )
     return false;
   return action.isEnabled ? action.isEnabled(ctx) : true;

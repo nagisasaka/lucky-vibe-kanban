@@ -820,26 +820,7 @@ fn default_registry_path() -> PathBuf {
         .join(REGISTRY_FILE_NAME)
 }
 
-#[cfg(target_os = "linux")]
-pub(crate) fn process_start_identity(pid: u32) -> io::Result<Option<String>> {
-    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"))?;
-    let (_, fields) = stat
-        .rsplit_once(')')
-        .ok_or_else(|| io::Error::other("invalid process stat"))?;
-    // fields starts at field 3 (state), starttime is field 22. comm may contain
-    // spaces and parentheses, hence split after the last closing parenthesis.
-    let start = fields
-        .split_whitespace()
-        .nth(19)
-        .ok_or_else(|| io::Error::other("missing process start time"))?;
-    Ok(Some(format!("{}:{start}", boot.trim())))
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn process_start_identity(_pid: u32) -> io::Result<Option<String>> {
-    Ok(None)
-}
+pub(crate) use executors::aph::process_start_identity;
 
 fn temp_registry_path(path: &Path) -> PathBuf {
     let file_name = path

@@ -9,10 +9,39 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 mod resource_observation;
+pub mod source;
 pub use resource_observation::{observation, unknown_observation};
 
-pub const PROTOCOL: u32 = 1;
-pub const MAX_WORKER_MESSAGE_BYTES: usize = 1024 * 1024;
+pub const PROTOCOL: u32 = 3;
+pub const MAX_ATTACHMENT_BYTES: u64 = 20 * 1024 * 1024;
+pub const MAX_CLI_REPLY_BYTES: usize = 1024 * 1024;
+// One APH event or native stdio message per WSS message. Keep room for
+// metadata around a 64 MiB APH frame or 16 MiB stdio response, never put bulk files in WSS.
+pub const MAX_WORKER_MESSAGE_BYTES: usize = 65 * 1024 * 1024;
+pub const TRANSFER: &str = "/api/worker/transfer";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Target {
+    pub worker_id: Uuid,
+    pub workspace_id: Uuid,
+    pub generation: i64,
+    pub run_id: Option<Uuid>,
+    pub attempt_id: Option<Uuid>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct NativeRequest {
+    pub version: Option<String>,
+    pub workspace_cwd: bool,
+    pub body: Value,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct NativeResponse {
+    pub status: u16,
+    pub body: Option<Value>,
+}
+
 pub const IDLE: Duration = Duration::from_secs(90);
 pub const INTERVAL: Duration = Duration::from_secs(30);
 pub const REGISTER: &str = "/api/worker/register";
@@ -69,6 +98,15 @@ pub async fn basic() -> Basic {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WorkerFrame {
+    Result {
+        id: Uuid,
+        result: Result<Value, String>,
+    },
+    Native {
+        id: Uuid,
+        target: Target,
+        request: NativeRequest,
+    },
     Hello {
         host_id: Uuid,
         protocol: u32,
@@ -90,6 +128,16 @@ pub enum WorkerFrame {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum MainFrame {
+    Call {
+        id: Uuid,
+        target: Target,
+        method: String,
+        input: Value,
+    },
+    NativeReply {
+        id: Uuid,
+        response: NativeResponse,
+    },
     Challenge {
         challenge: [u8; 32],
         protocol: u32,

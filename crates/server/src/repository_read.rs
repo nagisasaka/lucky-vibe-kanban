@@ -43,6 +43,11 @@ async fn root(pool: &SqlitePool, request: &Request) -> Result<(PathBuf, Option<(
             let workspace = Workspace::find_by_id(pool, *workspace_id)
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("Workspace not found"))?;
+            ensure!(
+                !db::models::workspace_assignment::Assignment::is_remote(pool, *workspace_id)
+                    .await?,
+                "Worker Workspace targets are unsupported. Select a collected commit on Main."
+            );
             ensure!(!workspace.worktree_deleted, "Workspace checkout deleted");
             branches = Some((workspace.branch.clone(), membership.target_branch));
             if workspace.is_direct_folder() {

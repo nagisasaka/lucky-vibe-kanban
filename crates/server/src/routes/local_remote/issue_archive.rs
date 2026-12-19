@@ -51,6 +51,8 @@ pub(crate) async fn lock_issue(issue: Uuid) -> tokio::sync::OwnedMutexGuard<()> 
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Target {
+    #[serde(default)]
+    pub generation: Option<i64>,
     pub workspace_id: Uuid,
     pub path: Option<String>,
     pub branch: String,
@@ -62,7 +64,9 @@ struct Snapshot {
     revision: i64,
     targets: Vec<Target>,
 }
+type Risks = std::collections::HashMap<Uuid, archive::Risk>;
 struct Confirmation {
+    risks: Risks,
     scope: ConfirmationScope,
     project_id: Uuid,
     issue_id: Uuid,
@@ -126,12 +130,13 @@ async fn snapshot(
             "Issue archive state changed; refresh and confirm again",
         ));
     }
-    let rows = sqlx::query("SELECT w.id,w.container_ref,w.branch,w.archived,w.worktree_deleted FROM local_workspace_links l JOIN workspaces w ON w.id=l.workspace_id WHERE l.issue_id=? AND l.project_id=? ORDER BY w.id")
+    let rows = sqlx::query("SELECT w.id,w.container_ref,w.branch,w.archived,w.worktree_deleted,(SELECT generation FROM workspace_assignments WHERE workspace_id=w.id) AS generation FROM local_workspace_links l JOIN workspaces w ON w.id=l.workspace_id WHERE l.issue_id=? AND l.project_id=? ORDER BY w.id")
         .bind(issue).bind(project).fetch_all(&mut *conn).await?;
     let targets = rows
         .iter()
         .map(|r| {
             Ok(Target {
+                generation: r.try_get("generation")?,
                 workspace_id: r.try_get("id")?,
                 path: r.try_get("container_ref")?,
                 branch: r.try_get("branch")?,
@@ -182,11 +187,15 @@ where
         false,
     )
     .await?;
+    let mut risks = Risks::new();
     let mut guards = Vec::new();
     if request.archive_workspaces {
         for target in before.targets.iter().filter(|t| !t.archived) {
             guards.push(services::services::workspace_lifecycle::lock(target.workspace_id).await);
-            if !settled(target.workspace_id).await? {
+            let (risk, _) =
+                archive::risk(pool, &mut *pool.acquire().await?, target.workspace_id).await?;
+            risks.insert(target.workspace_id, risk);
+            if !risk.offline && !settled(target.workspace_id).await? {
                 return Err(failure(
                     "使用中のWorkspaceはarchiveできません。チェックを外すとIssueのみアーカイブできます。",
                 ));
@@ -199,20 +208,23 @@ where
     }
     if request.archive_workspaces {
         for target in before.targets.iter().filter(|t| !t.archived) {
-            archive::check_idle(&mut tx, target.workspace_id).await?;
+            if !risks[&target.workspace_id].offline {
+                archive::check_idle(&mut tx, target.workspace_id).await?;
+            }
             check_debug_frontend_dist(target.path.as_deref())?;
         }
     }
     tx.rollback().await?;
     let token = Uuid::new_v4();
     let response = json!({"issue_id":issue,"project_id":request.project_id,"archive_workspaces":request.archive_workspaces,
-        "workspaces":before.targets,"confirmation_token":token,"expires_at":chrono::Utc::now()+chrono::Duration::minutes(10),
+        "workspaces":before.targets,"risks":risks,"confirmation_token":token,"expires_at":chrono::Utc::now()+chrono::Duration::minutes(10),
         "message": if request.archive_workspaces { "Issueと未アーカイブの配下Workspaceをアーカイブします。対象のワークツリーを物理削除します。IssueとWorkspaceの添付原本、本文・履歴・Gitブランチは保持します。" } else { "Issueのみアーカイブします。Workspace・プロセス・ファイルは変更しません。" }});
     let mut tokens = CONFIRMATIONS.lock().await;
     tokens.retain(|_, c| c.expires > Instant::now());
     tokens.insert(
         token,
         Confirmation {
+            risks,
             scope,
             project_id: request.project_id,
             issue_id: issue,
@@ -236,7 +248,7 @@ where
     F: Fn(Uuid) -> Fut,
     Fut: std::future::Future<Output = Result<bool, ApiError>>,
 {
-    archive_confirmed(pool, issue, request, scope, None, settled).await
+    archive_confirmed(pool, issue, request, scope, None, None, settled).await
 }
 
 async fn archive_confirmed<F, Fut>(
@@ -245,6 +257,7 @@ async fn archive_confirmed<F, Fut>(
     request: &Confirm,
     scope: ConfirmationScope,
     operation: Option<(&Operations, Uuid)>,
+    deployment: Option<&DeploymentImpl>,
     settled: F,
 ) -> Result<Value, ApiError>
 where
@@ -277,7 +290,9 @@ where
         issue,
         confirmation.archive_workspaces,
         confirmation.snapshot,
+        Some(confirmation.risks),
         operation,
+        deployment,
         settled,
     )
     .await
@@ -290,6 +305,7 @@ pub(crate) async fn archive_current<F, Fut>(
     issue: Uuid,
     archive_workspaces: bool,
     operation: (&Operations, Uuid),
+    deployment: Option<&DeploymentImpl>,
     settled: F,
 ) -> Result<Value, ApiError>
 where
@@ -309,7 +325,9 @@ where
         issue,
         archive_workspaces,
         before,
+        None,
         Some(operation),
+        deployment,
         settled,
     )
     .await
@@ -321,7 +339,9 @@ async fn apply_archive<F, Fut>(
     issue: Uuid,
     archive_workspaces: bool,
     before: Snapshot,
+    expected: Option<Risks>,
     operation: Option<(&Operations, Uuid)>,
+    deployment: Option<&DeploymentImpl>,
     settled: F,
 ) -> Result<Value, ApiError>
 where
@@ -333,14 +353,12 @@ where
     if archive_workspaces {
         for target in before.targets.iter().filter(|t| !t.archived) {
             guards.push(services::services::workspace_lifecycle::lock(target.workspace_id).await);
-            if !settled(target.workspace_id).await? {
-                return Err(failure("使用中のWorkspaceはarchiveできません。"));
-            }
+            let stopped = settled(target.workspace_id).await?;
             let ws = Workspace::find_by_id(pool, target.workspace_id)
                 .await?
                 .ok_or_else(|| failure("Workspace changed; confirm again"))?;
             let repos = WorkspaceRepo::find_repos_for_workspace(pool, ws.id).await?;
-            workspaces.push((ws, repos));
+            workspaces.push((ws, repos, stopped));
         }
     }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -348,13 +366,30 @@ where
         return Err(failure("Workspace links or targets changed; confirm again"));
     }
     // Complete all checks before the first logical or physical mutation.
-    for (ws, _) in &workspaces {
-        archive::check_idle(&mut tx, ws.id).await?;
+    let mut risks = Risks::new();
+    let mut assignments = Vec::new();
+    for (ws, _, stopped) in &workspaces {
+        let (risk, assignment) = archive::risk(pool, &mut tx, ws.id).await?;
+        if !risk.offline {
+            if !stopped {
+                return Err(failure("使用中のWorkspaceはarchiveできません。"));
+            }
+            archive::check_idle(&mut tx, ws.id).await?;
+        }
+        risks.insert(ws.id, risk);
+        assignments.extend(assignment);
         check_debug_frontend_dist(ws.container_ref.as_deref())?;
+    }
+    if expected.is_some_and(|r| r != risks) {
+        return Err(failure("Archive conditions changed; confirm again"));
+    }
+    let mut tx = archive::remove_remote(pool, tx, &mut assignments, &risks, deployment).await?;
+    if snapshot(&mut tx, project, issue, false).await? != before {
+        return Err(failure("Workspace links or targets changed; confirm again"));
     }
     sqlx::query("UPDATE local_issues SET archived=1,updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=?")
         .bind(issue).bind(project).execute(&mut *tx).await?;
-    for (ws, _) in &workspaces {
+    for (ws, _, _) in &workspaces {
         archive::archive_checked(&mut tx, ws).await?;
     }
     if let Some((store, id)) = operation {
@@ -362,18 +397,25 @@ where
             let value = json!({"issue_id":issue,"archived":true,"workspaces":[]});
             store.succeed_in(&mut tx, id, &value).await?;
         } else {
-            let ids = workspaces.iter().map(|(ws, _)| ws.id).collect::<Vec<_>>();
+            let ids = workspaces
+                .iter()
+                .map(|(ws, _, _)| ws.id)
+                .collect::<Vec<_>>();
             store.archive_in(&mut tx, id, &ids).await?;
         }
     }
     use db::domain_events::Detail;
     let details = std::iter::once(Detail::IssueArchived)
-        .chain(workspaces.iter().map(|(ws, _)| Detail::WorkspaceArchived {
-            workspace_id: ws.id,
-        }))
+        .chain(
+            workspaces
+                .iter()
+                .map(|(ws, _, _)| Detail::WorkspaceArchived {
+                    workspace_id: ws.id,
+                }),
+        )
         .collect::<Vec<_>>();
     let events = db::domain_events::for_issue(pool, &mut tx, issue, details).await;
-    if let Err(error) = archive::commit_archive(tx, pool, events).await {
+    if let Err(error) = archive::commit_archive(tx, pool, events, &assignments).await {
         if db::commit_definitely_rejected(&error) {
             return Err(error.into());
         }
@@ -381,9 +423,9 @@ where
     }
 
     let mut outcomes = Vec::new();
-    for (ws, repos) in &workspaces {
+    for (ws, repos, _) in &workspaces {
         match archive::cleanup_archived(pool, ws, repos).await {
-            Ok(error) => outcomes.push(json!({"workspace_id":ws.id,"archived":true,"worktree_deleted":ws.can_delete_container_path() && error.is_none(),"deletion_error":error})),
+            Ok(error) => outcomes.push(json!({"workspace_id":ws.id,"warning":risks[&ws.id].offline.then_some(archive::RETAINED),"archived":true,"worktree_deleted":ws.can_delete_container_path() && error.is_none(),"deletion_error":error})),
             Err(error) => {
                 outcomes.push(json!({"workspace_id":ws.id,"physical_deletion_may_have_occurred":true}));
                 let mut result = uncertain(error, outcomes);
@@ -491,6 +533,7 @@ async fn confirm(
                         &request,
                         ConfirmationScope::Local,
                         Some((&local_operations(&d.db().pool), operation)),
+                        Some(&d),
                         |id| {
                             let d = d.clone();
                             async move { Ok(d.container().scripts_settled(id).await?) }
@@ -662,7 +705,7 @@ where
         let details=std::iter::once(Detail::WorkspaceArchived{workspace_id:ws.id})
             .chain(issue_archived.then_some(Detail::IssueArchived));
         let events=db::domain_events::for_issue(pool,&mut tx,issue,details).await;
-        archive::commit_archive(tx, pool, events).await?;
+        archive::commit_archive(tx, pool, events, &[]).await?;
         let deletion_error = archive::cleanup_archived(pool, &ws, &repos).await?;
         Ok::<_, ApiError>(json!({"workspace_id":ws.id,"archived":true,"worktree_deleted":ws.can_delete_container_path() && deletion_error.is_none(),"issue_id":issue,"issue_archived":issue_archived,"deletion_error":deletion_error}))
     }.await;
@@ -699,6 +742,7 @@ where
 
 #[cfg(test)]
 mod tests {
+    mod remote;
     mod split;
 
     use api_types::ProjectStatusKind;
@@ -962,7 +1006,7 @@ mod tests {
         assert_eq!(std::fs::read(copies.join(&local.file_path))?, b"local");
         unarchive(&pool, project, id, None).await?;
 
-        let token = archive::prepare_scoped(&pool, &ws, ConfirmationScope::Local).await?;
+        let token = archive::prepare_scoped(&pool, &ws, ConfirmationScope::Local, true).await?;
         archive::archive_scoped(
             &pool,
             ws.id,
@@ -1056,6 +1100,7 @@ mod tests {
             id,
             true,
             (&local_operations(&pool), Uuid::new_v4()),
+            None,
             |_| async { Ok(true) },
         )
         .await;

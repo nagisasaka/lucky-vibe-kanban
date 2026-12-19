@@ -11,10 +11,15 @@ import { WorkspaceFilePreviewHeader } from './WorkspaceFilePreviewHeader';
 import { WorkspaceFilePreviewPanel } from './WorkspaceFilePreviewPanel';
 import { UnsupportedFileViewer } from './viewers/UnsupportedFileViewer';
 
-const state = vi.hoisted(() => ({ usage: undefined as string | undefined }));
+const state = vi.hoisted(() => ({
+  usage: undefined as string | undefined,
+  containerRef: null as string | null,
+}));
 vi.mock('@/shared/hooks/useWorkspaceRecord', () => ({
   useWorkspaceRecord: () => ({
-    data: state.usage ? { usage: state.usage } : undefined,
+    data: state.usage
+      ? { usage: state.usage, container_ref: state.containerRef }
+      : undefined,
   }),
 }));
 vi.mock('@/shared/hooks/useOpenInEditor', () => ({
@@ -51,10 +56,15 @@ describe('passive file inspection controls', () => {
     expect(html).toContain('Raw internal preview secret');
     expect(html).not.toContain('Open in editor');
   });
-  it.each([undefined, 'execution_only'])(
-    'does not offer an editor for usage %s',
-    (usage) => {
+  it.each<[string | undefined, string | null]>([
+    [undefined, null],
+    ['execution_only', '/local/workspace'],
+    ['interactive', null],
+  ])(
+    'does not offer an editor for usage %s with local path %s',
+    (usage, path) => {
       state.usage = usage;
+      state.containerRef = path;
       const header = renderToStaticMarkup(
         createElement(WorkspaceFilePreviewHeader, {
           target,
@@ -72,6 +82,7 @@ describe('passive file inspection controls', () => {
   );
   it('preserves ordinary editor affordances', () => {
     state.usage = 'interactive';
+    state.containerRef = '/local/workspace';
     expect(
       renderToStaticMarkup(
         createElement(WorkspaceFilePreviewHeader, {

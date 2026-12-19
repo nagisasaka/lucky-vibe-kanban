@@ -11,6 +11,7 @@ pub mod git;
 pub mod integration;
 pub mod links;
 pub mod pr;
+pub(crate) mod remote;
 pub mod repos;
 pub mod streams;
 pub mod usage;
@@ -33,6 +34,7 @@ pub fn router(deployment: &DeploymentImpl) -> Router<DeploymentImpl> {
                 .put(core::update_workspace)
                 .delete(core::delete_workspace),
         )
+        .route("/execution-host", get(remote::get).post(remote::post))
         .route("/archive/prepare", post(archive::prepare))
         .route("/archive/confirm", post(archive::confirm))
         .route("/messages/first", get(core::get_first_user_message))

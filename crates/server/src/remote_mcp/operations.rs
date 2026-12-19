@@ -44,7 +44,7 @@ pub(super) fn state_tool(operation: &str) -> Option<&'static str> {
         "cancel_run" | "control_goal" => Some("get_run"),
         "cancel_auto_merge" => Some("get_auto_merge"),
         "stop_process" => Some("observe_process"),
-        "control_dev_server" => Some("get_workspace"),
+        "control_dev_server" | "relocate_workspace" => Some("get_workspace"),
         _ => None,
     }
 }

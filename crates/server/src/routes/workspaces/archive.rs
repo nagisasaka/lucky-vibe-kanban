@@ -35,6 +35,8 @@ pub(crate) enum ConfirmationScope {
     WorkspaceOperation { project: Option<Uuid> },
 }
 struct Confirmation {
+    risk: Risk,
+    generation: Option<i64>,
     scope: ConfirmationScope,
     workspace_id: Uuid,
     container_ref: Option<String>,
@@ -50,6 +52,7 @@ static CONFIRMATIONS: LazyLock<Mutex<HashMap<Uuid, Confirmation>>> = LazyLock::n
 
 #[derive(Serialize)]
 pub struct PreparedArchive {
+    pub(crate) risk: Risk,
     pub(crate) confirmation_token: Uuid,
     pub(crate) expires_at: chrono::DateTime<chrono::Utc>,
     pub(crate) message: &'static str,
@@ -60,6 +63,7 @@ pub struct ConfirmArchive {
 }
 #[derive(Serialize)]
 pub struct ArchiveResult {
+    pub(crate) worker_retained: bool,
     pub(crate) workspace: Workspace,
     pub(crate) deletion_error: Option<String>,
 }
@@ -67,6 +71,173 @@ pub struct ArchiveResult {
 // The same predicate runs before presenting confirmation and under the final
 // admission barrier. Persisted unfinished host work also counts as busy after
 // its AgentRun ends; usage alone never determines whether work is active.
+use db::models::workspace_assignment::{Assignment, Intent};
+use services::services::remote_workspace::{placement, remove_generation, transport};
+
+#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
+pub(crate) struct Risk {
+    pub(crate) offline: bool,
+    uncollected: bool,
+}
+
+pub(crate) const RETAINED: &str = "Worker disconnected. Its files remain on the Worker and unsynchronized changes will not be restored.";
+
+pub(crate) async fn risk(
+    pool: &SqlitePool,
+    conn: &mut SqliteConnection,
+    id: Uuid,
+) -> Result<(Risk, Option<Assignment>), ApiError> {
+    let Some(a) = Assignment::find(&mut *conn, id).await? else {
+        return Ok((Risk::default(), None));
+    };
+    if matches!(a.pending, Some(Intent::Move { .. } | Intent::Place { .. })) {
+        return Err(ApiError::Conflict("Workspace placement in progress".into()));
+    }
+    let offline = a.revoked || !transport::online(pool, a.worker_id).await;
+    if offline {
+        if db::models::integration::workspace_owner(&mut *conn, id)
+            .await?
+            .is_some()
+            || crate::routes::openwiki::preparation::is_active(id)
+        {
+            return Err(ApiError::Conflict("Workspace in use".into()));
+        }
+    } else if !matches!(a.pending, Some(Intent::Archive { .. })) {
+        a.check_next_run(conn)
+            .await
+            .map_err(|e| ApiError::Conflict(e.to_string()))?;
+    }
+    Ok((
+        Risk {
+            offline,
+            uncollected: a.uncollected(conn).await?,
+        },
+        Some(a),
+    ))
+}
+
+/// Reserve all remote deletions before dispatch, close the transaction before
+/// any network I/O, then revalidate each request in the archive transaction.
+pub(crate) async fn remove_remote(
+    pool: &SqlitePool,
+    mut tx: sqlx::Transaction<'static, sqlx::Sqlite>,
+    assignments: &mut [Assignment],
+    risks: &HashMap<Uuid, Risk>,
+    deployment: Option<&DeploymentImpl>,
+) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, ApiError> {
+    if assignments.is_empty() {
+        return Ok(tx);
+    }
+    for a in assignments.iter_mut() {
+        if risks[&a.workspace_id].offline {
+            sqlx::query(
+                "UPDATE workspace_assignments SET revoked=1,pending=NULL WHERE workspace_id=?",
+            )
+            .bind(a.workspace_id)
+            .execute(&mut *tx)
+            .await?;
+        } else if a.pending.is_none() {
+            a.pending = Some(Intent::Archive {
+                request: Uuid::new_v4(),
+            });
+            sqlx::query("UPDATE workspace_assignments SET pending=? WHERE workspace_id=?")
+                .bind(sqlx::types::Json(a.pending))
+                .bind(a.workspace_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    tx.commit().await?;
+    if let Some(d) = deployment {
+        for a in assignments
+            .iter()
+            .filter(|a| risks[&a.workspace_id].offline)
+        {
+            d.agent_run_port()
+                .abandon_remote(a.workspace_id, a.generation)
+                .await
+                .map_err(super::remote::conflict)?;
+        }
+    }
+    for a in assignments
+        .iter()
+        .filter(|a| !risks[&a.workspace_id].offline)
+    {
+        let Some(Intent::Archive { request }) = a.pending else {
+            unreachable!()
+        };
+        let repos = WorkspaceRepo::find_repos_for_workspace(pool, a.workspace_id).await?;
+        let scripts = services::services::container::workspace_scripts(
+            &repos,
+            executors::actions::script::ScriptContext::ArchiveScript,
+        );
+        if !placement::remove(pool, a, request, false, scripts)
+            .await
+            .map_err(super::remote::conflict)?
+        {
+            return Err(ApiError::Conflict("Worker deletion unconfirmed".into()));
+        }
+    }
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    for a in assignments {
+        check_idle(&mut tx, a.workspace_id).await?;
+        if !risks[&a.workspace_id].offline {
+            a.finish_archive(&mut tx).await?;
+        } else if !Assignment::find(&mut *tx, a.workspace_id)
+            .await?
+            .is_some_and(|current| current.revoked && current.generation == a.generation)
+        {
+            return Err(ApiError::Conflict("Assignment changed".into()));
+        }
+    }
+    Ok(tx)
+}
+
+/// A reconnect may confirm a completed deletion, never issue a new one.
+pub(crate) async fn recover_remote(pool: &SqlitePool, worker: Uuid) -> Result<(), ApiError> {
+    let assignments=sqlx::query_as::<_,Assignment>("SELECT * FROM workspace_assignments WHERE worker_id=? AND pending IS NOT NULL AND revoked=0")
+        .bind(worker).fetch_all(pool).await?;
+    for a in assignments {
+        let Some(Intent::Archive { request }) = a.pending else {
+            continue;
+        };
+        if let Err(error) = confirm_removal(pool, &a, request).await {
+            tracing::warn!(%error,workspace=%a.workspace_id,"Could not confirm Worker deletion");
+        }
+    }
+    Ok(())
+}
+
+async fn confirm_removal(pool: &SqlitePool, a: &Assignment, request: Uuid) -> Result<(), ApiError> {
+    if !placement::remove(pool, a, request, true, vec![])
+        .await
+        .map_err(super::remote::conflict)?
+    {
+        return Ok(());
+    }
+    let id = a.workspace_id;
+    let _guard = services::services::workspace_lifecycle::lock(id).await;
+    if a.check(pool).await.is_err() {
+        return Ok(());
+    }
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    check_idle(&mut tx, id).await?;
+    let ws = Workspace::find_by_id(&mut *tx, id)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)?;
+    a.finish_archive(&mut tx).await?;
+    archive_checked(&mut tx, &ws).await?;
+    let events = db::domain_events::for_workspace(
+        pool,
+        &mut tx,
+        id,
+        db::domain_events::Detail::WorkspaceArchived { workspace_id: id },
+    )
+    .await;
+    commit_archive(tx, pool, events, std::slice::from_ref(a)).await?;
+    Ok(())
+}
+
 pub(crate) async fn check_idle(conn: &mut SqliteConnection, id: Uuid) -> Result<(), ApiError> {
     if crate::routes::openwiki::preparation::is_active(id) {
         return Err(ApiError::Conflict(
@@ -114,35 +285,42 @@ pub async fn prepare(
     State(deployment): State<DeploymentImpl>,
 ) -> Result<Json<ApiResponse<PreparedArchive>>, ApiError> {
     let _lifecycle = services::services::workspace_lifecycle::lock(workspace.id).await;
-    if !deployment.container().scripts_settled(workspace.id).await? {
-        return Err(ApiError::Conflict(
-            "使用中のWorkspaceはarchiveできません。".into(),
-        ));
-    }
+    let settled = deployment.container().scripts_settled(workspace.id).await?;
     let pool = &deployment.db().pool;
     let workspace = Workspace::find_by_id(pool, workspace.id)
         .await?
         .ok_or_else(|| ApiError::BadRequest("Workspace missing".into()))?;
-    prepare_for_pool(pool, &workspace)
+    prepare_scoped(pool, &workspace, ConfirmationScope::Local, settled)
         .await
         .map(|v| Json(ApiResponse::success(v)))
 }
 
+#[cfg(test)]
 async fn prepare_for_pool(
     pool: &SqlitePool,
     workspace: &Workspace,
 ) -> Result<PreparedArchive, ApiError> {
-    prepare_scoped(pool, workspace, ConfirmationScope::Local).await
+    prepare_scoped(pool, workspace, ConfirmationScope::Local, true).await
 }
 
 pub(crate) async fn prepare_scoped(
     pool: &SqlitePool,
     workspace: &Workspace,
     scope: ConfirmationScope,
+    settled: bool,
 ) -> Result<PreparedArchive, ApiError> {
     let mut connection = pool.acquire().await?;
     check_project(&mut connection, workspace.id, &scope).await?;
-    check_idle(&mut connection, workspace.id).await?;
+    let (risk, assignment) = risk(pool, &mut connection, workspace.id).await?;
+    if !risk.offline {
+        if !settled {
+            return Err(ApiError::Conflict(
+                "使用中のWorkspaceはarchiveできません。".into(),
+            ));
+        }
+        check_idle(&mut connection, workspace.id).await?;
+    }
+    let generation = assignment.map(|a| a.generation);
     let retry_root = if workspace.archived {
         let repos = WorkspaceRepo::find_repos_for_workspace(&mut *connection, workspace.id).await?;
         retry_root_identity(&mut connection, workspace, &repos).await?
@@ -157,6 +335,8 @@ pub(crate) async fn prepare_scoped(
     confirmations.insert(
         token,
         Confirmation {
+            risk,
+            generation,
             scope,
             workspace_id: workspace.id,
             container_ref: workspace.container_ref.clone(),
@@ -170,6 +350,7 @@ pub(crate) async fn prepare_scoped(
         },
     );
     Ok(PreparedArchive {
+        risk,
         confirmation_token: token,
         expires_at: chrono::Utc::now() + chrono::Duration::seconds(600),
         message: if workspace.archived {
@@ -236,16 +417,24 @@ pub async fn confirm(
         let _admission = services::services::integration_admission::MUTATIONS
             .lock()
             .await;
-        archive_for_pool(&pool, workspace.id, request.confirmation_token, || async {
-            Ok(deployment.container().scripts_settled(workspace.id).await?)
-        })
+        archive_scoped_observed(
+            &pool,
+            workspace.id,
+            request.confirmation_token,
+            ConfirmationScope::Local,
+            None,
+            Some(&deployment),
+            || async { Ok(deployment.container().scripts_settled(workspace.id).await?) },
+        )
         .await
+        .map_err(|failure| failure.source)
     })
     .await
     .map_err(|error| ApiError::Io(std::io::Error::other(error.to_string())))??;
     Ok(Json(ApiResponse::success(result)))
 }
 
+#[cfg(test)]
 async fn archive_for_pool<F, Fut>(
     pool: &SqlitePool,
     id: Uuid,
@@ -259,6 +448,7 @@ where
     archive_scoped(pool, id, token, ConfirmationScope::Local, settled).await
 }
 
+#[cfg(test)]
 pub(crate) async fn archive_scoped<F, Fut>(
     pool: &SqlitePool,
     id: Uuid,
@@ -270,7 +460,7 @@ where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<bool, ApiError>>,
 {
-    archive_scoped_observed(pool, id, token, scope, None, settled)
+    archive_scoped_observed(pool, id, token, scope, None, None, settled)
         .await
         .map_err(|failure| failure.source)
 }
@@ -332,6 +522,7 @@ pub(crate) async fn archive_scoped_observed<F, Fut>(
     token: impl Into<Option<Uuid>>,
     scope: ConfirmationScope,
     operation: Option<(&crate::remote_mcp::operations::Operations, Uuid)>,
+    deployment: Option<&DeploymentImpl>,
     settled: F,
 ) -> Result<ArchiveResult, ArchiveFailure>
 where
@@ -369,16 +560,17 @@ where
     } else {
         None
     };
-    if !settled().await? {
-        return Err(ApiError::Conflict("使用中のWorkspaceはarchiveできません。".into()).into());
-    }
+    let settled = settled().await?;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     check_project(&mut tx, id, &scope).await?;
     let workspace = Workspace::find_by_id(&mut *tx, id)
         .await?
         .ok_or_else(|| ApiError::BadRequest("Workspace missing".into()))?;
+    let (risk, mut assignment) = risk(pool, &mut tx, id).await?;
     if let Some(confirmation) = &confirmation
-        && (workspace.archived != confirmation.archived
+        && (confirmation.risk != risk
+            || confirmation.generation != assignment.as_ref().map(|a| a.generation)
+            || workspace.archived != confirmation.archived
             || workspace.worktree_deleted != confirmation.worktree_deleted
             || workspace.container_ownership != confirmation.ownership
             || workspace.workspace_kind != confirmation.kind
@@ -387,7 +579,12 @@ where
     {
         return Err(ApiError::Conflict("Workspace changed; confirm again".into()).into());
     }
-    check_idle(&mut tx, id).await?;
+    if !risk.offline {
+        if !settled {
+            return Err(ApiError::Conflict("使用中のWorkspaceはarchiveできません。".into()).into());
+        }
+        check_idle(&mut tx, id).await?;
+    }
     let repos = WorkspaceRepo::find_repos_for_workspace(&mut *tx, id).await?;
     if workspace.archived {
         let root = retry_root_identity(&mut tx, &workspace, &repos).await?;
@@ -396,6 +593,15 @@ where
         }
     }
     check_debug_frontend_dist(workspace.container_ref.as_deref())?;
+    let mut tx = remove_remote(
+        pool,
+        tx,
+        assignment.as_mut_slice(),
+        &HashMap::from([(id, risk)]),
+        deployment,
+    )
+    .await?;
+    check_project(&mut tx, id, &scope).await?;
     archive_checked(&mut tx, &workspace).await?;
     if let Some((store, operation)) = operation {
         store.archive_in(&mut tx, operation, &[id]).await?;
@@ -411,19 +617,22 @@ where
         )
         .await
     };
-    commit_archive(tx, pool, events).await.map_err(|error| {
-        if db::commit_definitely_rejected(&error) {
-            ArchiveFailure::from(ApiError::from(error))
-        } else {
-            ArchiveFailure::unknown(ApiError::from(error), false, false)
-        }
-    })?;
+    commit_archive(tx, pool, events, assignment.as_slice())
+        .await
+        .map_err(|error| {
+            if db::commit_definitely_rejected(&error) {
+                ArchiveFailure::from(ApiError::from(error))
+            } else {
+                ArchiveFailure::unknown(ApiError::from(error), false, false)
+            }
+        })?;
     let physical_effects_possible =
         workspace.can_delete_container_path() && workspace.container_ref.is_some();
     let deletion_error = cleanup_archived(pool, &workspace, &repos)
         .await
         .map_err(|error| ArchiveFailure::unknown(error.into(), true, true))?;
     Ok(ArchiveResult {
+        worker_retained: risk.offline,
         workspace: Workspace::find_by_id(pool, id)
             .await
             .map_err(|error| {
@@ -465,11 +674,17 @@ pub(crate) async fn commit_archive(
     tx: sqlx::Transaction<'static, sqlx::Sqlite>,
     pool: &SqlitePool,
     events: Vec<db::domain_events::Event>,
+    assignments: &[Assignment],
 ) -> sqlx::Result<()> {
     db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
     #[cfg(test)]
     tests::checkpoint(tests::Phase::LogicalCommit)?;
     db::domain_events::publish(pool, events);
+    // Revocation alone does not retire the published Snapshot. A failed
+    // batch may still need it to relocate a disconnected Workspace.
+    for a in assignments {
+        remove_generation(a).await;
+    }
     Ok(())
 }
 
@@ -1594,6 +1809,7 @@ pub(crate) mod tests {
             Uuid::new_v4(),
             ConfirmationScope::Local,
             None,
+            None,
             || async { Ok(true) },
         )
         .await
@@ -1613,6 +1829,7 @@ pub(crate) mod tests {
             ws.id,
             prepared.confirmation_token,
             ConfirmationScope::Local,
+            None,
             None,
             || async { Ok(true) },
         )

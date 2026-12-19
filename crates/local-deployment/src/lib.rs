@@ -134,11 +134,20 @@ impl LocalDeployment {
         }
 
         let workspace_manager = WorkspaceManager::new(db.clone());
-        let agent_run_port = agent_run_port::LocalAgentRunPort::with_config(
+        let mut agent_run_port = agent_run_port::LocalAgentRunPort::with_config(
             db.clone(),
             config.clone(),
             client_info.clone(),
         );
+        let published_workspaces = workspace_diff_stats::spawn(
+            db.pool.clone(),
+            git.clone(),
+            agent_run_port.subscribe_terminal_events(),
+            shutdown.clone(),
+        );
+        agent_run_port.publications = Some(published_workspaces.clone());
+        agent_run_port.close_interrupted_collections().await?;
+        services::services::remote_workspace::placement::close_interrupted(&db.pool).await?;
         let container = LocalContainerService::new(
             db.clone(),
             agent_run_port.clone(),
@@ -150,14 +159,7 @@ impl LocalDeployment {
         )
         .await;
         container.spawn_agent_run_terminal_monitor();
-        let diff_terminal_events = agent_run_port.subscribe_terminal_events();
         agent_run_port.reconcile_process_hosts().await;
-        let published_workspaces = workspace_diff_stats::spawn(
-            db.pool.clone(),
-            git.clone(),
-            diff_terminal_events,
-            shutdown.clone(),
-        );
         agent_run_port.spawn_prelaunch_reconciliation(shutdown.clone());
 
         let file_search_cache = Arc::new(FileSearchCache::new());

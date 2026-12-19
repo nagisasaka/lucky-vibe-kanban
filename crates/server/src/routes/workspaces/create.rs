@@ -48,6 +48,16 @@ pub(crate) async fn create_workspace_record_with_identity(
     owner: Option<&WorkspaceExecutionOwner>,
     workspace_id: Uuid,
 ) -> Result<Workspace, ApiError> {
+    create_at(deployment, name, owner, workspace_id, None).await
+}
+
+async fn create_at(
+    deployment: &DeploymentImpl,
+    name: Option<String>,
+    owner: Option<&WorkspaceExecutionOwner>,
+    workspace_id: Uuid,
+    worker: Option<Uuid>,
+) -> Result<Workspace, ApiError> {
     let branch_label = name
         .as_deref()
         .filter(|branch_label| !branch_label.is_empty())
@@ -57,7 +67,7 @@ pub(crate) async fn create_workspace_record_with_identity(
         .git_branch_from_workspace(&workspace_id, branch_label)
         .await;
 
-    let workspace = Workspace::create_with_owner(
+    let workspace = Workspace::create_with_initial_assignment(
         &deployment.db().pool,
         &CreateWorkspace {
             branch: git_branch_name,
@@ -65,6 +75,7 @@ pub(crate) async fn create_workspace_record_with_identity(
         },
         workspace_id,
         owner,
+        worker,
     )
     .await?;
 
@@ -132,17 +143,19 @@ pub async fn create_and_start_workspace(
 ) -> Result<ResponseJson<ApiResponse<CreateAndStartWorkspaceResponse>>, ApiError> {
     crate::routes::issue_goal::prepare_workspace_prompt(&deployment.db().pool, &mut payload)
         .await?;
-    create_and_start_workspace_admitted(deployment, payload, None).await
-}
-
-/// An internal admission receipt may supply a stable Workspace identity. The
-/// ordinary UI request schema and creation flow are unchanged.
-pub(crate) async fn create_and_start_workspace_admitted(
-    deployment: DeploymentImpl,
-    payload: CreateAndStartWorkspaceRequest,
-    workspace_id: Option<Uuid>,
-) -> Result<ResponseJson<ApiResponse<CreateAndStartWorkspaceResponse>>, ApiError> {
-    create_and_start_workspace_checked(deployment, payload, workspace_id, false).await
+    let remote = payload
+        .execution_host_id
+        .as_deref()
+        .is_some_and(|host| host != "main");
+    let start = create_and_start_workspace_checked(deployment, payload, None, false);
+    if remote {
+        // Dropping the HTTP response must not interrupt placement or the launch that follows.
+        tokio::spawn(start)
+            .await
+            .map_err(|e| ApiError::Conflict(e.to_string()))?
+    } else {
+        start.await
+    }
 }
 
 pub(crate) async fn create_and_start_workspace_checked(
@@ -157,6 +170,7 @@ pub(crate) async fn create_and_start_workspace_checked(
         ));
     }
     let CreateAndStartWorkspaceRequest {
+        execution_host_id,
         literal_goal,
         mode,
         name,
@@ -171,6 +185,22 @@ pub(crate) async fn create_and_start_workspace_checked(
         resume_scope_path,
     } = payload;
 
+    let worker = super::remote::host_id(execution_host_id.as_deref().unwrap_or("main"))?;
+    if let Some(worker) = worker {
+        if !matches!(mode, CreateWorkspaceMode::Worktree)
+            || resume_session_id.is_some()
+            || resume_scope_path.is_some()
+        {
+            return Err(ApiError::BadRequest(
+                "Remote execution requires a managed Workspace and a new Session".into(),
+            ));
+        }
+        if !services::services::remote_workspace::transport::online(&deployment.db().pool, worker)
+            .await
+        {
+            return Err(ApiError::Conflict("Worker disconnected".into()));
+        }
+    }
     if let Some(issue) = &linked_issue {
         use db::models::agent_runtime::{
             AgentRuntimePersistenceError, RunIssue, check_issue_run_mode,
@@ -270,63 +300,77 @@ pub(crate) async fn create_and_start_workspace_checked(
         }
     }
 
-    let managed_workspace = match mode {
+    let id = workspace_id.unwrap_or_else(Uuid::new_v4);
+    let record = match mode {
         CreateWorkspaceMode::Worktree => {
             if repos.is_empty() {
                 return Err(ApiError::BadRequest(
-                    "At least one repository is required".to_string(),
+                    "At least one repository is required".into(),
                 ));
             }
-
-            let mut managed_workspace = deployment
-                .workspace_manager()
-                .load_managed_workspace(
-                    create_workspace_record_with_identity(
-                        &deployment,
-                        name,
-                        None,
-                        workspace_id.unwrap_or_else(Uuid::new_v4),
-                    )
-                    .await?,
-                )
-                .await?;
-
+            create_at(&deployment, name, None, id, worker).await?
+        }
+        CreateWorkspaceMode::DirectFolder => {
+            create_direct_folder_workspace_record(&deployment, name, directory_path).await?
+        }
+    };
+    let placement = async {
+        let mut managed_workspace = deployment
+            .workspace_manager()
+            .load_managed_workspace(record)
+            .await?;
+        if matches!(mode, CreateWorkspaceMode::Worktree) {
             managed_workspace
                 .add_repositories(&repos, deployment.git())
                 .await
                 .map_err(ApiError::from)?;
-
-            managed_workspace
         }
-        CreateWorkspaceMode::DirectFolder => {
-            deployment
-                .workspace_manager()
-                .load_managed_workspace(
-                    create_direct_folder_workspace_record(&deployment, name, directory_path)
-                        .await?,
-                )
-                .await?
+        let workspace = managed_workspace.workspace.clone();
+        tracing::info!("Created workspace {}", workspace.id);
+
+        if let Some(linked_issue) = &linked_issue {
+            link_new_workspace_to_issue(
+                &deployment.db().pool,
+                &workspace,
+                linked_issue.remote_project_id,
+                linked_issue.issue_id,
+            )
+            .await?;
         }
-    };
 
-    let workspace = managed_workspace.workspace.clone();
-    tracing::info!("Created workspace {}", workspace.id);
-
-    if let Some(linked_issue) = &linked_issue {
-        link_new_workspace_to_issue(
-            &deployment.db().pool,
-            &workspace,
-            linked_issue.remote_project_id,
-            linked_issue.issue_id,
-        )
-        .await?;
+        let path = if let Some(worker) = worker {
+            let path = services::services::remote_workspace::placement::initial(
+                deployment.container(),
+                &workspace,
+                worker,
+            )
+            .await
+            .map_err(super::remote::conflict)?;
+            deployment.refresh_published_workspace_diff(workspace.id);
+            path
+        } else {
+            deployment.container().create(&workspace).await?
+        };
+        Ok::<_, ApiError>((workspace, path))
     }
-
-    deployment.container().create(&workspace).await?;
+    .await;
+    if placement.is_err() && worker.is_some() {
+        services::services::remote_workspace::placement::fail_initial(&deployment.db().pool, id)
+            .await?;
+    }
+    let (workspace, path) = placement?;
     let workspace = Workspace::find_by_id(&deployment.db().pool, workspace.id)
         .await?
         .ok_or_else(|| ApiError::BadRequest("Created workspace was not found".to_string()))?;
-    if validate_initial {
+    if worker.is_some() {
+        sessions::executor_config::validate_remote_config(
+            &deployment.db().pool,
+            workspace.id,
+            &executor_config,
+        )
+        .await
+        .map_err(|e| ApiError::InitialConfigurationRejected(e.to_string()))?;
+    } else if validate_initial {
         let root = workspace.container_ref.as_deref().ok_or_else(|| {
             ApiError::InitialConfigurationRejected("Workspace root is missing".into())
         })?;
@@ -353,12 +397,7 @@ pub(crate) async fn create_and_start_workspace_checked(
     if !workspace.is_direct_folder()
         && let Some(skills) = selected_skills.as_mut()
     {
-        let root = Path::new(
-            workspace
-                .container_ref
-                .as_deref()
-                .ok_or_else(|| ApiError::BadRequest("Workspace root is missing".into()))?,
-        );
+        let root = Path::new(&path);
         let mappings: Vec<_> = workspace_repos
             .iter()
             .map(|repo| (repo.path.clone(), repo.worktree_dir(root)))

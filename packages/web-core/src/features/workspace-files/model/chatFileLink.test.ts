@@ -21,6 +21,28 @@ const resolve = (
   });
 
 describe('chat file references', () => {
+  it('resolves Worker paths by Workspace id and saved placement without a checkout', () => {
+    const link = (href: string) =>
+      resolveChatFileLink({
+        href,
+        workspaceId: 'ws-42',
+        containerRef: null,
+        repos: [repo],
+      });
+    expect(
+      link('/worker/workspaces/ws-42-70/files/project/note.md:2')
+    ).toMatchObject({ repoId: 'repo', path: 'note.md', line: 2 });
+    expect(
+      link('/worker/workspaces/ws-41-70/files/project/note.md')
+    ).toBeUndefined();
+    expect(
+      link('/worker/workspaces/ws-42-70/files/.lvk/shared/secret')
+    ).toBeUndefined();
+    expect(
+      link('/worker/workspaces/ws-42-70/files/project/../other')
+    ).toBeUndefined();
+  });
+
   it('uses saved placement names for identical repository names', () => {
     const repos = [
       { ...repo, id: 'first', name: 'same', worktree_name: 'same' },

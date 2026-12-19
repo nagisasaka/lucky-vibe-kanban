@@ -17,6 +17,7 @@ export interface IssueArchiveTarget {
   worktree_deleted: boolean;
 }
 export interface PreparedIssueArchive {
+  risks?: Record<string, { offline: boolean; uncollected: boolean }>;
   confirmation_token: string;
   archive_workspaces: boolean;
   workspaces: IssueArchiveTarget[];

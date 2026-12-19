@@ -349,6 +349,16 @@ impl Workspace {
         id: Uuid,
         owner: Option<&WorkspaceExecutionOwner>,
     ) -> Result<Self, WorkspaceError> {
+        Self::create_with_initial_assignment(pool, data, id, owner, None).await
+    }
+
+    pub async fn create_with_initial_assignment(
+        pool: &SqlitePool,
+        data: &CreateWorkspace,
+        id: Uuid,
+        owner: Option<&WorkspaceExecutionOwner>,
+        worker: Option<Uuid>,
+    ) -> Result<Self, WorkspaceError> {
         let mut tx = pool.begin().await?;
         let usage = if owner.is_some() {
             WorkspaceUsage::ExecutionOnly
@@ -377,6 +387,10 @@ impl Workspace {
         .into_iter()
         .next()
         .ok_or(sqlx::Error::RowNotFound)?;
+        if let Some(worker) = worker {
+            super::workspace_assignment::Assignment::assign(&mut *tx, id, worker, Uuid::new_v4())
+                .await?;
+        }
         crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
         Ok(workspace)
     }

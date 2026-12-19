@@ -415,8 +415,53 @@ export const sessionsApi = {
   },
 };
 
+export type WorkspaceExecutionStatus = {
+  execution_host_id: string;
+  generation: number;
+  connected: boolean;
+  last_synced_at: string | null;
+  sync_status:
+    | 'local'
+    | 'placement_failed'
+    | 'placing'
+    | 'moving'
+    | 'archiving'
+    | 'synced'
+    | 'syncing'
+    | 'failed'
+    | 'unsynced'
+    | 'revoked';
+  collection_error: string | null;
+  collecting_attempt_id: string | null;
+  retry_attempt_id?: string | null;
+  sync_warning?: string | null;
+  final_sync_error?: string | null;
+};
+
+export type WorkspaceHostAction =
+  | { action: 'sync' | 'refresh-base' }
+  | { action: 'collect'; attempt_id: string }
+  | { action: 'relocate'; execution_host_id: string; confirm_loss?: true };
+
 // Workspace APIs
 export const workspacesApi = {
+  executionHost: async (workspaceId: string) =>
+    handleApiResponse<WorkspaceExecutionStatus>(
+      await makeRequest(`/api/workspaces/${workspaceId}/execution-host`, {
+        cache: 'no-store',
+      })
+    ),
+  changeExecutionHost: async (
+    workspaceId: string,
+    generation: number,
+    action: WorkspaceHostAction
+  ) =>
+    handleApiResponse<string[]>(
+      await makeRequest(`/api/workspaces/${workspaceId}/execution-host`, {
+        method: 'POST',
+        body: JSON.stringify({ ...action, generation }),
+      })
+    ),
   getTokens: async (workspaceId: string): Promise<WorkspaceTokenUsage> => {
     const response = await makeRequest(`/api/workspaces/${workspaceId}/tokens`);
     return handleApiResponse<WorkspaceTokenUsage>(response);
@@ -455,7 +500,11 @@ export const workspacesApi = {
 
   prepareArchive: async (
     workspaceId: string
-  ): Promise<{ confirmation_token: string; message: string }> => {
+  ): Promise<{
+    confirmation_token: string;
+    message: string;
+    risk?: { offline: boolean; uncollected: boolean };
+  }> => {
     const response = await makeRequest(
       `/api/workspaces/${workspaceId}/archive/prepare`,
       { method: 'POST' }

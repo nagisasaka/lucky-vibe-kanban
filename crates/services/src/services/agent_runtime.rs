@@ -163,6 +163,9 @@ where
         command: AgentRunPortCommandEnvelope,
         target: CommandTarget,
     ) -> Result<(), AgentRunCommandError> {
+        super::remote_workspace::check_command(self.pool, command.agent_run_id)
+            .await
+            .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
         let admission = AgentRunCommandRecord::admit(self.pool, &command, target).await?;
         self.deliver_admitted(admission).await
     }

@@ -66,7 +66,7 @@ async fn only_latest_ack_is_used_for_new_https_requests() {
         Some(&pem),
     )
     .unwrap();
-    let mut session = Session::new(&main, "initial".into());
+    let mut session = Session::new(&main, "initial".into(), uuid::Uuid::nil());
     let server = tokio::spawn(async move {
         for token in ["initial", "second", "third"] {
             let mut conn = BufReader::new(
@@ -141,9 +141,11 @@ async fn missing_measurements_still_report_every_thirty_seconds_and_only_new_ack
     let worker = WebSocketStream::from_raw_socket(worker, Role::Client, None).await;
     let mut server = WebSocketStream::from_raw_socket(main_end, Role::Server, None).await;
     let task = tokio::spawn(async move {
-        serve(worker, Session::new(&main, "initial".into()), || async {
-            bail!("probe failed")
-        })
+        serve(
+            worker,
+            Session::new(&main, "initial".into(), uuid::Uuid::nil()),
+            || async { bail!("probe failed") },
+        )
         .await
     });
     let start = Instant::now();
@@ -205,7 +207,7 @@ async fn https_and_wss_both_check_trust_and_peer_name() {
 
 #[tokio::test]
 async fn reply_limit_counts_serialized_bytes_and_keeps_the_request_id() {
-    let (client, server) = tokio::io::duplex(2 * MAX_WORKER_MESSAGE_BYTES);
+    let (client, server) = tokio::io::duplex(2 * MAX_CLI_REPLY_BYTES);
     let mut worker = WebSocketStream::from_raw_socket(client, Role::Client, None).await;
     let mut main = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
     let id = uuid::Uuid::new_v4();
@@ -215,7 +217,7 @@ async fn reply_limit_counts_serialized_bytes_and_keeps_the_request_id() {
     };
     let mut payload = String::from("モデル\"");
     payload.push_str(
-        &"a".repeat(MAX_WORKER_MESSAGE_BYTES - serde_json::to_vec(&reply(&payload)).unwrap().len()),
+        &"a".repeat(MAX_CLI_REPLY_BYTES - serde_json::to_vec(&reply(&payload)).unwrap().len()),
     );
     for extra in ["", "b"] {
         payload.push_str(extra);
@@ -230,12 +232,34 @@ async fn reply_limit_counts_serialized_bytes_and_keeps_the_request_id() {
         };
         assert_eq!(received, id);
         if extra.is_empty() {
-            assert_eq!(text.len(), MAX_WORKER_MESSAGE_BYTES);
+            assert_eq!(text.len(), MAX_CLI_REPLY_BYTES);
             assert!(value["model"] == payload);
         } else {
-            assert!(text.len() < MAX_WORKER_MESSAGE_BYTES);
+            assert!(text.len() < MAX_CLI_REPLY_BYTES);
             assert_eq!(value["status"], "unavailable");
             assert!(value.get("model").is_none());
         }
     }
+}
+
+#[test]
+fn upload_pins_single_regular_file_inside_workspace() -> Result<()> {
+    use std::io::Read;
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("workspace");
+    fs::create_dir_all(root.join(".lvk/local"))?;
+    fs::write(root.join(".lvk/local/file"), b"before")?;
+    let mut frozen = super::rpc::snapshot_upload(&root, "./.lvk/local/file")?;
+    fs::write(root.join(".lvk/local/file"), b"after")?;
+    let mut bytes = Vec::new();
+    frozen.read_to_end(&mut bytes)?;
+    assert_eq!(bytes, b"before");
+    let outside = dir.path().join("private");
+    fs::write(&outside, b"other")?;
+    std::os::unix::fs::symlink(&outside, root.join("symlink"))?;
+    fs::hard_link(&outside, root.join("hardlink"))?;
+    for path in ["../private", "symlink", "hardlink", ".lvk/local"] {
+        assert!(super::rpc::snapshot_upload(&root, path).is_err(), "{path}");
+    }
+    Ok(())
 }

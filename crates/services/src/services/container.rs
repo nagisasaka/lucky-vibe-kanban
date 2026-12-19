@@ -49,6 +49,40 @@ use worktree_manager::WorktreeError;
 use crate::services::execution_process;
 pub type ContainerRef = String;
 
+/// Shared local/Worker script definitions. Only repository-relative settings
+/// go to the execution host, never Repo.path or the Main environment.
+pub fn workspace_scripts(repos: &[Repo], context: ScriptContext) -> Vec<ScriptRequest> {
+    repos
+        .iter()
+        .filter_map(|repo| {
+            let script = match context {
+                ScriptContext::CleanupScript => &repo.cleanup_script,
+                ScriptContext::SetupScript => &repo.setup_script,
+                ScriptContext::ArchiveScript => &repo.archive_script,
+                _ => return None,
+            };
+            Some(ScriptRequest {
+                script: script.clone()?,
+                language: ScriptRequestLanguage::Bash,
+                context: context.clone(),
+                working_dir: Some(repo.worktree_name().to_owned()),
+            })
+        })
+        .collect()
+}
+
+fn script_chain(repos: &[Repo], context: ScriptContext) -> Option<ExecutorAction> {
+    workspace_scripts(repos, context)
+        .into_iter()
+        .rev()
+        .fold(None, |next, request| {
+            Some(ExecutorAction::new(
+                ExecutorActionType::ScriptRequest(request),
+                next.map(Box::new),
+            ))
+        })
+}
+
 fn has_container_ref(workspace: &Workspace) -> bool {
     matches!(
         workspace.container_ref.as_deref(),
@@ -223,6 +257,66 @@ pub trait ContainerService {
         repo_ids: &[Uuid],
         selected_model: Option<&str>,
     ) -> Result<Option<BoxStream<'static, Patch>>, ContainerError> {
+        let pool = &self.db().pool;
+        let ws_id = if let Some(session_id) = session_id {
+            let session = Session::find_by_id(pool, session_id)
+                .await?
+                .ok_or(SqlxError::RowNotFound)?;
+            if workspace_id.is_some_and(|id| id != session.workspace_id) {
+                return Err(ContainerError::Other(anyhow!(
+                    "Session does not belong to workspace"
+                )));
+            }
+            Some(session.workspace_id)
+        } else {
+            workspace_id
+        };
+        #[cfg(not(feature = "qa-mode"))]
+        let resuming = if let Some(id) = session_id {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM agent_provider_sessions WHERE session_id = ?)",
+            )
+            .bind(id)
+            .fetch_one(&self.db().pool)
+            .await?
+        } else {
+            false
+        };
+        if let Some(id) = ws_id
+            && db::models::workspace_assignment::Assignment::is_remote(pool, id).await?
+        {
+            #[cfg(feature = "qa-mode")]
+            return Ok(None);
+            #[cfg(not(feature = "qa-mode"))]
+            {
+                use super::remote_workspace::{active, target, transport};
+                let a = active(pool, id).await?;
+                let value = transport::call(
+                    pool,
+                    &target(&a),
+                    "discover",
+                    serde_json::json!((executor_profile_id, selected_model)),
+                    None,
+                    None,
+                )
+                .await?;
+                if value.to_string().len() > execution_host::MAX_CLI_REPLY_BYTES {
+                    return Err(ContainerError::Other(anyhow!("CLI response too large")));
+                }
+                a.check(pool).await?;
+                let patches: Vec<Patch> =
+                    serde_json::from_value(value).map_err(AnyhowError::from)?;
+                return Ok(Some(Box::pin(futures::stream::iter(patches).map(
+                    move |patch| {
+                        if resuming {
+                            hide_unobserved_resume_approval(patch)
+                        } else {
+                            patch
+                        }
+                    },
+                ))));
+            }
+        }
         let (workdir, repo_path) = self
             .executor_discovery_paths(
                 session_id,
@@ -230,13 +324,6 @@ pub trait ContainerService {
                 repo_id.or_else(|| repo_ids.first().copied()),
             )
             .await?;
-        let ws_id = match (workspace_id, session_id) {
-            (Some(id), _) => Some(id),
-            (_, Some(id)) => Session::find_by_id(&self.db().pool, id)
-                .await?
-                .map(|s| s.workspace_id),
-            _ => None,
-        };
         let mut repository_roots = Vec::new();
         if let Some(id) = ws_id
             && let Some(ws) = Workspace::find_by_id(&self.db().pool, id).await?
@@ -294,16 +381,6 @@ pub trait ContainerService {
                 executors::executors::utils::spawn_global_cache_refresh_for_agent(base_agent);
             }
 
-            let resuming = if let Some(id) = session_id {
-                sqlx::query_scalar::<_, bool>(
-                    "SELECT EXISTS(SELECT 1 FROM agent_provider_sessions WHERE session_id = ?)",
-                )
-                .bind(id)
-                .fetch_one(&self.db().pool)
-                .await?
-            } else {
-                false
-            };
             let stream = executor
                 .discover_options(workdir.as_deref(), repo_path.as_deref(), &repository_roots)
                 .await?;
@@ -323,6 +400,8 @@ pub trait ContainerService {
     async fn take_db_stream_handle(&self, id: &Uuid) -> Option<JoinHandle<()>>;
 
     async fn create(&self, workspace: &Workspace) -> Result<ContainerRef, ContainerError>;
+
+    async fn stage_extras(&self, workspace: &Workspace, root: &Path) -> Result<(), ContainerError>;
 
     async fn kill_all_running_processes(&self) -> Result<(), ContainerError>;
 
@@ -412,77 +491,11 @@ pub trait ContainerService {
     }
 
     fn cleanup_actions_for_repos(&self, repos: &[Repo]) -> Option<ExecutorAction> {
-        let repos_with_cleanup: Vec<_> = repos
-            .iter()
-            .filter(|r| r.cleanup_script.is_some())
-            .collect();
-
-        if repos_with_cleanup.is_empty() {
-            return None;
-        }
-
-        let mut iter = repos_with_cleanup.iter();
-        let first = iter.next()?;
-        let mut root_action = ExecutorAction::new(
-            ExecutorActionType::ScriptRequest(ScriptRequest {
-                script: first.cleanup_script.clone().unwrap(),
-                language: ScriptRequestLanguage::Bash,
-                context: ScriptContext::CleanupScript,
-                working_dir: Some(first.worktree_name().to_owned()),
-            }),
-            None,
-        );
-
-        for repo in iter {
-            root_action = root_action.append_action(ExecutorAction::new(
-                ExecutorActionType::ScriptRequest(ScriptRequest {
-                    script: repo.cleanup_script.clone().unwrap(),
-                    language: ScriptRequestLanguage::Bash,
-                    context: ScriptContext::CleanupScript,
-                    working_dir: Some(repo.worktree_name().to_owned()),
-                }),
-                None,
-            ));
-        }
-
-        Some(root_action)
+        script_chain(repos, ScriptContext::CleanupScript)
     }
 
     fn archive_actions_for_repos(&self, repos: &[Repo]) -> Option<ExecutorAction> {
-        let repos_with_archive: Vec<_> = repos
-            .iter()
-            .filter(|r| r.archive_script.is_some())
-            .collect();
-
-        if repos_with_archive.is_empty() {
-            return None;
-        }
-
-        let mut iter = repos_with_archive.iter();
-        let first = iter.next()?;
-        let mut root_action = ExecutorAction::new(
-            ExecutorActionType::ScriptRequest(ScriptRequest {
-                script: first.archive_script.clone().unwrap(),
-                language: ScriptRequestLanguage::Bash,
-                context: ScriptContext::ArchiveScript,
-                working_dir: Some(first.worktree_name().to_owned()),
-            }),
-            None,
-        );
-
-        for repo in iter {
-            root_action = root_action.append_action(ExecutorAction::new(
-                ExecutorActionType::ScriptRequest(ScriptRequest {
-                    script: repo.archive_script.clone().unwrap(),
-                    language: ScriptRequestLanguage::Bash,
-                    context: ScriptContext::ArchiveScript,
-                    working_dir: Some(repo.worktree_name().to_owned()),
-                }),
-                None,
-            ));
-        }
-
-        Some(root_action)
+        script_chain(repos, ScriptContext::ArchiveScript)
     }
 
     /// Attempts to run the archive script for a workspace if configured.
@@ -535,37 +548,7 @@ pub trait ContainerService {
     }
 
     fn setup_actions_for_repos(&self, repos: &[Repo]) -> Option<ExecutorAction> {
-        let repos_with_setup: Vec<_> = repos.iter().filter(|r| r.setup_script.is_some()).collect();
-
-        if repos_with_setup.is_empty() {
-            return None;
-        }
-
-        let mut iter = repos_with_setup.iter();
-        let first = iter.next()?;
-        let mut root_action = ExecutorAction::new(
-            ExecutorActionType::ScriptRequest(ScriptRequest {
-                script: first.setup_script.clone().unwrap(),
-                language: ScriptRequestLanguage::Bash,
-                context: ScriptContext::SetupScript,
-                working_dir: Some(first.worktree_name().to_owned()),
-            }),
-            None,
-        );
-
-        for repo in iter {
-            root_action = root_action.append_action(ExecutorAction::new(
-                ExecutorActionType::ScriptRequest(ScriptRequest {
-                    script: repo.setup_script.clone().unwrap(),
-                    language: ScriptRequestLanguage::Bash,
-                    context: ScriptContext::SetupScript,
-                    working_dir: Some(repo.worktree_name().to_owned()),
-                }),
-                None,
-            ));
-        }
-
-        Some(root_action)
+        script_chain(repos, ScriptContext::SetupScript)
     }
 
     fn setup_action_for_repo(repo: &Repo) -> Option<ExecutorAction> {
@@ -746,7 +729,11 @@ pub trait ContainerService {
         let current = Workspace::find_by_id(&self.db().pool, workspace.id)
             .await?
             .ok_or_else(|| ContainerError::Other(anyhow!("Workspace missing")))?;
-        if current.is_execution_only() || current.archived {
+        if current.is_execution_only()
+            || current.archived
+            || db::models::workspace_assignment::Assignment::is_remote(&self.db().pool, current.id)
+                .await?
+        {
             return super::workspace_usage::inspection_root(&current)
                 .map(|path| path.to_string_lossy().into_owned())
                 .map_err(ContainerError::Other);
@@ -912,32 +899,37 @@ pub trait ContainerService {
         let mut workspace_for_execution = Workspace::find_by_id(&self.db().pool, workspace.id)
             .await?
             .ok_or_else(|| ContainerError::Other(anyhow!("Workspace missing")))?;
-        if !has_container_ref(&workspace_for_execution)
-            || workspace_for_execution.worktree_deleted
-            || workspace_for_execution.archived
-        {
-            let container_ref = self
-                .ensure_container_exists_locked(&workspace_for_execution, &lifecycle)
+        let remote =
+            db::models::workspace_assignment::Assignment::is_remote(&self.db().pool, workspace.id)
                 .await?;
-            workspace_for_execution.container_ref = Some(container_ref);
-        }
-        let workspace_root = workspace_for_execution
-            .container_ref
-            .as_ref()
-            .filter(|container_ref| !container_ref.is_empty())
-            .map(std::path::PathBuf::from)
-            .ok_or_else(|| ContainerError::Other(anyhow!("Container ref not found")))?;
-
         let mut repo_states = Vec::with_capacity(repositories.len());
-        for repo in &repositories {
-            let repo_path = repo.worktree_dir(&workspace_root);
-            let before_head_commit = self.git().get_head_info(&repo_path).ok().map(|h| h.oid);
-            repo_states.push(CreateExecutionProcessRepoState {
-                repo_id: repo.id,
-                before_head_commit,
-                after_head_commit: None,
-                merge_commit: None,
-            });
+        if !remote {
+            if !has_container_ref(&workspace_for_execution)
+                || workspace_for_execution.worktree_deleted
+                || workspace_for_execution.archived
+            {
+                let container_ref = self
+                    .ensure_container_exists_locked(&workspace_for_execution, &lifecycle)
+                    .await?;
+                workspace_for_execution.container_ref = Some(container_ref);
+            }
+            let workspace_root = workspace_for_execution
+                .container_ref
+                .as_ref()
+                .filter(|container_ref| !container_ref.is_empty())
+                .map(std::path::PathBuf::from)
+                .ok_or_else(|| ContainerError::Other(anyhow!("Container ref not found")))?;
+
+            for repo in &repositories {
+                let repo_path = repo.worktree_dir(&workspace_root);
+                let before_head_commit = self.git().get_head_info(&repo_path).ok().map(|h| h.oid);
+                repo_states.push(CreateExecutionProcessRepoState {
+                    repo_id: repo.id,
+                    before_head_commit,
+                    after_head_commit: None,
+                    merge_commit: None,
+                });
+            }
         }
         let create_execution_process = CreateExecutionProcess {
             session_id: session.id,
@@ -1018,11 +1010,14 @@ pub trait ContainerService {
             return Err(start_error);
         }
 
-        execution_process::spawn_stream_raw_logs_to_storage(
-            self.msg_stores().clone(),
-            execution_process.id,
-            session.id,
-        );
+        // The remote observer reuses this log's byte length as its cursor.
+        if !remote {
+            execution_process::spawn_stream_raw_logs_to_storage(
+                self.msg_stores().clone(),
+                execution_process.id,
+                session.id,
+            );
+        }
         Ok(execution_process)
     }
 

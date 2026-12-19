@@ -36,7 +36,7 @@ use crate::{
             archive,
             core::{
                 BranchDeletionTarget, MANAGED_FILES_WARNING, delete_workspace_branches,
-                workspace_has_open_pr,
+                remote_deletion_blocker, workspace_has_open_pr,
             },
         },
     },
@@ -354,14 +354,21 @@ async fn snapshot(
         if !excluded && protected_refs {
             reason = Some("protected".into());
         }
+        let assignment = db::models::workspace_assignment::Assignment::find(&mut *conn, id).await?;
         let physical = if excluded {
             None
+        } else if let Some(a) = &assignment {
+            if let Some(blocker) = remote_deletion_blocker(conn, &ws, a).await? {
+                reason = Some(blocker.into());
+            }
+            None
         } else {
-            owned_path(&ws, &repos, base)
+            let path = owned_path(&ws, &repos, base);
+            if path.is_none() {
+                reason = Some("ownership".into());
+            }
+            path
         };
-        if !excluded && physical.is_none() {
-            reason = Some("ownership".into());
-        }
         if let Some(path) = &physical
             && let Some(conflict) = registered_path_conflict(conn, id, path).await?
         {
@@ -376,7 +383,7 @@ async fn snapshot(
         }
         targets.push(Target {
             workspace_id: id, name: ws.name.clone(), branch: ws.branch.clone(), path: ws.container_ref.clone(), excluded, reason,
-            identity: json!({"kind":ws.workspace_kind,"ownership":ws.container_ownership,"usage":ws.usage,"owner":ws.execution_owner,"archived":ws.archived,"deleted":ws.worktree_deleted,"pinned":ws.pinned}),
+            identity: json!({"generation":assignment.map(|a|a.generation),"kind":ws.workspace_kind,"ownership":ws.container_ownership,"usage":ws.usage,"owner":ws.execution_owner,"archived":ws.archived,"deleted":ws.worktree_deleted,"pinned":ws.pinned}),
             repo_identity: repos.into_iter().map(|r| RepoIdentity { id: r.id, path: r.path, name: r.name, placement: r.worktree_name }).collect(), physical_identity: physical,
         });
     }
@@ -596,6 +603,9 @@ where
         return Ok(
             json!({"outcome":"uncertain","issue_deleted":null,"attachment_cleanup_completed":null,"message":error.to_string(),"workspaces":[]}),
         );
+    }
+    for context in &contexts {
+        services::services::remote_workspace::remove_workspace_stores(context.workspace_id).await;
     }
     let files = FileService::new(pool.clone());
     let attachment_cleanup_completed = files
@@ -934,6 +944,73 @@ mod tests {
             request_id: Uuid::new_v4(),
         };
         Ok((request, preview))
+    }
+
+    #[tokio::test]
+    async fn active_remote_assignment_requires_archive_before_issue_deletion() {
+        let f = fixture().await;
+        let request = prepare(&f).await;
+        db::models::workspace_assignment::Assignment::assign(
+            &f.pool,
+            f.ws.id,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        )
+        .await
+        .unwrap();
+        assert!(run(&f, &request).await.is_err());
+        let (fresh, preview) = prepare_branch_deletion(&f).await.unwrap();
+        assert_eq!(preview["workspaces"][0]["reason"], "archive_required");
+        assert!(run(&f, &fresh).await.is_err());
+        kept(&f).await;
+    }
+
+    #[tokio::test]
+    async fn issue_delete_discards_only_idle_revoked_assignments_and_receipts() -> anyhow::Result<()>
+    {
+        use db::models::workspace_assignment::{Assignment, Intent};
+
+        let f = fixture().await;
+        sqlx::query("UPDATE workspaces SET container_ref=NULL")
+            .execute(&f.pool)
+            .await?;
+        let a = Assignment::assign(&f.pool, f.ws.id, Uuid::new_v4(), Uuid::new_v4()).await?;
+        a.synced(&f.pool).await?;
+        let a = Assignment::find(&f.pool, f.ws.id).await?.unwrap();
+        a.record(
+            &mut *f.pool.acquire().await?,
+            Uuid::new_v4(),
+            &[(f.repo.id, "sha".into())].into(),
+        )
+        .await?;
+        a.revoke(&f.pool).await?;
+        let ready = prepare(&f).await;
+        sqlx::query("UPDATE workspace_assignments SET pending=?")
+            .bind(sqlx::types::Json(Intent::Move {
+                request: Uuid::new_v4(),
+                destination: None,
+                generation: 2,
+            }))
+            .execute(&f.pool)
+            .await?;
+        assert!(run(&f, &ready).await.is_err());
+        let (busy, preview) = prepare_branch_deletion(&f).await?;
+        assert_eq!(preview["workspaces"][0]["reason"], "busy");
+        assert!(run(&f, &busy).await.is_err());
+        sqlx::query("UPDATE workspace_assignments SET pending=NULL")
+            .execute(&f.pool)
+            .await?;
+        let result = run(&f, &prepare(&f).await).await?;
+        assert_eq!(result["issue_deleted"], true);
+        assert!(!Assignment::is_remote(&f.pool, f.ws.id).await?);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM workspace_collections")
+                .fetch_one(&f.pool)
+                .await?,
+            0
+        );
+        assert!(Path::new(f.ws.container_ref.as_ref().unwrap()).exists());
+        Ok(())
     }
 
     #[tokio::test]

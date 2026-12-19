@@ -84,14 +84,20 @@ pub(crate) async fn read_execution_settings(
         && !adopted
         && let Some(config) = &config
     {
-        let path: Option<String> =
-            sqlx::query_scalar("SELECT container_ref FROM workspaces WHERE id=?")
-                .bind(session.workspace_id)
-                .fetch_one(pool)
-                .await?;
-        match path {
-            Some(path) => Some(next_run_capabilities(config, Path::new(&path)).await),
-            None => None,
+        if db::models::workspace_assignment::Assignment::is_remote(pool, session.workspace_id)
+            .await?
+        {
+            Some(remote_next_run_capabilities(pool, session.workspace_id, config).await)
+        } else {
+            let path: Option<String> =
+                sqlx::query_scalar("SELECT container_ref FROM workspaces WHERE id=?")
+                    .bind(session.workspace_id)
+                    .fetch_one(pool)
+                    .await?;
+            match path {
+                Some(path) => Some(next_run_capabilities(config, Path::new(&path)).await),
+                None => None,
+            }
         }
     } else {
         None
@@ -119,7 +125,7 @@ pub(crate) struct NextRunCapabilities {
     pub unavailable_reason: Option<String>,
 }
 
-async fn next_run_capabilities(config: &ExecutorConfig, workdir: &Path) -> NextRunCapabilities {
+fn empty_capabilities(config: &ExecutorConfig) -> NextRunCapabilities {
     use executors::profile::ExecutionMode;
     let modes = if config.executor == BaseCodingAgent::Codex {
         vec![
@@ -133,14 +139,41 @@ async fn next_run_capabilities(config: &ExecutorConfig, workdir: &Path) -> NextR
     } else {
         vec![]
     };
-    let mut result = NextRunCapabilities {
+    NextRunCapabilities {
         execution_modes: modes,
         models: vec![],
         reasoning_options: vec![],
         effective_model_id: None,
         reasoning_scope: "selected_model",
         unavailable_reason: None,
-    };
+    }
+}
+
+async fn remote_next_run_capabilities(
+    pool: &SqlitePool,
+    workspace: Uuid,
+    config: &ExecutorConfig,
+) -> NextRunCapabilities {
+    let mut result = empty_capabilities(config);
+    match remote_models(pool, workspace, config).await {
+        Ok(live) => {
+            result.models = live.models;
+            result.effective_model_id = live.effective_model_id;
+            if let Some(model) = result
+                .models
+                .iter()
+                .find(|m| Some(&m.id) == result.effective_model_id.as_ref())
+            {
+                result.reasoning_options = model.reasoning_options.clone();
+            }
+        }
+        Err(_) => result.unavailable_reason = Some("Worker model discovery unavailable".into()),
+    }
+    result
+}
+
+async fn next_run_capabilities(config: &ExecutorConfig, workdir: &Path) -> NextRunCapabilities {
+    let mut result = empty_capabilities(config);
     let Some(mut agent) = ExecutorConfigs::get_cached().get_coding_agent(&config.profile_id())
     else {
         result.unavailable_reason = Some(
@@ -258,6 +291,39 @@ pub(crate) async fn validate_initial_config(
     validate_initial_choices(&capabilities)
 }
 
+pub(crate) async fn validate_remote_config(
+    pool: &SqlitePool,
+    workspace: Uuid,
+    config: &ExecutorConfig,
+) -> Result<(), ApiError> {
+    config
+        .validate_permission_policy()
+        .map_err(|message| ApiError::BadRequest(message.into()))?;
+    if config.model_id.is_none() && config.reasoning_id.is_none() {
+        return Ok(());
+    }
+    validate_initial_choices(&remote_models(pool, workspace, config).await?)
+}
+
+async fn remote_models(
+    pool: &SqlitePool,
+    workspace: Uuid,
+    config: &ExecutorConfig,
+) -> Result<InitialModelCapabilities, ApiError> {
+    use services::services::remote_workspace::{active, target, transport};
+    let a = active(pool, workspace)
+        .await
+        .map_err(crate::routes::workspaces::remote::conflict)?;
+    let result = transport::call(pool, &target(&a), "models", json!(config), None, None)
+        .await
+        .map_err(crate::routes::workspaces::remote::conflict)?;
+    if result.to_string().len() > execution_host::MAX_CLI_REPLY_BYTES {
+        return Err(ApiError::BadRequest("CLI response too large".into()));
+    }
+    a.check(pool).await?;
+    serde_json::from_value(result).map_err(|e| ApiError::BadRequest(e.to_string()))
+}
+
 fn validate_initial_choices(capabilities: &InitialModelCapabilities) -> Result<(), ApiError> {
     let model = capabilities
         .effective_model_id
@@ -284,6 +350,28 @@ pub(crate) async fn apply_next_run_overrides(
     saved: &ExecutorConfig,
     overrides: &executors::profile::NextRunOverrides,
     workdir: &std::path::Path,
+) -> Result<ExecutorConfig, ApiError> {
+    apply_overrides(saved, overrides, Discovery::Local(workdir)).await
+}
+
+pub(crate) async fn apply_remote_overrides(
+    pool: &SqlitePool,
+    workspace: Uuid,
+    saved: &ExecutorConfig,
+    overrides: &executors::profile::NextRunOverrides,
+) -> Result<ExecutorConfig, ApiError> {
+    apply_overrides(saved, overrides, Discovery::Worker(pool, workspace)).await
+}
+
+enum Discovery<'a> {
+    Local(&'a Path),
+    Worker(&'a SqlitePool, Uuid),
+}
+
+async fn apply_overrides(
+    saved: &ExecutorConfig,
+    overrides: &executors::profile::NextRunOverrides,
+    discovery: Discovery<'_>,
 ) -> Result<ExecutorConfig, ApiError> {
     use executors::profile::ExecutionMode;
     let mut config = saved.clone();
@@ -319,9 +407,31 @@ pub(crate) async fn apply_next_run_overrides(
             && saved.reasoning_id.is_some()
             && saved.model_id != config.model_id;
         if model.is_some() || compare_models || explicit_effort.is_some() {
-            let changed =
-                validate_model_override(saved, &config, workdir, compare_models, explicit_effort)
-                    .await?;
+            let changed = match discovery {
+                Discovery::Local(workdir) => {
+                    validate_model_override(
+                        saved,
+                        &config,
+                        workdir,
+                        compare_models,
+                        explicit_effort,
+                    )
+                    .await?
+                }
+                Discovery::Worker(pool, workspace) => {
+                    let mut probe = config.clone();
+                    if compare_models {
+                        probe.reasoning_id = None;
+                    }
+                    let next = remote_models(pool, workspace, &probe).await?;
+                    validate_initial_choices(&next)?;
+                    compare_models
+                        && remote_models(pool, workspace, saved)
+                            .await?
+                            .effective_model_id
+                            != next.effective_model_id
+                }
+            };
             if changed {
                 config.reasoning_id = None;
             }
@@ -330,7 +440,13 @@ pub(crate) async fn apply_next_run_overrides(
     }
     if let Some(reasoning) = &overrides.reasoning_id {
         if let Some(value) = reasoning {
-            validate_reasoning(value, &next_run_capabilities(&config, workdir).await)?;
+            let capabilities = match discovery {
+                Discovery::Local(workdir) => next_run_capabilities(&config, workdir).await,
+                Discovery::Worker(pool, workspace) => {
+                    remote_next_run_capabilities(pool, workspace, &config).await
+                }
+            };
+            validate_reasoning(value, &capabilities)?;
         }
         config.reasoning_id = reasoning.clone();
     }

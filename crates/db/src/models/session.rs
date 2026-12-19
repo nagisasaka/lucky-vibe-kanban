@@ -56,75 +56,41 @@ impl Session {
         .await
     }
 
-    /// Find all sessions for a workspace, ordered by most recently used.
-    /// "Most recently used" includes canonical AgentRuns and legacy non-dev scripts.
-    /// Sessions with no executions fall back to created_at for ordering.
-    /// Equal last-used timestamps have no specified relative order.
+    // Run timestamps use RFC3339 while fresh Sessions use SQLite datetime.
+    // Compare instants so a Session created by relocation outranks older Runs
+    // on the same date. A tie prefers the newly inserted Session.
+    const BY_ACTIVITY: &'static str = "
+        SELECT s.* FROM sessions s WHERE s.workspace_id = ?
+        ORDER BY COALESCE((
+            SELECT MAX(julianday(activity.created_at))
+            FROM (
+                SELECT created_at FROM execution_processes
+                WHERE session_id = s.id AND run_reason != 'devserver' AND dropped = FALSE
+                UNION ALL
+                SELECT created_at FROM agent_runs WHERE session_id = s.id
+            ) activity
+        ), julianday(s.created_at)) DESC, s.rowid DESC LIMIT ?";
+
     pub async fn find_by_workspace_id<'e>(
         executor: impl sqlx::SqliteExecutor<'e>,
         workspace_id: Uuid,
     ) -> Result<Vec<Self>, sqlx::Error> {
-        sqlx::query_as!(
-            Session,
-            r#"SELECT s.id AS "id!: Uuid",
-                      s.workspace_id AS "workspace_id!: Uuid",
-                      s.name,
-                      s.executor,
-                      s.agent_working_dir,
-                      s.created_at AS "created_at!: DateTime<Utc>",
-                      s.updated_at AS "updated_at!: DateTime<Utc>"
-               FROM sessions s
-               WHERE s.workspace_id = $1
-               ORDER BY COALESCE((
-                   SELECT MAX(activity.created_at)
-                   FROM (
-                       SELECT created_at FROM execution_processes
-                       WHERE session_id = s.id
-                         AND run_reason != 'devserver' AND dropped = FALSE
-                       UNION ALL
-                       SELECT created_at FROM agent_runs WHERE session_id = s.id
-                   ) activity
-               ), s.created_at) DESC"#,
-            workspace_id
-        )
-        .fetch_all(executor)
-        .await
+        sqlx::query_as(Self::BY_ACTIVITY)
+            .bind(workspace_id)
+            .bind(-1)
+            .fetch_all(executor)
+            .await
     }
 
-    /// Find the most recently used session for a workspace.
-    /// "Most recently used" includes canonical AgentRuns and legacy non-dev scripts.
-    /// Sessions with no executions fall back to created_at for ordering.
-    /// Equal last-used timestamps have no specified relative order.
     pub async fn find_latest_by_workspace_id(
         pool: &SqlitePool,
         workspace_id: Uuid,
     ) -> Result<Option<Self>, sqlx::Error> {
-        sqlx::query_as!(
-            Session,
-            r#"SELECT s.id AS "id!: Uuid",
-                      s.workspace_id AS "workspace_id!: Uuid",
-                      s.name,
-                      s.executor,
-                      s.agent_working_dir,
-                      s.created_at AS "created_at!: DateTime<Utc>",
-                      s.updated_at AS "updated_at!: DateTime<Utc>"
-               FROM sessions s
-               WHERE s.workspace_id = $1
-               ORDER BY COALESCE((
-                   SELECT MAX(activity.created_at)
-                   FROM (
-                       SELECT created_at FROM execution_processes
-                       WHERE session_id = s.id
-                         AND run_reason != 'devserver' AND dropped = FALSE
-                       UNION ALL
-                       SELECT created_at FROM agent_runs WHERE session_id = s.id
-                   ) activity
-               ), s.created_at) DESC
-               LIMIT 1"#,
-            workspace_id
-        )
-        .fetch_optional(pool)
-        .await
+        sqlx::query_as(Self::BY_ACTIVITY)
+            .bind(workspace_id)
+            .bind(1)
+            .fetch_optional(pool)
+            .await
     }
 
     pub async fn create(
@@ -315,6 +281,18 @@ mod tests {
         );
         sqlx::query(
             "INSERT INTO execution_processes VALUES(?,'2026-09-03 00:00:00','cleanupscript',0)",
+        )
+        .bind(ids[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO agent_runs VALUES(?,'2026-09-03T00:00:00.123Z')")
+            .bind(ids[1])
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO execution_processes VALUES(?,'2026-09-03 00:00:01','cleanupscript',0)",
         )
         .bind(ids[0])
         .execute(&pool)

@@ -62,6 +62,9 @@ use crate::{
     agent_runtime_supervisor, command, copy, process_supervisor,
 };
 
+mod remote_scripts;
+use services::services::remote_workspace;
+
 const WORKSPACE_TOUCH_DEBOUNCE: Duration = Duration::from_mins(2);
 
 fn trace_launch_diagnostic(
@@ -82,17 +85,95 @@ pub(crate) async fn should_disable_default_commit_for_workspace(
     pool: &SqlitePool,
     workspace_id: Uuid,
 ) -> Result<bool, sqlx::Error> {
-    if sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM workspaces w LEFT JOIN integration_runs i ON i.workspace_id=w.id WHERE w.id=? AND (w.usage='execution_only' OR i.workspace_id IS NOT NULL))",
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM workspaces w
+            LEFT JOIN integration_runs i ON i.workspace_id=w.id
+            LEFT JOIN workspace_assignments a ON a.workspace_id=w.id
+            WHERE w.id=? AND (w.usage='execution_only' OR i.workspace_id IS NOT NULL OR a.workspace_id IS NOT NULL))",
     )
     .bind(workspace_id)
     .fetch_one(pool)
-    .await?
-    {
-        return Ok(true);
-    }
+    .await
+}
 
-    Ok(false)
+impl crate::LocalDeployment {
+    /// Build from Main's retained branch while the archived assignment still
+    /// fences execution. Expose the local path and Session only after success.
+    pub async fn restore_remote_archive(&self, id: Uuid) -> anyhow::Result<Workspace> {
+        use db::models::{session::CreateSession, workspace_assignment::Assignment};
+        let pool = &self.db.pool;
+        let _guard = services::services::workspace_lifecycle::lock(id).await;
+        let ws = Workspace::find_by_id(pool, id)
+            .await?
+            .ok_or_else(|| anyhow!("Workspace missing"))?;
+        let a = Assignment::find(pool, id)
+            .await?
+            .ok_or_else(|| anyhow!("Assignment missing"))?;
+        anyhow::ensure!(
+            ws.archived && a.revoked && a.last_synced_at.is_some() && ws.container_ref.is_none(),
+            "Not an archived remote Workspace"
+        );
+        let (repos, inputs) = self.container.workspace_repo_inputs(id).await?;
+        for repo in &repos {
+            self.git.get_branch_oid(&repo.path, &ws.branch)?;
+        }
+        let root = WorkspaceManager::get_workspace_base_dir().join(format!(
+            "{}-restored-{}",
+            utils::text::short_uuid(&id),
+            Uuid::new_v4()
+        ));
+        let result = async {
+            WorkspaceManager::ensure_workspace_exists(&root, &inputs, &ws.branch).await?;
+            self.container
+                .prepare_workspace_content(&root, &repos, &ws)
+                .await?;
+            let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+            sqlx::query_scalar::<_, Uuid>(
+                "DELETE FROM workspace_assignments
+                 WHERE workspace_id=? AND generation=? AND revoked RETURNING workspace_id",
+            )
+            .bind(id)
+            .bind(a.generation)
+            .fetch_one(&mut *tx)
+            .await?;
+            sqlx::query_scalar::<_, Uuid>(
+                "UPDATE workspaces SET archived=0, worktree_deleted=0, container_ref=?,
+                 updated_at=datetime('now','subsec') WHERE id=? AND archived RETURNING id",
+            )
+            .bind(root.to_string_lossy().as_ref())
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+            Session::create_with_working_dir(
+                &mut tx,
+                &CreateSession {
+                    executor: None,
+                    name: None,
+                },
+                Uuid::new_v4(),
+                id,
+                None,
+            )
+            .await?;
+            use db::ui_changes::{UiChange, commit_many};
+            commit_many(
+                tx,
+                pool,
+                [UiChange::Workspaces, UiChange::WorkspaceSessions(id)],
+            )
+            .await?;
+            Ok::<_, anyhow::Error>(())
+        }
+        .await;
+        let current = Workspace::find_by_id(pool, id)
+            .await?
+            .ok_or_else(|| anyhow!("Workspace missing"))?;
+        if current.archived && root.exists() {
+            let _ = WorkspaceManager::cleanup_workspace_strict(&root, &repos).await;
+        }
+        result?;
+        Ok(current)
+    }
 }
 
 #[derive(Clone)]
@@ -152,6 +233,9 @@ impl LocalContainerService {
         container
             .reconcile_registered_agent_processes("startup")
             .await;
+        if let Err(error) = container.recover_remote_scripts().await {
+            tracing::error!(%error,"Remote scripts recovery failed");
+        }
 
         container
     }
@@ -229,6 +313,11 @@ impl LocalContainerService {
     /// process-group cleanup. Publication/admission must observe both owners,
     /// including the durable process registry after a service restart.
     async fn scripts_settled_inner(&self, workspace: Uuid) -> Result<bool, ContainerError> {
+        if db::models::workspace_assignment::Assignment::is_remote(&self.db.pool, workspace).await?
+        {
+            return Ok(sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM execution_processes p JOIN sessions s ON p.session_id=s.id WHERE s.workspace_id=? AND p.status='running')")
+                .bind(workspace).fetch_one(&self.db.pool).await?);
+        }
         let ids: Vec<Uuid> = sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=?")
             .bind(workspace).fetch_all(&self.db.pool).await?;
         let entries = self.agent_process_registry.entries().await?;
@@ -927,6 +1016,31 @@ impl LocalContainerService {
             .map_err(|e| ContainerError::Other(anyhow!("{e}")))
     }
 
+    async fn prepare_workspace_content(
+        &self,
+        root: &Path,
+        repositories: &[Repo],
+        workspace: &Workspace,
+    ) -> Result<(), ContainerError> {
+        // Copy project files and images to workspace
+        self.copy_workspace_project_files(root, workspace).await?;
+
+        let project = self
+            .prepare_shared_resources(root, repositories, workspace)
+            .await?;
+        if workspace.is_managed_container() {
+            Self::create_workspace_config_files(
+                root,
+                repositories,
+                project,
+                workspace.execution_owner.is_none(),
+            )
+            .await?;
+        }
+
+        Ok(())
+    }
+
     /// Copy repository-configured project files into their worktrees.
     async fn copy_workspace_project_files(
         &self,
@@ -999,6 +1113,17 @@ impl LocalContainerService {
         project: Option<Uuid>,
         regular_workspace: bool,
     ) -> Result<(), ContainerError> {
+        Self::write_workspace_instructions(workspace_dir, repos, project, regular_workspace, None)
+            .await
+    }
+
+    async fn write_workspace_instructions(
+        workspace_dir: &Path,
+        repos: &[Repo],
+        project: Option<Uuid>,
+        regular_workspace: bool,
+        staged_branch: Option<&str>,
+    ) -> Result<(), ContainerError> {
         const MARKER: &str = "<!-- LVK WORKSPACE INSTRUCTIONS v2 -->";
         let mut imports = Vec::new();
         let shared = if project.is_some() {
@@ -1025,9 +1150,20 @@ impl LocalContainerService {
         for repo in repos {
             let heading = include_str!("../../../assets/instructions/workspace/repository.md")
                 .replace("{display_name}", &repo.display_name)
-                .replace("{directory}", &repo.worktree_name());
+                .replace("{directory}", repo.worktree_name());
             content.push_str(&format!("\n{heading}\n"));
-            if repo.worktree_dir(workspace_dir).join("AGENTS.md").is_file() {
+            // Staging contains only the extras. Look for the child's own
+            // instructions in the selected commit without checking it out.
+            if repo.worktree_dir(workspace_dir).join("AGENTS.md").is_file()
+                || staged_branch.is_some_and(|branch| {
+                    git::GitCli::new()
+                        .git(
+                            &repo.path,
+                            ["cat-file", "-e", &format!("refs/heads/{branch}:AGENTS.md")],
+                        )
+                        .is_ok()
+                })
+            {
                 let line = format!("@{}/AGENTS.md", repo.worktree_name().replace(' ', "\\ "));
                 imports.push(format!("@{}/AGENTS.md", repo.worktree_name()));
                 content.push_str(&format!("{line}\n"));
@@ -1198,9 +1334,17 @@ impl LocalContainerService {
                 "Workspace was archived; queued follow-up is paused until explicit resume"
             )));
         }
-        let workspace_path = self
-            .ensure_container_exists_locked(&workspace, &lifecycle)
-            .await?;
+        let workspace_path =
+            if db::models::workspace_assignment::Assignment::is_remote(&self.db.pool, workspace.id)
+                .await?
+            {
+                remote_workspace::remote_path(&self.db.pool, workspace.id)
+                    .await
+                    .map_err(ContainerError::Other)?
+            } else {
+                self.ensure_container_exists_locked(&workspace, &lifecycle)
+                    .await?
+            };
         drop(lifecycle);
         let (request, attempt) = build_queued_agent_run_requests(
             session.id,
@@ -1331,6 +1475,9 @@ fn build_queued_agent_run_requests(
 #[async_trait]
 impl ContainerService for LocalContainerService {
     async fn script_running(&self, execution: Uuid) -> Result<Option<bool>, ContainerError> {
+        if let Some(target) = self.remote_script(execution).await? {
+            return Ok(self.remote_script_running(&target, execution).await);
+        }
         use crate::agent_process_registry::RegisteredProcessPresence;
         Ok(
             match self
@@ -1346,6 +1493,9 @@ impl ContainerService for LocalContainerService {
     }
 
     async fn script_settled(&self, execution: Uuid) -> Result<bool, ContainerError> {
+        if self.remote_script(execution).await?.is_some() {
+            return Ok(false);
+        }
         Ok(self.get_child_from_store(&execution).await.is_none()
             && self
                 .agent_process_registry
@@ -1418,6 +1568,7 @@ impl ContainerService for LocalContainerService {
     }
 
     async fn create(&self, workspace: &Workspace) -> Result<ContainerRef, ContainerError> {
+        services::services::workspace_usage::require_local(&self.db.pool, workspace.id).await?;
         if workspace.is_direct_folder() {
             let container_ref = workspace
                 .container_ref
@@ -1454,22 +1605,8 @@ impl ContainerService for LocalContainerService {
         .await
         .map_err(Self::map_workspace_manager_error)?;
 
-        // Copy project files and images to workspace
-        self.copy_workspace_project_files(&created_workspace.workspace_dir, workspace)
+        self.prepare_workspace_content(&created_workspace.workspace_dir, &repositories, workspace)
             .await?;
-
-        let project = self
-            .prepare_shared_resources(&created_workspace.workspace_dir, &repositories, workspace)
-            .await?;
-        if workspace.is_managed_container() {
-            Self::create_workspace_config_files(
-                &created_workspace.workspace_dir,
-                &repositories,
-                project,
-                workspace.execution_owner.is_none(),
-            )
-            .await?;
-        }
 
         Workspace::update_container_ref(
             &self.db.pool,
@@ -1484,7 +1621,24 @@ impl ContainerService for LocalContainerService {
             .to_string())
     }
 
+    async fn stage_extras(&self, workspace: &Workspace, root: &Path) -> Result<(), ContainerError> {
+        let repos = WorkspaceRepo::find_repos_for_workspace(&self.db.pool, workspace.id).await?;
+        for repo in &repos {
+            tokio::fs::create_dir_all(repo.worktree_dir(root)).await?;
+        }
+        self.copy_workspace_project_files(root, workspace).await?;
+        Self::write_workspace_instructions(
+            root,
+            &repos,
+            workspace.shared_project_id(&self.db.pool).await?,
+            true,
+            Some(&workspace.branch),
+        )
+        .await
+    }
+
     async fn delete(&self, workspace: &Workspace) -> Result<(), ContainerError> {
+        services::services::workspace_usage::require_local(&self.db.pool, workspace.id).await?;
         self.try_stop(workspace, true).await;
         if workspace.can_delete_container_path() {
             self.cleanup_workspace(workspace).await;
@@ -1498,6 +1652,7 @@ impl ContainerService for LocalContainerService {
         guard: &services::services::workspace_lifecycle::Guard,
     ) -> Result<ContainerRef, ContainerError> {
         assert_eq!(guard.workspace_id, workspace.id);
+        services::services::workspace_usage::require_local(&self.db.pool, workspace.id).await?;
         self.touch(workspace).await?;
         if workspace.is_direct_folder() {
             let container_ref = workspace
@@ -1555,22 +1710,8 @@ impl ContainerService for LocalContainerService {
             Workspace::clear_worktree_deleted(&self.db.pool, workspace.id).await?;
         }
 
-        // Copy project files and images (fast no-op if already exist)
-        self.copy_workspace_project_files(&workspace_dir, workspace)
+        self.prepare_workspace_content(&workspace_dir, &repositories, workspace)
             .await?;
-
-        let project = self
-            .prepare_shared_resources(&workspace_dir, &repositories, workspace)
-            .await?;
-        if workspace.is_managed_container() {
-            Self::create_workspace_config_files(
-                &workspace_dir,
-                &repositories,
-                project,
-                workspace.execution_owner.is_none(),
-            )
-            .await?;
-        }
 
         Ok(workspace_dir.to_string_lossy().to_string())
     }
@@ -1629,6 +1770,11 @@ impl ContainerService for LocalContainerService {
             )));
         }
 
+        if let Some(target) = self.remote_script(execution_process.id).await? {
+            self.start_remote_script(target, execution_process, executor_action)
+                .await;
+            return Ok(());
+        }
         // Get the worktree path
         let container_ref = workspace
             .container_ref
@@ -1771,6 +1917,19 @@ impl ContainerService for LocalContainerService {
         execution_process: &ExecutionProcess,
         status: ExecutionProcessStatus,
     ) -> Result<(), ContainerError> {
+        if let Some(target) = self.remote_script(execution_process.id).await? {
+            remote_workspace::transport::call(
+                &self.db.pool,
+                &target,
+                "script.stop",
+                serde_json::json!({"id":execution_process.id}),
+                None,
+                None,
+            )
+            .await
+            .map_err(ContainerError::Other)?;
+            return Ok(());
+        }
         let child = self.get_child_from_store(&execution_process.id).await;
         let exit_code = if status == ExecutionProcessStatus::Completed {
             Some(0)
@@ -1884,6 +2043,9 @@ impl ContainerService for LocalContainerService {
         let repositories =
             WorkspaceRepo::find_repos_with_target_branch_for_workspace(&self.db.pool, workspace.id)
                 .await?;
+        let remote =
+            db::models::workspace_assignment::Assignment::is_remote(&self.db.pool, workspace.id)
+                .await?;
         drop(lifecycle);
         if repositories.is_empty() {
             return Err(ContainerError::Other(anyhow!(
@@ -1895,18 +2057,17 @@ impl ContainerService for LocalContainerService {
         let mut streams: Vec<RepoDiffStream> = Vec::with_capacity(repositories.len());
         for entry in repositories {
             let repo = entry.repo;
-            let inspected =
-                services::services::workspace_usage::inspection_worktree(&workspace, &repo);
             let committed = workspace.archived
                 && (workspace.worktree_deleted
                     || workspace.container_ref.as_ref().is_none_or(|root| {
                         matches!(repo.worktree_dir(Path::new(root)).symlink_metadata(),
                         Err(error) if error.kind() == std::io::ErrorKind::NotFound)
                     }));
-            let worktree_path = if committed {
+            let worktree_path = if committed || remote {
                 PathBuf::new()
             } else {
-                inspected.map_err(ContainerError::Other)?
+                services::services::workspace_usage::inspection_worktree(&workspace, &repo)
+                    .map_err(ContainerError::Other)?
             };
             let branch = workspace.branch.clone();
             let target_branch = entry.target_branch;
@@ -1966,7 +2127,7 @@ impl ContainerService for LocalContainerService {
         if should_disable_default_commit_for_workspace(&self.db.pool, ctx.workspace.id).await? {
             tracing::info!(
                 workspace_id = %ctx.workspace.id,
-                "Skipping automatic commit for execution-owned workspace"
+                "Skipping automatic commit for reserved workspace"
             );
             return Ok(false);
         }
@@ -2022,6 +2183,11 @@ impl ContainerService for LocalContainerService {
         );
 
         for process in running_processes {
+            // A Main shutdown is not a stop request to a Worker.
+            if self.remote_script(process.id).await?.is_some() {
+                continue;
+            }
+
             tracing::info!(
                 "Killing process: id={}, run_reason={:?}",
                 process.id,
@@ -2672,6 +2838,7 @@ mod tests {
 
         for statement in [
             "CREATE TABLE integration_runs (workspace_id BLOB)",
+            "CREATE TABLE workspace_assignments (workspace_id BLOB)",
             r#"
             CREATE TABLE workspaces (
                 id BLOB PRIMARY KEY,

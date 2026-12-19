@@ -36,67 +36,11 @@ impl TransportDescriptor {
         !matches!(self.kind, TransportKind::InProcess)
     }
 }
+pub(crate) use executors::aph::TransportError;
+#[cfg(test)]
+pub(crate) use executors::aph::{read_json_frame, write_json_frame};
 #[cfg(test)]
 use {tokio::sync::mpsc, uuid::Uuid};
-
-const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
-
-pub(crate) async fn write_json_frame<W, T>(writer: &mut W, value: &T) -> Result<(), TransportError>
-where
-    W: tokio::io::AsyncWrite + Unpin,
-    T: serde::Serialize,
-{
-    use tokio::io::AsyncWriteExt;
-
-    let payload =
-        serde_json::to_vec(value).map_err(|error| TransportError::Protocol(error.to_string()))?;
-    let length = u32::try_from(payload.len()).map_err(|_| {
-        TransportError::Protocol(format!("frame exceeds {MAX_FRAME_BYTES} byte limit"))
-    })?;
-    if payload.len() > MAX_FRAME_BYTES {
-        return Err(TransportError::Protocol(format!(
-            "frame exceeds {MAX_FRAME_BYTES} byte limit"
-        )));
-    }
-    writer
-        .write_u32(length)
-        .await
-        .map_err(|error| TransportError::Io(error.to_string()))?;
-    writer
-        .write_all(&payload)
-        .await
-        .map_err(|error| TransportError::Io(error.to_string()))?;
-    writer
-        .flush()
-        .await
-        .map_err(|error| TransportError::Io(error.to_string()))
-}
-
-pub(crate) async fn read_json_frame<R, T>(reader: &mut R) -> Result<T, TransportError>
-where
-    R: tokio::io::AsyncRead + Unpin,
-    T: serde::de::DeserializeOwned,
-{
-    use tokio::io::AsyncReadExt;
-
-    let length = reader
-        .read_u32()
-        .await
-        .map_err(|error| TransportError::Io(error.to_string()))?;
-    let length =
-        usize::try_from(length).map_err(|error| TransportError::Protocol(error.to_string()))?;
-    if length > MAX_FRAME_BYTES {
-        return Err(TransportError::Protocol(format!(
-            "frame exceeds {MAX_FRAME_BYTES} byte limit"
-        )));
-    }
-    let mut payload = vec![0; length];
-    reader
-        .read_exact(&mut payload)
-        .await
-        .map_err(|error| TransportError::Io(error.to_string()))?;
-    serde_json::from_slice(&payload).map_err(|error| TransportError::Protocol(error.to_string()))
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg(test)]
@@ -117,18 +61,6 @@ impl TransportFrame {
             payload,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum TransportError {
-    #[error("transport is temporarily unavailable: {0}")]
-    TemporarilyUnavailable(String),
-    #[error("transport is closed")]
-    Closed,
-    #[error("transport I/O failed: {0}")]
-    Io(String),
-    #[error("transport protocol error: {0}")]
-    Protocol(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

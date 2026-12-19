@@ -1,7 +1,7 @@
 use std::{
     collections::{BTreeMap, HashMap},
     io::ErrorKind,
-    path::{Path, PathBuf},
+    path::Path,
     time::Duration,
 };
 
@@ -11,7 +11,7 @@ use db::models::{
     workspace_repo::{RepoWithTargetBranch, WorkspaceRepo},
 };
 use git::{GitService, GitServiceError};
-use services::services::workspace_lifecycle;
+use services::services::{remote_workspace::snapshot_store, workspace_lifecycle};
 use sqlx::SqlitePool;
 use tokio::{
     sync::{broadcast, mpsc},
@@ -149,28 +149,33 @@ async fn sample(
     let Some(workspace) = Workspace::find_by_id(pool, workspace_id).await? else {
         return Ok(());
     };
-    let Some(root) = workspace
-        .container_ref
-        .as_deref()
-        .map(Path::new)
-        .filter(|root| !workspace.worktree_deleted && !missing_directory(root))
-    else {
-        return WorkspaceDiffStats::save(pool, workspace_id, None, &completed).await;
-    };
+    let store = snapshot_store(pool, workspace_id).await?;
+    let root = workspace.container_ref.as_deref().map(Path::new);
     let repos =
         WorkspaceRepo::find_repos_with_target_branch_for_workspace(pool, workspace_id).await?;
-    let worktrees: Vec<_> = repos
-        .iter()
-        .map(|entry| entry.repo.worktree_dir(root))
-        .collect();
-    if worktrees.iter().any(|path| missing_directory(path)) {
+    let present = |root: Option<&Path>| {
+        store
+            .as_deref()
+            .is_some_and(|store| !missing_directory(store))
+            || (store.is_none()
+                && root.is_some_and(|dir| {
+                    !missing_directory(dir)
+                        && repos
+                            .iter()
+                            .all(|entry| !missing_directory(&entry.repo.worktree_dir(dir)))
+                }))
+    };
+    if workspace.worktree_deleted || !present(root) {
         return WorkspaceDiffStats::save(pool, workspace_id, None, &completed).await;
     }
-
     let git = git.clone();
     let branch = workspace.branch;
-    let paths = worktrees.clone();
-    let result = tokio::task::spawn_blocking(move || compute(&git, &branch, &repos, &paths)).await;
+    let source = store.clone().or_else(|| root.map(Path::to_owned)).unwrap();
+    let remote = store.is_some();
+    let targets = repos.clone();
+    let result =
+        tokio::task::spawn_blocking(move || compute(&git, &branch, &targets, &source, remote))
+            .await;
     let stats = match result {
         Ok(Ok(stats)) => stats,
         Ok(Err(error)) => {
@@ -189,10 +194,10 @@ async fn sample(
         .await?
         .is_some_and(|current| {
             !current.worktree_deleted
-                && current.container_ref.as_deref().map(Path::new) == Some(root)
-                && !missing_directory(root)
-                && !worktrees.iter().any(|path| missing_directory(path))
-        });
+                && current.container_ref.as_deref().map(Path::new) == root
+                && present(root)
+        })
+        && snapshot_store(pool, workspace_id).await? == store;
     WorkspaceDiffStats::save(pool, workspace_id, present.then_some(stats), &completed).await
 }
 
@@ -207,14 +212,15 @@ fn compute(
     git: &GitService,
     branch: &str,
     repos: &[RepoWithTargetBranch],
-    worktrees: &[PathBuf],
+    source: &Path,
+    remote: bool,
 ) -> Result<WorkspaceDiffStats, GitServiceError> {
     let mut files_changed = 0;
     let mut lines_added = Some(0);
     let mut lines_removed = Some(0);
-    for (entry, path) in repos.iter().zip(worktrees) {
+    for entry in repos {
         let base = git.get_base_commit(&entry.repo.path, branch, &entry.target_branch)?;
-        git.visit_diffs_with_binary_flags(path, &base, None, |diff, binary| {
+        let mut count = |diff: utils::diff::Diff, binary: bool| {
             files_changed += 1;
             if !binary {
                 lines_added = lines_added
@@ -224,7 +230,21 @@ fn compute(
                     .zip(diff.deletions)
                     .map(|(sum, n)| sum + n as i64);
             }
-        })?;
+        };
+        if remote {
+            for (diff, binary) in
+                git.snapshot_diffs(&entry.repo.path, &base, source, entry.repo.worktree_name())?
+            {
+                count(diff, binary);
+            }
+        } else {
+            git.visit_diffs_with_binary_flags(
+                &entry.repo.worktree_dir(source),
+                &base,
+                None,
+                count,
+            )?;
+        }
     }
     Ok(WorkspaceDiffStats {
         files_changed: Some(files_changed),

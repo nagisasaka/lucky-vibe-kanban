@@ -24,7 +24,6 @@ sqlx = { version = "0.9.1", features = ["runtime-tokio", "tls-rustls-aws-lc-rs",
 tracing = { workspace = true }
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1.0", features = ["v4", "serde"] }
-rand = { version = "0.8", features = ["std"] }
 async-trait = { workspace = true }
 thiserror = { workspace = true }
 command-group = { version = "5.0", features = ["with-tokio"] }
@@ -36,8 +35,6 @@ portable-pty = "0.8"
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.29", features = ["signal", "process"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1", features = ["process"] }
 
 [build-dependencies]
 

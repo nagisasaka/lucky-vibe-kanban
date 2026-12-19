@@ -364,11 +364,16 @@ mod tests {
                     .await
                     .unwrap();
             } else {
-                AgentRunRecord::persist_retry_attempt_before_launch(&self.pool, request, &attempt)
+                sqlx::query("UPDATE agent_runs SET status = 'failed' WHERE id = ?")
+                    .bind(request.agent_run_id)
+                    .execute(&self.pool)
                     .await
                     .unwrap();
                 sqlx::query("UPDATE agent_run_attempts SET status = 'failed' WHERE agent_run_id = ? AND id != ?")
                     .bind(request.agent_run_id).bind(attempt.run_attempt_id).execute(&self.pool).await.unwrap();
+                AgentRunRecord::persist_retry_attempt_before_launch(&self.pool, request, &attempt)
+                    .await
+                    .unwrap();
             }
             sqlx::query(
                 "UPDATE agent_run_attempts SET status = 'succeeded', finished_at = ? WHERE id = ?",

@@ -48,12 +48,19 @@ export function resolveChatFileLink({
   if (path.startsWith('/') || /^[a-z]:\//i.test(path)) {
     // Only the current workspace's repo roots, never the host checkout repo.path.
     const root = containerRef?.replace(/\\/g, '/').replace(/\/+$/, '');
-    if (!root) return;
+    // A Worker path is display data. Only extract the suffix of this
+    // Workspace's managed directory; all reads stay on the Main files API.
+    const worker =
+      !root &&
+      workspaceId &&
+      path.match(/^(.*\/workspaces\/([^/]+)-[1-9]\d*\/files)\//);
+    const prefix = root || (worker && worker[2] === workspaceId && worker[1]);
+    if (!prefix) return;
     const repo = repos.find((candidate) =>
-      path.startsWith(`${root}/${candidate.worktree_name ?? candidate.name}/`)
+      path.startsWith(`${prefix}/${candidate.worktree_name ?? candidate.name}/`)
     );
     if (!repo) return;
-    path = path.slice(`${root}/${repo.worktree_name ?? repo.name}/`.length);
+    path = path.slice(`${prefix}/${repo.worktree_name ?? repo.name}/`.length);
     repoId = repo.id;
   } else {
     path = path.replace(/^(?:\.\/)+/, '');

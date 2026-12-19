@@ -63,11 +63,32 @@ async fn upload_file(
         ));
     }
     let (name, bytes) = read_upload(multipart).await?;
-    let root = resolve_session_base_path(&deployment, &workspace, query.session_id).await?;
-    let file = deployment
-        .file()
-        .store_workspace_file(&bytes, &name, workspace.id, &root)
-        .await?;
+    if let Some(session_id) = query.session_id {
+        check_session(&deployment, workspace.id, session_id).await?;
+    }
+    let file = if let Some(assignment) =
+        db::models::workspace_assignment::Assignment::find(&deployment.db().pool, workspace.id)
+            .await?
+    {
+        if !services::services::remote_workspace::transport::online(
+            &deployment.db().pool,
+            assignment.worker_id,
+        )
+        .await
+        {
+            return Err(ApiError::Conflict("Worker disconnected".into()));
+        }
+        deployment
+            .file()
+            .store_remote_workspace_file(&bytes, &name, &assignment)
+            .await?
+    } else {
+        let root = resolve_session_base_path(&deployment, &workspace).await?;
+        deployment
+            .file()
+            .store_workspace_file(&bytes, &name, workspace.id, &root)
+            .await?
+    };
     Ok(Json(ApiResponse::success(AttachmentResponse::from_file(
         file,
     ))))
@@ -142,11 +163,7 @@ async fn check_session(
 async fn resolve_session_base_path(
     deployment: &DeploymentImpl,
     workspace: &Workspace,
-    session_id: Option<Uuid>,
 ) -> Result<std::path::PathBuf, ApiError> {
-    if let Some(session_id) = session_id {
-        check_session(deployment, workspace.id, session_id).await?;
-    }
     let container_ref = match workspace
         .container_ref
         .as_ref()

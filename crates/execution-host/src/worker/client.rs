@@ -21,6 +21,7 @@ use super::identity::Identity;
 
 pub(super) type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
+#[derive(Clone)]
 pub(super) struct Main {
     origin: Url,
     http: Client,
@@ -96,7 +97,9 @@ impl Main {
     pub async fn connect(&self) -> Result<Socket> {
         let mut url = self.origin.join(CONNECT)?;
         url.set_scheme("wss").expect("https to wss");
-        let config = WebSocketConfig::default().max_message_size(Some(64 * 1024));
+        let config = WebSocketConfig::default()
+            .max_message_size(Some(execution_host::MAX_WORKER_MESSAGE_BYTES))
+            .max_frame_size(Some(execution_host::MAX_WORKER_MESSAGE_BYTES));
         let (socket, _) = connect_async_tls_with_config(
             url.as_str(),
             Some(config),
@@ -107,8 +110,6 @@ impl Main {
         Ok(socket)
     }
 
-    // Phase 2 exercises this on an isolated handler only.
-    #[allow(dead_code)]
     pub fn request(&self, method: Method, path: &str, bearer: &str) -> Result<RequestBuilder> {
         let url = self.origin.join(path)?;
         ensure!(

@@ -24,6 +24,7 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+mod rpc;
 mod socket;
 mod web;
 pub(crate) use web::router;
@@ -38,8 +39,14 @@ fn random_token() -> String {
 
 #[derive(Clone)]
 pub(crate) struct Hosts {
-    pool: SqlitePool,
-    slots: Arc<Mutex<HashMap<Uuid, Slot>>>,
+    pub(crate) pool: SqlitePool,
+    slots: Arc<Slots>,
+    app: Arc<std::sync::OnceLock<(Option<crate::DeploymentImpl>, axum::Router)>>,
+}
+
+#[derive(Default)]
+struct Slots {
+    hosts: Mutex<HashMap<Uuid, Slot>>,
 }
 
 type Slot = Arc<AsyncMutex<Host>>;
@@ -62,6 +69,7 @@ struct Connection {
     previous: Option<String>,
     outgoing: mpsc::Sender<MainFrame>,
     waiting: HashMap<Uuid, oneshot::Sender<Value>>,
+    calls: HashMap<Uuid, rpc::Pending>,
     closed: CancellationToken,
 }
 
@@ -119,19 +127,32 @@ impl Host {
 
 impl Hosts {
     pub(crate) fn new(pool: SqlitePool) -> Self {
+        let slots = Arc::new(Slots::default());
+        services::services::remote_workspace::transport::register(&pool, slots.clone());
         Self {
             pool,
-            slots: Default::default(),
+            slots,
+            app: Default::default(),
         }
     }
 
+    pub(crate) fn attach(&self, deployment: Option<crate::DeploymentImpl>, router: axum::Router) {
+        let _ = self.app.set((deployment, router));
+    }
+
     fn existing(&self, id: Uuid) -> Option<Slot> {
-        self.slots.lock().unwrap().get(&id).cloned()
+        self.slots.hosts.lock().unwrap().get(&id).cloned()
     }
 
     // Allocate only for known registrations, never for unauthenticated IDs.
     fn slot(&self, id: Uuid) -> Slot {
-        self.slots.lock().unwrap().entry(id).or_default().clone()
+        self.slots
+            .hosts
+            .lock()
+            .unwrap()
+            .entry(id)
+            .or_default()
+            .clone()
     }
 
     async fn issue(&self, name: &str) -> anyhow::Result<Value> {
@@ -214,34 +235,21 @@ impl Hosts {
         .await?
     }
 
-    /// Dedicated Worker HTTPS handlers supply the authoritative assigned host
-    /// and compare target, assignment generation, operation and (if applicable)
-    /// Run/Attempt at admission. No transfer route exists in this phase.
-    #[allow(dead_code)]
-    pub(crate) async fn admit(
+    #[cfg(test)]
+    async fn admit(
         &self,
         headers: &HeaderMap,
         assigned_worker: Uuid,
         permitted: impl FnOnce() -> bool,
     ) -> bool {
-        let mut values = headers.get_all(header::AUTHORIZATION).iter();
-        let Some(token) = values
-            .next()
-            .and_then(|h| h.to_str().ok())
-            .and_then(|s| s.strip_prefix("Bearer "))
-        else {
-            return false;
-        };
-        if values.next().is_some() {
-            return false;
-        }
         let Some(slot) = self.existing(assigned_worker) else {
             return false;
         };
-        let mut state = slot.lock().await;
-        let Some(c) = state.live() else { return false };
-        let matches = |v: &str| bool::from(v.as_bytes().ct_eq(token.as_bytes()));
-        (matches(&c.current) || c.previous.as_deref().is_some_and(matches)) && permitted()
+        slot.lock()
+            .await
+            .live()
+            .is_some_and(|c| c.authorizes(headers))
+            && permitted()
     }
 
     pub(crate) async fn query_worker(&self, id: Uuid, query: Query) -> Option<Value> {
@@ -266,5 +274,23 @@ impl Hosts {
         let c = state.live().filter(|c| c.id == connection)?;
         c.waiting.remove(&request);
         result.ok()?.ok()
+    }
+}
+
+impl Connection {
+    fn authorizes(&self, headers: &HeaderMap) -> bool {
+        let mut values = headers.get_all(header::AUTHORIZATION).iter();
+        let Some(token) = values
+            .next()
+            .and_then(|h| h.to_str().ok())
+            .and_then(|s| s.strip_prefix("Bearer "))
+        else {
+            return false;
+        };
+        if values.next().is_some() {
+            return false;
+        }
+        let matches = |v: &str| bool::from(v.as_bytes().ct_eq(token.as_bytes()));
+        matches(&self.current) || self.previous.as_deref().is_some_and(matches)
     }
 }

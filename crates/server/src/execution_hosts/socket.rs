@@ -21,7 +21,18 @@ async fn send(ws: &mut WebSocket, frame: &MainFrame) -> Option<()> {
 async fn receive(ws: &mut WebSocket) -> Option<WorkerFrame> {
     loop {
         match ws.recv().await?.ok()? {
-            Message::Text(text) => return serde_json::from_str(&text).ok(),
+            Message::Text(text) => {
+                let frame = serde_json::from_str(&text).ok()?;
+                if text.len() > execution_host::MAX_CLI_REPLY_BYTES
+                    && let WorkerFrame::Reply { id, .. } = frame
+                {
+                    return Some(WorkerFrame::Reply {
+                        id,
+                        value: json!({"status":"unavailable","reason":"Worker reply exceeds the CLI limit"}),
+                    });
+                }
+                return Some(frame);
+            }
             Message::Ping(_) | Message::Pong(_) => continue,
             _ => return None,
         }
@@ -116,7 +127,7 @@ pub(super) async fn serve(hosts: Hosts, mut ws: WebSocket) {
             return;
         }
     };
-    let (outgoing, mut queries) = mpsc::channel(16);
+    let (outgoing, mut queries) = mpsc::channel(128);
     let closed = CancellationToken::new();
     let _session_guard = closed.clone().drop_guard();
     let bearer = random_token();
@@ -154,12 +165,20 @@ pub(super) async fn serve(hosts: Hosts, mut ws: WebSocket) {
             previous: None,
             outgoing,
             waiting: HashMap::new(),
+            calls: HashMap::new(),
             closed: closed.clone(),
         });
     }
     tracing::info!(%host_id,id,"Worker authentication succeeded");
     let session = async {
         send(&mut ws, &MainFrame::Ready { bearer }).await?;
+        if let Some((Some(deployment), _)) = hosts.app.get() {
+            tokio::spawn(crate::routes::workspaces::remote::reconnect(
+                deployment.clone(),
+                host_id,
+                closed.clone(),
+            ));
+        }
         loop {
             let deadline = slot.lock().await.live().filter(|c| c.id == id)?.expires;
             tokio::select! {
@@ -170,6 +189,23 @@ pub(super) async fn serve(hosts: Hosts, mut ws: WebSocket) {
                         if seq == 0 || !valid_observation(&observation) {break}
                         let ack = slot.lock().await.heartbeat(id,seq,observation)?;
                         send(&mut ws,&ack).await?;
+                    }
+                    WorkerFrame::Result{id:request,result} => {
+                        let mut state = slot.lock().await;
+                        let c = state.live().filter(|c| c.id==id)?;
+                        if let Some(call) = c.calls.remove(&request) {
+                            let _ = call.reply.send(result);
+                        }
+                    }
+                    WorkerFrame::Native{id:request_id,target,request} if target.worker_id == host_id => {
+                        let outgoing = slot.lock().await.live().filter(|c| c.id==id)?.outgoing.clone();
+                        let app = hosts.app.get()?.1.clone();
+                        let hosts = hosts.clone();
+                        tokio::spawn(async move {
+                            let response = crate::remote_mcp::worker_native(app, hosts, target, request)
+                                .await.unwrap_or(execution_host::NativeResponse{status:403,body:None});
+                            let _ = outgoing.send(MainFrame::NativeReply{id:request_id,response}).await;
+                        });
                     }
                     WorkerFrame::Reply{id:request,mut value} => {
                         // Only Main supplies MCP instructions. Nested fields are ordinary data.
@@ -189,13 +225,16 @@ pub(super) async fn serve(hosts: Hosts, mut ws: WebSocket) {
                 },
                 query = queries.recv() => {
                     let query = query?;
-                    let MainFrame::Query{id:request,..} = &query else {break};
-                    let mut state = slot.lock().await;
-                    let c = state.live().filter(|c|c.id==id)?;
-                    if c.waiting.get(request).is_some_and(|tx| !tx.is_closed()) {
-                        drop(state);
-                        send(&mut ws,&query).await?;
+                    {
+                        let mut state = slot.lock().await;
+                        let c = state.live().filter(|c|c.id==id)?;
+                        match &query {
+                            MainFrame::Query{id,..} if c.waiting.get(id).is_none_or(|tx| tx.is_closed()) => continue,
+                            MainFrame::Call{id,..} if c.calls.get(id).is_none_or(|call| call.reply.is_closed()) => continue,
+                            _ => {}
+                        }
                     }
+                    send(&mut ws,&query).await?;
                 }
             }
         }

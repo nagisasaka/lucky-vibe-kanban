@@ -1595,6 +1595,34 @@
         "retainedAttribution": "Retained selection metadata / license (not displayed)"
       },
       "executionHosts": {
+        "main": "Main",
+        "execution": "Run on",
+        "online": "Connected",
+        "destination": "Destination",
+        "choose": "Choose…",
+        "never": "Never",
+        "lastSync": "Last sync {{time}}",
+        "sync": "Sync now",
+        "refreshBase": "Refresh target",
+        "move": "Move",
+        "collect": "Retry collection",
+        "collecting": "Execution ended. Collecting results…",
+        "collectionFailed": "Result collection failed.",
+        "rescueWarning": "Last sync {{time}}. Unsynced changes may be lost. The latest published snapshot will be applied as working changes.",
+        "confirmRescue": "Move from disconnected {{name}} using the latest published snapshot ({{time}})? Unsynced changes may be lost.",
+        "confirmMove": "Move the stopped workspace and start a new session? Ignored untracked files will be left behind. The original working copy will be deleted after the move.",
+        "status": {
+          "local": "Local",
+          "placement_failed": "Placement failed",
+          "placing": "Placing",
+          "moving": "Moving",
+          "archiving": "Archiving",
+          "synced": "Synced",
+          "syncing": "Syncing",
+          "failed": "Sync failed",
+          "unsynced": "Unsynced",
+          "revoked": "Revoked"
+        },
         "title": "Execution hosts",
         "scope": "Main and registered Workers. CPU, memory and swap show what Linux can see, which may differ from physical capacity. Storage shows the Workspace destination. A dash means unknown.",
         "show": "View execution hosts",
@@ -2253,7 +2281,7 @@
             },
             "copyFiles": {
               "label": "Copy Files",
-              "helper": "Comma-separated list of files to copy from the original repository directory to the worktree. Useful for environment files like .env. Make sure these are gitignored!",
+              "helper": "Comma-separated files to copy from the original repository. Existing files are skipped. Exclude sensitive files in a committed .gitignore.",
               "placeholder": "File paths or glob patterns (e.g., .env, config/*.json)"
             },
             "devServer": {
@@ -4236,6 +4264,8 @@
       },
       "actionDialogs": {
         "archiveWorktree": "The worktree will be deleted.",
+        "archiveOffline": "The Worker is offline. Files will remain there and unsynced changes will not be restored.",
+        "archiveUncollected": "Some results have not been collected. Restoring will use the branch on Main.",
         "archiveWorktreeBody": "Issue and Workspace attachment originals are kept.",
         "prLinked": "Pull Request Linked",
         "linkedPr": "Linked PR #{{number}}",
@@ -4434,6 +4464,7 @@
           "protected": "Protected: pinned, dedicated execution or owner-managed Workspace",
           "ownership": "Ownership could not be verified; deletion blocked",
           "shared": "Referenced elsewhere or uses a shared path; deletion blocked",
+          "archiveRequired": "Archive the remote Workspace before permanently deleting it",
           "busy": "Workspace is in use; deletion blocked"
         }
       }

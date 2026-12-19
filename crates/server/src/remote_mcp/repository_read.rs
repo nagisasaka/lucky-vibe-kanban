@@ -9,7 +9,7 @@ use super::{
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![definition::<QueryRequest>(
         "query_repository",
-        "Inspect source code, file structure, history and changes in a Repository or Workspace. Supports file listings, glob, grep, file reads, Git log, diffs and line change counts.\n\nFilter log by first-parent traversal (first_parent), committer time in the half-open interval [since, until), author, committer, full commit message and file path. To find daily boundary SHAs, use the same fixed head with first_parent=true, until and limit=1. See Auto-merge history for publication times. Diff statistics exclude private paths.\n\nSet `source:\"lvk\"` to inspect the public LVK source bundled in the image.",
+        "Inspect source code, file structure, history and changes in a Repository or local Workspace. For a Worker Workspace, use a collected commit on Main. Supports file listings, glob, grep, file reads, Git log, diffs and line change counts.\n\nFilter log by first-parent traversal (first_parent), committer time in the half-open interval [since, until), author, committer, full commit message and file path. To find daily boundary SHAs, use the same fixed head with first_parent=true, until and limit=1. See Auto-merge history for publication times. Diff statistics exclude private paths.\n\nSet `source:\"lvk\"` to inspect the public LVK source bundled in the image.",
     )]
 }
 fn query_error(error: anyhow::Error) -> anyhow::Error {
@@ -304,6 +304,41 @@ pub(super) mod tests {
         assert_eq!(last["page_revision"], first["page_revision"]);
         args["operation"]["message"] = json!("skip");
         assert!(call(&remote, args).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn worker_workspace_requires_commit_target_even_when_a_local_path_exists() {
+        let (_root, fixture, ids) = fixture().await;
+        let id = Uuid::parse_str(ids["workspace_id"].as_str().unwrap()).unwrap();
+        // Simulate an in-progress placement with the old local source still present.
+        sqlx::query("UPDATE workspaces SET workspace_kind='worktree',container_ownership='managed' WHERE id=?")
+            .bind(id).execute(&fixture.pool).await.unwrap();
+        db::models::workspace_assignment::Assignment::assign(
+            &fixture.pool,
+            id,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        )
+        .await
+        .unwrap();
+        let (mut remote, auth, _provider) = super::super::tests::fixture().await;
+        remote.pool = fixture.pool;
+        let external = super::super::environment_tests::serve(remote, auth).await;
+        let mut request = json!({
+            "project_id":ids["project_id"], "repository_id":ids["repository_id"],
+            "target":{"mode":"commit","ref":"main"},
+            "operation":{"kind":"read","path":"src/000.txt","start_line":1,"end_line":1}
+        });
+        let read = external
+            .call("valid", "query_repository", request.clone())
+            .await;
+        assert_eq!(
+            read["structuredContent"]["items"][0]["lines"][0], "before",
+            "{read}"
+        );
+        request["target"] = json!({"mode":"workspace","workspace_id":id});
+        let denied = external.call("valid", "query_repository", request).await;
+        assert_eq!(denied["isError"], true, "{denied}");
     }
 
     #[tokio::test]

@@ -15,6 +15,8 @@ struct Connection {
     url: Url,
     client: Client,
     context: header::HeaderMap,
+    #[cfg(target_os = "linux")]
+    _socket_dir: Option<std::sync::Arc<std::fs::File>>,
 }
 
 impl Connection {
@@ -49,12 +51,44 @@ impl Connection {
             context.insert(header::AUTHORIZATION, value);
             return Ok(Self {
                 url: url.join("/mcp/stdio")?,
+                #[cfg(target_os = "linux")]
+                _socket_dir: None,
                 context,
                 client: Client::builder()
                     .redirect(reqwest::redirect::Policy::none())
                     .retry(reqwest::retry::never())
                     .build()?,
             });
+        }
+        let token_file = std::env::var_os(TOKEN_FILE_ENV)
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .context("Missing managed LVK credential path")?;
+        let mut url = url;
+        #[cfg(target_os = "linux")]
+        let mut socket_dir = None;
+        let mut client = mcp::task_server::internal_client_builder(url.as_str());
+        #[cfg(target_os = "linux")]
+        if url.as_str() == "unix://localhost/" {
+            use std::os::fd::AsRawFd;
+
+            let dir = std::sync::Arc::new(std::fs::File::open(
+                token_file
+                    .parent()
+                    .context("Missing Worker IPC directory")?,
+            )?);
+            let socket =
+                std::path::PathBuf::from(format!("/proc/self/fd/{}/stdio.sock", dir.as_raw_fd()));
+            let mut token = header::HeaderValue::from_bytes(&std::fs::read(&token_file)?)?;
+            token.set_sensitive(true);
+            let mut headers = header::HeaderMap::new();
+            headers.insert("x-lvk-internal-token", token);
+            client = client
+                .unix_socket(socket)
+                .no_proxy()
+                .default_headers(headers);
+            socket_dir = Some(dir);
+            url = Url::parse("http://127.0.0.1/")?;
         }
         ensure!(
             url.scheme() == "http"
@@ -66,14 +100,7 @@ impl Connection {
                 && url.password().is_none(),
             "Invalid managed loopback origin"
         );
-        ensure!(
-            std::env::var_os(TOKEN_FILE_ENV)
-                .is_some_and(|p| std::path::Path::new(&p).is_absolute()),
-            "Missing managed LVK credential path"
-        );
-        let client = mcp::task_server::internal_client_builder(url.as_str())
-            .retry(reqwest::retry::never())
-            .build()?;
+        let client = client.retry(reqwest::retry::never()).build()?;
         let mut context = header::HeaderMap::new();
         for (variable, key) in [
             ("VK_WORKSPACE_ID", "x-lvk-workspace"),
@@ -102,6 +129,8 @@ impl Connection {
         }
         Ok(Self {
             url: url.join("/api/mcp/native")?,
+            #[cfg(target_os = "linux")]
+            _socket_dir: socket_dir,
             client,
             context,
         })
@@ -173,9 +202,7 @@ async fn exchange(
         Ok(reply) => reply,
         Err(e) => {
             eprintln!("lvk-mcp: {e}");
-            if message.get("method").is_none() {
-                return None;
-            }
+            message.get("method")?;
             message.get("id").map(|id| {
                 let outcome = if message["method"] == "tools/call" { utils::mcp_error::Outcome::Unknown } else { utils::mcp_error::Outcome::Failed };
                 let diagnostic = utils::mcp_error::Diagnostic::new(utils::mcp_error::Category::Unavailable, outcome);

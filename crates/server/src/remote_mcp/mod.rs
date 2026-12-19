@@ -48,6 +48,7 @@ mod issue_write;
 mod launch;
 mod merge_read;
 mod native_issue;
+pub(crate) use native_issue::worker_native;
 pub(crate) mod operations;
 mod project_read;
 mod provider_usage;
@@ -108,16 +109,18 @@ pub(crate) fn configured_router(
     ));
     let settings = environment_settings::router(deployment.db().pool.clone());
     let interaction = interaction_settings::router(deployment.db().pool.clone());
-    Ok(access_router(
+    let mcp = access_router(
         deployment.db().pool.clone(),
         Some(Arc::new(runtime_write::ExistingRuntime(deployment.clone()))),
-        Some(Arc::new(launch::ExistingLaunch(deployment))),
-        access,
+        Some(Arc::new(launch::ExistingLaunch(deployment.clone()))),
+        access.clone(),
         Some(environment),
-    )
-    .layer(axum::Extension(hosts))
-    .merge(settings)
-    .merge(interaction))
+    );
+    hosts.attach(Some(deployment), access.layer(mcp.clone()));
+    Ok(mcp
+        .layer(axum::Extension(hosts))
+        .merge(settings)
+        .merge(interaction))
 }
 
 #[cfg(test)]
@@ -126,7 +129,9 @@ pub(crate) fn host_test_router(
     access: server_access::Access,
     hosts: crate::execution_hosts::Hosts,
 ) -> Router {
-    access_router(pool, None, None, access, None).layer(axum::Extension(hosts))
+    let mcp = access_router(pool, None, None, access.clone(), None);
+    hosts.attach(None, access.layer(mcp.clone()));
+    mcp.layer(axum::Extension(hosts))
 }
 
 // Production HTTP entry, shared with the JWT-to-tool integration fixture.
@@ -350,6 +355,7 @@ fn native_tool(name: &str) -> bool {
                 | "prepare_workspace_delete"
                 | "confirm_workspace_delete"
                 | "change_workspace_target_branch"
+                | "relocate_workspace"
                 | "update_workspace"
                 | "update_session"
                 | "list_workspaces"
@@ -725,6 +731,7 @@ fn tools() -> Vec<Tool> {
     tools.extend(goals::tools());
     tools.extend(workspace_archive::tools());
     tools.push(workspace_target::tool());
+    tools.push(execution_hosts::relocate_tool());
     tools.extend(issue_archive::tools());
     tools
 }
@@ -1019,13 +1026,25 @@ impl Remote {
                         .and_then(|v| reqwest::Url::parse(v).ok())
                         .filter(|url| url.scheme() == "file" && url.host().is_none())
                         .and_then(|url| url.to_file_path().ok());
+                    let worker = context
+                        .extensions
+                        .get::<http::request::Parts>()
+                        .and_then(|parts| parts.extensions.get::<execution_host::Target>())
+                        .copied();
                     attachments::call(
                         self,
                         principal,
                         lease,
-                        native
-                            .map(|n| n.0)
-                            .zip(cwd.as_deref().and_then(std::path::Path::to_str)),
+                        native.and_then(|n| {
+                            if let Some(target) = worker {
+                                Some(attachments::PathContext::Worker(n.0?, target))
+                            } else {
+                                Some(attachments::PathContext::Local(
+                                    n.0,
+                                    cwd.as_deref()?.to_str()?,
+                                ))
+                            }
+                        }),
                         name,
                         args,
                     )
@@ -1039,6 +1058,7 @@ impl Remote {
                     | "unarchive_issue" => {
                         issue_archive::call(self, principal, request.name.as_ref(), args).await
                     }
+                    "relocate_workspace" => execution_hosts::relocate(self, principal, args).await,
                     "change_workspace_target_branch" => {
                         workspace_target::call(self, principal, args).await
                     }

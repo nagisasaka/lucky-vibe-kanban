@@ -323,6 +323,11 @@ pub(crate) async fn validate(deployment: &DeploymentImpl, id: Uuid) -> Result<Wo
             db::models::workspace::WorkspaceError::WorkspaceNotFound,
         ))?;
     workspace.require_interactive()?;
+    if db::models::workspace_assignment::Assignment::is_remote(pool, id).await? {
+        services::services::remote_workspace::active(pool, id)
+            .await
+            .map_err(|e| ApiError::Conflict(e.to_string()))?;
+    }
     if workspace.archived || workspace.worktree_deleted {
         return Err(ApiError::Conflict(
             "Workspace is archived or its worktree is deleted".into(),

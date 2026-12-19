@@ -125,6 +125,49 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn remote_collection_migration_keeps_receipts_without_snapshot_trees() -> Result<(), Error>
+    {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await?;
+        let migrations = migrator(&pool).await?;
+        Migrator::new(ResolvedMigrations(
+            migrations
+                .iter()
+                .filter(|m| m.version < 20261218202731)
+                .cloned()
+                .collect(),
+        ))
+        .await?
+        .run(&pool)
+        .await?;
+        let [ws, request, repo] = std::array::from_fn(|_| Uuid::new_v4());
+        let heads = serde_json::json!({ repo.to_string(): "a".repeat(40) }).to_string();
+        sqlx::query("INSERT INTO workspaces(id,branch) VALUES(?,'topic')")
+            .bind(ws)
+            .execute(&pool)
+            .await?;
+        sqlx::query(
+            "INSERT INTO workspace_collections(workspace_id,generation,request_id,tree,heads)
+                     VALUES(?,3,?,'snapshot',?)",
+        )
+        .bind(ws)
+        .bind(request)
+        .bind(&heads)
+        .execute(&pool)
+        .await?;
+        crate::run_migrations(&pool).await?;
+        assert_eq!(sqlx::query_scalar::<_, String>(
+            "SELECT heads FROM workspace_collections WHERE workspace_id=? AND generation=3 AND request_id=?",
+        ).bind(ws).bind(request).fetch_one(&pool).await?, heads);
+        assert!(!sqlx::query_scalar::<_,bool>(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('workspace_collections') WHERE name='tree')",
+        ).fetch_one(&pool).await?);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn saved_filter_retirement_preserves_existing_rows_and_is_repeatable() {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)

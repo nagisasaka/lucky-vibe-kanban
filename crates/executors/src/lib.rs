@@ -1,6 +1,7 @@
 pub mod actions;
 pub mod agent_settings;
 pub mod agent_tools;
+pub mod aph;
 pub mod approvals;
 pub mod command;
 pub mod config_write;

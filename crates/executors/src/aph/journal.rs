@@ -3,7 +3,6 @@
 //! committed batch remain in memory. Sequence visibility follows sync_data.
 use std::{collections::VecDeque, io::SeekFrom, path::Path};
 
-use executors::runtime::AgentLiveEventPayload;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::{
@@ -13,9 +12,10 @@ use tokio::{
 use uuid::Uuid;
 
 use super::{HostEvent, HostEventPayload, ProcessHostError};
+use crate::runtime::AgentLiveEventPayload;
 
-pub(super) const PAGE_EVENTS: usize = 128;
-pub(super) const PAGE_BYTES: usize = 4 * 1024 * 1024;
+pub const PAGE_EVENTS: usize = 128;
+pub const PAGE_BYTES: usize = 4 * 1024 * 1024;
 const FLUSH_BYTES: usize = 256 * 1024;
 const MAX_EVENT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_BATCH_BYTES: usize = MAX_EVENT_BYTES + FLUSH_BYTES + 64 * 1024;
@@ -38,7 +38,7 @@ struct Offset {
     bytes: usize,
 }
 
-pub(crate) struct HostJournal {
+pub struct HostJournal {
     file: File,
     attempt: Uuid,
     host: Uuid,
@@ -60,7 +60,7 @@ fn encode(value: &impl Serialize) -> Result<Vec<u8>, ProcessHostError> {
     serde_json::to_vec(value).map_err(|error| protocol(error.to_string()))
 }
 
-pub(crate) fn identity(event: &HostEvent, attempt: Uuid) -> bool {
+pub fn identity(event: &HostEvent, attempt: Uuid) -> bool {
     match &event.payload {
         HostEventPayload::Started {
             audit_manifest,
@@ -137,8 +137,8 @@ impl HostJournal {
         })
     }
 
-    #[cfg(test)]
-    pub(super) async fn deny_writes(&mut self, path: &Path) {
+    #[doc(hidden)]
+    pub async fn deny_writes(&mut self, path: &Path) {
         self.file = File::open(path).await.unwrap();
     }
 
@@ -168,7 +168,7 @@ impl HostJournal {
             HostEventPayload::Projected { durable_events, .. } => durable_events.iter().any(|e| {
                 matches!(
                     e.payload,
-                    executors::runtime::AgentEventPayload::InputResolved { .. }
+                    crate::runtime::AgentEventPayload::InputResolved { .. }
                 )
             }),
         };
@@ -291,7 +291,7 @@ impl HostJournal {
 
 /// A reader for a *confirmed dead* owner. Validate the whole file before any
 /// replay to avoid committing a terminal fact ahead of later corruption.
-pub(crate) struct HostJournalReplay {
+pub struct HostJournalReplay {
     reader: BufReader<File>,
     attempt: Uuid,
     host: Uuid,
@@ -311,12 +311,8 @@ impl HostJournalReplay {
         session: Uuid,
         run: Uuid,
     ) -> Result<(), ProcessHostError> {
-        let mut audit = executors::runtime::NativeAuditEvidenceReader::open(
-            directory,
-            session,
-            run,
-            self.attempt,
-        )?;
+        let mut audit =
+            crate::runtime::NativeAuditEvidenceReader::open(directory, session, run, self.attempt)?;
         let saved_after = self.after;
         self.after = 0;
         let mut terminal_manifest = None;
@@ -468,9 +464,8 @@ impl HostJournalReplay {
 
 #[cfg(test)]
 mod tests {
-    use executors::runtime::NativeAuditReference;
-
     use super::*;
+    use crate::runtime::NativeAuditReference;
 
     fn event(sequence: u64, attempt: Uuid) -> HostEvent {
         HostEvent {
@@ -492,7 +487,7 @@ mod tests {
     fn live(sequence: u64, attempt: Uuid, content: &str) -> HostEvent {
         let mut result = event(sequence, attempt);
         if let HostEventPayload::Projected { live_events, .. } = &mut result.payload {
-            live_events.push(executors::runtime::AgentLiveEvent {
+            live_events.push(crate::runtime::AgentLiveEvent {
                 schema_version: 1,
                 event_id: Uuid::new_v4(),
                 session_id: Uuid::new_v4(),
@@ -533,7 +528,7 @@ mod tests {
         let mut usage = live(1001, attempt, "not text");
         if let HostEventPayload::Projected { live_events, .. } = &mut usage.payload {
             live_events[0].payload = AgentLiveEventPayload::TokenUsageSnapshot {
-                cumulative_usage: Some(executors::runtime::CumulativeTokenUsage {
+                cumulative_usage: Some(crate::runtime::CumulativeTokenUsage {
                     provider_id: "codex".into(),
                     provider_session_id: "persisted-thread".into(),
                     total_tokens: 1290,

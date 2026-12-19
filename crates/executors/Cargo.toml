@@ -53,6 +53,7 @@ tempfile = "3.21"
 # macOS uses Security.framework and Windows uses schannel via native-tls,
 # so neither pulls in openssl-sys — keep this Linux-only.
 [target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["process"] }
 openssl = { version = "0.10", features = ["vendored"] }
 
 [features]

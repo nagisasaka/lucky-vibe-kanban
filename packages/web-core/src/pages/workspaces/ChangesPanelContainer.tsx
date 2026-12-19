@@ -355,6 +355,7 @@ const DiffFileItem = memo(function DiffFileItem({
   const openInEditor = useOpenInEditor(workspaceId);
   const { data: workspace } = useWorkspaceRecord(workspaceId);
   const readOnly = workspace?.usage !== 'interactive';
+  const canOpenEditor = !readOnly && Boolean(workspace?.container_ref);
 
   const fileDiffMetadata = useMemo(
     () => getCachedFileDiffMetadata(diff, ignoreWhitespace),
@@ -476,7 +477,7 @@ const DiffFileItem = memo(function DiffFileItem({
             {githubCommentCount}
           </span>
         )}
-        {!IS_MOBILE && !readOnly && (
+        {!IS_MOBILE && canOpenEditor && (
           <OpenInIdeButton
             onClick={handleOpenInIde}
             className="size-icon-xs p-0"
@@ -496,7 +497,7 @@ const DiffFileItem = memo(function DiffFileItem({
       githubCommentCount,
       additions,
       deletions,
-      readOnly,
+      canOpenEditor,
     ]
   );
 

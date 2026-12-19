@@ -44,11 +44,11 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     let mut tools = vec![
         definition::<Change>(
             "archive_workspace",
-            "Archive this Workspace and delete only its LVK-managed working directory. Keep the Workspace record, Session and Run history, Git branches and attachment originals. Unarchiving cannot recover uncommitted changes or files stored only there.",
+            "Archive this Workspace. Check that necessary commits have been collected on Main first. Uncollected results may be lost. A disconnected Worker retains its files. Keep the Workspace record, Session and Run history, Git branches and attachment originals. Unarchiving cannot recover uncommitted changes or files stored only there.",
         ),
         definition::<Change>(
             "unarchive_workspace",
-            "Reactivate this Workspace and rebuild its working environment as needed. This cannot restore uncommitted changes, files lost with the working directory or previously deleted attachment originals.",
+            "Reactivate this Workspace. Former remote Workspaces reopen locally on Main from the Main working branch without contacting the old Worker or restoring uncollected changes. This cannot restore uncommitted changes, files lost with the working directory or previously deleted attachment originals.",
         ),
         definition::<Patch>(
             "update_workspace",
@@ -188,13 +188,14 @@ pub(super) async fn call(
                     project: membership.0,
                 },
                 Some((&owned.operations(), operation)),
+                runtime.deployment(),
                 || runtime.archive_scripts_settled(id),
             )
             .await
             {
                 Ok(result) => (
                     "succeeded",
-                    json!({"workspace_id":id,"archived":result.workspace.archived,"worktree_deleted":result.workspace.worktree_deleted,"deletion_error":result.deletion_error}),
+                    json!({"workspace_id":id,"archived":result.workspace.archived,"worktree_deleted":result.workspace.worktree_deleted,"deletion_error":result.deletion_error,"warning":result.worker_retained.then_some(archive::RETAINED)}),
                 ),
                 Err(e) => (
                     if e.diagnostic.outcome == utils::mcp_error::Outcome::Unknown {

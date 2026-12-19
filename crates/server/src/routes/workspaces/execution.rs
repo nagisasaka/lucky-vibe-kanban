@@ -68,10 +68,7 @@ pub async fn run_cleanup_script(
         )));
     }
 
-    deployment
-        .container()
-        .ensure_container_exists(&workspace)
-        .await?;
+    crate::routes::workspaces::remote::execution_path(&deployment, &workspace).await?;
 
     let repos = WorkspaceRepo::find_repos_for_workspace(pool, workspace.id).await?;
     let executor_action = match deployment.container().cleanup_actions_for_repos(&repos) {
@@ -127,10 +124,7 @@ pub async fn run_archive_script(
         )));
     }
 
-    deployment
-        .container()
-        .ensure_container_exists(&workspace)
-        .await?;
+    crate::routes::workspaces::remote::execution_path(&deployment, &workspace).await?;
 
     let repos = WorkspaceRepo::find_repos_for_workspace(pool, workspace.id).await?;
     let executor_action = match deployment.container().archive_actions_for_repos(&repos) {

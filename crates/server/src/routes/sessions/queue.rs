@@ -35,6 +35,29 @@ struct QueueMessageRequest {
     pub selected_skills: Option<Vec<SelectedSkill>>,
 }
 
+// Reject new delivery and resume on a stale or unreachable Worker. Existing
+// drafts remain readable and users may still edit or discard them offline.
+async fn check_delivery(pool: &sqlx::SqlitePool, session: &Session) -> Result<(), ApiError> {
+    let (pinned, current): (Option<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT s.assignment_generation,a.generation FROM sessions s
+         LEFT JOIN workspace_assignments a ON a.workspace_id=s.workspace_id WHERE s.id=?",
+    )
+    .bind(session.id)
+    .fetch_one(pool)
+    .await?;
+    if pinned != current {
+        return Err(ApiError::Conflict(
+            "Workspace moved. Start a new Session.".into(),
+        ));
+    }
+    if current.is_some() {
+        services::services::remote_workspace::active(pool, session.workspace_id)
+            .await
+            .map_err(crate::routes::workspaces::remote::conflict)?;
+    }
+    Ok(())
+}
+
 /// Queue a follow-up message to be executed when the current execution finishes
 async fn queue_message(
     Extension(session): Extension<Session>,
@@ -59,6 +82,7 @@ async fn queue_message(
         ));
     }
     db::models::integration::guard_workspace(&deployment.db().pool, session.workspace_id).await?;
+    check_delivery(&deployment.db().pool, &session).await?;
     check_issue_run_mode(
         &mut *deployment.db().pool.acquire().await?,
         RunIssue::LinkedWorkspace(session.workspace_id),
@@ -195,6 +219,7 @@ async fn resume_queue(
         ));
     }
     db::models::integration::guard_workspace(&deployment.db().pool, session.workspace_id).await?;
+    check_delivery(&deployment.db().pool, &session).await?;
     service.resume(id);
     let message = service
         .take_queued(id)

@@ -8,6 +8,7 @@ use db::models::{
     repo::Repo,
     repository_state::RepositoryMemoryStore,
     workspace::Workspace,
+    workspace_assignment::Assignment,
     workspace_repo::WorkspaceRepo,
     workspace_usage::{INTEGRATION, OPENWIKI_SYNC, WorkspaceExecutionOwner},
 };
@@ -96,6 +97,16 @@ pub async fn backfill(pool: &SqlitePool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A remote allocation reserves the Workspace, even while disconnected
+/// or waiting for recovery. Only the remote synchronization path may write it.
+pub async fn require_local(pool: &SqlitePool, id: Uuid) -> anyhow::Result<()> {
+    ensure!(
+        !Assignment::is_remote(pool, id).await?,
+        "Remote Workspace is read-only on Main"
+    );
+    Ok(())
+}
+
 /// Reserve/dispatch checks complement (never replace) the narrower phase and
 /// executor validation performed by the owning runtime.
 pub async fn validate_agent_owner(
@@ -104,6 +115,15 @@ pub async fn validate_agent_owner(
     request: &AgentRunRequestEnvelope,
     launching: bool,
 ) -> anyhow::Result<()> {
+    if let Some(assignment) = Assignment::find(pool, workspace.id).await? {
+        ensure!(
+            !workspace.is_execution_only() && !assignment.revoked && assignment.pending.is_none(),
+            "Remote assignment unavailable"
+        );
+    }
+    let stale:bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions s LEFT JOIN workspace_assignments a ON a.workspace_id=s.workspace_id WHERE s.id=? AND s.assignment_generation IS NOT a.generation)")
+        .bind(request.session_id).fetch_one(pool).await?;
+    ensure!(!stale, "Start a new Session after relocating a Workspace");
     if !workspace.is_execution_only() {
         return Ok(());
     }
@@ -207,6 +227,12 @@ pub async fn validate_script_owner(
     _action: &executors::actions::ExecutorAction,
     _reason: &db::models::execution_process::ExecutionProcessRunReason,
 ) -> anyhow::Result<()> {
+    if Assignment::is_remote(pool, workspace_id).await? {
+        let assigned = super::remote_workspace::active(pool, workspace_id).await?;
+        let current:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions WHERE id=? AND workspace_id=? AND assignment_generation=?)")
+            .bind(_session_id).bind(workspace_id).bind(assigned.generation).fetch_one(pool).await?;
+        ensure!(current, "Script Session belongs to a previous assignment");
+    }
     let ws = Workspace::find_by_id(pool, workspace_id)
         .await?
         .context("Workspace missing")?;
@@ -218,6 +244,9 @@ pub async fn validate_script_owner(
 }
 
 pub async fn cleanup_allowed(pool: &SqlitePool, workspace_id: Uuid) -> anyhow::Result<bool> {
+    if Assignment::is_remote(pool, workspace_id).await? {
+        return Ok(false);
+    }
     let ws = Workspace::find_by_id(pool, workspace_id)
         .await?
         .context("Workspace missing")?;
@@ -645,6 +674,48 @@ mod tests {
             .await
             .unwrap();
         assert!(validate_agent_owner(&pool, &ws, &req, true).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn remote_assignment_denies_local_agents_scripts_and_cleanup() {
+        let (pool, repo, _) = fixture().await;
+        let ws = workspace(&pool, &repo, None).await;
+        let session = Uuid::new_v4();
+        let req = request(&ws, session, Uuid::new_v4());
+        validate_agent_owner(&pool, &ws, &req, true).await.unwrap();
+        let assignment = Assignment::assign(&pool, ws.id, Uuid::new_v4(), Uuid::new_v4())
+            .await
+            .unwrap();
+        let action = ExecutorAction::new(
+            ExecutorActionType::ScriptRequest(ScriptRequest {
+                script: "exit 1".into(),
+                context: ScriptContext::SetupScript,
+                language: ScriptRequestLanguage::Bash,
+                working_dir: None,
+            }),
+            None,
+        );
+        for launching in [false, true] {
+            assert!(
+                validate_agent_owner(&pool, &ws, &req, launching)
+                    .await
+                    .is_err()
+            );
+        }
+        assert!(
+            validate_script_owner(
+                &pool,
+                ws.id,
+                session,
+                &action,
+                &db::models::execution_process::ExecutionProcessRunReason::SetupScript
+            )
+            .await
+            .is_err()
+        );
+        assert!(!cleanup_allowed(&pool, ws.id).await.unwrap());
+        assignment.revoke(&pool).await.unwrap();
+        assert!(require_local(&pool, ws.id).await.is_err());
     }
 
     #[tokio::test]

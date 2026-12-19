@@ -19,13 +19,10 @@ use super::{
     Remote, errors,
     read::{arguments, definition},
 };
-use crate::{
-    middleware::model_loaders::check_workspace_mutation,
-    routes::workspaces::core::{
-        ConfirmedWorkspaceDeletion, MANAGED_FILES_WARNING, WorkspaceDeleteError, branch_targets,
-        check_workspace_deletion_path_overlap, delete_workspace_and_start_cleanup,
-        validate_workspace_deletion_path,
-    },
+use crate::routes::workspaces::core::{
+    ARCHIVE_REQUIRED, ConfirmedWorkspaceDeletion, MANAGED_FILES_WARNING, WorkspaceDeleteError,
+    branch_targets, check_workspace_deletion, check_workspace_deletion_path_overlap,
+    delete_workspace_and_start_cleanup, validate_workspace_deletion_path,
 };
 
 #[derive(Deserialize, JsonSchema)]
@@ -47,7 +44,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![
         definition::<Prepare>(
             "prepare_workspace_delete",
-            "Preview permanent Workspace deletion and obtain a confirmation token. Optionally include its local Git branches. This operation does not delete anything.",
+            "Preview permanent Workspace deletion and obtain a confirmation token. Archive an active remote Workspace first. Optionally include its local Git branches. This operation does not delete anything.",
         ),
         definition::<Confirm>(
             "confirm_workspace_delete",
@@ -78,7 +75,14 @@ pub(super) async fn call(
         let ws = Workspace::find_by_id(&mut *tx, a.workspace_id)
             .await?
             .ok_or_else(|| errors::rejection(Category::NotFound))?;
-        check_workspace_mutation(&mut *tx, &ws, false, false).await?;
+        check_workspace_deletion(&mut tx, &ws)
+            .await
+            .map_err(|error| match error {
+                crate::error::ApiError::Conflict(ref message) if message == ARCHIVE_REQUIRED => {
+                    errors::rejection_with_message(Category::Conflict, ARCHIVE_REQUIRED)
+                }
+                other => other.into(),
+            })?;
         let mut context = WorkspaceDeletionContext::load(&mut tx, &ws).await?;
         validate_workspace_deletion_path(&ws, &mut context)?;
         check_workspace_deletion_path_overlap(&mut tx, &context).await?;
@@ -252,16 +256,12 @@ mod tests {
     use crate::DeploymentImpl;
 
     #[tokio::test]
-    #[ignore = "requires an empty, isolated LVK_INSTANCE_DIR"]
     async fn workspace_mcp_deletion_matches_http_branch_selection() -> anyhow::Result<()> {
+        if !crate::routes::workspaces::archive::tests::in_retry_test_instance() {
+            return Ok(());
+        }
         let instance = PathBuf::from(std::env::var("LVK_INSTANCE_DIR")?);
-        ensure!(
-            instance.is_absolute()
-                && instance.file_name().is_some_and(|name| name
-                    .to_string_lossy()
-                    .starts_with("lvk701-workspace-delete-"))
-                && !instance.join("data/db.v2.sqlite").exists()
-        );
+        ensure!(instance.is_absolute() && !instance.join("data/db.v2.sqlite").exists());
         let shutdown = tokio_util::sync::CancellationToken::new();
         let deployment = DeploymentImpl::new(shutdown.clone()).await?;
         let result = compare_branch_selection(&deployment, &instance).await;
@@ -411,6 +411,73 @@ mod tests {
                 .await?;
                 assert_eq!(branch_exists(), !delete_branches || open_pr);
             }
+        }
+        // Neither API needs a Worker or a Main checkout to discard a revoked
+        // assignment. Active assignments must first be archived.
+        for mcp in [false, true] {
+            let id = Uuid::new_v4();
+            let branch = format!("remote-{mcp}");
+            Workspace::create(
+                pool,
+                &CreateWorkspace {
+                    branch: branch.clone(),
+                    name: None,
+                },
+                id,
+            )
+            .await?;
+            WorkspaceRepo::create_many(
+                pool,
+                id,
+                &[CreateWorkspaceRepo {
+                    repo_id: repo.id,
+                    target_branch: "main".into(),
+                }],
+            )
+            .await?;
+            cli.git(&source, ["branch", &branch])?;
+            let a = db::models::workspace_assignment::Assignment::assign(
+                pool,
+                id,
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+            )
+            .await?;
+            a.synced(pool).await?;
+            let store = services::services::remote_workspace::store_path(&a);
+            let stores = store.parent().unwrap();
+            std::fs::create_dir_all(&store)?;
+            std::fs::create_dir(stores.join("0"))?;
+            if mcp {
+                assert_eq!(
+                    errors::message(&prepare(id, true).await.unwrap_err()),
+                    ARCHIVE_REQUIRED
+                );
+            } else {
+                assert_eq!(
+                    http_delete(deployment, id, false).await?,
+                    StatusCode::CONFLICT
+                );
+            }
+            assert!(store.exists());
+            a.revoke(pool).await?;
+            if mcp {
+                let preview = prepare(id, true).await?;
+                assert!(preview["managed_path"].is_null());
+                let receipt = confirm(confirmation(&preview)).await?;
+                assert_eq!(receipt["status"], "succeeded", "{receipt}");
+            } else {
+                assert_eq!(
+                    http_delete(deployment, id, false).await?,
+                    StatusCode::ACCEPTED
+                );
+            }
+            assert!(!stores.exists());
+            assert!(Workspace::find_by_id(pool, id).await?.is_none());
+            assert_eq!(
+                deployment.git().get_branch_oid(&source, &branch).is_ok(),
+                !mcp
+            );
         }
         let previous_root = instance.join("previous-worktrees");
         std::fs::create_dir(&previous_root)?;

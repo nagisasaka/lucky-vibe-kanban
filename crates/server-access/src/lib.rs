@@ -107,6 +107,11 @@ pub struct Member {
     pub state: String,
     pub role: String,
 }
+/// Inserted only by the in-process dispatch of an authenticated WSS request.
+/// HTTP headers and Worker transfer Bearers cannot supply this extension.
+#[derive(Clone)]
+pub struct WorkerNative;
+
 #[derive(Clone, Debug)]
 pub struct Principal {
     pub user_id: Uuid,
@@ -582,7 +587,9 @@ fn set_cookie(response: &mut Response, access: &Access, name: &str, value: &str,
 }
 
 async fn gate(State(access): State<Access>, mut request: Request, next: Next) -> Response {
-    let internal = access.internal_request(request.headers());
+    let internal = access.internal_request(request.headers())
+        || request.uri().path() == "/api/mcp/native"
+            && request.extensions().get::<WorkerNative>().is_some();
     if !internal && let Err(err) = access.host_origin(request.headers()) {
         return err.into_response();
     }
@@ -591,11 +598,12 @@ async fn gate(State(access): State<Access>, mut request: Request, next: Next) ->
     // internal principal, or accept a bearer in place of a WSS proof.
     if matches!(
         path.as_str(),
-        "/api/worker/register" | "/api/worker/connect"
+        "/api/worker/register" | "/api/worker/connect" | "/api/worker/transfer"
     ) {
         if internal
+            || (path != "/api/worker/transfer"
+                && request.headers().contains_key(header::AUTHORIZATION))
             || [
-                header::AUTHORIZATION,
                 header::COOKIE,
                 header::ORIGIN,
                 header::HeaderName::from_static("x-lvk-internal-token"),

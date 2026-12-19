@@ -314,12 +314,16 @@ impl Remote {
                 "Stale or foreign Workspace cursor; restart listing"
             )
         );
-        let items = rows.into_iter().filter(|r|r.get::<Option<Uuid>,_>("id").is_some()).map(|row| -> anyhow::Result<Value> {
+        let mut items = rows.into_iter().filter(|r|r.get::<Option<Uuid>,_>("id").is_some()).map(|row| -> anyhow::Result<Value> {
             let id: Uuid = row.try_get("id")?;
             let project:Option<Uuid>=row.try_get("project_id")?;
             let issue:Option<Uuid>=row.try_get("issue_id")?;
             Ok(json!({"id":id,"workspace_id":id,"project_id":project,"issue_id":issue,"name":row.try_get::<Option<String>,_>("name")?,"archived":row.try_get::<bool,_>("archived")?,"pinned":row.try_get::<bool,_>("pinned")?,"updated_at":row.try_get::<String,_>("updated_at")?,"url":self.workspace_link(project,issue,id)}))
         }).collect::<anyhow::Result<Vec<_>>>()?;
+        for item in &mut items {
+            let workspace = serde_json::from_value(item["workspace_id"].clone())?;
+            self.include_location(workspace, item).await?;
+        }
         Ok(page(items, limit))
     }
 }

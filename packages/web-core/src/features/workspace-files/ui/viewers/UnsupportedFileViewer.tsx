@@ -58,7 +58,7 @@ export function UnsupportedFileViewer({
             )}
           </dl>
           <div className="flex items-center gap-half">
-            {workspace?.usage === 'interactive' && (
+            {workspace?.usage === 'interactive' && workspace.container_ref && (
               <Button
                 type="button"
                 size="xs"
