@@ -78,12 +78,7 @@ fn tick(pairs: &[Pair], name: &str) -> Result<()> {
     })?;
     let bundles = run(pairs, name, "worker-bundle", |i, pair| {
         let file = pair.dir.path().join("transfer.bundle");
-        if bundle::create(
-            &pair.worker.store,
-            &tips[i],
-            &bases[i].clone().into_iter().collect::<Vec<_>>(),
-            &file,
-        )? {
+        if progress_bundle(&pair.worker.store, &tips[i], bases[i].clone(), &file)? {
             Ok(file.metadata()?.len())
         } else {
             Ok(0)

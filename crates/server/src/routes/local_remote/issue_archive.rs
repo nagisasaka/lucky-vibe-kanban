@@ -192,7 +192,7 @@ where
     if request.archive_workspaces {
         for target in before.targets.iter().filter(|t| !t.archived) {
             guards.push(services::services::workspace_lifecycle::lock(target.workspace_id).await);
-            let risk =
+            let (risk, _) =
                 archive::risk(pool, &mut *pool.acquire().await?, target.workspace_id).await?;
             risks.insert(target.workspace_id, risk);
             if !risk.offline && !settled(target.workspace_id).await? {
@@ -348,23 +348,17 @@ where
     F: Fn(Uuid) -> Fut,
     Fut: std::future::Future<Output = Result<bool, ApiError>>,
 {
-    let mut risks = Risks::new();
     let mut guards = Vec::new();
     let mut workspaces = Vec::new();
     if archive_workspaces {
         for target in before.targets.iter().filter(|t| !t.archived) {
             guards.push(services::services::workspace_lifecycle::lock(target.workspace_id).await);
-            let risk =
-                archive::risk(pool, &mut *pool.acquire().await?, target.workspace_id).await?;
-            risks.insert(target.workspace_id, risk);
-            if !risk.offline && !settled(target.workspace_id).await? {
-                return Err(failure("使用中のWorkspaceはarchiveできません。"));
-            }
+            let stopped = settled(target.workspace_id).await?;
             let ws = Workspace::find_by_id(pool, target.workspace_id)
                 .await?
                 .ok_or_else(|| failure("Workspace changed; confirm again"))?;
             let repos = WorkspaceRepo::find_repos_for_workspace(pool, ws.id).await?;
-            workspaces.push((ws, repos));
+            workspaces.push((ws, repos, stopped));
         }
     }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -372,23 +366,30 @@ where
         return Err(failure("Workspace links or targets changed; confirm again"));
     }
     // Complete all checks before the first logical or physical mutation.
-    for (ws, _) in &workspaces {
-        if !risks[&ws.id].offline {
+    let mut risks = Risks::new();
+    let mut assignments = Vec::new();
+    for (ws, _, stopped) in &workspaces {
+        let (risk, assignment) = archive::risk(pool, &mut tx, ws.id).await?;
+        if !risk.offline {
+            if !stopped {
+                return Err(failure("使用中のWorkspaceはarchiveできません。"));
+            }
             archive::check_idle(&mut tx, ws.id).await?;
         }
+        risks.insert(ws.id, risk);
+        assignments.extend(assignment);
         check_debug_frontend_dist(ws.container_ref.as_deref())?;
     }
-    let ids = workspaces.iter().map(|(ws, _)| ws.id).collect::<Vec<_>>();
     if expected.is_some_and(|r| r != risks) {
         return Err(failure("Archive conditions changed; confirm again"));
     }
-    let mut tx = archive::remove_remote(pool, tx, &ids, &risks, deployment).await?;
+    let mut tx = archive::remove_remote(pool, tx, &mut assignments, &risks, deployment).await?;
     if snapshot(&mut tx, project, issue, false).await? != before {
         return Err(failure("Workspace links or targets changed; confirm again"));
     }
     sqlx::query("UPDATE local_issues SET archived=1,updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=?")
         .bind(issue).bind(project).execute(&mut *tx).await?;
-    for (ws, _) in &workspaces {
+    for (ws, _, _) in &workspaces {
         archive::archive_checked(&mut tx, ws).await?;
     }
     if let Some((store, id)) = operation {
@@ -396,18 +397,25 @@ where
             let value = json!({"issue_id":issue,"archived":true,"workspaces":[]});
             store.succeed_in(&mut tx, id, &value).await?;
         } else {
-            let ids = workspaces.iter().map(|(ws, _)| ws.id).collect::<Vec<_>>();
+            let ids = workspaces
+                .iter()
+                .map(|(ws, _, _)| ws.id)
+                .collect::<Vec<_>>();
             store.archive_in(&mut tx, id, &ids).await?;
         }
     }
     use db::domain_events::Detail;
     let details = std::iter::once(Detail::IssueArchived)
-        .chain(workspaces.iter().map(|(ws, _)| Detail::WorkspaceArchived {
-            workspace_id: ws.id,
-        }))
+        .chain(
+            workspaces
+                .iter()
+                .map(|(ws, _, _)| Detail::WorkspaceArchived {
+                    workspace_id: ws.id,
+                }),
+        )
         .collect::<Vec<_>>();
     let events = db::domain_events::for_issue(pool, &mut tx, issue, details).await;
-    if let Err(error) = archive::commit_archive(tx, pool, events).await {
+    if let Err(error) = archive::commit_archive(tx, pool, events, &assignments).await {
         if db::commit_definitely_rejected(&error) {
             return Err(error.into());
         }
@@ -415,7 +423,7 @@ where
     }
 
     let mut outcomes = Vec::new();
-    for (ws, repos) in &workspaces {
+    for (ws, repos, _) in &workspaces {
         match archive::cleanup_archived(pool, ws, repos).await {
             Ok(error) => outcomes.push(json!({"workspace_id":ws.id,"warning":risks[&ws.id].offline.then_some(archive::RETAINED),"archived":true,"worktree_deleted":ws.can_delete_container_path() && error.is_none(),"deletion_error":error})),
             Err(error) => {
@@ -697,7 +705,7 @@ where
         let details=std::iter::once(Detail::WorkspaceArchived{workspace_id:ws.id})
             .chain(issue_archived.then_some(Detail::IssueArchived));
         let events=db::domain_events::for_issue(pool,&mut tx,issue,details).await;
-        archive::commit_archive(tx, pool, events).await?;
+        archive::commit_archive(tx, pool, events, &[]).await?;
         let deletion_error = archive::cleanup_archived(pool, &ws, &repos).await?;
         Ok::<_, ApiError>(json!({"workspace_id":ws.id,"archived":true,"worktree_deleted":ws.can_delete_container_path() && deletion_error.is_none(),"issue_id":issue,"issue_archived":issue_archived,"deletion_error":deletion_error}))
     }.await;
@@ -734,6 +742,7 @@ where
 
 #[cfg(test)]
 mod tests {
+    mod remote;
     mod split;
 
     use api_types::ProjectStatusKind;
@@ -995,7 +1004,7 @@ mod tests {
         assert_eq!(std::fs::read(copies.join(&local.file_path))?, b"local");
         unarchive(&pool, project, id, None).await?;
 
-        let token = archive::prepare_scoped(&pool, &ws, ConfirmationScope::Local).await?;
+        let token = archive::prepare_scoped(&pool, &ws, ConfirmationScope::Local, true).await?;
         archive::archive_scoped(
             &pool,
             ws.id,

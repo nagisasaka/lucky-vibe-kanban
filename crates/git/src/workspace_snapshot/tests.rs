@@ -91,13 +91,13 @@ impl Pair {
     fn sync(&self, rebuild: bool) -> Result<(String, bool, u64)> {
         let (tip, _) = capture(&self.worker, rebuild)?;
         let file = self.dir.path().join("sync.bundle");
-        let have: Vec<_> = if rebuild {
-            vec![]
+        let base = if rebuild {
+            None
         } else {
-            published(&self.main.store)?.into_iter().collect()
+            published(&self.main.store)?
         };
         let offered =
-            bundle::create(&self.worker.store, &tip, &have, &file)?.then_some(file.as_path());
+            progress_bundle(&self.worker.store, &tip, base, &file)?.then_some(file.as_path());
         let changed = publish(&self.main, &tip, offered, rebuild)?;
         Ok((
             tip,
@@ -197,12 +197,33 @@ fn membership_raw_bytes_and_move_without_main_checkout() -> Result<()> {
 #[test]
 fn special_entries_are_skipped_and_reconsidered() -> Result<()> {
     let pair = Pair::new()?;
-    let path = pair.worker.root.join("alpha/pipe");
-    assert!(Command::new("mkfifo").arg(&path).status()?.success());
-    let (_, warnings) = capture(&pair.worker, false)?;
-    assert!(warnings.iter().any(|w| w.contains("alpha/pipe")));
-    fs::remove_file(&path)?;
-    put(&path, "file");
+    for dir in ["alpha", ".lvk/local"] {
+        let root = pair.worker.root.join(dir);
+        let pipe = root.join("pipe");
+        let socket = root.join("socket");
+        // Exercise both untracked special entries and replacements of indexed files.
+        let tracked = root.join("file");
+        if tracked.exists() {
+            fs::remove_file(&tracked)?;
+        }
+        for path in [&pipe, &tracked] {
+            assert!(Command::new("mkfifo").arg(path).status()?.success());
+        }
+        let _listener = std::os::unix::net::UnixListener::bind(&socket)?;
+        put(root.join("normal"), "kept");
+        symlink("normal", root.join("link"))?;
+        let (tip, warnings) = capture(&pair.worker, false)?;
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let files = git(&pair.worker.store, &["ls-tree", "-r", "--name-only", &tip]);
+        for name in ["pipe", "socket", "file"] {
+            assert!(!files.lines().any(|p| p == format!("{dir}/{name}")));
+        }
+        for name in ["normal", "link"] {
+            assert!(files.lines().any(|p| p == format!("{dir}/{name}")));
+        }
+        fs::remove_file(&pipe)?;
+        put(&pipe, "file");
+    }
     assert!(pair.sync(false)?.1);
     Ok(())
 }
@@ -210,44 +231,44 @@ fn special_entries_are_skipped_and_reconsidered() -> Result<()> {
 #[test]
 fn unreadable_paths_are_retried_from_the_worktree() -> Result<()> {
     let pair = Pair::new()?;
-    let dir = pair.worker.root.join("alpha/hidden");
-    let path = pair.worker.root.join("alpha/private");
-    put(dir.join("child"), "nested");
-    put(&path, "original");
-    pair.sync(false)?;
-    fs::set_permissions(&path, fs::Permissions::from_mode(0))?;
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0))?;
-    if fs::File::open(&path).is_ok() {
+    for root in ["alpha", ".lvk/local"] {
+        let dir = pair.worker.root.join(root).join("hidden");
+        let path = pair.worker.root.join(root).join("private");
+        put(dir.join("child"), "nested");
+        put(&path, "original");
+        pair.sync(false)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000))?;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o000))?;
+        if fs::File::open(&path).is_ok() {
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+            return Ok(());
+        }
+        put(pair.worker.root.join("beta/available"), "still readable");
+        let result = capture(&pair.worker, false);
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
-        return Ok(());
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+        let (tip, warnings) = result?;
+        let paths = git(&pair.worker.store, &["ls-tree", "-r", "--name-only", &tip]);
+        assert!(paths.contains("beta/available"));
+        for name in ["hidden", "private"] {
+            let relative = format!("{root}/{name}");
+            assert!(warnings.iter().any(
+                |warning| warning.contains(&relative) && warning.contains("Permission denied")
+            ));
+            assert!(!paths.contains(&relative));
+        }
+        let (tip, warnings) = capture(&pair.worker, false)?;
+        assert!(warnings.is_empty());
+        for (name, value) in [("hidden/child", "nested"), ("private", "original")] {
+            assert_eq!(
+                git(
+                    &pair.worker.store,
+                    &["show", &format!("{tip}:{root}/{name}")]
+                ),
+                value
+            );
+        }
     }
-    put(pair.worker.root.join("beta/available"), "still readable");
-    let result = capture(&pair.worker, false);
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
-    let (tip, warnings) = result?;
-    for name in ["alpha/hidden", "alpha/private"] {
-        assert!(warnings.iter().any(|warning| warning.contains(name)));
-    }
-    let paths = git(&pair.worker.store, &["ls-tree", "-r", "--name-only", &tip]);
-    assert!(paths.contains("beta/available"));
-    assert!(!paths.contains("alpha/hidden/child") && !paths.contains("alpha/private"));
-    let (tip, warnings) = capture(&pair.worker, false)?;
-    assert!(warnings.is_empty());
-    assert_eq!(
-        git(
-            &pair.worker.store,
-            &["show", &format!("{tip}:alpha/hidden/child")]
-        ),
-        "nested"
-    );
-    assert_eq!(
-        git(
-            &pair.worker.store,
-            &["show", &format!("{tip}:alpha/private")]
-        ),
-        "original"
-    );
     Ok(())
 }
 
@@ -259,6 +280,14 @@ fn broken_refs_and_objects_rebuild_without_replacing_public_on_failure() -> Resu
     put(pair.main.store.join(format!("{PUBLISHED}.lock")), "locked");
     assert!(pair.sync(false).is_err());
     assert_eq!(pair.public(), old);
+    fs::remove_file(
+        pair.worker
+            .store
+            .join("objects")
+            .join(&old[..2])
+            .join(&old[2..]),
+    )?;
+    assert!(rebuild_needed(&pair.sync(false).unwrap_err()));
     let (tip, _) = capture(&pair.worker, true)?;
     let partial = pair.dir.path().join("cut.bundle");
     put(&partial, b"invalid");
@@ -272,12 +301,19 @@ fn broken_refs_and_objects_rebuild_without_replacing_public_on_failure() -> Resu
         .join("objects")
         .join(&blob[..2])
         .join(&blob[2..]);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000))?;
+    if fs::File::open(&path).is_err() {
+        let error = capture(&pair.worker, false).unwrap_err();
+        assert!(!rebuild_needed(&error), "{error:?}");
+    }
     fs::remove_file(&path)?;
     put(&path, "broken");
-    assert!(capture(&pair.worker, false).is_err());
+    let error = capture(&pair.worker, false).unwrap_err();
+    assert!(rebuild_needed(&error), "{error:?}");
     pair.sync(true)?;
     fs::remove_file(pair.worker.store.join(TIP))?;
-    assert!(capture(&pair.worker, false).is_err());
+    let error = capture(&pair.worker, false).unwrap_err();
+    assert!(rebuild_needed(&error), "{error:?}");
     pair.sync(true)?;
     fs::remove_file(pair.main.store.join(PUBLISHED))?;
     assert!(published(&pair.main.store).is_err());
@@ -286,5 +322,125 @@ fn broken_refs_and_objects_rebuild_without_replacing_public_on_failure() -> Resu
         git(&pair.main.store, &["show", "refs/lvk/published:beta/file"]),
         "changed"
     );
+    Ok(())
+}
+
+#[test]
+fn missing_historical_blob_is_irrelevant_to_idle_and_incremental_sync() -> Result<()> {
+    let pair = Pair::new()?;
+    let old_blob = git(
+        &pair.worker.store,
+        &["rev-parse", "refs/lvk/tip:.lvk/local/note"],
+    );
+    put(pair.worker.root.join(".lvk/local/note"), "current");
+    let tip = pair.sync(false)?.0;
+
+    // Use loose objects on both sides so only the obsolete blob is missing.
+    fs::remove_dir_all(&pair.main.store)?;
+    git(
+        pair.dir.path(),
+        &[
+            "clone",
+            "--bare",
+            "--local",
+            "worker/sync.git",
+            "main/sync.git",
+        ],
+    );
+    git(&pair.main.store, &["update-ref", PUBLISHED, &tip]);
+    for store in [&pair.worker.store, &pair.main.store] {
+        fs::remove_file(
+            store
+                .join("objects")
+                .join(&old_blob[..2])
+                .join(&old_blob[2..]),
+        )?;
+        assert!(!bundle::healthy(store, &tip));
+    }
+
+    assert_eq!(pair.sync(false)?, (tip.clone(), false, 0));
+    put(pair.worker.root.join("alpha/file"), "next");
+    let (next, changed, size) = pair.sync(false)?;
+    assert!(changed && size > 0);
+    assert_eq!(pair.public(), next);
+    assert_eq!(
+        git(&pair.main.store, &["rev-parse", "refs/lvk/published^"]),
+        tip
+    );
+    Ok(())
+}
+
+#[test]
+fn invalid_candidate_and_damaged_bundle_do_not_advance_the_public_ref() -> Result<()> {
+    let pair = Pair::new()?;
+    let old = pair.public();
+    let file = pair.dir.path().join("candidate");
+    let repo = open(&pair.worker.store)?;
+    let parent = repo.find_commit(parse(&old)?)?;
+    let mut tree = repo.treebuilder(None)?;
+    tree.insert("outside", repo.blob(b"not in a repository")?, 0o100644)?;
+    let tip = write_commit(&repo, tree.write()?, Some(&parent))?.to_string();
+    progress_bundle(&pair.worker.store, &tip, Some(old.clone()), &file)?;
+    let bytes = fs::read(&file)?;
+    put(&file, &bytes[..bytes.len() - 8]);
+    assert!(publish(&pair.main, &tip, Some(&file), false).is_err());
+    assert_eq!(pair.public(), old);
+    put(&file, &bytes);
+    let err = publish(&pair.main, &tip, Some(&file), false).unwrap_err();
+    assert!(err.to_string().contains("Invalid snapshot entry"));
+    assert_eq!(pair.public(), old);
+    Ok(())
+}
+
+#[test]
+fn move_seeds_only_selected_tree_in_both_directions() -> Result<()> {
+    let pair = Pair::new()?;
+    let first = pair.public();
+    let old_blob = git(
+        &pair.main.store,
+        &["rev-parse", "refs/lvk/published:.lvk/local/note"],
+    );
+    put(pair.worker.root.join(".lvk/local/note"), "current");
+    put(pair.worker.root.join("alpha/new"), "added");
+    fs::remove_file(pair.worker.root.join("beta/file"))?;
+    let (tip, _, _) = pair.sync(false)?;
+    let file = pair.dir.path().join("move.bundle");
+    let seed = move_bundle(&pair.main.store, &tip, &file)?;
+    assert_eq!(pair.public(), tip);
+    assert_eq!(
+        git(&pair.main.store, &["rev-parse", "refs/lvk/published^"]),
+        first
+    );
+    let destination = side(pair.dir.path(), "destination");
+    restore_bundle(&destination, &seed, &file)?;
+    assert_eq!(
+        fs::read(destination.root.join(".lvk/local/note"))?,
+        b"current"
+    );
+    assert_eq!(fs::read(destination.root.join("alpha/new"))?, b"added");
+    assert!(!destination.root.join("beta/file").exists());
+    let (returned, _) = capture(&destination, false)?;
+    assert_eq!(returned, seed);
+    progress_bundle(&destination.store, &returned, None, &file)?;
+    let published = Layout {
+        store: pair.dir.path().join("returned.git"),
+        ..pair.main.clone()
+    };
+    publish(&published, &returned, Some(&file), false)?;
+    for store in [&destination.store, &published.store] {
+        let repo = open(store)?;
+        let commit = repo.find_commit(parse(&seed)?)?;
+        assert_eq!(commit.parent_count(), 0);
+        assert_eq!(
+            commit.tree_id().to_string(),
+            git(
+                &pair.main.store,
+                &["rev-parse", "refs/lvk/published^{tree}"]
+            )
+        );
+        for absent in [&old_blob, &first, &tip] {
+            assert!(!repo.odb()?.exists(parse(absent)?));
+        }
+    }
     Ok(())
 }

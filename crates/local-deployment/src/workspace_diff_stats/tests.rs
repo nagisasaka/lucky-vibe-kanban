@@ -701,7 +701,7 @@ async fn remote_snapshot_stats_use_published_tree_and_new_merge_base() -> anyhow
         .await?;
     let (tip, _) = snapshot::capture(&source, false)?;
     let initial = scratch.path().join("initial");
-    git::bundle::create(&source.store, &tip, &[], &initial)?;
+    snapshot::progress_bundle(&source.store, &tip, None, &initial)?;
     snapshot::publish(&main, &tip, Some(&initial), false)?;
     placing.synced(&pool).await?;
     let numstat = || {
@@ -726,7 +726,7 @@ async fn remote_snapshot_stats_use_published_tree_and_new_merge_base() -> anyhow
     assert_eq!(counts(&pool, ws).await, Some(stats(3, Some(5), Some(1))));
     let (updated, _) = snapshot::capture(&source, false)?;
     let file = scratch.path().join("progress");
-    git::bundle::create(&source.store, &updated, &[tip], &file)?;
+    snapshot::progress_bundle(&source.store, &updated, Some(tip), &file)?;
     snapshot::publish(&main, &updated, Some(&file), false)?;
     sample(&pool, &service, ws, Sample::Published).await?;
     assert_eq!(counts(&pool, ws).await, Some(numstat()));

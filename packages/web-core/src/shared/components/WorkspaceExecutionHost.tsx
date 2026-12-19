@@ -43,7 +43,7 @@ export function ExecutionHostPicker({
   value: string;
   onChange: (host: string) => void;
   disabled: boolean;
-  exclude?: string;
+  exclude?: string | null;
 }) {
   const { t } = useTranslation('common');
   const { data, isError } = hosts;
@@ -56,15 +56,23 @@ export function ExecutionHostPicker({
     ) ?? [];
   return (
     <label className="flex min-w-0 flex-wrap items-center gap-base text-sm text-normal">
-      {t(exclude ? 'executionHosts.destination' : 'executionHosts.execution')}
+      {t(
+        exclude !== undefined
+          ? 'executionHosts.destination'
+          : 'executionHosts.execution'
+      )}
       <select
         className="max-w-full truncate rounded-sm border border-border bg-primary px-base py-half text-high focus-visible:ring-1 focus-visible:ring-brand"
         value={value}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
       >
-        {exclude && <option value="">{t('executionHosts.choose')}</option>}
-        {exclude !== 'main' && <option value="main">Main</option>}
+        {exclude !== undefined && (
+          <option value="">{t('executionHosts.choose')}</option>
+        )}
+        {exclude !== 'main' && (
+          <option value="main">{t('executionHosts.main')}</option>
+        )}
         {workers.map((host) => (
           <option
             key={host.execution_host_id}
@@ -137,10 +145,11 @@ export function WorkspaceExecutionHost({
   }
   const current = data.execution_host_id;
   const local = current === 'main';
+  const exclude = data.sync_status === 'revoked' ? null : current;
   const host = hosts.data?.hosts.find(
     (item) => item.execution_host_id === current
   );
-  const name = local ? 'Main' : host?.display_name || current;
+  const name = local ? t('executionHosts.main') : host?.display_name || current;
   const time = data.last_synced_at
     ? new Date(data.last_synced_at).toLocaleString()
     : t('executionHosts.never');
@@ -263,7 +272,7 @@ export function WorkspaceExecutionHost({
               value={destination}
               onChange={setDestination}
               disabled={locked}
-              exclude={current}
+              exclude={exclude}
             />
           )}
           {rescue && (
@@ -279,7 +288,7 @@ export function WorkspaceExecutionHost({
               !destination ||
               !hostAvailable(hosts, destination) ||
               (rescue && !data.last_synced_at) ||
-              destination === current ||
+              destination === exclude ||
               (!rescue && collecting)
             }
             onClick={move}

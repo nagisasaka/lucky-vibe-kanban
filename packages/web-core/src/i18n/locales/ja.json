@@ -1583,6 +1583,7 @@
         "retainedAttribution": "保持中の選択の情報・ライセンス（現在は非表示）"
       },
       "executionHosts": {
+        "main": "Main",
         "execution": "実行先",
         "online": "接続中",
         "destination": "移動先",
@@ -4418,6 +4419,7 @@
           "protected": "保護対象：pinned・実行専用・owner管理のWorkspace",
           "ownership": "所有を確認できないため削除不可",
           "shared": "別の参照または共有パスがあるため削除不可",
+          "archiveRequired": "先にリモートWorkspaceをアーカイブしてください",
           "busy": "使用中のため削除不可"
         }
       }

@@ -1,4 +1,4 @@
-# LOCAL-800 第2版 rev.2 のLinux結合試験
+# LOCAL-800 第2版 rev.29 のLinux結合試験
 
 ## 再現方法
 
@@ -10,7 +10,9 @@ pnpm --dir packages/local-web run build
 node scripts/dev-cargo.mjs build --bin server --bin lvk-worker --bin agent-process-host --bin lvk-mcp
 node tests/execution-hosts/live.mjs
 node tests/execution-hosts/phase3.mjs --browser-create
-node tests/execution-hosts/phase3.mjs --short --no-browser --no-mcp --faults
+node tests/execution-hosts/phase3.mjs --lifecycle
+node tests/execution-hosts/phase3.mjs --no-browser --no-mcp --faults
+node tests/execution-hosts/phase3.mjs --short --no-browser --no-mcp --snapshot-fault
 node tests/execution-hosts/phase3.mjs --no-mcp --load
 LVK_TEST_WORKER="$PWD/target/debug/lvk-worker" node scripts/dev-cargo.mjs test -p server --lib execution_hosts::tests -- --include-ignored --test-threads=1
 node scripts/dev-cargo.mjs test --workspace --no-fail-fast
@@ -23,16 +25,20 @@ node scripts/dev-cargo.mjs test --workspace --no-fail-fast
 | 項目 | 試験で検査すること |
 |---|---|
 | 一連の利用 | `--browser-create` でUIからWorkerを指定して起動。実セッションの画面で手動同期と閲覧。`remote-mcp.mjs` で start_workspace、get_workspace、start_session。正式回収後は /api/repository/read でSHAを指定し、Worker上で作成したファイルの内容を検査。同じWorkspaceの直接指定を拒否。Remote MCP側は worker_workspace_requires_commit_target_even_when_a_local_path_exists で模擬OAuthとGitを使用。統合の入力解決は server の remote_assignment_source_requires_matching_offline_receipt で回収記録がない場合と正式SHAが変わった場合を拒否する。 |
-| 配置・実行 | 2 Repository、Mainにworktreeなし、ignore対象のコピー、追跡内容の保護、Setup前の公開、DevServerの開始・ログ・停止。共有bare、並行配置、差分Bundle、独立起点、配置中断は worktree-manager の remote::tests。 |
-| 制御・切断 | 承認待ちのWorker再起動、オフラインの読取と操作拒否、取消、Resume、拒否、追加指示と回答、切断中に終了したAPHのJournal復旧、実APHへのSIGKILLと停止確認。`--faults` では承認待ちのMainも再起動。 |
+| 配置・実行 | 2 Repository、Mainにworktreeなし、ignore対象のコピー、追跡内容の保護、Setup前の公開、DevServerの開始・ログ・停止。共有bare、並行配置、差分Bundle、独立起点、配置の残置と旧世代の削除は worktree-manager の remote::tests。|
+| ブラウザ切断 | `--lifecycle` で初回アップロードの応答とアーカイブ解除の checkout をそれぞれ保留し、Chromium を閉じる。成功時は Setup・Agent の起動回数とローカル復元を確認。別の試行で Worker 停止と checkout 失敗を起こして後始末と再試行を確認。 |
+| 制御・切断 | 承認待ちのWorker再起動、オフラインの読取と操作拒否、取消、Resume、拒否、追加指示と回答、切断中に終了したAPHのJournal復旧、実APHへのSIGKILLと停止確認。`--faults` ではSetup・DevServer・承認待ちの各段階でMainを再起動し、同じ実行のログと状態を確認。DevServer単体の失敗、実APH消滅時の子孫プロセス識別情報の欠損、Journal途中の破損も別々に注入する。 |
 | WSS | execution_hosts::tests は認証済み試験クライアントで8 MiB付近のイベントと16 MiB付近の応答、Heartbeat、制御、接続置換、1 MiB超CLI応答だけの拒否を検査。Workerのmanager試験はAPHのループバック通信を含む。 |
 | stdio MCP | 実APHの資格情報を使い試験から起動した lvk-mcp とWorkerのUnixソケットを経由。Run偽装、Issue外、パス逸脱の拒否、4 MiB付近の要求、16 MiB付近の応答、2 MiB超と20 MiB添付、上限超過、応答喪失・切断後の単一受付を確認。Webのmultipart添付もWorker側で照合。 |
 | 同期・閲覧 | Gitの workspace_snapshot と Workspaceのfiles、diff、集計試験でignoreの遷移、削除、実行ビット、リンク、共通領域、変更行を検査。Chromiumで公開ツリー、テキスト、ダウンロードと外部エディタの非表示を検査。負荷は[測定記録](SNAPSHOT_LOAD.md)を参照。 |
-| 復旧 | Main公開refを実際に削除して復旧。services の remote_workspace::tests は通信相手で切断・容量不足を注入し、実Gitの公開refをロックする。再構築回数、直前の公開内容と作業実体を検査する。 |
+| 復旧 | Main公開refを実際に削除して復旧。services の remote_workspace::tests は通信相手で切断・容量不足を注入し、実Gitの公開refをロックする。再構築回数、直前の公開内容と作業実体を検査する。git の workspace_snapshot 試験は過去のみに存在する破損と公開対象の破損を分け、特殊ファイル、読み取り権限と復旧を検査する。 |
 | RetryとManifest | 成功後の新しいRetryをMain・Workerで拒否。同一Sessionの新規Run、取消後のResumeと回収だけの再試行を別々に実行。RepositoryとRunごとの保存件数、Attempt数を照合する。 |
-| 成果確定 | 先行する進捗同期のHTTPS応答を保留して終了し、最終treeへの追記反映を確認。2本目だけのrefロックで部分失敗を起こし、旧Attemptの拒否、最初のSHAの維持、再試行後の全SHAと通知を検査。変更なし、非fast-forward、失敗時の未コミットも扱う。通知回数と永続化順はDB・portの試験を併用。 |
-| アーカイブ | 回収中は準備を拒否。Archive Script失敗時は再接続しても残存。再依頼で削除後に応答を破棄し、自動照合で完了。対象同期Gitの消失、共有cache、正式ブランチ、回収記録の残存を検査。 |
-| 移設・救出 | A→B→Main→Aで変更、削除、.lvk/local、Sessionを照合。`--faults` は移動先Setupを失敗させて移動元を確認し再試行。通常試験は実行中のWorkerを切断してUIから救出し、旧Workerを再接続しても旧ファイルが残り、旧Runが成功扱いされないことを確認。 |
+| 成果確定 | 先行する進捗同期のHTTPS応答を保留して終了し、最終treeへの追記反映を確認。2本目だけのrefロックで部分失敗を起こし、旧Attemptの拒否、最初のSHAの維持、再試行後の全SHAと通知を検査。変更なし、非fast-forward、失敗時の未コミットも扱う。通知回数と永続化順はDB・portの試験を併用。 `--faults` は正常終了の記録後、先行同期の完了前と終了時の転送中にMainを強制終了し、中断後の手動回収と後続Runを確認。 |
+| アーカイブ | 回収中は準備を拒否。Archive Scriptの非ゼロ終了後も削除し、応答を破棄して再接続時の照合で完了。MCPは接続時と切断時にWorkspaceとIssueを各1回の要求で処理。対象同期Gitの消失、共有cache、正式ブランチ、回収記録の残存を検査。 |
+| アーカイブの中断と永久削除 | `--lifecycle` で接続状態を両方向に変化させて確認の失効を検査。一方が切断中のIssueで他方の削除をrefロックで妨げ、公開内容から移設。失効した割当の削除とブランチ選択も照合。未回収の有無の変化とDB確定失敗はserverの模擬Workerを使う。 |
+| 移設・救出 | A→B→Main→Aで変更、削除、.lvk/local、Sessionを照合。`--faults` は開発用Gitの回収失敗、移動先Setupの失敗と切断、切断時移設の中断を注入。同じWorkerへの再移設で旧世代と新世代の独立と正式回収を確認。通常試験は実行中のWorkerを切断してUIから救出し、旧Workerを再接続しても旧ファイルが残り、旧Runが成功扱いされないことを確認。 |
+
+通常移設と切断時移設では、移設元の過去にだけあるblobが新世代の両端のオブジェクトに含まれず、親なしコミットのtreeが一致することを調べる。`--snapshot-fault` では公開refのロック中に通常移設して前回のSnapshotを適用しないこと、最終同期の失敗後に正式回収し、切断時に古いSnapshotを未コミット変更として復元することを検査する。
 
 ## 境界
 

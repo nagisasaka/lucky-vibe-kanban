@@ -16,6 +16,7 @@ use db::models::{
     merge::MergeStatus,
     pull_request::PullRequest,
     workspace::{Workspace, WorkspaceError},
+    workspace_assignment::Assignment,
     workspace_repo::WorkspaceRepo,
 };
 use deployment::Deployment;
@@ -173,12 +174,6 @@ impl ConfirmedWorkspaceDeletion {
         context: &mut WorkspaceDeletionContext,
         project_ids: &BTreeSet<Uuid>,
     ) -> Result<(), ApiError> {
-        let failed = db::models::workspace_assignment::Assignment::failed_placement(
-            &mut *conn,
-            workspace.id,
-        )
-        .await?;
-        check_workspace_mutation(&mut *conn, workspace, false, failed).await?;
         if workspace_membership(conn, workspace.id, project_ids).await? != Some(self.membership) {
             return Err(ApiError::Conflict("Workspace scope changed".into()));
         }
@@ -195,6 +190,46 @@ impl ConfirmedWorkspaceDeletion {
         }
         Ok(())
     }
+}
+
+pub(crate) const ARCHIVE_REQUIRED: &str =
+    "Archive the remote Workspace before permanently deleting it.";
+
+/// Worker files are never a permanent deletion target. Only a settled,
+/// revoked assignment can be discarded using Main's normal record cleanup.
+pub(crate) async fn remote_deletion_blocker(
+    conn: &mut SqliteConnection,
+    workspace: &Workspace,
+    assignment: &Assignment,
+) -> Result<Option<&'static str>, ApiError> {
+    if !assignment.revoked {
+        return Ok(Some("archive_required"));
+    }
+    if assignment.pending.is_some() || assignment.has_outstanding_run(conn).await? {
+        return Ok(Some("busy"));
+    }
+    if workspace.container_ref.is_some() || !workspace.can_delete_container_path() {
+        return Ok(Some("ownership"));
+    }
+    Ok(None)
+}
+
+pub(crate) async fn check_workspace_deletion(
+    conn: &mut SqliteConnection,
+    workspace: &Workspace,
+) -> Result<(), ApiError> {
+    if let Some(assignment) = Assignment::find(&mut *conn, workspace.id).await? {
+        match remote_deletion_blocker(conn, workspace, &assignment).await? {
+            Some("archive_required") => return Err(ApiError::Conflict(ARCHIVE_REQUIRED.into())),
+            Some(_) => {
+                return Err(ApiError::Conflict(
+                    "Remote Workspace cannot be deleted".into(),
+                ));
+            }
+            None => super::archive::check_idle(conn, workspace.id).await?,
+        }
+    }
+    check_workspace_mutation(conn, workspace, false, !workspace.is_execution_only()).await
 }
 
 /// Both callers hold the existing integration admission lock.
@@ -221,6 +256,7 @@ pub(crate) async fn delete_workspace_and_start_cleanup(
         let workspace = Workspace::find_by_id(&mut *conn, workspace_id)
             .await?
             .ok_or(SqlxError::RowNotFound)?;
+        check_workspace_deletion(conn, &workspace).await?;
         let mut context = WorkspaceDeletionContext::load(conn, &workspace).await?;
         if let Some((confirmation, project_ids)) = confirmation {
             confirmation

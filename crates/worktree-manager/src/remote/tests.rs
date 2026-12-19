@@ -21,7 +21,6 @@ fn source(root: &Path, name: &str) -> Repository {
     Repository {
         id: Uuid::new_v4(),
         worktree_name: name.into(),
-        branch: "vk/one".into(),
         start,
     }
 }
@@ -91,7 +90,7 @@ async fn shared_bare_isolated_branches_initial_content_and_archive() {
         long_link.as_str()
     );
     assert!(!worker.absent(&p).unwrap());
-    assert_eq!(bundle::head(&a, "vk/one").unwrap(), alpha.start);
+    assert_eq!(bundle::head(&a, &p.branch()).unwrap(), alpha.start);
     assert!(WorktreeManager::owned_worktree_or_absent(&bare, &a).unwrap());
     assert!(
         !fs::read_to_string(a.join(".git"))
@@ -123,13 +122,12 @@ async fn shared_bare_isolated_branches_initial_content_and_archive() {
     // A lost placement response cannot overwrite Worker files on retry.
     fs::write(a.join(".env.server"), "worker").unwrap();
     fs::write(a.join("file"), "one").unwrap();
-    worker.place(&p, tmp.path(), &archive).await.unwrap();
+    assert!(worker.place(&p, tmp.path(), &archive).await.is_err());
     assert_eq!(fs::read_to_string(a.join(".env.server")).unwrap(), "worker");
 
     let mut second = p.clone();
     second.workspace = Uuid::new_v4();
     second.repos.truncate(1);
-    second.repos[0].branch = "vk/two".into();
     assert_eq!(
         prepare(&main, &second, &worker, tmp.path(), &archive),
         [false]
@@ -137,7 +135,7 @@ async fn shared_bare_isolated_branches_initial_content_and_archive() {
     worker.place(&second, tmp.path(), &archive).await.unwrap();
     let second_root = worker.root(&second);
     let b = second_root.join("alpha");
-    assert_eq!(bundle::head(&b, "vk/two").unwrap(), alpha.start);
+    assert_eq!(bundle::head(&b, &second.branch()).unwrap(), alpha.start);
     assert_eq!(fs::read_to_string(a.join("file")).unwrap(), "one");
     assert_eq!(fs::read_to_string(b.join("file")).unwrap(), "alpha");
     fs::create_dir_all(worker.store(&p)).unwrap();
@@ -152,7 +150,7 @@ async fn shared_bare_isolated_branches_initial_content_and_archive() {
         fs::read_to_string(outside.join("sentinel")).unwrap(),
         "outside"
     );
-    assert_eq!(bundle::head(&b, "vk/two").unwrap(), alpha.start);
+    assert_eq!(bundle::head(&b, &second.branch()).unwrap(), alpha.start);
     worker.remove(&second).await.unwrap();
     assert_eq!(git(&bare, &["for-each-ref", "--format=%(refname)"]), CACHE);
     assert_eq!(worker.offer(alpha).unwrap(), vec![alpha.start.clone()]);
@@ -163,7 +161,7 @@ async fn shared_bare_isolated_branches_initial_content_and_archive() {
 }
 
 #[tokio::test]
-async fn incremental_placement_fallback_and_no_cross_workspace_adoption() {
+async fn incremental_placement_and_fallback_after_cache_loss() {
     let tmp = tempfile::tempdir().unwrap();
     let main = tmp.path().join("main");
     let worker = Worker {
@@ -173,18 +171,6 @@ async fn incremental_placement_fallback_and_no_cross_workspace_adoption() {
     let archive = tmp.path().join("initial.tar");
     prepare(&main, &p, &worker, tmp.path(), &archive);
     worker.place(&p, tmp.path(), &archive).await.unwrap();
-    let mut duplicate = p.clone();
-    duplicate.workspace = Uuid::new_v4();
-    assert!(
-        worker
-            .place(&duplicate, tmp.path(), &archive)
-            .await
-            .is_err()
-    );
-    assert_eq!(
-        bundle::head(&worker.root(&p).join("a"), "vk/one").unwrap(),
-        p.repos[0].start
-    );
     worker.remove(&p).await.unwrap();
 
     let path = main.join("a");
@@ -202,7 +188,7 @@ async fn incremental_placement_fallback_and_no_cross_workspace_adoption() {
     assert!(bundle::import(&empty, &old, &file).is_err());
     worker.place(&p, tmp.path(), &archive).await.unwrap();
     assert_eq!(
-        bundle::head(&worker.root(&p).join("a"), "vk/one").unwrap(),
+        bundle::head(&worker.root(&p).join("a"), &p.branch()).unwrap(),
         p.repos[0].start
     );
     worker.remove(&p).await.unwrap();
@@ -321,7 +307,6 @@ async fn concurrent_first_install_and_interrupted_archive_do_not_reset_a_peer() 
     let p = placement(vec![source(&main, "repo")]);
     let mut q = p.clone();
     q.workspace = Uuid::new_v4();
-    q.repos[0].branch = "vk/two".into();
     let archive = tmp.path().join("initial.tar");
     prepare(&main, &p, &worker, tmp.path(), &archive);
     let cut = tmp.path().join("cut.tar");
@@ -342,22 +327,24 @@ async fn concurrent_first_install_and_interrupted_archive_do_not_reset_a_peer() 
     fs::write(&other, "keep").unwrap();
     let leftover = worker.root(&p).join("repo/partial");
     fs::write(&leftover, "partial archive").unwrap();
-    let (first, concurrent) = tokio::join!(
-        worker.place(&p, tmp.path(), &archive),
-        worker.place(&p, tmp.path(), &archive)
-    );
-    first.unwrap();
-    concurrent.unwrap();
-    assert!(!leftover.exists());
+    let mut retry = p.clone();
+    retry.generation += 1;
+    worker.place(&retry, tmp.path(), &archive).await.unwrap();
+    assert_eq!(fs::read_to_string(&leftover).unwrap(), "partial archive");
+    assert!(!worker.root(&retry).join("repo/partial").exists());
     assert_eq!(fs::read_to_string(other).unwrap(), "keep");
     let (one, two) = tokio::join!(worker.remove(&p), worker.remove(&q));
     one.unwrap();
     two.unwrap();
     assert!(worker.absent(&p).unwrap() && worker.absent(&q).unwrap());
+    assert_eq!(
+        worker.heads(&retry).unwrap()[&p.repos[0].id],
+        p.repos[0].start
+    );
 }
 
 #[tokio::test]
-async fn interrupted_checkout_restarts_only_in_the_reserved_root() {
+async fn placement_refuses_foreign_root_and_branch() {
     let tmp = tempfile::tempdir().unwrap();
     let main = tmp.path().join("main");
     let worker = Worker {
@@ -374,25 +361,15 @@ async fn interrupted_checkout_restarts_only_in_the_reserved_root() {
     assert!(foreign.exists());
     fs::remove_dir_all(worker.root(&p)).unwrap();
 
-    // Withhold the bundle until the Worker has reserved the area. Simulate
-    // interruption after mkdir and before Git writes reciprocal links.
-    assert!(
-        worker
-            .place(&p, &tmp.path().join("missing"), &archive)
-            .await
-            .is_err()
-    );
-    fs::create_dir(&path).unwrap();
-    let worker = Worker {
-        storage: worker.storage.clone(),
-    };
-    worker.place(&p, tmp.path(), &archive).await.unwrap();
-    assert_eq!(fs::read_to_string(path.join("file")).unwrap(), "repo");
-    assert_eq!(bundle::head(&path, "vk/one").unwrap(), p.repos[0].start);
-    git(&path, &["checkout", "--detach"]);
-    let other = placement(p.repos.clone());
-    assert!(worker.place(&other, tmp.path(), &archive).await.is_err());
-    assert_eq!(git(&path, &["rev-parse", "HEAD"]), p.repos[0].start);
+    let bare = worker.bare(p.repos[0].id);
+    fs::create_dir_all(&bare).unwrap();
+    git(&bare, &["init", "--bare"]);
+    let repo = &p.repos[0];
+    bundle::import(&bare, &repo.start, &tmp.path().join(repo.id.to_string())).unwrap();
+    git(&bare, &["branch", &p.branch(), &repo.start]);
+    assert!(worker.place(&p, tmp.path(), &archive).await.is_err());
+    assert!(worker.remove(&p).await.is_err());
+    assert!(has_branch(&bare, &p.branch()).unwrap());
 }
 
 #[tokio::test]
@@ -423,10 +400,9 @@ async fn independent_base_refresh_and_move_overlay_before_copies() -> Result<()>
     let exported = tmp.path().join("move.bundle");
     let layout = worker.layout(&p)?;
     let (tip, _) = snapshot::capture(&layout, false)?;
-    bundle::create(&layout.store, &tip, &[], &exported)?;
+    let tip = snapshot::move_bundle(&layout.store, &tip, &exported)?;
     let mut moved = p.clone();
-    moved.workspace = Uuid::new_v4();
-    moved.repos[0].branch = "vk/two".into();
+    moved.generation += 1;
     bundle::exclude_checkout_files(&path, &repo.start, &extras.join("a"))?;
     assert!(!extras.join("a/file").exists());
     assert!(extras.join("a/new").exists());
@@ -443,23 +419,14 @@ async fn independent_base_refresh_and_move_overlay_before_copies() -> Result<()>
     bundle::create(&path, &refresh.start, &worker.offer(&refresh)?, &bundle)?;
     worker.update_base(&p, &refresh, &bundle).await?;
     let bare = worker.bare(repo.id);
-    assert_eq!(
-        git(&bare, &["rev-parse", &base_ref(p.workspace)]),
-        refresh.start
-    );
-    assert_eq!(
-        git(&bare, &["rev-parse", &base_ref(moved.workspace)]),
-        repo.start
-    );
+    assert_eq!(git(&bare, &["rev-parse", &p.base_ref()]), refresh.start);
+    assert_eq!(git(&bare, &["rev-parse", &moved.base_ref()]), repo.start);
     assert_eq!(git(&checkout, &["rev-parse", "HEAD"]), repo.start);
     git(&checkout, &["checkout", "--detach"]);
     worker.remove(&p).await?;
     worker.remove(&p).await?;
     assert!(worker.absent(&p)? && !worker.absent(&moved)?);
     assert!(worker.store(&moved).exists());
-    assert_eq!(
-        git(&bare, &["rev-parse", &base_ref(moved.workspace)]),
-        repo.start
-    );
+    assert_eq!(git(&bare, &["rev-parse", &moved.base_ref()]), repo.start);
     Ok(())
 }

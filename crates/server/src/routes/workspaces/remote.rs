@@ -59,7 +59,8 @@ pub(crate) async fn location(
     };
     let connected = !a.revoked && transport::online(pool, a.worker_id).await;
     let latest:Option<(Uuid,bool,Option<String>,Option<String>)>=sqlx::query_as(
-        "SELECT a.id,a.remote_terminal IS NOT NULL OR a.collecting,a.collection_error,a.sync_error FROM agent_run_attempts a JOIN agent_runs r ON r.id=a.agent_run_id
+        "SELECT a.id,a.collecting,CASE WHEN a.status='succeeded' THEN a.collection_error END,a.sync_error
+         FROM agent_run_attempts a JOIN agent_runs r ON r.id=a.agent_run_id
          WHERE r.workspace_id=? AND a.assignment_generation=? ORDER BY a.rowid DESC LIMIT 1")
         .bind(workspace).bind(a.generation).fetch_optional(pool).await?;
     let collecting = latest.as_ref().filter(|l| l.1).map(|l| l.0);
@@ -70,10 +71,10 @@ pub(crate) async fn location(
     let lane = schedule::lane(workspace);
     let warning = lane.warning.lock().unwrap().clone();
     let sync = match a.pending {
+        Some(Intent::Move { .. }) => "moving",
         _ if a.revoked && a.last_synced_at.is_none() => "placement_failed",
         _ if a.revoked => "revoked",
         Some(Intent::Place { .. }) => "placing",
-        Some(Intent::Move { .. }) => "moving",
         Some(Intent::Archive { .. }) => "archiving",
         None if !connected => "unsynced",
         None => schedule::lane(workspace).state().unwrap_or("unsynced"),
@@ -163,11 +164,10 @@ pub(crate) async fn operate(
             let a = assignment.ok_or(ApiError::BadRequest("Cannot rescue Main".into()))?;
             if a.pending.is_some()
                 || a.last_synced_at.is_none()
-                || destination == Some(a.worker_id)
                 || (!a.revoked && transport::online(pool, a.worker_id).await)
             {
                 return Err(ApiError::Conflict(
-                    "Rescue requires a lost Worker and a different destination".into(),
+                    "Rescue requires a lost Worker and a published snapshot".into(),
                 ));
             }
             if let Some(worker) = destination

@@ -930,10 +930,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn published_files_need_no_checkout_and_follow_no_links() -> anyhow::Result<()> {
-        use git::{
-            bundle,
-            workspace_snapshot::{self, Layout},
-        };
+        use git::workspace_snapshot::{self, Layout};
         let dir = tempfile::tempdir()?;
         let worker = Layout {
             root: dir.path().join("worker"),
@@ -954,7 +951,7 @@ mod tests {
         };
         let (tip, _) = workspace_snapshot::capture(&worker, false)?;
         let file = dir.path().join("snapshot.bundle");
-        bundle::create(&worker.store, &tip, &[], &file)?;
+        workspace_snapshot::progress_bundle(&worker.store, &tip, None, &file)?;
         workspace_snapshot::publish(&main, &tip, Some(&file), false)?;
         fs::remove_dir_all(worker.root)?;
         fs::remove_dir_all(worker.store)?;

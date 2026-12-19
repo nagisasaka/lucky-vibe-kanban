@@ -86,9 +86,9 @@ pub(crate) async fn risk(
     pool: &SqlitePool,
     conn: &mut SqliteConnection,
     id: Uuid,
-) -> Result<Risk, ApiError> {
+) -> Result<(Risk, Option<Assignment>), ApiError> {
     let Some(a) = Assignment::find(&mut *conn, id).await? else {
-        return Ok(Risk::default());
+        return Ok((Risk::default(), None));
     };
     if matches!(a.pending, Some(Intent::Move { .. } | Intent::Place { .. })) {
         return Err(ApiError::Conflict("Workspace placement in progress".into()));
@@ -107,10 +107,13 @@ pub(crate) async fn risk(
             .await
             .map_err(|e| ApiError::Conflict(e.to_string()))?;
     }
-    Ok(Risk {
-        offline,
-        uncollected: a.uncollected(conn).await?,
-    })
+    Ok((
+        Risk {
+            offline,
+            uncollected: a.uncollected(conn).await?,
+        },
+        Some(a),
+    ))
 }
 
 /// Reserve all remote deletions before dispatch, close the transaction before
@@ -118,57 +121,48 @@ pub(crate) async fn risk(
 pub(crate) async fn remove_remote(
     pool: &SqlitePool,
     mut tx: sqlx::Transaction<'static, sqlx::Sqlite>,
-    ids: &[Uuid],
-    risks: &std::collections::HashMap<Uuid, Risk>,
+    assignments: &mut [Assignment],
+    risks: &HashMap<Uuid, Risk>,
     deployment: Option<&DeploymentImpl>,
 ) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, ApiError> {
-    let mut reserved = Vec::new();
-    let mut offline = vec![];
-    for &id in ids {
-        let current = risk(pool, &mut tx, id).await?;
-        if risks.get(&id) != Some(&current) {
-            return Err(ApiError::Conflict(
-                "Archive conditions changed; retry".into(),
-            ));
-        }
-        if let Some(mut a) = Assignment::find(&mut *tx, id).await? {
-            if current.offline {
-                sqlx::query(
-                    "UPDATE workspace_assignments SET revoked=1,pending=NULL WHERE workspace_id=?",
-                )
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-                offline.push(a);
-                continue;
-            }
-            if a.pending.is_none() {
-                a.pending = Some(Intent::Archive {
-                    request: Uuid::new_v4(),
-                });
-                sqlx::query("UPDATE workspace_assignments SET pending=? WHERE workspace_id=?")
-                    .bind(sqlx::types::Json(a.pending))
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-            reserved.push(a);
-        }
-    }
-    if reserved.is_empty() && offline.is_empty() {
+    if assignments.is_empty() {
         return Ok(tx);
     }
+    for a in assignments.iter_mut() {
+        if risks[&a.workspace_id].offline {
+            sqlx::query(
+                "UPDATE workspace_assignments SET revoked=1,pending=NULL WHERE workspace_id=?",
+            )
+            .bind(a.workspace_id)
+            .execute(&mut *tx)
+            .await?;
+        } else if a.pending.is_none() {
+            a.pending = Some(Intent::Archive {
+                request: Uuid::new_v4(),
+            });
+            sqlx::query("UPDATE workspace_assignments SET pending=? WHERE workspace_id=?")
+                .bind(sqlx::types::Json(a.pending))
+                .bind(a.workspace_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
     tx.commit().await?;
-    for a in &offline {
-        if let Some(d) = deployment {
+    if let Some(d) = deployment {
+        for a in assignments
+            .iter()
+            .filter(|a| risks[&a.workspace_id].offline)
+        {
             d.agent_run_port()
                 .abandon_remote(a.workspace_id, a.generation)
                 .await
                 .map_err(super::remote::conflict)?;
         }
-        delete_store(a).await?;
     }
-    for a in &reserved {
+    for a in assignments
+        .iter()
+        .filter(|a| !risks[&a.workspace_id].offline)
+    {
         let Some(Intent::Archive { request }) = a.pending else {
             unreachable!()
         };
@@ -183,31 +177,20 @@ pub(crate) async fn remove_remote(
         {
             return Err(ApiError::Conflict("Worker deletion unconfirmed".into()));
         }
-        delete_store(a).await?;
     }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    for a in offline {
+    for a in assignments {
         check_idle(&mut tx, a.workspace_id).await?;
-        if !Assignment::find(&mut *tx, a.workspace_id)
+        if !risks[&a.workspace_id].offline {
+            a.finish_archive(&mut tx).await?;
+        } else if !Assignment::find(&mut *tx, a.workspace_id)
             .await?
             .is_some_and(|current| current.revoked && current.generation == a.generation)
         {
             return Err(ApiError::Conflict("Assignment changed".into()));
         }
     }
-    for a in reserved {
-        check_idle(&mut tx, a.workspace_id).await?;
-        a.finish_archive(&mut tx).await?;
-    }
     Ok(tx)
-}
-
-async fn delete_store(a: &Assignment) -> Result<(), ApiError> {
-    let store = store_path(a);
-    if store.try_exists()? {
-        tokio::fs::remove_dir_all(store).await?;
-    }
-    Ok(())
 }
 
 /// A reconnect may confirm a completed deletion, never issue a new one.
@@ -237,7 +220,6 @@ async fn confirm_removal(pool: &SqlitePool, a: &Assignment, request: Uuid) -> Re
     if a.check(pool).await.is_err() {
         return Ok(());
     }
-    delete_store(a).await?;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     check_idle(&mut tx, id).await?;
     let ws = Workspace::find_by_id(&mut *tx, id)
@@ -252,7 +234,7 @@ async fn confirm_removal(pool: &SqlitePool, a: &Assignment, request: Uuid) -> Re
         db::domain_events::Detail::WorkspaceArchived { workspace_id: id },
     )
     .await;
-    commit_archive(tx, pool, events).await?;
+    commit_archive(tx, pool, events, std::slice::from_ref(a)).await?;
     Ok(())
 }
 
@@ -303,49 +285,42 @@ pub async fn prepare(
     State(deployment): State<DeploymentImpl>,
 ) -> Result<Json<ApiResponse<PreparedArchive>>, ApiError> {
     let _lifecycle = services::services::workspace_lifecycle::lock(workspace.id).await;
-    if !deployment.container().scripts_settled(workspace.id).await?
-        && !risk(
-            &deployment.db().pool,
-            &mut *deployment.db().pool.acquire().await?,
-            workspace.id,
-        )
-        .await?
-        .offline
-    {
-        return Err(ApiError::Conflict(
-            "使用中のWorkspaceはarchiveできません。".into(),
-        ));
-    }
+    let settled = deployment.container().scripts_settled(workspace.id).await?;
     let pool = &deployment.db().pool;
     let workspace = Workspace::find_by_id(pool, workspace.id)
         .await?
         .ok_or_else(|| ApiError::BadRequest("Workspace missing".into()))?;
-    prepare_for_pool(pool, &workspace)
+    prepare_scoped(pool, &workspace, ConfirmationScope::Local, settled)
         .await
         .map(|v| Json(ApiResponse::success(v)))
 }
 
+#[cfg(test)]
 async fn prepare_for_pool(
     pool: &SqlitePool,
     workspace: &Workspace,
 ) -> Result<PreparedArchive, ApiError> {
-    prepare_scoped(pool, workspace, ConfirmationScope::Local).await
+    prepare_scoped(pool, workspace, ConfirmationScope::Local, true).await
 }
 
 pub(crate) async fn prepare_scoped(
     pool: &SqlitePool,
     workspace: &Workspace,
     scope: ConfirmationScope,
+    settled: bool,
 ) -> Result<PreparedArchive, ApiError> {
     let mut connection = pool.acquire().await?;
     check_project(&mut connection, workspace.id, &scope).await?;
-    let risk = risk(pool, &mut connection, workspace.id).await?;
+    let (risk, assignment) = risk(pool, &mut connection, workspace.id).await?;
     if !risk.offline {
+        if !settled {
+            return Err(ApiError::Conflict(
+                "使用中のWorkspaceはarchiveできません。".into(),
+            ));
+        }
         check_idle(&mut connection, workspace.id).await?;
     }
-    let generation = Assignment::find(&mut *connection, workspace.id)
-        .await?
-        .map(|a| a.generation);
+    let generation = assignment.map(|a| a.generation);
     let retry_root = if workspace.archived {
         let repos = WorkspaceRepo::find_repos_for_workspace(&mut *connection, workspace.id).await?;
         retry_root_identity(&mut connection, workspace, &repos).await?
@@ -586,19 +561,15 @@ where
         None
     };
     let settled = settled().await?;
-    let risk = risk(pool, &mut *pool.acquire().await?, id).await?;
-    if !risk.offline && !settled {
-        return Err(ApiError::Conflict("使用中のWorkspaceはarchiveできません。".into()).into());
-    }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     check_project(&mut tx, id, &scope).await?;
     let workspace = Workspace::find_by_id(&mut *tx, id)
         .await?
         .ok_or_else(|| ApiError::BadRequest("Workspace missing".into()))?;
+    let (risk, mut assignment) = risk(pool, &mut tx, id).await?;
     if let Some(confirmation) = &confirmation
         && (confirmation.risk != risk
-            || confirmation.generation
-                != Assignment::find(&mut *tx, id).await?.map(|a| a.generation)
+            || confirmation.generation != assignment.as_ref().map(|a| a.generation)
             || workspace.archived != confirmation.archived
             || workspace.worktree_deleted != confirmation.worktree_deleted
             || workspace.container_ownership != confirmation.ownership
@@ -609,6 +580,9 @@ where
         return Err(ApiError::Conflict("Workspace changed; confirm again".into()).into());
     }
     if !risk.offline {
+        if !settled {
+            return Err(ApiError::Conflict("使用中のWorkspaceはarchiveできません。".into()).into());
+        }
         check_idle(&mut tx, id).await?;
     }
     let repos = WorkspaceRepo::find_repos_for_workspace(&mut *tx, id).await?;
@@ -622,8 +596,8 @@ where
     let mut tx = remove_remote(
         pool,
         tx,
-        &[id],
-        &std::collections::HashMap::from([(id, risk)]),
+        assignment.as_mut_slice(),
+        &HashMap::from([(id, risk)]),
         deployment,
     )
     .await?;
@@ -643,13 +617,15 @@ where
         )
         .await
     };
-    commit_archive(tx, pool, events).await.map_err(|error| {
-        if db::commit_definitely_rejected(&error) {
-            ArchiveFailure::from(ApiError::from(error))
-        } else {
-            ArchiveFailure::unknown(ApiError::from(error), false, false)
-        }
-    })?;
+    commit_archive(tx, pool, events, assignment.as_slice())
+        .await
+        .map_err(|error| {
+            if db::commit_definitely_rejected(&error) {
+                ArchiveFailure::from(ApiError::from(error))
+            } else {
+                ArchiveFailure::unknown(ApiError::from(error), false, false)
+            }
+        })?;
     let physical_effects_possible =
         workspace.can_delete_container_path() && workspace.container_ref.is_some();
     let deletion_error = cleanup_archived(pool, &workspace, &repos)
@@ -698,11 +674,22 @@ pub(crate) async fn commit_archive(
     tx: sqlx::Transaction<'static, sqlx::Sqlite>,
     pool: &SqlitePool,
     events: Vec<db::domain_events::Event>,
+    assignments: &[Assignment],
 ) -> sqlx::Result<()> {
     db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
     #[cfg(test)]
     tests::checkpoint(tests::Phase::LogicalCommit)?;
     db::domain_events::publish(pool, events);
+    // Revocation alone does not retire the published Snapshot. A failed
+    // batch may still need it to relocate a disconnected Workspace.
+    for a in assignments {
+        if let Err(error) = tokio::fs::remove_dir_all(store_path(a)).await
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(workspace=%a.workspace_id, generation=a.generation, %error,
+                "Failed to remove archived Workspace snapshots");
+        }
+    }
     Ok(())
 }
 

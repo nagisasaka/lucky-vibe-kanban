@@ -8,7 +8,7 @@ use std::{
 use anyhow::{Context, Result, bail, ensure};
 use execution_host::Target;
 use executors::{actions::script::ScriptRequest, env::ExecutionEnv};
-use git::{GitService, bundle, workspace_snapshot};
+use git::{GitService, workspace_snapshot};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, from_value, json};
 use utils::{
@@ -16,7 +16,7 @@ use utils::{
     repository_memory::{RepositoryMemoryRun, RepositoryMemoryStore, coding_run_instructions},
 };
 use uuid::Uuid;
-use worktree_manager::remote::{Placement, Worker, base_ref};
+use worktree_manager::remote::{Placement, Worker};
 
 use crate::worker::Request;
 
@@ -173,7 +173,7 @@ fn finalize(t: &Target, request: Uuid, success: bool) -> Result<Value> {
                 &store(t, run.repository_id)?,
                 &run,
                 coding.include_manifest,
-                &base_ref(p.workspace),
+                &p.base_ref(),
                 &paths,
             )? {
                 events.push(event);
@@ -345,15 +345,7 @@ pub async fn handle(ctx: Request, method: &str, input: Value) -> Result<Value> {
             let capture = tokio::task::spawn_blocking(move || -> Result<_> {
                 let layout = w.layout(&placement(&t)?)?;
                 let (tip, warnings) = workspace_snapshot::capture(&layout, rebuild)?;
-                let send = base.as_ref() != Some(&tip);
-                if send {
-                    bundle::create(
-                        &layout.store,
-                        &tip,
-                        &base.into_iter().collect::<Vec<_>>(),
-                        &dest,
-                    )?;
-                }
+                let send = workspace_snapshot::progress_bundle(&layout.store, &tip, base, &dest)?;
                 Ok((tip, send, warnings))
             })
             .await?;
@@ -393,9 +385,7 @@ pub async fn handle(ctx: Request, method: &str, input: Value) -> Result<Value> {
             Ok(Value::Null)
         }
         "discard" => {
-            if directory.join("placement.json").try_exists()?
-                && (directory.join("placed").exists() || directory.join("placing").exists())
-            {
+            if directory.join("placement.json").try_exists()? && directory.join("placed").exists() {
                 w.remove(&placement(&t)?).await?;
             } else if incoming.try_exists()? {
                 fs::remove_dir_all(&incoming)?;

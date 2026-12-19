@@ -7,7 +7,7 @@ use std::{
 
 use anyhow::Result;
 use git::{
-    GitCli, bundle,
+    GitCli,
     workspace_snapshot::{self as snapshot, Layout},
 };
 use serde_json::{Value, json};
@@ -141,14 +141,8 @@ impl transport::Transport for Inject {
             return Ok(json!({"snapshot_error":"No space left on device"}));
         }
         let (tip, _) = snapshot::capture(&self.worker, rebuild)?;
-        let sent = base.as_ref() != Some(&tip);
+        let sent = snapshot::progress_bundle(&self.worker.store, &tip, base, upload.unwrap())?;
         if sent {
-            assert!(bundle::create(
-                &self.worker.store,
-                &tip,
-                &base.into_iter().collect::<Vec<_>>(),
-                upload.unwrap()
-            )?);
             state.uploads += 1;
         }
         Ok(json!({"tip":tip,"sent":sent}))

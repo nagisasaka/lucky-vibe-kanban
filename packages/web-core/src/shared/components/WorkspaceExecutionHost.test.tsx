@@ -51,7 +51,7 @@ function render(data: WorkspaceExecutionStatus) {
       {
         execution_host_id: 'worker',
         display_name: 'build',
-        online: data.connected,
+        online: data.connected || data.sync_status === 'revoked',
       },
       { execution_host_id: 'spare', display_name: 'spare', online: true },
       {
@@ -107,6 +107,18 @@ describe('Workspace host controls', () => {
     expect(markup).not.toContain('value="old"');
     expect(markup).not.toContain('executionHosts.rescue');
     expect(inspectionOnly(status)).toBe(false);
+  });
+  it('allows a fresh generation on the former host after a failed offline move', () => {
+    const revoked = {
+      ...status,
+      connected: false,
+      sync_status: 'revoked',
+    } as const;
+    const markup = render(revoked);
+    expect(markup).toContain('executionHosts.destination');
+    expect(markup).toContain('<option value="worker">build</option>');
+    expect(markup).toContain('executionHosts.rescueWarning');
+    expect(inspectionOnly(revoked)).toBe(true);
   });
   it('separates collection failure from execution and offers collection retry', () => {
     const failed = {

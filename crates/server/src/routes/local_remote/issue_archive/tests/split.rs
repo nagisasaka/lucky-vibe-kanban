@@ -85,7 +85,7 @@ async fn check_writes(route: Route) -> anyhow::Result<()> {
                 Route::Workspace | Route::Retry => {
                     let _admission = MUTATIONS.lock().await;
                     let token =
-                        archive::prepare_scoped(&pool, &ws, ConfirmationScope::Local).await?;
+                        archive::prepare_scoped(&pool, &ws, ConfirmationScope::Local, true).await?;
                     let result = archive::archive_scoped(
                         &pool,
                         ws.id,
@@ -255,7 +255,7 @@ async fn archive_interruption_requires_confirmation_for_present_and_absent_roots
         if after_removal {
             assert_eq!(notifications.try_recv()?.name(), "workspace.archived");
         }
-        let token = archive::prepare_scoped(&pool, &stored, ConfirmationScope::Local).await?;
+        let token = archive::prepare_scoped(&pool, &stored, ConfirmationScope::Local, true).await?;
         assert_eq!(token.message, archive::RETRY_CONFIRMATION);
         let result = archive::archive_scoped(
             &pool,

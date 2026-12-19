@@ -217,7 +217,13 @@ export async function verifyMove({
 }
 
 // Exercise the unlinked Create flow only against the disposable CLI fixture.
-export async function verifyCreate({ base, api, worker, repo }) {
+export async function verifyCreate({
+  base,
+  api,
+  worker,
+  repo,
+  duringPlacement,
+}) {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({
@@ -253,6 +259,13 @@ export async function verifyCreate({ base, api, worker, repo }) {
     await page.keyboard.insertText("FIXTURE_COMMAND");
     const create = page.getByRole("button", { name: "Create", exact: true });
     await expect(create).toBeEnabled({ timeout: 20_000 });
+    if (duringPlacement) {
+      await create.click();
+      await duringPlacement;
+      // Closing Chromium while the first snapshot is in flight drops
+      // the actual UI connection. The fixture will release it afterwards.
+      return;
+    }
     const incoming = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === "/api/workspaces/start" &&
@@ -299,6 +312,31 @@ export async function verifyCreate({ base, api, worker, repo }) {
     console.log(
       "Workspace browser passed: Create selected Worker, launched and settled a fixture Agent.",
     );
+  } finally {
+    await browser.close();
+  }
+}
+
+export async function disconnectDuringRestore(base, workspace, started) {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ locale: "en-US" });
+    await page.route(
+      (url) => url.origin !== base,
+      (route) => route.abort(),
+    );
+    await page.goto(base + "/workspaces/" + workspace);
+    const incoming = page.waitForRequest(
+      (req) =>
+        req.method() === "PUT" &&
+        new URL(req.url()).pathname === "/api/workspaces/" + workspace,
+    );
+    await page
+      .getByRole("button", { name: /^(Unarchive|Archive)$/ })
+      .first()
+      .click();
+    assert.equal((await incoming).postDataJSON().archived, false);
+    await expect.poll(started, { timeout: 20000 }).toBe(true);
   } finally {
     await browser.close();
   }

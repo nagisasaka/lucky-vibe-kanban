@@ -564,7 +564,7 @@ impl Remote {
         Ok(json!({
             "run_id":args.agent_run_id, "session_id":session, "workspace_id":args.workspace_id,
             "host":host,
-            "remote_result":sqlx::query_scalar::<_,Json<Value>>("SELECT json_object('sync_error',sync_error,'collection_error',collection_error,'collecting',json(CASE WHEN collecting OR remote_terminal IS NOT NULL THEN 'true' ELSE 'false' END)) FROM agent_run_attempts WHERE agent_run_id=? AND worker_id IS NOT NULL ORDER BY attempt_number DESC LIMIT 1").bind(args.agent_run_id).fetch_optional(&self.pool).await?,
+            "remote_result":sqlx::query_scalar::<_,Json<Value>>("SELECT json_object('sync_error',sync_error,'collection_error',collection_error,'collecting',json(CASE WHEN collecting THEN 'true' ELSE 'false' END)) FROM agent_run_attempts WHERE agent_run_id=? AND worker_id IS NOT NULL ORDER BY attempt_number DESC LIMIT 1").bind(args.agent_run_id).fetch_optional(&self.pool).await?,
             "provider":row.try_get::<String,_>("provider_id")?,
             "created_at":row.try_get::<String,_>("created_at")?,
             "updated_at":row.try_get::<String,_>("updated_at")?,

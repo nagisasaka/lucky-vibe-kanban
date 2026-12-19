@@ -9,6 +9,7 @@ struct Journal {
     attempt: Uuid,
     instance: Uuid,
     events: Vec<HostEvent>,
+    transfers: SyncMutex<Vec<String>>,
 }
 
 #[async_trait]
@@ -27,6 +28,7 @@ impl Transport for Journal {
         assert_eq!(target.worker_id, self.worker);
         assert_eq!(target.attempt_id, Some(self.attempt));
         if matches!(method, "finalize" | "snapshot") {
+            self.transfers.lock().unwrap().push(method.into());
             anyhow::bail!("simulated collection interruption")
         }
         assert_eq!(method, "agent.call");
@@ -80,6 +82,7 @@ async fn fixture() -> (HostFixture, Arc<Journal>, Assignment) {
         attempt: attempt.run_attempt_id,
         instance: instance.parse().unwrap(),
         events,
+        transfers: Default::default(),
     });
     transport::register(pool, journal.clone());
     (fixture, journal, assignment)
@@ -117,7 +120,7 @@ async fn remote_collection_failure_completes_once_and_allows_follow_up() {
         journal.events.len() as u64 - 1
     );
     let host = port.host_observation(&attempt).await.unwrap().unwrap();
-    assert!(host.collecting);
+    assert!(host.remote_terminal.is_some());
     assert!(host.pid.is_none() && host.host_endpoint.is_none() && host.host_token.is_none());
     assert!(!port.query(run).await.unwrap().state.status.is_terminal());
     assert!(notices.try_recv().is_err());
@@ -127,12 +130,18 @@ async fn remote_collection_failure_completes_once_and_allows_follow_up() {
             .await
             .is_err()
     );
-    port.finish_collection(workspace, run, id).await.unwrap();
+    assert!(
+        !port
+            .poll_remote(&request, &attempt, &AttemptObserver::default())
+            .await
+            .unwrap()
+    );
     let error: String = sqlx::query_scalar("SELECT collection_error FROM agent_run_attempts")
         .fetch_one(pool)
         .await
         .unwrap();
     assert!(error.contains("interruption"));
+    assert_eq!(*journal.transfers.lock().unwrap(), ["finalize", "snapshot"]);
     assert!(port.retry_collection(workspace, id).await.is_err());
     let restarted = LocalAgentRunPort::new(DBService { pool: pool.clone() });
     assert_eq!(
@@ -140,6 +149,10 @@ async fn remote_collection_failure_completes_once_and_allows_follow_up() {
         AgentRunStatus::Succeeded
     );
     assert!(restarted.retry_collection(workspace, id).await.is_err());
+    assert_eq!(
+        *journal.transfers.lock().unwrap(),
+        ["finalize", "snapshot", "finalize", "finalize"]
+    );
     assert!(notices.try_recv().is_err());
     assert_eq!(
         restarted.query(run).await.unwrap().state.status,
@@ -164,6 +177,121 @@ async fn remote_collection_failure_completes_once_and_allows_follow_up() {
         AgentRunCommandRecord::enqueue(pool, &retry).await,
         Err(db::models::agent_runtime::AgentRuntimePersistenceError::SuccessfulRun)
     ));
+}
+
+#[tokio::test]
+async fn startup_projects_saved_success_once_without_resuming_transfers() -> anyhow::Result<()> {
+    for outcome in [None, Some("failed"), Some("collected")] {
+        let ((_root, port, request, attempt), journal, assignment) = fixture().await;
+        let pool = &port.db.pool;
+        let id = attempt.run_attempt_id;
+        let observer = AttemptObserver::default();
+        for _ in 1..journal.events.len() {
+            port.poll_remote(&request, &attempt, &observer).await?;
+        }
+        if outcome == Some("failed") {
+            port.poll_remote(&request, &attempt, &observer).await?;
+            assert_eq!(*journal.transfers.lock().unwrap(), ["finalize", "snapshot"]);
+        } else {
+            // Stop Main after terminal commit and before any RPC. A successful
+            // receipt simulates a stop just after its write instead.
+            let lane =
+                services::services::remote_workspace::schedule::lane(assignment.workspace_id);
+            let _guard = lane.lock.lock().await;
+            tokio::select! {
+                result = port.poll_remote(&request, &attempt, &observer) => panic!("unexpected completion: {result:?}"),
+                _ = async {
+                    while !sqlx::query_scalar::<_, bool>("SELECT collecting FROM agent_run_attempts")
+                        .fetch_one(pool).await.unwrap() {
+                        tokio::task::yield_now().await;
+                    }
+                } => {},
+                _ = tokio::time::sleep(Duration::from_secs(5)) => panic!("terminal not saved"),
+            }
+            assert!(journal.transfers.lock().unwrap().is_empty());
+            if outcome == Some("collected") {
+                sqlx::query(
+                    "INSERT INTO workspace_collections(workspace_id,generation,request_id,heads)
+                             VALUES(?,?,?,'{}')",
+                )
+                .bind(assignment.workspace_id)
+                .bind(assignment.generation)
+                .bind(id)
+                .execute(pool)
+                .await?;
+            }
+        }
+        journal.transfers.lock().unwrap().clear();
+        let restarted = LocalAgentRunPort::new(DBService { pool: pool.clone() });
+        let mut notices = restarted.subscribe_terminal_events();
+        restarted.close_interrupted_collections().await?;
+        for _ in 0..2 {
+            assert!(
+                !restarted
+                    .poll_remote(&request, &attempt, &AttemptObserver::default())
+                    .await?
+            );
+        }
+        assert_eq!(notices.try_recv()?.status, AgentRunStatus::Succeeded);
+        assert!(notices.try_recv().is_err());
+        assert!(journal.transfers.lock().unwrap().is_empty());
+        let error: Option<String> =
+            sqlx::query_scalar("SELECT collection_error FROM agent_run_attempts")
+                .fetch_one(pool)
+                .await?;
+        match outcome {
+            Some("failed") => assert!(error.unwrap().contains("simulated collection interruption")),
+            Some("collected") => assert!(error.is_none()),
+            _ => {
+                assert_eq!(error.as_deref(), Some("Collection interrupted"));
+                assert!(
+                    restarted
+                        .retry_collection(assignment.workspace_id, id)
+                        .await
+                        .is_err()
+                );
+                assert_eq!(*journal.transfers.lock().unwrap(), ["finalize"]);
+            }
+        }
+        assignment
+            .check_next_run(&mut *pool.acquire().await?)
+            .await?;
+        assert!(notices.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_outcome_write_does_not_repeat_the_transfer() -> anyhow::Result<()> {
+    let ((_root, port, request, attempt), journal, _) = fixture().await;
+    let pool = &port.db.pool;
+    sqlx::query(
+        "CREATE TRIGGER fail_result BEFORE UPDATE OF collection_error ON agent_run_attempts
+        WHEN NEW.remote_terminal IS NOT NULL
+        BEGIN SELECT RAISE(ABORT,'result unavailable'); END",
+    )
+    .execute(pool)
+    .await?;
+    let observer = AttemptObserver::default();
+    for _ in &journal.events {
+        port.poll_remote(&request, &attempt, &observer).await?;
+    }
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT collecting FROM agent_run_attempts")
+            .fetch_one(pool)
+            .await?
+    );
+    assert!(!port.poll_remote(&request, &attempt, &observer).await?);
+    assert_eq!(*journal.transfers.lock().unwrap(), ["finalize", "snapshot"]);
+    let result: (String, String) =
+        sqlx::query_as("SELECT status,collection_error FROM agent_run_attempts")
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(
+        result,
+        ("succeeded".into(), "Collection interrupted".into())
+    );
+    Ok(())
 }
 
 #[tokio::test]
@@ -280,13 +408,17 @@ async fn rescue_after_cancelled_retry_releases_the_new_reservation_and_running_s
             .await
             .is_err()
     );
-    port.finish_collection(workspace, request.agent_run_id, attempt.run_attempt_id)
-        .await
-        .unwrap();
+    assert!(
+        !port
+            .poll_remote(&request, &attempt, &AttemptObserver::default())
+            .await
+            .unwrap()
+    );
     assert_eq!(
         notices.try_recv().unwrap().status,
         AgentRunStatus::Cancelled
     );
+    assert!(journal.transfers.lock().unwrap().is_empty());
     AgentRunRecord::persist_retry_attempt_before_launch(pool, &request, &retry)
         .await
         .unwrap();

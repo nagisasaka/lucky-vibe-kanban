@@ -83,10 +83,15 @@ async fn dispatch(
         error: None,
         stopped: None,
     };
-    let guard = reservation_lock(path)?;
+    // Observe can overlap a control request. Control and Ack only read the
+    // atomically published attachment and must never reserve or recover a host.
+    let guard = match operation {
+        AgentOperation::Control { .. } | AgentOperation::Ack { .. } => None,
+        _ => Some(reservation_lock(path)?),
+    };
     let mut slot: Slot = match fs::read(path) {
         Ok(data) => serde_json::from_slice(&data)?,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
+        Err(error) if guard.is_some() && error.kind() == ErrorKind::NotFound => {
             // A reconnect probe may win the race against a delayed Launch.
             // The tombstone fences that Launch even across a Worker restart.
             let mut slot = Slot {
@@ -128,6 +133,10 @@ async fn dispatch(
         bail!("Launch already reserved");
     }
     let Some((bootstrap, Some(ready))) = &slot.attachment else {
+        ensure!(
+            matches!(operation, AgentOperation::Observe { after: 0, .. }),
+            "unsent APH reservation"
+        );
         if let Some((bootstrap, None)) = &slot.attachment {
             // The Worker may have stopped between spawn and persisting the
             // handshake. An unbound host cannot have received Launch.
@@ -138,10 +147,6 @@ async fn dispatch(
             )
             .await;
         }
-        ensure!(
-            matches!(operation, AgentOperation::Observe { after: 0, .. }),
-            "unsent APH reservation"
-        );
         response.stopped = Some(AgentStop::Unsent(
             slot.failure
                 .unwrap_or_else(|| "Launch was never sent".into()),
@@ -624,17 +629,21 @@ mod tests {
             },
         )?;
         let server = tokio::spawn(async move {
-            for cursor in [1, 2] {
+            for cursor in [0, 1, 2] {
                 let (mut stream, _) = listener.accept().await.unwrap();
                 let auth: AuthenticatedHostCommand = read_json_frame(&mut stream).await.unwrap();
                 assert_eq!(auth.auth_token, "fixture-secret");
-                assert!(
-                    matches!(auth.command,HostCommand::Subscribe{after_sequence} if after_sequence==cursor)
-                );
-                let events = if cursor == 1 {
-                    vec![event(attempt, 2, 20), event(attempt, 3, 20)]
-                } else {
-                    vec![event(attempt, 3, 8 * 1024 * 1024 - 4096)]
+                let events = match auth.command {
+                    HostCommand::Control {
+                        after_sequence: 1, ..
+                    } if cursor == 0 => vec![],
+                    HostCommand::Subscribe { after_sequence: 1 } if cursor == 1 => {
+                        vec![event(attempt, 2, 20), event(attempt, 3, 20)]
+                    }
+                    HostCommand::Subscribe { after_sequence: 2 } if cursor == 2 => {
+                        vec![event(attempt, 3, 8 * 1024 * 1024 - 4096)]
+                    }
+                    _ => panic!("unexpected APH command"),
                 };
                 write_json_frame(
                     &mut stream,
@@ -649,6 +658,26 @@ mod tests {
                 .unwrap();
             }
         });
+        // Race a control with the observer holding the reservation.
+        let observer = reservation_lock(&path)?;
+        dispatch(
+            &path,
+            target,
+            temp.path().to_owned(),
+            run,
+            attempt,
+            AgentCommand {
+                instance,
+                session,
+                operation: AgentOperation::Control {
+                    bytes: vec![],
+                    control: DirectControl::Cancel,
+                    after: 1,
+                },
+            },
+        )
+        .await?;
+        drop(observer);
         let probe = |after| {
             dispatch(
                 &path,

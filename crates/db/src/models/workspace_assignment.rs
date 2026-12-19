@@ -39,7 +39,6 @@ pub struct Assignment {
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Collection {
     pub request_id: Uuid,
-
     #[sqlx(json)]
     pub heads: BTreeMap<Uuid, String>,
     pub completed_at: DateTime<Utc>,
@@ -61,15 +60,6 @@ impl Assignment {
             .bind(workspace)
             .fetch_optional(db)
             .await
-    }
-
-    pub async fn failed_placement(
-        db: impl SqliteExecutor<'_>,
-        workspace: Uuid,
-    ) -> Result<bool, Error> {
-        Ok(Self::find(db, workspace)
-            .await?
-            .is_some_and(|a| a.revoked && a.last_synced_at.is_none() && a.pending.is_none()))
     }
 
     /// An archived assignment still identifies the generation for formal review.
@@ -106,15 +96,18 @@ impl Assignment {
         .await
     }
 
-    async fn settled(&self, conn: &mut SqliteConnection) -> Result<(), Error> {
-        let outstanding: bool = sqlx::query_scalar(
+    pub async fn has_outstanding_run(&self, conn: &mut SqliteConnection) -> Result<bool, Error> {
+        sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM agent_runs r JOIN agent_run_attempts a ON a.agent_run_id=r.id
              WHERE r.workspace_id=? AND a.assignment_generation=? AND
              (a.remote_terminal IS NOT NULL OR a.collecting OR r.status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed')
              OR a.status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed')))"
-        ).bind(self.workspace_id).bind(self.generation).fetch_one(conn).await?;
+        ).bind(self.workspace_id).bind(self.generation).fetch_one(conn).await
+    }
+
+    async fn settled(&self, conn: &mut SqliteConnection) -> Result<(), Error> {
         require(
-            !outstanding,
+            !self.has_outstanding_run(conn).await?,
             "Workspace has an outstanding Run or collection",
         )
     }
@@ -150,7 +143,8 @@ impl Assignment {
         let matches:bool=sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM agent_runs r JOIN agent_run_attempts a ON a.agent_run_id=r.id
             WHERE r.workspace_id=? AND r.id=? AND a.id=? AND a.worker_id=? AND a.assignment_generation=?
-            AND (a.remote_terminal IS NOT NULL OR a.collecting)=? AND (? OR a.status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed'))
+            AND a.collecting=? AND (? OR (a.remote_terminal IS NULL
+                 AND a.status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed')))
             AND NOT EXISTS (SELECT 1 FROM agent_run_attempts newer WHERE newer.agent_run_id=r.id AND newer.attempt_number>a.attempt_number))"
         ).bind(self.workspace_id).bind(run).bind(attempt).bind(self.worker_id).bind(self.generation).bind(collecting).bind(collecting).fetch_one(&mut *conn).await?;
         require(
@@ -273,7 +267,6 @@ impl Assignment {
         &self,
         conn: &mut SqliteConnection,
         request: Uuid,
-
         heads: &BTreeMap<Uuid, String>,
     ) -> Result<(), Error> {
         self.require_current(conn).await?;
@@ -285,17 +278,27 @@ impl Assignment {
 
     async fn collection_on(&self, conn: &mut SqliteConnection) -> Result<Collection, Error> {
         require(
-            self.current(conn, false).await?.pending.is_none(),
+            self.pending.is_none() && self.current(conn, false).await?.pending.is_none(),
             "Workspace operation incomplete",
         )?;
         self.settled(conn).await?;
-        require(self.pending.is_none(), "Workspace operation incomplete")?;
-        let attempt = self.latest(conn).await?.ok_or(Error::RowNotFound)?;
+        // Select the last successful Attempt before looking up its receipt.
+        // A later cancellation does not replace it, and a missing receipt
+        // must never fall back to an earlier successful collection.
         let result: Collection = sqlx::query_as(
-            "SELECT * FROM workspace_collections WHERE workspace_id=? AND generation=? AND request_id=?",
+            "SELECT * FROM workspace_collections
+             WHERE workspace_id=?1 AND generation=?2 AND request_id=(
+                 SELECT a.id FROM agent_run_attempts a JOIN agent_runs r ON r.id=a.agent_run_id
+                 WHERE r.workspace_id=?1 AND a.assignment_generation=?2 AND a.worker_id=?3
+                   AND a.status='succeeded' ORDER BY a.rowid DESC LIMIT 1
+             ) AND NOT EXISTS(
+                 SELECT 1 FROM execution_processes p JOIN sessions s ON s.id=p.session_id
+                 WHERE s.workspace_id=?1 AND s.assignment_generation=?2 AND p.status='running'
+             )",
         )
         .bind(self.workspace_id)
-        .bind(self.generation).bind(attempt)
+        .bind(self.generation)
+        .bind(self.worker_id)
         .fetch_one(&mut *conn)
         .await?;
         self.check_repos(conn, &result.heads).await?;
@@ -387,7 +390,8 @@ mod tests {
         assert!(a.revoke(&pool).await.is_err());
     }
 
-    async fn add_run(pool: &SqlitePool, ws: Uuid) -> (Uuid, Uuid, Uuid) {
+    async fn add_run(pool: &SqlitePool, a: &Assignment, status: &str) -> (Uuid, Uuid) {
+        let ws = a.workspace_id;
         let [session, run, turn, attempt] = std::array::from_fn(|_| Uuid::new_v4());
         sqlx::query("INSERT INTO sessions(id,workspace_id) VALUES(?,?)")
             .bind(session)
@@ -397,8 +401,8 @@ mod tests {
             .unwrap();
         sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,
             schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope)
-            VALUES(?,?,?,?,?,?,1,1,'CODEX:default','codex','shared_workspace','/fixture','succeeded','{}')")
-            .bind(run).bind(session).bind(ws).bind(Uuid::new_v4()).bind(run.to_string()).bind(Uuid::new_v4())
+            VALUES(?,?,?,?,?,?,1,1,'CODEX:default','codex','shared_workspace','/fixture',?,'{}')")
+            .bind(run).bind(session).bind(ws).bind(Uuid::new_v4()).bind(run.to_string()).bind(Uuid::new_v4()).bind(status)
             .execute(pool).await.unwrap();
         sqlx::query(
             "INSERT INTO agent_turns(id,agent_run_id,request_id,intent) VALUES(?,?,?,'initial')",
@@ -409,33 +413,23 @@ mod tests {
         .execute(pool)
         .await
         .unwrap();
-        new_attempt(pool, run, turn, attempt, 1).await;
-        sqlx::query("INSERT INTO agent_run_state(agent_run_id,state_schema_version,reducer_version,last_run_attempt_id,
-            last_run_attempt_number,last_event_sequence,state_json,status) VALUES(?,1,1,?,1,1,'{}','succeeded')")
-            .bind(run).bind(attempt).execute(pool).await.unwrap();
-        (run, turn, attempt)
-    }
-
-    async fn new_attempt(pool: &SqlitePool, run: Uuid, turn: Uuid, attempt: Uuid, n: i64) {
         sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,
-                  mode,transport,schema_version,payload_version,capability_snapshot,request_envelope,status)
-                  VALUES(?,?,?,?,?,?,'launch','stdio_rpc',1,1,'{}','{}','succeeded')")
-            .bind(attempt).bind(run).bind(turn).bind(Uuid::new_v4()).bind(attempt.to_string()).bind(n)
-            .execute(pool).await.unwrap();
+                  mode,transport,schema_version,payload_version,capability_snapshot,request_envelope,status,worker_id,assignment_generation)
+                  VALUES(?,?,?,?,?,1,'launch','stdio_rpc',1,1,'{}','{}',?,?,?)")
+            .bind(attempt).bind(run).bind(turn).bind(Uuid::new_v4()).bind(attempt.to_string())
+            .bind(status).bind(a.worker_id).bind(a.generation).execute(pool).await.unwrap();
+        (run, attempt)
     }
 
     #[tokio::test]
-    async fn only_the_latest_attempt_needs_a_receipt_for_integration() -> Result<(), Error> {
+    async fn integration_requires_the_last_successful_attempt_while_retry_requires_the_latest()
+    -> Result<(), Error> {
         let (pool, a, repo) = fixture().await;
         let allowed = async || a.check_next_run(&mut *pool.acquire().await?).await;
         allowed().await?;
-        let (run, _, attempt) = add_run(&pool, a.workspace_id).await;
-
-        sqlx::query("UPDATE agent_run_attempts SET worker_id=?,assignment_generation=?")
-            .bind(a.worker_id)
-            .bind(a.generation)
-            .execute(&pool)
-            .await?;
+        add_run(&pool, &a, "cancelled").await;
+        assert!(a.current_collection(&pool).await.is_err());
+        let (run, attempt) = add_run(&pool, &a, "succeeded").await;
         allowed().await?;
         assert!(a.current_collection(&pool).await.is_err());
         let mut conn = pool.acquire().await?;
@@ -444,7 +438,17 @@ mod tests {
                 .await
                 .is_err()
         );
-        sqlx::query("UPDATE agent_run_attempts SET remote_terminal='{}'")
+        sqlx::query("UPDATE agent_run_attempts SET remote_terminal='{}' WHERE id=?")
+            .bind(attempt)
+            .execute(&mut *conn)
+            .await?;
+        assert!(
+            a.check_attempt(&mut conn, run, attempt, true)
+                .await
+                .is_err()
+        );
+        sqlx::query("UPDATE agent_run_attempts SET collecting=1 WHERE id=?")
+            .bind(attempt)
             .execute(&mut *conn)
             .await?;
         a.check_attempt(&mut conn, run, attempt, true).await?;
@@ -456,29 +460,63 @@ mod tests {
         assert!(a.check_next_run(&mut conn).await.is_err());
         a.record(&mut conn, attempt, &BTreeMap::from([(repo, "head".into())]))
             .await?;
-        sqlx::query("UPDATE agent_run_attempts SET remote_terminal=NULL")
+        sqlx::query("UPDATE agent_run_attempts SET remote_terminal=NULL,collecting=0")
             .execute(&mut *conn)
             .await?;
         drop(conn);
         allowed().await?;
         assert_eq!(a.current_collection(&pool).await?.request_id, attempt);
-        let (_, _, missing) = add_run(&pool, a.workspace_id).await;
-        sqlx::query("UPDATE agent_run_attempts SET worker_id=?,assignment_generation=?")
-            .bind(a.worker_id)
-            .bind(a.generation)
-            .execute(&pool)
-            .await?;
+        for status in ["cancelled", "failed", "crashed", "audit_failed"] {
+            let (_, last) = add_run(&pool, &a, status).await;
+            assert_eq!(a.current_collection(&pool).await?.request_id, attempt);
+            let mut conn = pool.acquire().await?;
+            assert_eq!(a.latest(&mut conn).await?, Some(last));
+            assert!(a.uncollected(&mut conn).await?);
+        }
+        let (missing_run, missing) = add_run(&pool, &a, "succeeded").await;
         allowed().await?;
         assert!(a.current_collection(&pool).await.is_err());
-        let (_, _, latest) = add_run(&pool, a.workspace_id).await;
-        sqlx::query("UPDATE agent_run_attempts SET worker_id=?,assignment_generation=?,sync_error='disk full' WHERE id=?")
-            .bind(a.worker_id).bind(a.generation).bind(latest).execute(&pool).await?;
+        add_run(&pool, &a, "cancelled").await;
+        assert!(a.current_collection(&pool).await.is_err());
+        // Even a late transfer with the right Attempt and Run ids is stale.
+        sqlx::query("UPDATE agent_run_attempts SET collecting=1 WHERE id=?")
+            .bind(missing)
+            .execute(&pool)
+            .await?;
+        assert!(
+            a.check_attempt(&mut *pool.acquire().await?, missing_run, missing, true)
+                .await
+                .is_err()
+        );
+        sqlx::query("UPDATE agent_run_attempts SET collecting=0 WHERE id=?")
+            .bind(missing)
+            .execute(&pool)
+            .await?;
+        let (_, latest) = add_run(&pool, &a, "succeeded").await;
+        sqlx::query("UPDATE agent_run_attempts SET sync_error='disk full' WHERE id=?")
+            .bind(latest)
+            .execute(&pool)
+            .await?;
         let mut conn = pool.acquire().await?;
-        assert_ne!(a.latest(&mut conn).await?, Some(missing));
         a.record(&mut conn, latest, &BTreeMap::from([(repo, "head".into())]))
             .await?;
         drop(conn);
         assert_eq!(a.current_collection(&pool).await?.request_id, latest);
+        let script = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO execution_processes(id, session_id, run_reason, status)
+            SELECT ?, session_id, 'devserver', 'running' FROM agent_runs WHERE id=?",
+        )
+        .bind(script)
+        .bind(run)
+        .execute(&pool)
+        .await?;
+        assert!(a.current_collection(&pool).await.is_err());
+        sqlx::query("UPDATE execution_processes SET status='completed' WHERE id=?")
+            .bind(script)
+            .execute(&pool)
+            .await?;
+        add_run(&pool, &a, "cancelled").await;
         a.revoke(&pool).await?;
         sqlx::query("UPDATE workspaces SET archived=1 WHERE id=?")
             .bind(a.workspace_id)

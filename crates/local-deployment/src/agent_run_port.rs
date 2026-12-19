@@ -69,7 +69,7 @@ const STARTING_WRITE_LIMIT: i64 = 3;
 #[derive(sqlx::FromRow)]
 struct HostObservation {
     worker_id: Option<Uuid>,
-    collecting: bool,
+    remote_terminal: Option<Json<remote::Pending>>,
     host_endpoint: Option<String>,
     host_token: Option<String>,
     host_instance_id: Option<String>,
@@ -1285,7 +1285,7 @@ impl LocalAgentRunPort {
         attempt: &RunAttemptRequest,
     ) -> Result<Option<HostObservation>, AgentRunPortError> {
         sqlx::query_as(
-            "SELECT a.worker_id,a.remote_terminal IS NOT NULL collecting,host_endpoint, host_token, host_instance_id, last_host_event_sequence,
+            "SELECT a.worker_id,a.remote_terminal,host_endpoint, host_token, host_instance_id, last_host_event_sequence,
                     a.status AS attempt_status, host_pid, pid, process_group_id, host_protocol_version,
                     host_start_identity FROM agent_process_registry p JOIN agent_run_attempts a ON a.id=p.run_attempt_id
                     WHERE p.run_attempt_id = ?
@@ -4475,7 +4475,7 @@ mod tests {
         journal.flush().await.unwrap();
         let host = HostObservation {
             worker_id: None,
-            collecting: false,
+            remote_terminal: None,
             host_endpoint: Some("127.0.0.1:1".into()),
             host_token: Some("fixture".into()),
             host_instance_id: Some(instance.to_string()),

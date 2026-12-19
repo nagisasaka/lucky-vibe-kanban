@@ -47,34 +47,6 @@ pub async fn load_workspace_middleware(
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    let mutating = !matches!(
-        *request.method(),
-        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
-    );
-    let owner_stop = request.uri().path().ends_with("/execution/stop");
-    // The Git panel only refreshes remote-tracking refs. Keep Workspace
-    // authorization below, without blocking unrelated mutations on Git I/O.
-    let remote_status_refresh = request.method() == axum::http::Method::POST
-        && request
-            .extensions()
-            .get::<axum::extract::OriginalUri>()
-            .is_some_and(|uri| {
-                uri.0.path() == format!("/api/workspaces/{workspace_id}/git/status/refresh")
-            });
-    let _admission = if mutating
-        && !owner_stop
-        && !remote_status_refresh
-        && !request.uri().path().ends_with("/archive/confirm")
-        && !request.uri().path().ends_with("/execution-host")
-    {
-        Some(
-            services::services::integration_admission::MUTATIONS
-                .lock()
-                .await,
-        )
-    } else {
-        None
-    };
     load_workspace_from_pool(
         State(deployment.db().pool.clone()),
         Path(workspace_id),
@@ -90,7 +62,34 @@ async fn load_workspace_from_pool(
     mut request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
+    let mutating = !matches!(
+        *request.method(),
+        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+    );
     let owner_stop = request.uri().path().ends_with("/execution/stop");
+    // The Git panel only refreshes remote-tracking refs. Keep Workspace
+    // authorization below, without blocking unrelated mutations on Git I/O.
+    let remote_status_refresh = request.method() == axum::http::Method::POST
+        && request
+            .extensions()
+            .get::<axum::extract::OriginalUri>()
+            .is_some_and(|uri| {
+                uri.0.path() == format!("/api/workspaces/{workspace_id}/git/status/refresh")
+            });
+    let admission = if mutating
+        && !owner_stop
+        && !remote_status_refresh
+        && !request.uri().path().ends_with("/archive/confirm")
+        && !request.uri().path().ends_with("/execution-host")
+    {
+        Some(
+            services::services::integration_admission::MUTATIONS
+                .lock()
+                .await,
+        )
+    } else {
+        None
+    };
     // Shared with route-level tests: the handler is never entered on rejection.
     let workspace = match Workspace::find_by_id(&pool, workspace_id).await {
         Ok(Some(w)) => w,
@@ -107,11 +106,7 @@ async fn load_workspace_from_pool(
     // Read/log operations remain available. All Workspace mutations (Git,
     // branch, scripts, editor setup, files, lifecycle) share the reservation
     // gate, rather than relying on disabled buttons or an incomplete route list.
-    if !matches!(
-        *request.method(),
-        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
-    ) && !request.uri().path().ends_with("/seen")
-    {
+    if mutating && !request.uri().path().ends_with("/seen") {
         // Only manual archive bypasses the usage label. Its handlers check live
         // owners/processes before confirmation and again before physical deletion.
         // All other execution-only mutation restrictions remain in force.
@@ -140,28 +135,43 @@ async fn load_workspace_from_pool(
         {
             return Err(StatusCode::CONFLICT);
         }
-        let root = original_path == format!("/api/workspaces/{workspace_id}");
+        let root = original_path.strip_prefix("/api").unwrap_or(original_path)
+            == format!("/workspaces/{workspace_id}");
         let restore = root && workspace.archived && request.method() == axum::http::Method::PUT;
-        let discard = root
-            && request.method() == axum::http::Method::DELETE
-            && db::models::workspace_assignment::Assignment::failed_placement(&pool, workspace_id)
-                .await
-                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let discard = root && request.method() == axum::http::Method::DELETE;
         let manual_archive = manual_archive
-            || (!workspace.is_execution_only() && (restore || discard))
-            || (!workspace.is_execution_only() && (location || execution));
+            || (!workspace.is_execution_only() && (restore || location || execution));
         let mut conn = pool
             .acquire()
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        if let Err(error) =
+        let check = if discard {
+            crate::routes::workspaces::core::check_workspace_deletion(&mut conn, &workspace).await
+        } else {
             check_workspace_mutation(&mut conn, &workspace, owner_stop, manual_archive).await
-        {
+        };
+        if let Err(error) = check {
             use axum::response::IntoResponse;
             return match error {
                 crate::error::ApiError::Conflict(_) => Ok(error.into_response()),
                 _ => Err(StatusCode::INTERNAL_SERVER_ERROR),
             };
+        }
+        if restore
+            && db::models::workspace_assignment::Assignment::is_remote(&mut *conn, workspace_id)
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        {
+            // Keep the admission lock with the restore, including after the
+            // browser has disconnected. The handler also serves Remote MCP.
+            drop(conn);
+            request.extensions_mut().insert(workspace);
+            return tokio::spawn(async move {
+                let _admission = admission;
+                next.run(request).await
+            })
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);
         }
     }
     // Insert the workspace into extensions

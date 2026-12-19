@@ -143,17 +143,19 @@ pub async fn create_and_start_workspace(
 ) -> Result<ResponseJson<ApiResponse<CreateAndStartWorkspaceResponse>>, ApiError> {
     crate::routes::issue_goal::prepare_workspace_prompt(&deployment.db().pool, &mut payload)
         .await?;
-    create_and_start_workspace_admitted(deployment, payload, None).await
-}
-
-/// An internal admission receipt may supply a stable Workspace identity. The
-/// ordinary UI request schema and creation flow are unchanged.
-pub(crate) async fn create_and_start_workspace_admitted(
-    deployment: DeploymentImpl,
-    payload: CreateAndStartWorkspaceRequest,
-    workspace_id: Option<Uuid>,
-) -> Result<ResponseJson<ApiResponse<CreateAndStartWorkspaceResponse>>, ApiError> {
-    create_and_start_workspace_checked(deployment, payload, workspace_id, false).await
+    let remote = payload
+        .execution_host_id
+        .as_deref()
+        .is_some_and(|host| host != "main");
+    let start = create_and_start_workspace_checked(deployment, payload, None, false);
+    if remote {
+        // Dropping the HTTP response must not interrupt placement or the launch that follows.
+        tokio::spawn(start)
+            .await
+            .map_err(|e| ApiError::Conflict(e.to_string()))?
+    } else {
+        start.await
+    }
 }
 
 pub(crate) async fn create_and_start_workspace_checked(

@@ -156,45 +156,52 @@ export async function verifyRemoteMcp({ main, base, api, repos, a, b }) {
     "MCP after move",
   );
   assert.notEqual(next.result.session_id, start.result.session_id);
-  await a.stop();
-  const archived = await mutate("archive_workspace", { workspace_id });
-  assert.equal(archived.status, "succeeded", JSON.stringify(archived));
-  assert.equal(archived.result.workspace_id, workspace_id);
-  assert.ok(archived.result.warning);
-  const restored = await mutate("unarchive_workspace", { workspace_id });
-  assert.equal(restored.status, "succeeded", JSON.stringify(restored));
-  assert.equal((await inspect()).execution_host_id, "main");
-  assert.equal((await inspect()).branch, before.branch);
-  await a.run();
-  assert.equal((await inspect()).execution_host_id, "main");
-  console.log(
-    "PASS one-call offline MCP archive, warning and restoration on Main",
-  );
   const link = { project_id: project.id, issue_id: issue.id };
   const linked = await mutate("update_workspace", { ...link, workspace_id });
   assert.equal(linked.status, "succeeded", JSON.stringify(linked));
-  const moved = await mutate("relocate_workspace", {
-    workspace_id,
-    generation: (await inspect()).generation,
-    execution_host_id: b.id,
-  });
-  assert.equal(moved.status, "succeeded", JSON.stringify(moved));
-  await b.stop();
-  const group = await mutate("archive_issue", {
-    ...link,
-    archive_workspaces: true,
-  });
-  assert.equal(group.status, "succeeded", JSON.stringify(group));
-  assert.ok(
-    group.result.workspaces.find((w) => w.workspace_id === workspace_id)
-      ?.warning,
-  );
-  const reopened = await mutate("unarchive_issue", link);
-  assert.equal(reopened.status, "succeeded", JSON.stringify(reopened));
-  assert.equal((await api("/workspaces/" + workspace_id)).archived, true);
-  await b.run();
+  for (const offline of [false, true]) {
+    for (const group of [false, true]) {
+      const worker = group ? b : a;
+      if ((await inspect()).execution_host_id === "main") {
+        const moved = await mutate("relocate_workspace", {
+          workspace_id,
+          generation: (await inspect()).generation,
+          execution_host_id: worker.id,
+        });
+        assert.equal(moved.status, "succeeded", JSON.stringify(moved));
+      }
+      if (offline) await worker.stop();
+      const archived = group
+        ? await mutate("archive_issue", { ...link, archive_workspaces: true })
+        : await mutate("archive_workspace", { workspace_id });
+      assert.equal(archived.status, "succeeded", JSON.stringify(archived));
+      const result = group
+        ? archived.result.workspaces.find(
+            (w) => w.workspace_id === workspace_id,
+          )
+        : archived.result;
+      assert.equal(result.workspace_id, workspace_id);
+      assert.equal(Boolean(result.warning), offline);
+      if (group) {
+        const reopened = await mutate("unarchive_issue", link);
+        assert.equal(reopened.status, "succeeded", JSON.stringify(reopened));
+        assert.equal((await api("/workspaces/" + workspace_id)).archived, true);
+      }
+      if (group && offline) {
+        await worker.run();
+        continue;
+      }
+      if (!offline) await worker.stop();
+      const restored = await mutate("unarchive_workspace", { workspace_id });
+      assert.equal(restored.status, "succeeded", JSON.stringify(restored));
+      assert.equal((await inspect()).execution_host_id, "main");
+      assert.equal((await inspect()).branch, before.branch);
+      await worker.run();
+      assert.equal((await inspect()).execution_host_id, "main");
+    }
+  }
   console.log(
-    "PASS one-call offline MCP Issue archive and Issue-only unarchive",
+    "PASS one-call online and offline MCP Workspace and Issue archive, warnings, unarchive on Main",
   );
   console.log(
     "PASS authenticated native MCP start_workspace, get_workspace, offline refusal, all three relocation directions, stale generation and fresh Session",

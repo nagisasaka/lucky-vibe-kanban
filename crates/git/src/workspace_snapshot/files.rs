@@ -107,9 +107,6 @@ fn inspect(layout: &Layout, repo: &Repository, path: &Path) -> Result<Option<Ent
     let Some(meta) = optional(fs::symlink_metadata(&target))? else {
         return Ok(None);
     };
-    if meta.is_dir() {
-        return Ok(None);
-    }
     if meta.is_symlink() {
         let text = fs::read_link(target)?;
         return Ok(Some(Entry {
@@ -118,9 +115,7 @@ fn inspect(layout: &Layout, repo: &Repository, path: &Path) -> Result<Option<Ent
         }));
     }
     if !meta.is_file() {
-        return Err(
-            io::Error::new(io::ErrorKind::Unsupported, "Unsupported Workspace entry").into(),
-        );
+        return Ok(None);
     }
     let file = open_file(&layout.root, path)?;
     let mode = if file.metadata()?.permissions().mode() & 0o100 == 0 {
@@ -145,12 +140,10 @@ fn warn(path: &Path, error: &io::Error, warnings: &mut Vec<String>) {
     }
 }
 
-// Git omits untracked sockets and FIFOs even from ls-files --others.
-// Inspect directory entries only, without following links or opening devices.
-fn walk(
+// Only .lvk/local lacks a Git index.
+fn walk_local(
     layout: &Layout,
     dir: &Path,
-    git: Option<&Repository>,
     warnings: &mut Vec<String>,
     visit: &mut impl FnMut(&Path, &mut Vec<String>) -> Result<()>,
 ) -> Result<()> {
@@ -181,21 +174,9 @@ fn walk(
                 continue;
             }
         };
-        if let Some(repo) = git {
-            if kind.is_file() || kind.is_symlink() {
-                continue;
-            }
-            let relative = path.iter().skip(1).collect::<std::path::PathBuf>();
-            if repo.status_should_ignore(&relative)? {
-                continue;
-            }
-            if kind.is_dir() && layout.root.join(&path).join(".git").exists() {
-                continue;
-            }
-        }
         if kind.is_dir() {
-            walk(layout, &path, git, warnings, visit)?;
-        } else {
+            walk_local(layout, &path, warnings, visit)?;
+        } else if kind.is_file() || kind.is_symlink() {
             ensure!(allowed(layout, &path), "Invalid Workspace path");
             visit(&path, warnings)?;
         }
@@ -226,6 +207,9 @@ pub(super) fn snapshot(
             },
         };
         if let Some(Entry { id, mode }) = entry {
+            // Verify reused objects before writing the tree, while the ODB
+            // error can still distinguish corruption from an I/O failure.
+            repo.find_blob(id)?;
             let time = IndexTime::new(0, 0);
             index.add(&IndexEntry {
                 ctime: time,
@@ -264,7 +248,7 @@ fn visit(
             "Expected an owned worktree"
         );
         let mut command = super::command()?;
-        command.current_dir(anchor(&dir)).args([
+        command.current_dir(anchor(&dir)).env("LC_ALL", "C").args([
             "--no-optional-locks",
             "ls-files",
             "--cached",
@@ -275,7 +259,30 @@ fn visit(
             command.args(["--others", "--exclude-standard"]);
         }
         let output = command.output()?;
-        ensure!(output.status.success(), "Cannot enumerate Workspace files");
+        let diagnostics = String::from_utf8_lossy(&output.stderr);
+        ensure!(
+            output.status.success(),
+            "Cannot enumerate {name}: {diagnostics}"
+        );
+        // Git can successfully list the rest after skipping an unreadable
+        // directory. Keep its diagnostic without walking the worktree again.
+        for line in diagnostics
+            .lines()
+            .filter(|line| line.starts_with("warning: "))
+        {
+            if line.ends_with(": No such file or directory") || line.ends_with(": Not a directory")
+            {
+                continue;
+            }
+            if let Some((path, reason)) = line
+                .strip_prefix("warning: could not open directory '")
+                .and_then(|line| line.rsplit_once("': "))
+            {
+                warnings.push(format!("{name}/{path}: {reason}"));
+            } else {
+                warnings.push(format!("{name}: {line}"));
+            }
+        }
         for bytes in output.stdout.split(|&b| b == 0).filter(|b| !b.is_empty()) {
             // Git lists an untracked nested repository as a directory.
             if bytes.ends_with(b"/") {
@@ -287,13 +294,9 @@ fn visit(
             ensure!(allowed(layout, &path), "Invalid snapshot path");
             add(&path, warnings)?;
         }
-        if include_untracked {
-            let git = Repository::open(anchor(&dir))?;
-            walk(layout, Path::new(name), Some(&git), warnings, add)?;
-        }
     }
     if include_untracked {
-        walk(layout, Path::new(LOCAL), None, warnings, add)?;
+        walk_local(layout, Path::new(LOCAL), warnings, add)?;
     }
     Ok(())
 }
@@ -374,7 +377,7 @@ fn remove(layout: &Layout, path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn entries(layout: &Layout, tree: &git2::Tree<'_>) -> Result<Index> {
+pub(super) fn entries(layout: &Layout, repo: &Repository, tree: &git2::Tree<'_>) -> Result<Index> {
     let mut index = Index::new()?;
     index.read_tree(tree)?;
     for entry in index.iter() {
@@ -383,12 +386,14 @@ pub(super) fn entries(layout: &Layout, tree: &git2::Tree<'_>) -> Result<Index> {
             allowed(layout, path) && matches!(entry.mode, 0o100644 | 0o100755 | LINK),
             "Invalid snapshot entry"
         );
+        // Read the candidate's objects through libgit2, never its ancestors.
+        repo.find_blob(entry.id)?;
     }
     Ok(index)
 }
 
 pub(super) fn restore(layout: &Layout, repo: &Repository, tree: &git2::Tree<'_>) -> Result<()> {
-    let index = entries(layout, tree)?;
+    let index = entries(layout, repo, tree)?;
     visit(layout, false, &mut vec![], &mut |path, _| {
         if index.get_path(path, 0).is_none() {
             remove(layout, path)?;

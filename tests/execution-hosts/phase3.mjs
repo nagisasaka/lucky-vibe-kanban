@@ -7,6 +7,7 @@ import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readFile,
@@ -198,6 +199,19 @@ async function register(name) {
     },
   };
 }
+function holdUpload() {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(
+      () => reject(new Error("No Worker upload")),
+      60000,
+    ).unref();
+    holdTransfer = (release) => {
+      clearTimeout(timeout);
+      resolve(release);
+    };
+  });
+}
+
 try {
   await prepare(main);
   let server = await startMain();
@@ -300,7 +314,26 @@ try {
     });
     repos.push(repo);
   }
-  if (!process.argv.includes("--no-mcp")) {
+  if (process.argv.includes("--lifecycle")) {
+    db = new DatabaseSync(join(main, "data/db.v2.sqlite"), { readOnly: true });
+    await (
+      await import("./lifecycle.mjs")
+    ).verifyLifecycle({
+      a,
+      b,
+      api,
+      base,
+      post,
+      main,
+      repos,
+      until,
+      git,
+      db,
+      asId,
+      idBuf,
+      hold: holdUpload,
+    });
+  } else if (!process.argv.includes("--no-mcp")) {
     await (
       await import("./remote-mcp.mjs")
     ).verifyRemoteMcp({ main, base, api, post, repos, a, b });
@@ -375,7 +408,7 @@ try {
           : workspace.container_ref;
         assert.equal(
           git(join(dir, "alpha"), "branch", "--show-current"),
-          workspace.branch,
+          worker ? `lvk/${workspace.id}-${generation}` : workspace.branch,
         );
         return { worker, dir, workspace, run, host, generation, approval };
       }),
@@ -450,7 +483,10 @@ try {
     console.log(
       "PASS shared Issue, local and four remote in parallel, active timer, idle suppression, local success Retry refusal",
     );
-  } else if (!process.argv.includes("--mcp-only")) {
+  } else if (
+    !process.argv.includes("--mcp-only") &&
+    !process.argv.includes("--lifecycle")
+  ) {
     db = new DatabaseSync(join(main, "data/db.v2.sqlite"), { readOnly: true });
     const query = (sql, ...args) => db.prepare(sql).all(...args);
     const executor_config = {
@@ -476,9 +512,7 @@ try {
       process.argv.includes("--faults") ||
       process.argv.includes("--snapshot-fault")
     ) {
-      const held = new Promise((resolve) => {
-        holdTransfer = resolve;
-      });
+      const held = holdUpload();
       const interrupted = launch(a.id);
       const release = await Promise.race([
         held,
@@ -518,6 +552,90 @@ try {
       );
       console.log(
         "PASS interrupted placement stays failed across restart and reconnect",
+      );
+    }
+    async function scriptLog(processUrl, needle) {
+      const socket = new WebSocket(
+        base.replace("http:", "ws:") + "/api" + processUrl + "/raw-logs/ws",
+      );
+      let output = "";
+      socket.onmessage = (e) => {
+        output += e.data;
+      };
+      await until("script output " + needle, () => output.includes(needle));
+      socket.close();
+    }
+    const scripts = async (
+      setup_script,
+      dev_server_script = "echo phase3-dev-ready; exec sleep 120",
+    ) => {
+      await api("/repos/" + repos[0].id, "PUT", {
+        setup_script,
+        dev_server_script,
+        copy_files: "secret,tracked.txt",
+        archive_script: "test ! -f hold-archive",
+        parallel_setup_script: false,
+      });
+    };
+    const setup =
+      'test -f secret && test ! -f "$HOME/hold-setup" && echo ready > setup.txt';
+    if (process.argv.includes("--faults")) {
+      await scripts(
+        'echo setup-before; while test ! -f "$HOME/continue"; do sleep .1; done; echo setup-after; exit 7',
+      );
+      const blocked = await launch(a.id);
+      const id = blocked.workspace.id;
+      const host = "/workspaces/" + id + "/execution-host";
+      const prior = (await api(host)).last_synced_at;
+      const script = await until(
+        "setup started",
+        () =>
+          query(
+            "SELECT p.* FROM execution_processes p JOIN sessions s ON p.session_id=s.id WHERE s.workspace_id=? AND p.status='running'",
+            idBuf(id),
+          )[0],
+      );
+      const logs = join(
+        a.home,
+        "data/worker/script-" + asId(script.id),
+        "logs",
+      );
+      await until(
+        "setup output",
+        async () =>
+          existsSync(logs) && (await text(logs)).includes("setup-before"),
+      );
+      await stop(server);
+      await writeFile(join(environment(a.home).HOME, "continue"), "yes");
+      server = await startMain();
+      await a.online(true);
+      await b.online(true);
+      const processUrl = "/execution-processes/" + asId(script.id);
+      await until(
+        "setup failure",
+        async () => (await api(processUrl)).status === "failed",
+      );
+      await scriptLog(processUrl, "setup-after");
+      await until("reserved run failed", async () =>
+        ["failed", "crashed", "cancelled"].includes(
+          (await api("/agent-runs/" + blocked.agent_run.agent_run_id)).status,
+        ),
+      );
+      assert.equal((await api(host)).last_synced_at, prior);
+      assert.equal(
+        query(
+          "SELECT * FROM workspace_collections WHERE workspace_id=?",
+          idBuf(id),
+        ).length,
+        0,
+      );
+      await post(
+        "/workspaces/" + id + "/archive/confirm",
+        await post("/workspaces/" + id + "/archive/prepare"),
+      );
+      await scripts(setup);
+      console.log(
+        "PASS same serial Setup across Main restart, log replay, failure without terminal sync or collection",
       );
     }
     const created = await launch(a.id);
@@ -624,9 +742,7 @@ try {
     // Hold the upload response of a preceding progress call. APH traffic
     // must still reach Main while final collection queues behind progress.
     await writeFile(file("alpha", "prior.txt"), "earlier");
-    const waiting = new Promise((resolve) => {
-      holdTransfer = resolve;
-    });
+    const waiting = holdUpload();
     const progress = op("sync");
     const release = await Promise.race([
       waiting,
@@ -758,23 +874,38 @@ try {
     const processes = await post(url + "/execution/dev-server/start");
     assert.equal(processes.length, 1);
     const processUrl = "/execution-processes/" + processes[0].id;
-    const socket = new WebSocket(
-      base.replace("http:", "ws:") + "/api" + processUrl + "/raw-logs/ws",
-    );
-    let output = "";
-    socket.onmessage = (e) => {
-      output += e.data;
-    };
-    await until("DevServer stdout", () => output.includes("phase3-dev-ready"));
-    socket.close();
+    await scriptLog(processUrl, "phase3-dev-ready");
+    if (process.argv.includes("--faults")) {
+      await stop(server);
+      server = await startMain();
+      await a.online(true);
+      await b.online(true);
+      assert.equal((await api(processUrl)).status, "running");
+      await scriptLog(processUrl, "phase3-dev-ready");
+    }
     await post(processUrl + "/stop");
     await until(
       "DevServer stopped",
       async () => (await api(processUrl)).status !== "running",
     );
     console.log("PASS Worker DevServer start, raw log and stop");
+    if (process.argv.includes("--faults")) {
+      await scripts(setup, "echo isolated-crash; exit 9");
+      const [dead] = await post(url + "/execution/dev-server/start");
+      await until(
+        "isolated DevServer failure",
+        async () =>
+          (await api("/execution-processes/" + dead.id)).status === "failed",
+      );
+      await scripts(setup);
+      await op("sync");
+      console.log(
+        "PASS DevServer observation after Main restart and Worker remains available after DevServer failure",
+      );
+    }
     const second = (await follow()).agent_run_id;
     await approval(second);
+    const beforeCancel = (await location()).last_synced_at;
     await a.stop();
     await assert.rejects(cancel(second));
     await assert.rejects(op("sync"));
@@ -783,11 +914,7 @@ try {
     await a.run();
     await cancel(second);
     await waitFor(second, "cancelled");
-    assert.ok(
-      !query("PRAGMA table_info(workspace_collections)").some(
-        (c) => c.name === "tree",
-      ),
-    );
+    assert.equal((await location()).last_synced_at, beforeCancel);
     assert.equal(receipts().length, 1);
     assert.equal(
       query(
@@ -891,18 +1018,29 @@ try {
       );
       const fourth = (await follow()).agent_run_id;
       const gate = await approval(fourth);
-      const slot = JSON.parse(
-        await text(
-          join(a.home, "data/worker/agent-" + gate.run_attempt_id + ".json"),
-        ),
+      const record = join(
+        a.home,
+        "data/worker/agent-" + gate.run_attempt_id + ".json",
       );
+      const slot = JSON.parse(await text(record));
       const pid = slot.attachment[1].host_pid;
       assert.ok(
         (await text("/proc/" + pid + "/environ"))
           .split("\0")
           .includes("LVK_INSTANCE_DIR=" + a.home),
       );
+      if (process.argv.includes("--faults")) {
+        // Simulate missing identity evidence, independently of Journal damage.
+        await a.stop();
+        slot.descendants.push({
+          pid,
+          boot_id: "00000000-0000-0000-0000-000000000000",
+          start_ticks: 0,
+        });
+        await writeFile(record, JSON.stringify(slot));
+      }
       process.kill(pid, "SIGKILL");
+      if (process.argv.includes("--faults")) await a.run();
       await until("APH crash", async () =>
         ["crashed", "audit_failed", "failed"].includes(
           (await api("/agent-runs/" + fourth)).status,
@@ -911,6 +1049,10 @@ try {
       assert.equal(collected(gate.run_attempt_id), 0);
       console.log("PASS APH disappearance, no automatic collection");
       if (process.argv.includes("--faults")) {
+        assert.match(
+          JSON.stringify(await events(fourth)),
+          /Stop unconfirmed.*missing descendant identity/,
+        );
         const damaged = (await follow("P3_WAIT_FOR_STEER")).agent_run_id;
         await waitFor(damaged, "running");
         await post("/agent-runs/" + damaged + "/steer", {
@@ -961,8 +1103,10 @@ try {
       server = await startMain();
       await a.online(true);
       await b.online(true);
+      const beforeFailure = (await location()).last_synced_at;
       await approve(failedRun, pendingFailure);
       await waitFor(failedRun, "failed");
+      assert.equal((await location()).last_synced_at, beforeFailure);
       await op("sync");
       assert.equal(
         git(repos[0].path, "rev-parse", created.workspace.branch),
@@ -1000,6 +1144,70 @@ try {
         "PASS Main restart during approval, provider failure and uncommitted final tree",
       );
     }
+    if (process.argv.includes("--faults")) {
+      // Hold an earlier progress upload to stop after saving success but
+      // before finalize. Then hold the final snapshot upload itself.
+      for (const before of [true, false]) {
+        const id = (await follow()).agent_run_id;
+        const gate = await approval(id);
+        const attempt_id = gate.run_attempt_id;
+        const count = receipts().length;
+        const last = (await location()).last_synced_at;
+        await writeFile(file("alpha", "interruption"), attempt_id);
+        const held = holdUpload();
+        const prior = before ? op("sync") : null;
+        if (before) await Promise.race([held, prior]);
+        await approve(id, gate);
+        const release = await held;
+        await until(
+          "success persisted",
+          async () => (await location()).collecting_attempt_id === attempt_id,
+        );
+        assert.equal(
+          existsSync(join(workspace, "../result-" + attempt_id)),
+          !before,
+        );
+        const interrupted = prior && assert.rejects(prior);
+        const exited = once(server, "exit");
+        server.kill("SIGKILL");
+        await exited;
+        release();
+        await interrupted;
+        server = await startMain();
+        await a.online(true);
+        await b.online(true);
+        await waitFor(id, "succeeded");
+        const state = await location();
+        assert.match(state.collection_error, /interrupted/);
+        assert.equal(state.last_synced_at, last);
+        assert.equal(receipts().length, count);
+        assert.equal(
+          existsSync(join(workspace, "../result-" + attempt_id)),
+          !before,
+        );
+        if (before) {
+          await op("collect", { attempt_id });
+          assert.equal(asId(receipts().at(-1).request_id), attempt_id);
+        } else {
+          const next = (await follow()).agent_run_id;
+          await approval(next);
+          await cancel(next);
+          await waitFor(next, "cancelled");
+          await assert.rejects(op("collect", { attempt_id }));
+        }
+        assert.equal(
+          (await events(id)).filter(
+            (e) =>
+              e.payload.type === "lifecycle_changed" &&
+              e.payload.data.status === "succeeded",
+          ).length,
+          1,
+        );
+      }
+      console.log(
+        "PASS Main killed before and after finalize, no automatic retry, manual retry and supersession",
+      );
+    }
     await op("refresh-base");
     await stop(server);
     server = await startMain();
@@ -1017,13 +1225,56 @@ try {
     await op("sync");
     assert.equal(await preview(), "from Worker");
     console.log("PASS recovery from missing public ref");
+    const publicStore = async () =>
+      join(
+        main,
+        "runtime/workspace-snapshots",
+        ws,
+        String((await location()).generation),
+      );
+    // Record a blob unique to an earlier snapshot. Check all objects, even
+    // unreachable ones, at both ends of the destination's initial sync.
+    const history = async (root) => {
+      const store = await publicStore();
+      const path = join(root, ".lvk/local/past");
+      await writeFile(path, randomUUID());
+      await op("sync");
+      const blob = git(
+        store,
+        "rev-parse",
+        "refs/lvk/published:.lvk/local/past",
+      );
+      await rm(path);
+      await op("sync");
+      const tree = git(store, "rev-parse", "refs/lvk/published^{tree}");
+      assert.ok(
+        Number(git(store, "rev-list", "--count", "refs/lvk/published")) > 1,
+      );
+      return async (next) => {
+        for (const [dir, ref] of [
+          [join(next, "../sync.git"), "refs/lvk/tip"],
+          [await publicStore(), "refs/lvk/published"],
+        ]) {
+          const rootCommit = git(dir, "rev-list", "--max-parents=0", ref);
+          assert.equal(git(dir, "rev-parse", rootCommit + "^{tree}"), tree);
+          assert.ok(
+            !git(
+              dir,
+              "cat-file",
+              "--batch-all-objects",
+              "--batch-check=%(objectname)",
+            ).includes(blob),
+          );
+        }
+      };
+    };
     const snapshotFault = process.argv.includes("--snapshot-fault");
     if (snapshotFault) {
       const fifo = file("alpha", "unreadable-pipe");
       execFileSync("mkfifo", [fifo]);
       await writeFile(file("alpha", "stale-only"), "old snapshot");
       await op("sync");
-      assert.match((await location()).sync_warning, /unreadable-pipe/);
+      assert.equal((await location()).sync_warning, null);
       await rm(fifo);
       await op("sync");
       assert.equal((await location()).sync_warning, null);
@@ -1044,7 +1295,16 @@ try {
             destination,
             rescue,
           });
+    let checkNormal;
     if (process.argv.includes("--faults")) {
+      const beta = file("beta", ".");
+      git(beta, "commit", "--allow-empty", "-qm", "before relocation");
+      await writeFile(lock, "busy");
+      await assert.rejects(move(b.id), /lock/);
+      await rm(lock);
+      assert.equal((await location()).execution_host_id, a.id);
+      assert.equal(await text(file("alpha", "uncommitted")), "move me");
+      console.log("PASS development Git collection failure aborts relocation");
       const block = join(environment(b.home).HOME, "hold-setup");
       await writeFile(block, "block");
       await assert.rejects(
@@ -1055,8 +1315,32 @@ try {
       assert.notEqual((await location()).sync_status, "moving");
       assert.equal(await text(file("alpha", "uncommitted")), "move me");
       await rm(block);
+      // Disconnect the destination during its next Setup so that discard
+      // cannot remove the incomplete generation.
+      await scripts('echo "$PWD" > "$HOME/building"; sleep 30; exit 1');
+      const rejected = assert.rejects(
+        op("relocate", { execution_host_id: b.id }),
+      );
+      const marker = join(environment(b.home).HOME, "building");
+      await until("destination Setup", () => existsSync(marker));
+      const abandonedCheckout = (await text(marker)).trim();
+      await b.stop();
+      await rejected;
+      await scripts(setup);
       await writeFile(file("alpha", "later-edit"), "after failure");
-      await move(b.id);
+      checkNormal = await history(workspace);
+      await b.run();
+      const unreadable = file("alpha", "unreadable");
+      await writeFile(unreadable, "private");
+      await chmod(unreadable, 0);
+      const warnings = await move(b.id);
+      assert.match(
+        warnings.join("\n"),
+        /alpha\/unreadable: .*ermission denied/,
+      );
+      assert.ok(!existsSync(join(await workerRoot(b), "alpha/unreadable")));
+      assert.ok(existsSync(abandonedCheckout));
+      assert.notEqual(abandonedCheckout, join(await workerRoot(b), "alpha"));
       assert.equal(
         await text(join(await workerRoot(b), "alpha/later-edit")),
         "after failure",
@@ -1067,8 +1351,12 @@ try {
     } else if (snapshotFault) {
       const warnings = await move(b.id);
       assert.ok(warnings.some((w) => w.includes("Snapshot")));
-    } else await move(b.id);
+    } else {
+      checkNormal = await history(workspace);
+      await move(b.id);
+    }
     const moved = await workerRoot(b);
+    await checkNormal?.(moved);
     await assert.rejects(follow());
     assert.deepEqual(await readdir(join(main, "runtime/worktrees")), []);
     assert.ok(!existsSync(workspace));
@@ -1077,7 +1365,7 @@ try {
       assert.ok(!existsSync(join(moved, "alpha/stale-only")));
       assert.ok(!existsSync(join(moved, "alpha/uncommitted")));
       console.log(
-        "PASS FIFO warning clears and failed normal sync skips stale snapshot",
+        "PASS silent FIFO exclusion and failed normal sync skips stale snapshot",
       );
     } else {
       assert.ok(!existsSync(join(moved, "beta/tracked.txt")));
@@ -1095,6 +1383,10 @@ try {
       "SELECT s.id FROM sessions s JOIN workspace_assignments w ON w.workspace_id=s.workspace_id AND s.assignment_generation=w.generation WHERE s.workspace_id=?",
       idBuf(ws),
     );
+    const checkOffline = await history(orphan);
+    const oldBranch = git(join(orphan, "alpha"), "branch", "--show-current");
+    const oldStore = await publicStore();
+    const oldRef = git(oldStore, "rev-parse", "refs/lvk/published");
     let offlineHead;
     if (process.argv.includes("--snapshot-fault")) {
       const store = join(
@@ -1146,7 +1438,47 @@ try {
     }
     await a.stop();
     await assert.rejects(op("relocate", { execution_host_id: b.id }));
+    await writeFile(join(orphan, "alpha/unsynced"), "orphan");
+    if (process.argv.includes("--faults")) {
+      const block = join(environment(b.home).HOME, "hold-setup");
+      const retry = () =>
+        op("relocate", { execution_host_id: b.id, confirm_loss: true });
+      await writeFile(block, "block");
+      await assert.rejects(retry(), /script failed/);
+      await rm(block);
+      assert.equal((await location()).sync_status, "revoked");
+      assert.ok((await post(url + "/archive/prepare")).risk.offline);
+      const held = holdUpload();
+      const interrupted = retry();
+      const release = await Promise.race([held, interrupted]);
+      const rejected = assert.rejects(interrupted);
+      const exited = once(server, "exit");
+      server.kill("SIGKILL");
+      await exited;
+      release();
+      await rejected;
+      server = await startMain();
+      await b.online(true);
+      assert.equal((await location()).sync_status, "revoked");
+      assert.equal(git(oldStore, "rev-parse", "refs/lvk/published"), oldRef);
+      await a.run();
+      await assert.rejects(op("sync"));
+      await assert.rejects(
+        post("/sessions/" + asId(fresh.id) + "/follow-up", {
+          executor_config,
+          prompt: "FIXTURE_COMMAND",
+        }),
+      );
+      await a.stop();
+      console.log(
+        "PASS failed offline Setup and Main interruption preserve revocation and the published snapshot",
+      );
+    }
     await move(b.id, true);
+    await checkOffline(await workerRoot(b));
+    console.log(
+      "PASS parentless transfer, historical blobs absent on Worker and Main",
+    );
     if (offlineHead) {
       const checkout = join(await workerRoot(b), "alpha");
       assert.equal(git(checkout, "rev-parse", "HEAD"), offlineHead);
@@ -1172,6 +1504,37 @@ try {
       await assert.rejects(cancel(abandoned.run));
       console.log(
         "PASS lost running Agent and DevServer, old Worker reconnect fenced",
+      );
+    }
+    if (process.argv.includes("--faults")) {
+      assert.deepEqual(await move(a.id), []);
+      const next = await workerRoot(a);
+      assert.notEqual(next, orphan);
+      assert.equal(await text(join(orphan, "alpha/unsynced")), "orphan");
+      assert.ok(!existsSync(join(next, "alpha/unsynced")));
+      const checkout = join(next, "alpha");
+      assert.notEqual(git(checkout, "branch", "--show-current"), oldBranch);
+      const [session] = query(
+        "SELECT s.id FROM sessions s JOIN workspace_assignments a ON a.workspace_id=s.workspace_id AND s.assignment_generation=a.generation WHERE a.workspace_id=?",
+        idBuf(ws),
+      );
+      const { agent_run_id: id } = await post(
+        "/sessions/" + asId(session.id) + "/follow-up",
+        { executor_config, prompt: "FIXTURE_COMMAND" },
+      );
+      const gate = await approval(id);
+      await writeFile(join(checkout, "new-generation"), "fresh");
+      await approve(id, gate);
+      await waitFor(id, "succeeded");
+      assert.equal(
+        git(repos[0].path, "rev-parse", created.workspace.branch),
+        git(checkout, "rev-parse", "HEAD"),
+      );
+      assert.equal(asId(receipts().at(-1).request_id), gate.run_attempt_id);
+      await move(b.id);
+      assert.ok(existsSync(orphan) && !existsSync(next));
+      console.log(
+        "PASS new generation on former Worker, isolated old checkout, collection to original Main branch",
       );
     }
     const final = await workerRoot(b);

@@ -178,24 +178,6 @@ fn update<T>(
     Ok(result)
 }
 
-fn verify(repo: &Repository, id: Oid) -> Result<()> {
-    let output = command()?
-        .current_dir(repo.path())
-        .args(["fsck", "--no-reflogs", "--no-dangling", &id.to_string()])
-        .output()?;
-    if !output.status.success() {
-        let detail = String::from_utf8_lossy(&output.stderr);
-        if detail.contains("corrupt")
-            || detail.contains("missing ")
-            || String::from_utf8_lossy(&output.stdout).contains("missing ")
-        {
-            return Err(anyhow::anyhow!("{detail}").context(BrokenBase));
-        }
-        anyhow::bail!("Snapshot validation failed: {detail}")
-    }
-    Ok(())
-}
-
 pub fn capture(layout: &Layout, rebuild: bool) -> Result<(String, Vec<String>)> {
     ensure!(layout.root.is_absolute(), "Missing Worker root");
     update(layout, TIP, rebuild, |repo, old| {
@@ -205,14 +187,33 @@ pub fn capture(layout: &Layout, rebuild: bool) -> Result<(String, Vec<String>)> 
         if let Some(parent) = parent.as_ref()
             && parent.tree_id() == tree
         {
-            verify(repo, parent.id())?;
             return Ok((parent.id().to_string(), warnings));
         }
         let id = write_commit(repo, tree, parent.as_ref())?;
-        verify(repo, id)?;
         advance(repo, TIP, old, id)?;
         Ok((id.to_string(), warnings))
     })
+}
+
+/// Worker sends just the difference from Main's advertised snapshot.
+pub fn progress_bundle(store: &Path, tip: &str, base: Option<String>, file: &Path) -> Result<bool> {
+    // An unacknowledged capture may already have advanced TIP. A missing
+    // advertised base requires a rebuild, not a failed full-history export.
+    if let Some(base) = &base
+        && base != tip
+    {
+        open(store)?.find_commit(parse(base)?)?.tree()?;
+    }
+    bundle::write(store, tip, base.as_slice(), file)
+}
+
+/// Export the selected tree with no parent, leaving all source refs intact.
+pub fn move_bundle(store: &Path, tip: &str, file: &Path) -> Result<String> {
+    let repo = open(store)?;
+    let tree = repo.find_commit(parse(tip)?)?.tree_id();
+    let seed = write_commit(&repo, tree, None)?.to_string();
+    bundle::write(store, &seed, &[], file)?;
+    Ok(seed)
 }
 
 /// Main advertises only the actual public ref, never a cached position.
@@ -232,10 +233,9 @@ pub fn publish(layout: &Layout, tip: &str, file: Option<&Path>, rebuild: bool) -
     let id = parse(tip)?;
     update(layout, PUBLISHED, rebuild, |repo, old| {
         if let Some(file) = file {
-            bundle::import(repo.path(), tip, file)?;
+            bundle::unbundle(repo.path(), tip, file)?;
         }
         let commit = repo.find_commit(id)?;
-        verify(repo, id)?;
         let changed = if let Some(old) = old {
             if old != id && !repo.graph_descendant_of(id, old)? {
                 return Err(BrokenBase.into());
@@ -244,9 +244,7 @@ pub fn publish(layout: &Layout, tip: &str, file: Option<&Path>, rebuild: bool) -
         } else {
             true
         };
-        if changed {
-            files::entries(layout, &commit.tree()?)?;
-        }
+        files::entries(layout, repo, &commit.tree()?)?;
         advance(repo, PUBLISHED, old, id)?;
         Ok(changed)
     })
@@ -259,6 +257,19 @@ pub fn restore(layout: &Layout, tip: &str) -> Result<()> {
     ensure!(layout.root.is_absolute(), "Missing restore destination");
     let repo = open(&layout.store)?;
     let id = parse(tip)?;
-    verify(&repo, id)?;
     files::restore(layout, &repo, &repo.find_commit(id)?.tree()?)
+}
+
+/// Seed a new Worker generation, never the source generation's history.
+pub fn restore_bundle(layout: &Layout, tip: &str, file: &Path) -> Result<()> {
+    layout.validate()?;
+    ensure!(layout.root.is_absolute(), "Missing restore destination");
+    fs::create_dir(&layout.store)?;
+    let repo = Repository::init_bare(&layout.store)?;
+    bundle::unbundle(&layout.store, tip, file)?;
+    let id = parse(tip)?;
+    let commit = repo.find_commit(id)?;
+    ensure!(commit.parent_count() == 0, "Expected a parentless snapshot");
+    files::restore(layout, &repo, &commit.tree()?)?;
+    advance(&repo, TIP, None, id)
 }

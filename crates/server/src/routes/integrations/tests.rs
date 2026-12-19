@@ -395,7 +395,7 @@ async fn remote_assignment_source_requires_matching_offline_receipt() -> anyhow:
     if !in_retry_test_instance() {
         return Ok(());
     }
-    let (_dir, pool, ws, repo, _session) = fixture().await;
+    let (dir, pool, ws, repo, session) = fixture().await;
     let (project_id, card_id) = project(&pool, "MIRROR").await;
     sqlx::query(
         "INSERT INTO local_workspace_links(workspace_id,issue_id,project_id) VALUES(?,?,?)",
@@ -452,7 +452,7 @@ async fn remote_assignment_source_requires_matching_offline_receipt() -> anyhow:
     sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,
             schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope)
             VALUES(?,?,?,?,?,?,1,1,'CODEX:default','codex','shared_workspace','/fixture','succeeded','{}')")
-            .bind(run).bind(_session.id).bind(ws.id).bind(Uuid::new_v4()).bind(run.to_string()).bind(Uuid::new_v4())
+            .bind(run).bind(session.id).bind(ws.id).bind(Uuid::new_v4()).bind(run.to_string()).bind(Uuid::new_v4())
             .execute(&pool).await?;
     sqlx::query(
         "INSERT INTO agent_turns(id,agent_run_id,request_id,intent) VALUES(?,?,?,'initial')",
@@ -468,12 +468,31 @@ async fn remote_assignment_source_requires_matching_offline_receipt() -> anyhow:
                   VALUES(?,?,?,?,?,?,'launch','stdio_rpc',1,1,?,?,'{}','{}','succeeded')")
             .bind(attempt).bind(run).bind(turn).bind(Uuid::new_v4()).bind(attempt.to_string()).bind(1).bind(target.worker_id).bind(target.generation)
             .execute(&pool).await?;
+    let other_path = dir.path().join("second");
+    cli.git(
+        &repo.path,
+        ["clone", "--bare", ".", other_path.to_str().unwrap()],
+    )?;
+    let other = Repo::find_or_create(&pool, &other_path, "Second").await?;
+    WorkspaceRepo::create_many(
+        &pool,
+        ws.id,
+        &[CreateWorkspaceRepo {
+            repo_id: other.id,
+            target_branch: "main".into(),
+        }],
+    )
+    .await?;
+    let mut heads = std::collections::BTreeMap::from([(repo.id, sha.clone())]);
+    assert!(
+        target
+            .record(&mut *pool.acquire().await?, attempt, &heads)
+            .await
+            .is_err()
+    );
+    heads.insert(other.id, sha.clone());
     target
-        .record(
-            &mut *pool.acquire().await?,
-            attempt,
-            &std::collections::BTreeMap::from([(repo.id, sha.clone())]),
-        )
+        .record(&mut *pool.acquire().await?, attempt, &heads)
         .await?;
     let frozen = resolve().await?;
     assert_eq!(frozen.commit, sha);
@@ -483,9 +502,20 @@ async fn remote_assignment_source_requires_matching_offline_receipt() -> anyhow:
         "committed"
     );
     assert_eq!(std::fs::read_to_string(path.join("file"))?, "uncommitted");
-    cli.git(&path, ["update-ref", "HEAD", &initial])?;
     let mut changed = selection.clone();
     changed.expected_commit = initial.clone();
+    assert!(
+        admission::source_from_main(&pool, &git, &request, &changed)
+            .await
+            .is_err()
+    );
+    // Moving only the unselected Repository must also invalidate admission.
+    let other_ref = format!("refs/heads/{}", ws.branch);
+    cli.git(&other_path, ["update-ref", &other_ref, &initial])?;
+    assert!(resolve().await.is_err());
+    cli.git(&other_path, ["update-ref", &other_ref, &sha])?;
+    assert_eq!(resolve().await?.commit, sha);
+    cli.git(&path, ["update-ref", "HEAD", &initial])?;
     assert!(
         admission::source_from_main(&pool, &git, &request, &changed)
             .await

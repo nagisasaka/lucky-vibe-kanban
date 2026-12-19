@@ -2284,9 +2284,15 @@ impl AgentEventRecord {
         }
         if let Some(exit) = exit {
             if remote {
+                // Revocation or a failed result write can leave a transfer
+                // open. Preserve the saved Agent outcome and any receipt.
                 let cleared = sqlx::query(
-                    "UPDATE agent_run_attempts SET remote_terminal=NULL,collecting=0
-                    WHERE id=? AND (? OR remote_terminal IS NOT NULL)",
+                    "UPDATE agent_run_attempts AS a SET remote_terminal=NULL,collecting=0,
+                     collection_error=CASE WHEN collecting AND NOT EXISTS(
+                        SELECT 1 FROM workspace_collections c
+                        WHERE c.request_id=a.id AND c.generation=a.assignment_generation)
+                     THEN 'Collection interrupted' ELSE collection_error END
+                     WHERE id=? AND (? OR remote_terminal IS NOT NULL)",
                 )
                 .bind(run_attempt_id)
                 .bind(abandoned)

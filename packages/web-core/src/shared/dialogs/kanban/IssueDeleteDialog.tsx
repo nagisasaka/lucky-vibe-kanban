@@ -36,6 +36,8 @@ const Impl = create<Props>(({ projectId, issueId, onDeleteIssue }) => {
         return t('issueDelete.reasons.ownership');
       case 'shared':
         return t('issueDelete.reasons.shared');
+      case 'archive_required':
+        return t('issueDelete.reasons.archiveRequired');
       case 'busy':
         return t('issueDelete.reasons.busy');
       default:

@@ -1595,6 +1595,7 @@
         "retainedAttribution": "Retained selection metadata / license (not displayed)"
       },
       "executionHosts": {
+        "main": "Main",
         "execution": "Run on",
         "online": "Connected",
         "destination": "Destination",
@@ -4463,6 +4464,7 @@
           "protected": "Protected: pinned, dedicated execution or owner-managed Workspace",
           "ownership": "Ownership could not be verified; deletion blocked",
           "shared": "Referenced elsewhere or uses a shared path; deletion blocked",
+          "archiveRequired": "Archive the remote Workspace before permanently deleting it",
           "busy": "Workspace is in use; deletion blocked"
         }
       }

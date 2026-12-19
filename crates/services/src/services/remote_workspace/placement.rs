@@ -62,12 +62,11 @@ async fn send_bundle(
     Ok(())
 }
 
-fn descriptor(r: &RepoWithTargetBranch, ws: &Workspace, branch: &str) -> Result<Repository> {
+fn descriptor(r: &RepoWithTargetBranch, branch: &str) -> Result<Repository> {
     let start = GitService::new().get_branch_oid(&r.repo.path, branch)?;
     Ok(Repository {
         id: r.repo.id,
         worktree_name: r.repo.worktree_name().to_owned(),
-        branch: ws.branch.clone(),
         start,
     })
 }
@@ -77,11 +76,10 @@ pub async fn refresh_base(pool: &SqlitePool, a: &Assignment) -> Result<()> {
     let _guard = lane.lock.lock().await;
     let _lifecycle = workspace_lifecycle::lock(a.workspace_id).await;
     a.check_next_run(&mut *pool.acquire().await?).await?;
-    let ws = Workspace::find_by_id(pool, a.workspace_id)
-        .await?
-        .context("Workspace missing")?;
-    for entry in WorkspaceRepo::find_repos_with_target_branch_for_workspace(pool, ws.id).await? {
-        let repo = descriptor(&entry, &ws, &entry.target_branch)?;
+    for entry in
+        WorkspaceRepo::find_repos_with_target_branch_for_workspace(pool, a.workspace_id).await?
+    {
+        let repo = descriptor(&entry, &entry.target_branch)?;
         send_bundle(pool, &target(a), entry.repo.path, &repo, true).await?;
     }
     Ok(())
@@ -144,7 +142,7 @@ pub async fn initial(
                 "Placement changed"
             );
             for entry in entries {
-                let repo = descriptor(&entry, ws, &entry.target_branch)?;
+                let repo = descriptor(&entry, &entry.target_branch)?;
                 GitCli::new().git(
                     &entry.repo.path,
                     [
@@ -200,7 +198,7 @@ async fn place_remote(
     };
     let mut targets = BTreeMap::new();
     for entry in &entries {
-        let repo = descriptor(entry, ws, &ws.branch)?;
+        let repo = descriptor(entry, &ws.branch)?;
         send_bundle(pool, &t, entry.repo.path.clone(), &repo, false).await?;
         targets.insert(repo.id, entry.target_branch.clone());
         p.repos.push(repo);
@@ -210,7 +208,7 @@ async fn place_remote(
         let file = tempfile::NamedTempFile::new()?.into_temp_path();
         let store = store.to_owned();
         let (file, tip) = tokio::task::spawn_blocking(move || -> Result<_> {
-            bundle::create(&store, &tip, &[], &file)?;
+            let tip = snapshot::move_bundle(&store, &tip, &file)?;
             Ok((file, tip))
         })
         .await??;
@@ -230,7 +228,7 @@ async fn place_remote(
     .await?;
     if !matches!(a.pending, Some(Intent::Place { .. })) {
         for entry in &entries {
-            let base = descriptor(entry, ws, &entry.target_branch)?;
+            let base = descriptor(entry, &entry.target_branch)?;
             send_bundle(pool, &t, entry.repo.path.clone(), &base, true).await?;
         }
     }
@@ -276,7 +274,7 @@ async fn restore_local(
         project: ws.shared_project_id(pool).await?,
         repos: entries
             .iter()
-            .map(|r| descriptor(r, ws, &ws.branch))
+            .map(|r| descriptor(r, &ws.branch))
             .collect::<Result<_>>()?,
     };
     let repos: Vec<_> = entries.into_iter().map(|r| r.repo).collect();
@@ -324,6 +322,7 @@ pub async fn relocate(
     if let Some(worker) = destination {
         ensure!(online(pool, worker).await, "Destination disconnected");
     }
+    let request = Uuid::new_v4();
     let (ws, a) = {
         let _admission = crate::services::integration_admission::MUTATIONS
             .lock()
@@ -351,23 +350,23 @@ pub async fn relocate(
             container.scripts_settled(id).await?,
             "Scripts still running"
         );
-        let request = Uuid::new_v4();
+        let intent = Intent::Move {
+            request,
+            destination,
+            generation: 1 + (request.as_u128() % 4503599627370495) as i64,
+        };
         let a = match current {
             Some(a) => {
                 ensure!(
                     a.generation == expected
-                        && destination != Some(a.worker_id)
+                        && a.pending.is_none()
+                        && (rescue || destination != Some(a.worker_id))
                         && a.revoked == rescue,
                     "Source changed"
                 );
-                let intent = Intent::Move {
-                    request,
-                    destination,
-                    generation: 1 + (request.as_u128() % 4503599627370495) as i64,
-                };
                 if rescue {
-                    sqlx::query_as("UPDATE workspace_assignments SET pending=? WHERE workspace_id=? AND revoked=1 RETURNING *")
-                        .bind(sqlx::types::Json(intent)).bind(id).fetch_one(pool).await?
+                    sqlx::query_as("UPDATE workspace_assignments SET pending=? WHERE workspace_id=? AND revoked=1 AND generation=? AND pending IS NULL RETURNING *")
+                        .bind(sqlx::types::Json(intent)).bind(id).bind(expected).fetch_one(pool).await?
                 } else {
                     ensure!(online(pool, a.worker_id).await, "Source disconnected");
                     a.begin(pool, intent).await?
@@ -379,23 +378,15 @@ pub async fn relocate(
                     "Source changed"
                 );
                 let worker = destination.context("Already local")?;
-                let intent = Intent::Move {
-                    request,
-                    destination,
-                    generation: 1 + (request.as_u128() % 4503599627370495) as i64,
-                };
                 sqlx::query_as("INSERT INTO workspace_assignments(workspace_id,worker_id,generation,pending) VALUES(?,?,?,?) RETURNING *")
                     .bind(id).bind(worker).bind(1+(Uuid::new_v4().as_u128()%4503599627370495) as i64).bind(sqlx::types::Json(intent)).fetch_one(pool).await?
             }
         };
         (ws, a)
     };
-    let Some(Intent::Move { request, .. }) = a.pending else {
-        unreachable!()
-    };
     let mut warnings = Vec::new();
     let store = store_path(&a);
-    let repos = match build_and_switch(container, &ws, &a, rescue, &mut warnings).await {
+    let repos = match build_and_switch(container, &ws, &a, &mut warnings).await {
         Ok(repos) => repos,
         Err(error) => {
             abort_move(pool, &a).await?;
@@ -433,7 +424,6 @@ async fn build_and_switch(
     container: &(impl ContainerService + Sync),
     ws: &Workspace,
     a: &Assignment,
-    rescue: bool,
     warnings: &mut Vec<String>,
 ) -> Result<Vec<db::models::repo::Repo>> {
     let Some(Intent::Move {
@@ -449,7 +439,7 @@ async fn build_and_switch(
     let id = ws.id;
     let store = store_path(a);
     let repos = WorkspaceRepo::find_repos_for_workspace(pool, id).await?;
-    let tip = if rescue {
+    let tip = if a.revoked {
         Some(snapshot::published(&store)?.context("No usable published snapshot")?)
     } else {
         let captured = if let Some(root) = &ws.container_ref {
@@ -586,7 +576,7 @@ async fn abort_move(pool: &SqlitePool, a: &Assignment) -> Result<(), sqlx::Error
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query("DELETE FROM workspace_assignments WHERE workspace_id=? AND generation=? AND pending=? AND EXISTS(SELECT 1 FROM workspaces WHERE id=? AND container_ref IS NOT NULL)")
         .bind(a.workspace_id).bind(a.generation).bind(sqlx::types::Json(a.pending)).bind(a.workspace_id).execute(&mut *tx).await?;
-    sqlx::query("UPDATE workspace_assignments SET pending=NULL,revoked=0 WHERE workspace_id=? AND generation=? AND pending=?")
+    sqlx::query("UPDATE workspace_assignments SET pending=NULL WHERE workspace_id=? AND generation=? AND pending=?")
         .bind(a.workspace_id).bind(a.generation).bind(sqlx::types::Json(a.pending)).execute(&mut *tx).await?;
     tx.commit().await
 }

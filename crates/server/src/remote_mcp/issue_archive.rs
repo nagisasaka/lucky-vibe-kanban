@@ -52,7 +52,7 @@ struct Unarchive {
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     let mut tools = vec![definition::<PrepareDelete>(
         "prepare_issue_delete",
-        "Preview permanent Issue deletion and obtain a confirmation token. Optionally include linked Workspaces and their local Git branches. This operation does not delete anything.",
+        "Preview permanent Issue deletion and obtain a confirmation token. Archive active remote Workspaces before including them in deletion. Optionally include linked Workspaces and their local Git branches. This operation does not delete anything.",
     )];
     for t in [
         definition::<ConfirmDelete>(

@@ -67,6 +67,13 @@ pub fn offer(repo: &Path, refs: &[&str], wanted: &str) -> Result<Vec<String>> {
 /// other branch names, or racing changes to its current branch.
 pub fn create(repo: &Path, tip: &str, have: &[String], file: &Path) -> Result<bool> {
     ensure!(healthy(repo, tip), "Source history incomplete");
+    write(repo, tip, have, file)
+}
+
+// Snapshot callers validate their selected tree separately. Only development
+// repositories require a complete history check on both sides of a transfer.
+pub(crate) fn write(repo: &Path, tip: &str, have: &[String], file: &Path) -> Result<bool> {
+    ensure!(oid(tip), "Invalid outgoing commit");
     if have.iter().any(|s| s == tip) {
         return Ok(false);
     }
@@ -116,6 +123,12 @@ pub fn create(repo: &Path, tip: &str, have: &[String], file: &Path) -> Result<bo
 }
 
 pub fn import(repo: &Path, tip: &str, file: &Path) -> Result<()> {
+    unbundle(repo, tip, file)?;
+    ensure!(healthy(repo, tip), "Incomplete history after import");
+    Ok(())
+}
+
+pub(crate) fn unbundle(repo: &Path, tip: &str, file: &Path) -> Result<()> {
     ensure!(oid(tip), "Invalid incoming commit");
     let path = std::path::absolute(file)?;
     let path = path.as_os_str();
@@ -136,7 +149,6 @@ pub fn import(repo: &Path, tip: &str, file: &Path) -> Result<()> {
             path,
         ],
     )?;
-    ensure!(healthy(repo, tip), "Incomplete history after import");
     Ok(())
 }
 
