@@ -1,11 +1,11 @@
 ---
 type: operations
 title: 実行ホストと Worker の登録・接続管理
-description: Linux の Worker を Main に登録し、接続と資源を確認して、更新や失効に対処する手順。
+description: Linux の Worker を Main に登録し、Workspace を配置し、実行結果の回収や切断時の移設を行う手順。
 tags: [execution-host, worker, linux, authentication]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T20:46:44.127Z
+    at: 2026-12-19T15:29:14.903Z
 sources:
   - id: openwiki-source-c5dbbfb26df4830631b907d3
     resource: repo://crates/db/migrations/20261217134006_execution_hosts.sql
@@ -17,22 +17,56 @@ sources:
     resource: repo://crates/execution-host/src/worker/client.rs
   - id: openwiki-source-bf8736d76be337e8c9728c66
     resource: repo://crates/execution-host/src/worker/identity.rs
+  - id: openwiki-source-5476775cd1f92ede5ed30c42
+    resource: repo://crates/git/src/workspace_snapshot/files.rs
+  - id: openwiki-source-88b13776759d742334a9d6ec
+    resource: repo://crates/git/src/workspace_snapshot/mod.rs
+  - id: openwiki-source-0ea8e6f66bb09597fd8f8766
+    resource: repo://crates/local-deployment/src/agent_run_port/remote.rs
   - id: openwiki-source-14ce7a56fac890ae5043f690
     resource: repo://crates/server/src/execution_hosts/mod.rs
+  - id: openwiki-source-a5728294b78017f4b025ddc7
+    resource: repo://crates/server/src/execution_hosts/rpc.rs
   - id: openwiki-source-9b0226b6e4329173969a2380
     resource: repo://crates/server/src/execution_hosts/socket.rs
   - id: openwiki-source-05e2b1e673e21c6d265b3d40
     resource: repo://crates/server/src/execution_hosts/web.rs
-generated: { by: "codex", at: "2026-12-17T20:46:44.127Z" }
+  - id: openwiki-source-a5de255a5724c6e9e60a8fb7
+    resource: repo://crates/server/src/remote_mcp/execution_hosts.rs
+  - id: openwiki-source-b5eef61c63c11d3fe10b3ccf
+    resource: repo://crates/server/src/remote_mcp/launch.rs
+  - id: openwiki-source-0ce0e179a46d5c36c5f05ecf
+    resource: repo://crates/server/src/remote_mcp/workspace_archive.rs
+  - id: openwiki-source-d83950a9a869ea7c9c41259c
+    resource: repo://crates/server/src/routes/local_remote/issue_delete.rs
+  - id: openwiki-source-15fe6957ffd50a6292794c19
+    resource: repo://crates/server/src/routes/workspaces/archive.rs
+  - id: openwiki-source-6a0749527a9648c33ba957da
+    resource: repo://crates/server/src/routes/workspaces/core.rs
+  - id: openwiki-source-cd7225080344cfc44d5a5b7f
+    resource: repo://crates/server/src/routes/workspaces/remote.rs
+  - id: openwiki-source-6b5251a8e3a6eb70c27f215f
+    resource: repo://crates/services/src/services/remote_workspace/mod.rs
+  - id: openwiki-source-bc8d5cf786a86cf1dc654e1e
+    resource: repo://crates/services/src/services/remote_workspace/placement.rs
+  - id: openwiki-source-1f6e14c9e5a29c21d57a2e73
+    resource: repo://crates/services/src/services/remote_workspace/publication.rs
+  - id: openwiki-source-8460cd10ce9ff391c5e0d16a
+    resource: repo://crates/services/src/services/remote_workspace/schedule.rs
+  - id: openwiki-source-10421751699ed6a78737d7ea
+    resource: repo://crates/worktree-manager/src/remote.rs
+  - id: openwiki-source-c6af8c7626dd0e962b906110
+    resource: repo://tests/execution-hosts/PHASE3.md
+generated: { by: "codex", at: "2026-12-19T15:29:14.903Z" }
 ---
 
 # 実行ホストと Worker の登録・接続管理
 
-[実行ホスト](../concepts/glossary.md) ごとに資源と CLI の状態を調べるときに読む。Main 単独でも使える。Worker を登録すると、同じ PC 上でも別の Host ID で環境を比較できる。ここで扱うのは登録と照会までで、Workspace の転送・割当や Run のリモート実行は提供していない。[操作の段階](../quickstart.md#操作の段階)も参照する。
+[実行ホスト](../concepts/glossary.md) ごとに資源と CLI の状態を調べ、作業を配置するときに読む。Main 単独でも使える。Worker を登録すると、同じ PC 上でも別の Host ID で環境を比較できる。Worker の OS 権限と CLI アカウントを使うため、信頼できる環境だけを登録する。[操作の段階](../quickstart.md#操作の段階)も参照する。
 
 ## 登録して接続する
 
-1. Linux の Worker から Main の HTTPS と WSS に接続できるようにする。プロキシでは `/api/worker/register` の POST と `/api/worker/connect` の WebSocket Upgrade を通す。Worker 側の待受ポートは不要。ソースから用意する場合は [開発環境](development.md) で `node scripts/dev-cargo.mjs build --bin lvk-worker` を実行し、`target/debug/lvk-worker` を使う。
+1. Linux の Worker から Main の HTTPS と WSS に接続できるようにする。プロキシでは `/api/worker/register` の POST と `/api/worker/connect` の WebSocket Upgrade、`/api/worker/transfer` の GET と POST を通す。Worker 側の待受ポートは不要。ソースから用意する場合は [開発環境](development.md) で `node scripts/dev-cargo.mjs build --bin lvk-worker --bin agent-process-host --bin lvk-mcp` を実行し、`target/debug/lvk-worker` を使う。
 2. Worker ごとに専用の絶対パスを用意し、実行ユーザーのシェルで例として `export LVK_INSTANCE_DIR="$HOME/lvk-worker-a"` を設定する。Main や他の Worker と共有しない。照会対象の CLI とログインはこのユーザーで準備する。
 3. Web 管理者が「設定」→「ホストとペット」→「実行ホスト」で一覧を開き、「Worker を登録」から表示名を入力する。承認済みメンバーが既存権限の範囲で環境を共有する。実行ユーザーの OS 権限と CLI 利用枠を共有してよい環境だけに登録トークンを発行する。
 4. 10 分以内に Worker で `lvk-worker register https://main.example.org` を実行し、標準入力にトークンを一度だけ渡す。画面や端末の記録に注意する。私設 CA なら末尾に `--ca trusted.pem` を付ける。指定した PEM は OS の信頼ストアに代わり両経路で使われる。接続先名と証明書の検証は省略できない。
@@ -50,9 +84,44 @@ generated: { by: "codex", at: "2026-12-17T20:46:44.127Z" }
 | 切断・期限切れ | Main は新しい報告、Worker は新しい ACK が 90 秒届かないと接続を破棄する。通信障害時は最大 30 秒間隔で再接続する。過去の値で空きを判断しない。未完了の照会は再接続後に改めて行う。 |
 | Main 再起動後 | 登録は DB に残る。基本情報と最新の観測はメモリだけにあるため、再接続・再報告を待つ。Main 自身は一覧取得時に計測する。 |
 
-[Remote MCP の照会](../integrations/remote-access.md#実行ホストを調べる) でも対象を指定できる。応答は未信頼データで、事前・事後指示は Main の設定に従う。JSON 全体で 1 MiB を超える Worker の回答は該当照会だけが `unavailable` になる。利用枠をホスト間で合算しない。
+[Remote MCP の照会](../integrations/remote-access.md#実行ホストを調べる) でも対象を指定できる。応答は未信頼データで、事前・事後指示は Main の設定に従う。JSON 全体で 1 MiB を超える Worker の CLI 照会応答は該当照会だけが `unavailable` になる。利用枠をホスト間で合算しない。
 
-Worker 専用 HTTPS の Bearer は接続ごとに発行し、新しい報告 100 回ごとに ACK で更新する。現接続の最新と直前の世代だけが有効になる。切断・置換・失効で旧接続の全世代が無効になる。受付時に対象と許可操作も照合し、受付済み処理は打ち切らない。この境界は模擬割当で検証しており、本番の転送経路はない。
+Worker 専用 HTTPS の Bearer は接続ごとに発行し、新しい報告 100 回ごとに ACK で更新する。現接続の最新と直前の世代だけが有効になる。切断・置換・失効で旧接続の全世代が無効になる。受付時に対象と許可操作も照合し、受付済み処理は打ち切らない。Git Bundle、追加ファイル、添付本体は Worker から開始する [HTTPS 転送](../../crates/server/src/execution_hosts/rpc.rs) を使う。Agent Process Host のイベントと stdio MCP の要求・応答は WSS で中継する。
+
+## リモート Workspace の配置と実行
+
+1. Linux の Main と Worker に Git を用意する。Worker には上記の実行ファイルを同じディレクトリに置く。接続状態と利用する CLI のログインを確認する。
+2. [Workspace](../concepts/workspace.md) 作成画面の「実行先」で接続中の Worker を選ぶ。Remote MCP では `list_execution_hosts` の UUID を `start_workspace` の `execution_host_id` に渡す。省略時は Main で実行する。
+3. Main が Repository ごとに必要な履歴を送り、Worker が checkout する。「ファイルをコピー」は既存の宛先を保護するが、ignore 対象も転送し得る。機密ファイルを指定しない。初回配置が中断したら再接続後に配置状態を確認し、開始を再試行する。
+4. `get_workspace` の `execution_host_id`、`generation`、`connected` を確認する。Session と Run は Workspace の割当に従う。質問への回答、承認、取消は Main 経由で行う。切断だけで停止したとは判断しない。
+
+Worker は Repository の bare を共有し、作業ブランチ、起点 ref、worktree、同期用 Git は Workspace と[割当世代](../concepts/glossary.md)ごとに分ける。Main は DB と制御を担う。リモートの `workspace_root` は null で、Main のファイル操作から Worker の実体は開けない。回収したコードを `query_repository` で読むときは Main のコミットを指定する。
+
+### ファイル同期と正式回収
+
+| 目的 | 操作と確認 |
+| --- | --- |
+| 途中経過を見る | Run や Setup・Cleanup の稼働中は約 60 秒周期で同期する。「今すぐ同期」でも更新できる。最終同期時刻、警告、差分を確認する。 |
+| 比較の起点を更新する | 「統合先を更新」で Worker の起点 ref を更新する。通常の同期では起点を動かさない。 |
+| コミットを受け取る | 正常終了時だけ最終同期と正式回収を試みる。Main が全 Repository の作業ブランチと SHA を確認し、Attempt ごとに回収を記録する。終了結果・同期警告・回収エラーを別々に確認する。 |
+
+閲覧用 Snapshot は追跡ファイル、ignore されていない未追跡ファイル、`.lvk/local/` を含む。特殊ファイルは除外する。公開に失敗すると直前の公開内容が残る。同期用 Git の基点喪失や履歴不整合などでは一度だけ再構築を試す。通信断や一時的なロックでは次の同期を待つ。
+
+正常終了後に回収が失敗・中断しても Agent の成功は残る。再接続による自動再試行はない。次の Run を始める前に Worker を接続し、「回収を再試行」で同じ Attempt の不足分を回収する。最終同期の失敗だけでは[自動マージの採用](../concepts/formal-integration.md#採用するものと受付)を妨げない。
+
+### 移設と切断時の復旧
+
+1. Run、スクリプト、回収の終了を確認する。ignore 対象の未追跡ファイルは移らないため、必要なものを別途保全する。
+2. 両端が利用可能なら「移動先」を選び「移動」を確定する。Remote MCP の `relocate_workspace` には `workspace_id`、現在の `generation`（Main は 0）、移動先の `execution_host_id`（`main` または UUID）、新規 UUID の `request_id` を渡す。応答を失ったら `get_operation` を確認し、再送には同じ入力を使う。
+3. 新しい実行先を確認し、`start_session` で会話を開始する。Worker への移設は復元する tree の親なしコミットから同期を始める。開発用 Git の履歴は保持する。通常移設が切替前に失敗したら移設元で作業を続けられる。
+
+**切断時の移設は UI で行う。** 最終同期時刻と公開内容を確認し、未同期分を失う可能性を了承できる場合だけ進める。Main に公開済みの Snapshot が必要になる。移動先ではその内容を作業変更として展開する。旧割当は失効し、移設失敗や Main の再起動でも復活しない。残った公開内容から移設を再試行するか、アーカイブする。
+
+### アーカイブと削除
+
+- 必要なコミットが Main に回収済みか確認する。UI は確認時からリスクが変わると再確認を求める。Remote MCP の `archive_workspace` と `archive_issue` は一回で実行するため、呼び出す前に確認する。切断中は Worker にファイルが残る。
+- `unarchive_workspace` は Main の作業ブランチからローカルに復元する。未回収分は戻らない。Issue のアーカイブ解除だけでは Workspace は復元されない。
+- 有効な割当がある場合、永久削除の前にアーカイブする。永久削除が DB で確定すると Main は全世代の同期用 Git を削除する。後処理の失敗はログで確認する。
 
 ## 更新・失効・登録失敗
 
@@ -60,4 +129,4 @@ Worker 専用 HTTPS の Bearer は接続ごとに発行し、新しい報告 100
 - 鍵紛失や漏えい時は管理者が該当 ID の「登録を失効」を確定する。一覧を更新して失効済みを確認する。旧鍵で再接続はできない。必要なら別の専用ルートで新規登録する。
 - 登録結果が不明なら先に一覧とローカルの登録状態を確認する。登録済みで鍵を保存できなかった場合は使えない登録を失効させる。期限切れや消費済みのトークンは再発行する。既存の鍵は上書きできない。
 
-[隔離試験の記録](../../tests/execution-hosts/VALIDATION.md) は模擬 CLI とテスト用認証を含み、実 NAT、実プロバイダー、異なるリリース間の更新を保証しない。
+[リモート実行試験](../../tests/execution-hosts/PHASE3.md) は同一 Linux 上の別プロセスと代替 CLI、模擬 OAuth を使う。複数実機間の動作は未検証。[隔離試験の記録](../../tests/execution-hosts/VALIDATION.md) は模擬 CLI とテスト用認証を含み、実 NAT、実プロバイダー、異なるリリース間の更新を保証しない。

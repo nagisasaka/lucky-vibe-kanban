@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3c4288dda5a71d483c65c810bc51f31b8e165db517961e595decadc03848a511",
+  "pageVersion": "sha256:88ebae7bb6ca2f89c9094bd340ab6cbfd3ed0443564540abaf71f5dcc50b4d2e",
   "claims": [
     {
       "id": "claim_9122f1660700429ebae861bfce936065",
@@ -17,12 +17,12 @@
       "statement": "Session は Workspace に属し、Run は Session と試行を持つ。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/models/agent_runtime.rs#L45-L109",
+          "resource": "repo://crates/db/src/models/agent_runtime.rs#L47-L111",
           "version": "repo-lines-v1:sha256:fd19ea3414e2415ec3940c9d5a57e965ec4391225b0ce7b6946201f828df3aea:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdlZDhhODMyNmRiMmU2ZWIwYjc0ZmM5MzQ2NWQ2NjdkNDcxMzg4ZTI4ZWU2YWE1MGRlMjQ0MTViYjZhZDVmZWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVmODU0ZWIwOTgxNDVkMDZjYzY2MzE0Nzc5M2I1YmMwMWZmZTg0NzRkNzk4Njc2ZGRhNWM2OWUzNTVlMjc1YmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZiMmE0YmQyNDVmNDdiODkwOWJhODcwN2I4ZmI2MTBjMjQ0NjY0MTQzZjE1ZWJjMjYzNGYyZjcyM2M0YmYzMzYifQ"
         },
         {
           "resource": "repo://crates/db/src/models/session.rs",
-          "version": "repo-file-v1:sha256:92b64c9ed0495d9546b6a8925f3ea96e00a85ad8da7048dad622b36c93328aa0"
+          "version": "repo-file-v1:sha256:5ed4071c191495b99f82c56acbb04d948a16ec42f76417c29a952f0ad561bb90"
         }
       ]
     },
@@ -63,14 +63,28 @@
       "statement": "Main と登録した Worker は別々の ID で照会できる。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/execution_hosts/web.rs#L166-L209",
+          "resource": "repo://crates/server/src/execution_hosts/web.rs#L167-L210",
           "version": "repo-lines-v1:sha256:4e010ac7e943b463269f3a6d80119f9938727a1b7479d48256ecee9b81c579ce:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjYTExNTE2Y2ZiOTMxN2NjNTgxMTUwYWRjYmViYWJhZGE4MzhlMDZjOGI4MGE2N2FkMGMwYTkyNGZhOWFmOGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhhMWIzNmY4OTVlODc3YTY4NjhkNGUxYWZjYjdjMThhYmUzZGNlMzAyMmQ5OTBjNWEwNDA5NTQ2YmRlNTQ2YjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_50633a7238b843bba87a13454c4d0bfd",
+      "statement": "Workspace の実行先を選び、割当世代で旧処理と現割当を分離する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/src/models/workspace_assignment.rs#L130-L175",
+          "version": "repo-lines-v1:sha256:fac4ec49b7511ca9d4aaa418b6d4baf957ecbcf96c2931b6bffdfd10dfa086a9:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRiZjE5NWU1MWYwNzVmYzQ4OGU3Njg2YjRlNmU2ODEzODhhOTU2MmNlOGI3MDc4MjQ0YzAzNzY4MGQ1MjU3YWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQwZmRkYjdiYzc2Yzk5Njk2NmM2NjMzMTdjMjRiODNjM2FmYzAzZGFkM2E4OTExNGVkYjA1YTQ2OTc5ZTYxMzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI2NGYzODA2MjcwZDc2MTg0ZjcwMDc0ZWE2NDI5MDlhOTNhZGNmZjU0MTVmYjgzYmQ1ZjI3M2U4ZTRmOWFkY2IifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/launch.rs#L785-L815",
+          "version": "repo-lines-v1:sha256:a86b994673aaf95b9f3d112e21702d926dbc81d0d934ccd455222c29c9dcda53:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MDlhNTNhNjE4ZDAyOGUxZDMwMDBjMGE3YWJjZWVjYmU1ZmIzN2Y0ZTUxMWVmZTQ2NjQzZmFkNmU2Njg3MmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNiNWM4NWExODdlZmJmMzY4ZDU0N2ZiMjM2MjlhYjRmNWZhOGI3NjY2YzVhMjI5YzExMzgxYzJhODE2MWFkMjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ3YzFiZmNhMGQ3OTdjMDdjN2ZiZGJkZGI2MmM4YWEyMGY5NGQwMjI3ZDY2NmY3YmE5OTNmZTZhNjY3YjA2ZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVmYzBhOTVjMmViZjFmMDkxNzJkNzliMWM3MDYwZGQ3Zjc4MDNlNTdmNGIzM2NlYmY0YTJiYTQyMWQ3YzQ4NDMifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-17T20:46:44.127Z"
+    "at": "2026-12-19T15:29:14.903Z"
   }
 }

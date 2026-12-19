@@ -5,7 +5,7 @@ description: 作業場所、Repository、所有権と履歴の寿命。
 tags: [workspace, repository, worktree]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T20:29:18.846Z
+    at: 2026-12-19T15:29:14.903Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -47,6 +47,10 @@ sources:
     resource: repo://crates/server/src/routes/workspaces/workspace_summary.rs
   - id: openwiki-source-b04f793d57fd8b570d4984e3
     resource: repo://crates/services/src/services/diff_stream.rs
+  - id: openwiki-source-bc8d5cf786a86cf1dc654e1e
+    resource: repo://crates/services/src/services/remote_workspace/placement.rs
+  - id: openwiki-source-1f6e14c9e5a29c21d57a2e73
+    resource: repo://crates/services/src/services/remote_workspace/publication.rs
   - id: openwiki-source-b0780c07a7ef9f6fc3b5886b
     resource: repo://crates/services/src/services/repo.rs
   - id: openwiki-source-2a2f483b690a2eb00cd79616
@@ -63,7 +67,7 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.test.tsx
   - id: openwiki-source-3f4f76b473cff31732d54424
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.tsx
-generated: { by: "codex", at: "2026-12-17T20:29:18.846Z" }
+generated: { by: "codex", at: "2026-12-19T15:29:14.903Z" }
 ---
 
 # Workspace と Repository
@@ -80,6 +84,10 @@ Worktree は LVK 管理の場所、DirectFolder は利用者が選んだ既存�
 通常の管理 Workspace は、Repository が1件の場合も共通 root の子に worktree を用意する。準備や欠損時の復元では、保存済みの worktree 名（未設定なら Repository 名）を使う。共通 root 自体を worktree にしていた旧式の単一 Repository 配置は自動移行を廃止した。旧式配置が残っていれば、その worktree と資料を残したまま準備が失敗し得る。[配置](../../crates/db/src/models/repo.rs)・[準備と復元](../../crates/workspace-manager/src/workspace_manager.rs)・[採用時の意図](../../docs/changes/2026-12-04-LOCAL-622-58417540.md)
 
 上位AIによる直接編集は [Runtime access のファイル境界](runtime-access.md#ファイルと管理-workspace)に従う。
+
+## リモート Workspace
+
+[実行ホスト](glossary.md) に Worker を選ぶと、作業用 worktree とブランチの正本は Worker に置く。Main は独自の worktree を作らず、閲覧用の Snapshot と正式回収したコミットを別々に扱う。[配置・同期・移設の手順](../operations/execution-hosts.md#リモート-workspace-の配置と実行)を参照する。以下の管理パスとファイル監視は Main でローカル実行する場合の説明である。
 
 ## 管理 Workspace の専用領域
 
@@ -119,7 +127,9 @@ Git author／committer は LVK の actor や provider の identity と別であ�
 
 ### アーカイブの確定順
 
-Workspace を伴う Issue、Workspace 単体、OpenWiki 単独同期が生成した環境の自動アーカイブは同じ順序で処理する。
+リモートでは必要なコミットの回収を先に確認する。接続中の Worker での削除処理は Main の論理確定に先立つ。切断中は Worker にファイルが残る。Main の公開済み Snapshot は論理確定後に対象世代だけ削除する。[アーカイブ解除の制約](../operations/execution-hosts.md#アーカイブと削除)も確認する。
+
+Main のローカル作業領域については、Workspace を伴う Issue、Workspace 単体、OpenWiki 単独同期が生成した環境の自動アーカイブは同じ順序で処理する。
 
 1. 全対象を検査し、論理変更を一括確定する。削除する管理パスは `archived=true`、`worktree_deleted=false` で始まる。確定を確認できなければ削除しない。通知は初回の論理遷移に限る。
 2. SQLite の書き込み権と接続を返し、Git の排他待ちとディレクトリ削除を一件ずつ行う。この間も別接続で無関係な Issue 更新や Run 記録を確定できる。

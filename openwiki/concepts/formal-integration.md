@@ -5,7 +5,7 @@ description: 固定 source と target の統合、検証、Wiki と公開。
 tags: [integration, git, validation, lifecycle, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-18T15:38:49.967Z
+    at: 2026-12-19T15:29:14.903Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -21,6 +21,8 @@ sources:
     resource: repo://crates/db/migrations/20261125110000_repository_validation_settings.sql
   - id: openwiki-source-c01fa644be961cb7ee12d2b5
     resource: repo://crates/db/src/models/integration.rs
+  - id: openwiki-source-087289bf9433b02740a885c0
+    resource: repo://crates/db/src/models/workspace_assignment.rs
   - id: openwiki-source-a63f928e1639ddcd68543253
     resource: repo://crates/git/src/wiki_projection.rs
   - id: openwiki-source-3ec71fa8cd8936e31e523736
@@ -53,6 +55,8 @@ sources:
     resource: repo://crates/services/src/services/config/versions/v10.rs
   - id: openwiki-source-a972b036f3d3bd2b8d8fc40a
     resource: repo://crates/services/src/services/integration_admission.rs
+  - id: openwiki-source-1f6e14c9e5a29c21d57a2e73
+    resource: repo://crates/services/src/services/remote_workspace/publication.rs
   - id: openwiki-source-7f008783843cbd408c77fc83
     resource: repo://crates/utils/src/auto_merge.rs
   - id: openwiki-source-e011799ef2537a0cf3151025
@@ -63,7 +67,7 @@ sources:
     resource: repo://packages/web-core/src/i18n/locales/ja.json
   - id: openwiki-source-344aff2e68b53276f6be4e40
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx
-generated: { by: "codex", at: "2026-12-18T15:38:49.967Z" }
+generated: { by: "codex", at: "2026-12-19T15:29:14.903Z" }
 ---
 
 # Auto-merge の選択・検証・公開
@@ -82,6 +86,10 @@ Auto-merge は一つの Repository の local target に、採用した複数の 
 ## 採用するものと受付
 
 各 Card について一つの採用 Workspace と expected commit を指定する。受付は Project・Issue の関連、Workspace が実際に持つ Repo と target branch、source HEAD の一致を確認する。DirectFolder は対象外である。採用されるのは固定 Git object であり、未 commit の作業や別 Workspace を暗黙に含めない。[source 検査](../../crates/server/src/routes/integrations/admission.rs)
+
+[リモート Workspace](../operations/execution-hosts.md#リモート-workspace-の配置と実行) は実行・回収・移設が終わってから選ぶ。Main は現割当世代で最後に正常終了した Attempt の正式回収記録を調べる。後続の失敗や取消は選択を変えない。最新の正常終了分が未回収なら、古い記録で代用できない。Worker へ移設した直後も新世代の Run と正式回収が必要になる。
+
+[全 Repository の作業ブランチ](../../crates/services/src/services/remote_workspace/publication.rs) が Main 上で記録の SHA と一致し、採用対象が指定 SHA と一致すれば、Worker の切断中も照合できる。受付時に再同期や回収は行わない。閲覧用の Snapshot から採用コミットを作ることもない。
 
 受付時の target、Issue の現在版と本文、利用可能な Change Manifest 参照、追加指示、検証と Wiki の方針を固定する。同じ request ID の再送は元の選択と設定が一致する場合に既存結果を返す。外部 MCP の `start_auto_merge` は元入力全体の receipt も照合する。専用 worker の `get_auto_merge_context` は固定の採用資料と統合状態を返す。`prepare_wiki` と `publish_auto_merge` は担当 Workspace の最新 CODE Run に束縛される。[受付](../../crates/server/src/routes/integrations/admission.rs)・[外部入口](../../crates/server/src/remote_mcp/launch.rs)
 

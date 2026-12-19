@@ -5,7 +5,7 @@ description: 仕事、作業場所、会話、統合と記憶の用語。
 tags: [glossary, concepts, terminology]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T20:46:44.127Z
+    at: 2026-12-19T15:29:14.903Z
 sources:
   - id: openwiki-source-aad2ae68a7e919d080c8feb2
     resource: repo://assets/instructions/workspace/local-storage.md
@@ -15,8 +15,12 @@ sources:
     resource: repo://crates/db/src/models/agent_runtime.rs
   - id: openwiki-source-3e5425718d87b437a12edd60
     resource: repo://crates/db/src/models/session.rs
+  - id: openwiki-source-087289bf9433b02740a885c0
+    resource: repo://crates/db/src/models/workspace_assignment.rs
   - id: openwiki-source-05e2b1e673e21c6d265b3d40
     resource: repo://crates/server/src/execution_hosts/web.rs
+  - id: openwiki-source-b5eef61c63c11d3fe10b3ccf
+    resource: repo://crates/server/src/remote_mcp/launch.rs
   - id: openwiki-source-7d5590729f3e0f42d994b0e8
     resource: repo://crates/workspace-manager/src/shared_resources.rs
   - id: openwiki-source-f6d906575e3214c9bd80dad4
@@ -25,7 +29,7 @@ sources:
     resource: repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-17T20:46:44.127Z" }
+generated: { by: "codex", at: "2026-12-19T15:29:14.903Z" }
 ---
 
 # LVK 用語集
@@ -52,7 +56,8 @@ generated: { by: "codex", at: "2026-12-17T20:46:44.127Z" }
 | Workspace local | 共通 root の `.lvk/local/`。同じ Workspace の Session 間で使う作業領域で、管理 Workspace の実体削除と寿命をそろえる。[local と寿命](repository-shared-storage.md#配置と寿命) |
 | Repository shared storage | LOCAL-426 より前の Repository 単位の共有方式。現行の標準共有は Project 単位であり、共有 tmp は廃止した。[移行の境界](repository-shared-storage.md#旧配置からの移行) |
 | Notes (design notes) | Project の目的や設計判断を本文と出典付き追記に記録するもの。[Notes](design-notes.md) |
-| [実行ホスト（Execution Host）](../operations/execution-hosts.md) | 環境を識別して資源と CLI を照会する単位。Main は LVK サーバー側の環境、Worker は Main に接続する登録済みの Linux 環境。 |
+| [実行ホスト（Execution Host）](../operations/execution-hosts.md) | Workspace ごとに選べる実行先。ID ごとに資源と CLI を照会できる。Main は LVK サーバー側の環境、Worker は Main に接続する登録済みの Linux 環境。 |
+| [割当世代](../operations/execution-hosts.md#リモート-workspace-の配置と実行) | 同じ Workspace を再配置したときに、旧 Worker の処理や回収記録と現割当を区別する番号。 |
 | Wiki | 統合済み source に関する知識。OpenWiki で保守し、source・tests・設定を現行動作の根拠にする。[Wiki](wiki.md) |
 
 ## 同じ名前が現れる箇所

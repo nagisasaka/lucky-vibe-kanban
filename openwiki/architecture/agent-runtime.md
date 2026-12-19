@@ -5,7 +5,7 @@ description: Agent Run の監査、投影、プロセス回収と回復の責任
 tags: [agent-runtime, audit, persistence, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T12:09:38.765Z
+    at: 2026-12-19T15:33:19.960Z
 sources:
   - id: openwiki-source-8c2c8577d3d8514bfb82a583
     resource: repo://assets/instructions/workspace/mode.md
@@ -23,6 +23,12 @@ sources:
     resource: repo://crates/db/src/ui_changes.rs
   - id: openwiki-source-84cf0d2eb22dd740b65b1d13
     resource: repo://crates/db/tests/agent_runtime_cutover.rs
+  - id: openwiki-source-6ffff23a8d503c380522c641
+    resource: repo://crates/execution-host/src/manager.rs
+  - id: openwiki-source-7edd6cc3ce79abcb2eb4ca72
+    resource: repo://crates/executors/src/aph.rs
+  - id: openwiki-source-34eb38f162380f4ec17d6e1b
+    resource: repo://crates/executors/src/aph/journal.rs
   - id: openwiki-source-bfcf08b9feacd16360e862a4
     resource: repo://crates/executors/src/executors/claude.rs
   - id: openwiki-source-c88a7c6fabdac15166554032
@@ -33,6 +39,8 @@ sources:
     resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-546f1a042d020bee7b54e500
     resource: repo://crates/local-deployment/src/agent_run_port/observation.rs
+  - id: openwiki-source-0ea8e6f66bb09597fd8f8766
+    resource: repo://crates/local-deployment/src/agent_run_port/remote.rs
   - id: openwiki-source-59b1fdd115916ba3dfd5fa28
     resource: repo://crates/local-deployment/src/agent_run_port/terminal.rs
   - id: openwiki-source-b78d584817b29baaeb046464
@@ -41,8 +49,6 @@ sources:
     resource: repo://crates/local-deployment/src/lib.rs
   - id: openwiki-source-8fd7f4fe2d73e778cc63c256
     resource: repo://crates/local-deployment/src/process_host.rs
-  - id: openwiki-source-5d78398344c565f028fc5984
-    resource: repo://crates/local-deployment/src/process_host/journal.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
     resource: repo://crates/server/src/main.rs
   - id: openwiki-source-235c61e44e26d792cb34ab1d
@@ -65,7 +71,7 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-chat/model/canonicalAgentControls.ts
   - id: openwiki-source-c660f319d4127c632b5eab6a
     resource: repo://packages/web-core/src/features/workspace-chat/model/hooks/useSessionAsyncQuestions.ts
-generated: { by: "codex", at: "2026-12-17T12:09:38.765Z" }
+generated: { by: "codex", at: "2026-12-19T15:33:19.960Z" }
 ---
 
 # Agent Runtime の起動・観測・回復
@@ -80,9 +86,11 @@ Agent Runtime は [Session 内の Agent Run](../concepts/session-and-agent-run.m
 
 `LocalAgentRunPort` は Workspace を検証し、Run と Attempt の予約を永続化する。Setup 待ちでは予約と起動が分かれる。Starting の保存が失敗した場合、provider を先に起動せず耐久状態を再照合する。既存 host の予約が見つかった場合は起動応答の喪失もあり得るため、その host の観測へ戻る。[起動](../../crates/local-deployment/src/agent_run_port.rs)
 
-`agent-process-host` は一つの provider process と Native Audit を所有する独立ホストである。サーバーは起動予約と同時に Protocol 2 を記録し、Ready で版と所有者を照合する。認証付き loopback で Projected 形式の観測を購読し、再接続時や取消時には Attach で保存済み cursor 以降を取り込む。サーバーとの接続断だけでは provider の終了を証明できない。[process host](../../crates/local-deployment/src/process_host.rs)
+`agent-process-host` は一つの provider process と Native Audit を所有する独立ホストである。ローカル実行ではサーバーが起動予約と同時に Protocol 3 を記録し、Ready で版と所有者を照合する。認証付き loopback で Projected 形式の観測を購読し、再接続時や取消時には Attach で保存済み cursor 以降を取り込む。サーバーとの接続断だけでは provider の終了を証明できない。[process host](../../crates/local-deployment/src/process_host.rs)
 
 作業指示の未送信を証明できる予約は、非成功の終端と同じ transaction で `released` にし、`launch_requested` を解除する。停止を確認した実プロセスは `exited` にする。PID が空という条件だけでは解放の証拠にならない。死亡を確認した Host の完全な空の v3 journal は、未送信を確認できる場合の一つである。[回復処理](../../crates/local-deployment/src/agent_run_port.rs)・[予約制約](../../crates/db/migrations/20261216000000_released_agent_reservation.sql)
+
+[Worker 実行](../operations/execution-hosts.md#リモート-workspace-の配置と実行)では実行機の [Host 管理処理](../../crates/execution-host/src/manager.rs) が接続と journal 再生を担当する。Main は現割当と Attempt を照合して観測を取り込む。正常終了を初めて保存した処理だけが自動で回収を開始する。保存後に Main が再起動しても、終端の再読込で回収を重ねない。中断した回収は手動で再試行できる。
 
 ## 監査と表示の経路
 
@@ -102,9 +110,9 @@ Host が非同期 Steer の成功を返した後、会話メッセージと `del
 
 Session の画面はサーバーの未回答一覧を使い、ブラウザーには下書きを保持する。回答要求が成功したら、元の Session の取得中の一覧をキャンセルしてキャッシュから対象の質問を除く。その後に取得した一覧で表示を更新する。[Session の未回答一覧](../../packages/web-core/src/features/workspace-chat/model/hooks/useSessionAsyncQuestions.ts)
 
-Host 接続・再接続・死亡 Host の回復は Protocol 2 を使い、Native Audit 済みの frame を `Projected` として渡す。通信の Protocol 1 と `Mapped` は撤去済みである。保存済み Host journal の batch version 1 は保存形式の識別子として扱う。[Host 通信](../../crates/local-deployment/src/process_host.rs)・[復旧](../../crates/local-deployment/src/agent_run_port.rs)
+Host 接続・再接続・死亡 Host の回復は Protocol 3 を使い、Native Audit 済みの frame を `Projected` として渡す。通信の Protocol 1 と `Mapped` は撤去済みである。保存済み Host journal の batch version 1 は保存形式の識別子として扱う。[Host 通信](../../crates/local-deployment/src/process_host.rs)・[復旧](../../crates/local-deployment/src/agent_run_port.rs)
 
-Host journal は checksum、attempt と host の identity、連番を検証する。保存済みの cursor のみを公開し、配信と一時表示に上限を設ける。journal の offset 索引は実行に伴って増えるので、全メモリが一定という保証ではない。[journal](../../crates/local-deployment/src/process_host/journal.rs)
+Host journal は checksum、attempt と host の identity、連番を検証する。保存済みの cursor のみを公開し、配信と一時表示に上限を設ける。journal の offset 索引は実行に伴って増えるので、全メモリが一定という保証ではない。[journal](../../crates/executors/src/aph/journal.rs)
 
 DB は host batch の identity を照合し、event、provider session、投影、usage と cursor を transaction 内で更新する。後続の照合や保存に失敗すれば cursor も rollback する。Board の同期も適用された canonical event の transaction に属し、OS の exit を別途 Board 更新に変えてはならない。[永続化](../../crates/db/src/models/agent_runtime.rs)・[Board 投影](../../crates/db/src/models/agent_runtime_kanban.rs)
 
