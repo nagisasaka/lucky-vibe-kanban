@@ -2,7 +2,7 @@ For each repository changed during this Run, you must write a Change Manifest se
 
 Record the actual changes, their purpose, rationale, decisions, and verification results according to the schema below. Distinguish confirmed human intent from your own decisions. Use repository-relative paths.
 
-LVK automatically commits source changes and finalizes the Change Manifest upon successful completion. If you create a source commit yourself, use the same summary. Do not commit the draft file to Git.
+After successful completion, LVK attempts to commit outstanding changes and record a Change Manifest for committed changes. If you create a source commit yourself, use the same summary. Do not commit the draft file to Git.
 
 No draft is required for an unchanged repository.
 

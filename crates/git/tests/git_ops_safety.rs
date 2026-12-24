@@ -1404,3 +1404,30 @@ fn push_uses_configured_push_url_without_changing_fetch_url() {
         fetch_path.to_str()
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn committed_paths_keep_special_names_and_reject_lossy_paths() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let tmp = TempDir::new().unwrap();
+    let repo = Repository::init(tmp.path()).unwrap();
+    configure_user(&repo);
+    write_file(tmp.path(), "old", "contents");
+    let service = GitService::new();
+    service.commit(tmp.path(), "base").unwrap();
+    let base = repo.head().unwrap().target().unwrap().to_string();
+    let name = "資料 a\twith\nnewline";
+    fs::rename(tmp.path().join("old"), tmp.path().join(name)).unwrap();
+    service.commit(tmp.path(), "rename").unwrap();
+    let source = repo.head().unwrap().target().unwrap().to_string();
+    write_file(tmp.path(), "dirty", "pending");
+    let git = GitCli::new();
+    assert_eq!(
+        git.committed_paths(tmp.path(), &base, &source).unwrap(),
+        ["old", name]
+    );
+    fs::write(tmp.path().join(OsStr::from_bytes(b"bad\xff")), b"bad").unwrap();
+    service.commit(tmp.path(), "non utf8").unwrap();
+    let end = repo.head().unwrap().target().unwrap().to_string();
+    assert!(git.committed_paths(tmp.path(), &base, &end).is_err());
+}

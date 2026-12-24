@@ -37,16 +37,6 @@ export function RepositoryMemorySettings({
     reconciling: t('repositoryMemory.status.reconciling'),
     error: t('repositoryMemory.status.error'),
   };
-  const checkpointMessage = (message: string) => {
-    const identities =
-      /^Workspace ([0-9a-f-]{36}) \/ run ([0-9a-f-]{36}):/i.exec(message);
-    return identities
-      ? t('repositoryMemory.checkpointIdentified', {
-          workspace: identities[1],
-          run: identities[2],
-        })
-      : t('repositoryMemory.checkpoint');
-  };
   const query = useQuery({
     queryKey: [...client.queryScopeKey, 'repository-memory', repo.id],
     queryFn: () => client.getRepositoryMemory(repo.id),
@@ -327,15 +317,6 @@ export function RepositoryMemorySettings({
           {error ?? query.error?.message ?? state?.error}
         </p>
       )}
-      {state?.coding_errors?.map((message) => (
-        <p
-          key={message}
-          className="whitespace-pre-wrap text-sm text-error"
-          role="alert"
-        >
-          {checkpointMessage(message)} {message}
-        </p>
-      ))}
       {state?.status === 'error' && (
         <p className="text-sm text-low">{t('repositoryMemory.errorHint')}</p>
       )}

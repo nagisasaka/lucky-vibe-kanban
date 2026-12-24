@@ -105,7 +105,7 @@ impl RepositoryMemoryStore {
         Ok(events)
     }
 
-    pub async fn publish_event_on(
+    async fn publish_event_on(
         &self,
         conn: &mut SqliteConnection,
         event: &ChangeManifest,

@@ -326,35 +326,6 @@ impl GitService {
         Ok(true)
     }
 
-    /// Stage the same source set as normal automatic completion and freeze its
-    /// tree before writing the durable semantic-publication intent.
-    pub fn stage_source_snapshot(&self, path: &Path) -> Result<String, GitServiceError> {
-        let git = GitCli::new();
-        git.add_all(path)?;
-        Ok(git.write_tree(path)?)
-    }
-
-    /// Commit only the previously staged snapshot, never restage a later task's
-    /// changes during recovery. Callers verify the resulting parent and tree.
-    pub fn commit_staged_snapshot(
-        &self,
-        path: &Path,
-        message: &str,
-        expected_head: &str,
-        expected_tree: &str,
-    ) -> Result<(), GitServiceError> {
-        let git = GitCli::new();
-        if self.get_head_info(path)?.oid != expected_head || git.write_tree(path)? != expected_tree
-        {
-            return Err(GitServiceError::InvalidRepository(
-                "Source publication snapshot changed; no commit was made".into(),
-            ));
-        }
-        self.require_commit_identity(path, false)?;
-        git.commit(path, message)?;
-        Ok(())
-    }
-
     /// Commit an explicitly validated artifact set without sweeping other
     /// generated/untracked files into the commit. Used by Wiki maintenance.
     pub fn commit_paths(

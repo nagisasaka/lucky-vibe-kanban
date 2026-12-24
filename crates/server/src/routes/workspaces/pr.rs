@@ -282,14 +282,9 @@ pub async fn create_pr(
         Ok(true) => {}
     }
 
-    services::services::repository_memory::prepare_workspace_source(
-        pool,
-        &repo,
-        &workspace,
-        deployment.config().read().await.manifest_in_commit_body,
-    )
-    .await
-    .map_err(|error| ApiError::BadRequest(error.to_string()))?;
+    services::services::repository_memory::check_workspace_source(pool, &workspace)
+        .await
+        .map_err(|error| ApiError::BadRequest(error.to_string()))?;
 
     if let Err(e) = git.push_to_remote(&worktree_path, &workspace.branch, false) {
         tracing::error!("Failed to push branch to remote: {}", e);

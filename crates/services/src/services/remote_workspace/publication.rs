@@ -13,7 +13,7 @@ use git::{
 };
 use serde_json::{from_value, json};
 use sqlx::SqlitePool;
-use utils::repository_memory::ChangeManifest;
+use utils::repository_memory::{ChangeManifest, SourceWarning};
 use uuid::Uuid;
 
 use super::{
@@ -146,6 +146,7 @@ pub async fn collect_run(
     run: Uuid,
     attempt: Uuid,
     retry: bool,
+    warnings: &mut Vec<(Uuid, SourceWarning)>,
 ) -> Result<()> {
     let lane = lane(workspace);
     let _guard = lane.lock.lock().await;
@@ -159,7 +160,7 @@ pub async fn collect_run(
         attempt_id: Some(attempt),
         ..target(&a)
     };
-    let result = call(pool, &t, "finalize", json!((attempt, true)), None, None).await;
+    let result = call(pool, &t, "finalize", json!((attempt, !retry)), None, None).await;
     if !retry {
         lane.mark("syncing");
         let sync = sync_locked(pool, &a, t).await;
@@ -177,7 +178,19 @@ pub async fn collect_run(
             tracing::warn!(%error,"Cannot save sync diagnostic");
         }
     }
-    collect(pool, &a, t, attempt, result?).await
+    let result = result?;
+    if let Some(items) = result["warnings"].as_array() {
+        warnings.extend(
+            items
+                .iter()
+                .filter_map(|item| from_value::<(Uuid, SourceWarning)>(item.clone()).ok()),
+        );
+    }
+    if let Some(error) = result["collection_error"].as_str() {
+        anyhow::bail!("{error}")
+    }
+    warnings.extend(collect(pool, &a, t, attempt, result).await?);
+    Ok(())
 }
 
 pub(super) async fn collect(
@@ -186,42 +199,25 @@ pub(super) async fn collect(
     t: Target,
     request: Uuid,
     result: serde_json::Value,
-) -> Result<()> {
-    let success = t.run_id.is_some();
+) -> Result<Vec<(Uuid, SourceWarning)>> {
     let ws = Workspace::find_by_id(pool, a.workspace_id)
         .await?
         .context("Missing Workspace")?;
     if sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM workspace_collections WHERE workspace_id=? AND generation=? AND request_id=?)")
-        .bind(ws.id).bind(a.generation).bind(request).fetch_one(pool).await?{return Ok(())}
+        .bind(ws.id).bind(a.generation).bind(request).fetch_one(pool).await?{return Ok(vec![])}
     let repos = WorkspaceRepo::find_repos_with_target_branch_for_workspace(pool, ws.id).await?;
 
     let heads: Heads = from_value(result["heads"].clone())?;
-    let manifests: Vec<ChangeManifest> = from_value(result["manifests"].clone())?;
+    if t.run_id.is_none() {
+        ensure!(
+            result["manifests"] == json!([]),
+            "Unexpected Manifest on move"
+        );
+    }
     ensure!(
         heads.len() == repos.len() && !heads.is_empty(),
         "Missing Repository HEADs"
     );
-    let mut events = Vec::new();
-    for event in manifests {
-        let entry = repos
-            .iter()
-            .find(|r| r.repo.id == event.repository_id)
-            .context("Unassigned Repository")?;
-        ensure!(
-            success
-                && event.workspace_id == ws.id
-                && t.run_id == Some(event.event_id)
-                && heads.get(&event.repository_id) == Some(&event.source_commit)
-                && event.target_branch.as_deref() == Some(&entry.target_branch),
-            "Wrong Manifest identity"
-        );
-        event.validate()?;
-        events.push((
-            RepositoryMemoryStore::for_repository(pool, &entry.repo.name, entry.repo.id)?,
-            event,
-        ));
-    }
-
     for entry in &repos {
         let repo = entry.repo.clone();
         ensure!(
@@ -266,9 +262,9 @@ pub(super) async fn collect(
     }
     let _guard = workspace_lifecycle::lock(ws.id).await;
     let branch = ws.branch;
-    let heads = tokio::task::spawn_blocking(move || -> Result<_> {
+    let (repos, heads) = tokio::task::spawn_blocking(move || -> Result<_> {
         verify_heads(&repos, &branch, &heads)?;
-        Ok(heads)
+        Ok((repos, heads))
     })
     .await??;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -280,12 +276,71 @@ pub(super) async fn collect(
             "Unexpected move request"
         );
     }
-    for (store, event) in events {
-        store.publish_event_on(&mut tx, &event).await?;
-    }
     a.record(&mut tx, request, &heads).await?;
     tx.commit().await?;
-    Ok(())
+    drop(_guard);
+
+    // Only the first successful receipt may publish its accompanying manifests.
+    // Each immutable event and its search index have their own transaction.
+    let mut warnings = vec![];
+    if let Some(run) = t.run_id {
+        let Some(items) = result["manifests"].as_array() else {
+            return Ok(repos
+                .iter()
+                .map(|r| {
+                    (
+                        r.repo.id,
+                        SourceWarning::Manifest("Manifest 一覧が不正です".into()),
+                    )
+                })
+                .collect());
+        };
+        for item in items {
+            let id = from_value::<Uuid>(item["repository_id"].clone()).unwrap_or_default();
+            let event = from_value::<ChangeManifest>(item.clone());
+            let Some(entry) = repos.iter().find(|r| r.repo.id == id) else {
+                warnings.push((
+                    id,
+                    SourceWarning::Manifest("Repository が割当と一致しません".into()),
+                ));
+                continue;
+            };
+            let Ok(event) = event else {
+                warnings.push((
+                    id,
+                    SourceWarning::Manifest("Manifest の形式が不正です".into()),
+                ));
+                continue;
+            };
+            if event.workspace_id != ws.id
+                || event.event_id != run
+                || heads.get(&id) != Some(&event.source_commit)
+                || event.target_branch.as_deref() != Some(&entry.target_branch)
+                || event.validate().is_err()
+            {
+                warnings.push((
+                    id,
+                    SourceWarning::Manifest(
+                        "回収した成果との照合または内容の検証に失敗しました".into(),
+                    ),
+                ));
+                continue;
+            }
+            let saved = async {
+                let store = RepositoryMemoryStore::for_repository(pool, &entry.repo.name, id)?;
+                store.publish_event(&event).await
+            }
+            .await;
+            if let Err(error) = saved {
+                tracing::warn!(%error,%run,%id,"Cannot store Worker Change Manifest");
+                warnings.push((
+                    id,
+                    SourceWarning::Manifest("DB への保存に失敗しました".into()),
+                ));
+            }
+        }
+    }
+    Ok(warnings)
 }
 fn verify_heads(repos: &[RepoWithTargetBranch], branch: &str, heads: &Heads) -> Result<()> {
     ensure!(

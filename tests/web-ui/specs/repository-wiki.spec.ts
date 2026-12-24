@@ -10,7 +10,6 @@ async function fixture(page: Page) {
     active_run_id: null as string | null,
     file_operation: null,
     maintenance_workspace_id: null,
-    coding_errors: [],
   };
   const files = {
     repository_id: "wiki-fixture",

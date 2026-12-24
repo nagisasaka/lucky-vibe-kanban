@@ -324,7 +324,23 @@ try {
     });
     repos.push(repo);
   }
-  if (process.argv.includes("--lifecycle")) {
+  if (process.argv.includes("--source")) {
+    await (
+      await import("./source.mjs")
+    ).verifySource({
+      main,
+      base,
+      api,
+      post,
+      repos,
+      a,
+      until,
+      git,
+      identity,
+      idBuf,
+      asId,
+    });
+  } else if (process.argv.includes("--lifecycle")) {
     db = new DatabaseSync(join(main, "data/db.v2.sqlite"), { readOnly: true });
     await (
       await import("./lifecycle.mjs")
@@ -495,6 +511,7 @@ try {
       "PASS shared Issue, local and four remote in parallel, active timer, idle suppression, local success Retry refusal",
     );
   } else if (
+    !process.argv.includes("--source") &&
     !process.argv.includes("--mcp-only") &&
     !process.argv.includes("--lifecycle")
   ) {
@@ -799,7 +816,13 @@ try {
       "from Worker",
     );
     await rm(lock);
+    const beforeRetry = git(file("alpha", "."), "rev-parse", "HEAD");
+    const pendingEdit = file("alpha", "after-result");
+    await writeFile(pendingEdit, "not part of the saved result");
     await op("collect", { attempt_id: failed.retry_attempt_id });
+    assert.equal(git(file("alpha", "."), "rev-parse", "HEAD"), beforeRetry);
+    assert.equal(await text(pendingEdit), "not part of the saved result");
+    await rm(pendingEdit);
     assert.equal(
       query(
         "SELECT count(*) n FROM agent_run_attempts WHERE agent_run_id=?",
@@ -1197,7 +1220,11 @@ try {
           !before,
         );
         if (before) {
+          const checkout = file("alpha", ".");
+          const head = git(checkout, "rev-parse", "HEAD");
           await op("collect", { attempt_id });
+          assert.equal(git(checkout, "rev-parse", "HEAD"), head);
+          assert.equal(await text(file("alpha", "interruption")), attempt_id);
           assert.equal(asId(receipts().at(-1).request_id), attempt_id);
         } else {
           const next = (await follow()).agent_run_id;

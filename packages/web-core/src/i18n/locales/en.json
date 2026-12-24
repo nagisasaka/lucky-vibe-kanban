@@ -2891,8 +2891,6 @@
         "operationUnconfirmed": "The operation result could not be confirmed. Saved source changes are retained. Check the current status and workspace record before making another change.",
         "loadFailed": "Unable to load documentation settings.",
         "maintenanceError": "Wiki maintenance needs attention. Source changes are retained. Inspect the maintenance workspace record.",
-        "checkpoint": "A source checkpoint needs attention. Source files are retained. Inspect the workspace record and resolve draft or unexpected Wiki changes before merging or pushing.",
-        "checkpointIdentified": "Source checkpoint for workspace {{workspace}} / run {{run}} needs attention. Source files are retained. Inspect that workspace record before merging or pushing.",
         "status": {
           "disabled": "Disabled",
           "uninitialized": "Not initialized",

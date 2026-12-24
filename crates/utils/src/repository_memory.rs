@@ -16,8 +16,6 @@ use uuid::Uuid;
 use crate::git_record_paths::GitRecordPaths;
 
 const MAX_RECORD_BYTES: u64 = 128 * 1024;
-// A frozen Manifest plus its readable commit projection; other records keep their limit.
-const MAX_SOURCE_PUBLICATION_BYTES: u64 = MAX_RECORD_BYTES * 4;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct SemanticChanges {
@@ -337,9 +335,6 @@ pub struct RepositoryMemoryState {
     // their already-frozen inline prompt instead.
     #[serde(default)]
     pub active_sync_input_digest: Option<String>,
-    // Read-side diagnostics; these do not change canonical Wiki freshness.
-    #[serde(default)]
-    pub coding_errors: Vec<String>,
     /// Read-side detection on the saved target branch, independent of receipts.
     #[serde(default)]
     pub wiki_exists: bool,
@@ -388,7 +383,6 @@ impl Default for RepositoryMemoryState {
             output_language: default_memory_language(),
             active_source_commit: None,
             active_sync_input_digest: None,
-            coding_errors: Vec::new(),
             wiki_exists: false,
             active_sync_scope: RepositoryWikiSyncScope::default(),
             unverified_before: None,
@@ -439,17 +433,21 @@ pub struct WikiPublication {
     pub quality_warnings: Vec<WikiQualityWarning>,
 }
 
-/// Frozen before committing source. The manifest's source_commit is the
-/// pre-publication HEAD until the verified Git result replaces it. Keeping the
-/// semantic draft and expected tree here prevents a retry from attributing a
-/// later task's changes or edited summary to the completed run.
+/// Public, run-scoped diagnoses. Do not put raw Git output or DB errors here.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SourcePublication {
-    pub manifest: ChangeManifest,
-    pub staged_tree: String,
-    /// Frozen before Git mutation. Missing on older records: preserve the old compact message.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub commit_message: Option<String>,
+pub enum SourceWarning {
+    Commit(String),
+    Unknown,
+    Manifest(String),
+}
+
+pub fn auto_commit_warning_id(attempt: Uuid) -> Uuid {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::new()
+        .chain_update(b"lvk:auto-commit-warning:v1")
+        .chain_update(attempt.as_bytes())
+        .finalize();
+    Uuid::from_bytes(hash[..16].try_into().expect("UUID digest"))
 }
 
 /// Frozen host identity for a coding run. The agent only authors its separate
@@ -573,12 +571,7 @@ impl RepositoryMemoryStore {
         if !keep_draft {
             self.remove_artifact(&self.draft_path(id))?;
         }
-        self.remove_artifact(
-            &self
-                .root
-                .join("source-publications")
-                .join(format!("{id}.json")),
-        )
+        Ok(())
     }
 
     pub fn cleanup_wiki(&self, workspace: Uuid) -> io::Result<()> {
@@ -600,7 +593,7 @@ impl RepositoryMemoryStore {
 
     fn provision(&self) -> io::Result<()> {
         managed_directory(&self.root)?;
-        for directory in ["drafts", "source-publications", "sync-inputs"] {
+        for directory in ["drafts", "sync-inputs"] {
             real_directory(&self.root.join(directory))?;
         }
         Ok(())
@@ -669,57 +662,10 @@ impl RepositoryMemoryStore {
         Ok(result)
     }
 
-    pub fn source_publication(&self, run_id: Uuid) -> io::Result<Option<SourcePublication>> {
-        let publication: Option<SourcePublication> = self
-            .read_optional_limited(
-                &self
-                    .root
-                    .join("source-publications")
-                    .join(format!("{run_id}.json")),
-                MAX_SOURCE_PUBLICATION_BYTES,
-            )?
-            .map(|bytes| serde_json::from_slice(&bytes).map_err(invalid))
-            .transpose()?;
-        if let Some(publication) = &publication {
-            publication.manifest.validate()?;
-            if publication.manifest.event_id != run_id || !commit_id(&publication.staged_tree) {
-                return Err(invalid(
-                    "Source publication identity does not match its file",
-                ));
-            }
-        }
-        Ok(publication)
-    }
-
-    pub fn save_source_publication(&self, publication: &SourcePublication) -> io::Result<()> {
-        publication.manifest.validate()?;
-        if !commit_id(&publication.staged_tree) {
-            return Err(invalid("Invalid source publication tree"));
-        }
-        self.publish_limited(
-            &self
-                .root
-                .join("source-publications")
-                .join(format!("{}.json", publication.manifest.event_id)),
-            publication,
-            false,
-            MAX_SOURCE_PUBLICATION_BYTES,
-        )
-    }
-
     /// OS lock, released on process death. Durable active_run_id must also be
     /// reconciled before starting a replacement maintenance agent after restart.
     pub fn try_lock(&self) -> io::Result<RepositoryMemoryLock> {
         self.lock_file("wiki-reconcile.lock")
-    }
-
-    /// Duplicate terminal notifications and merge-time recovery must not both
-    /// finalise the same workspace. Other workspaces retain independent locks.
-    pub fn try_workspace_completion_lock(
-        &self,
-        workspace_id: Uuid,
-    ) -> io::Result<RepositoryMemoryLock> {
-        self.lock_file(&format!("source-completion-{workspace_id}.lock"))
     }
 
     fn lock_file(&self, name: &str) -> io::Result<RepositoryMemoryLock> {
@@ -933,12 +879,6 @@ mod tests {
         }
         fs::write(user.join("persistent/result"), b"user artifact").unwrap();
         let id = Uuid::new_v4();
-        let publication = SourcePublication {
-            manifest: fixture_event(),
-            staged_tree: "c".repeat(40),
-            commit_message: None,
-        };
-        store.save_source_publication(&publication).unwrap();
         store
             .save_sync_input(id, None, &serde_json::json!({"frozen":true}))
             .unwrap();
@@ -950,17 +890,9 @@ mod tests {
         // Container /tmp disappears only after processes exit. Recovery volume stays.
         fs::remove_dir_all(base.join("container-tmp")).unwrap();
         let reopened = RepositoryMemoryStore::at_artifacts(&base).unwrap();
-        assert!(
-            reopened
-                .source_publication(publication.manifest.event_id)
-                .unwrap()
-                .is_some()
-        );
         assert!(!reopened.read_sync_input(id, None).unwrap().is_empty());
         let guard = reopened.try_lock().unwrap();
-        reopened
-            .cleanup_coding(publication.manifest.event_id, false)
-            .unwrap();
+        reopened.cleanup_coding(id, false).unwrap();
         assert!(
             reopened.try_lock().is_err(),
             "cleanup must not replace a held lock inode"
@@ -1043,21 +975,6 @@ mod tests {
                 ..Default::default()
             },
         }
-    }
-
-    #[test]
-    fn workspace_completion_locks_are_independent() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        let a = Uuid::new_v4();
-        let lock = store.try_workspace_completion_lock(a).unwrap();
-        assert_eq!(
-            store.try_workspace_completion_lock(a).unwrap_err().kind(),
-            io::ErrorKind::WouldBlock
-        );
-        assert!(store.try_workspace_completion_lock(Uuid::new_v4()).is_ok());
-        drop(lock);
-        assert!(store.try_workspace_completion_lock(a).is_ok());
     }
 
     #[test]
@@ -1176,23 +1093,6 @@ mod tests {
         assert!(!message.contains("detailed command payload"));
         assert!(!message.contains(&manifest.source_commit));
         assert!(!message.contains(&manifest.base_commit));
-        let temp = tempfile::tempdir().unwrap();
-        let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        let publication = SourcePublication {
-            staged_tree: "c".repeat(40),
-            commit_message: Some(message.clone()),
-            manifest,
-        };
-        assert!(serde_json::to_vec(&publication).unwrap().len() > MAX_RECORD_BYTES as usize);
-        store.save_source_publication(&publication).unwrap();
-        assert_eq!(
-            store
-                .source_publication(publication.manifest.event_id)
-                .unwrap()
-                .unwrap()
-                .commit_message,
-            Some(message)
-        );
     }
 
     #[test]

@@ -37,7 +37,7 @@ fn invalid(error: impl std::fmt::Display) -> io::Error {
 fn state_json(state: &RepositoryMemoryState) -> io::Result<String> {
     let mut payload = serde_json::to_value(state).map_err(invalid)?;
     if let Some(fields) = payload.as_object_mut() {
-        for field in ["status", "wiki_exists", "coding_errors"] {
+        for field in ["status", "wiki_exists"] {
             fields.remove(field);
         }
     }
@@ -119,8 +119,6 @@ impl RepositoryMemoryStore {
         }
     }
 
-    /// Resolve known roots only for a fresh Git projection. Recovery of a
-    /// frozen source message needs neither the live Workspace nor these paths.
     pub async fn source_git_paths(&self, run: &RepositoryMemoryRun) -> io::Result<GitRecordPaths> {
         let mut paths = GitRecordPaths::default();
         paths.add_repository(&run.repository_path, run.repository_id, run.repository_id);
@@ -168,7 +166,7 @@ impl RepositoryMemoryStore {
                 "{}\n{}\n{}",
                 include_str!("../../migrations/20261106140000_repository_operational_state.sql"),
                 include_str!("../../migrations/20261116000000_change_manifests.sql"),
-                include_str!("../../migrations/20261117000000_repository_coding_runs.sql")
+                "CREATE TABLE repository_coding_runs(repository_id BLOB NOT NULL,id BLOB NOT NULL,payload TEXT NOT NULL CHECK(json_valid(payload)),PRIMARY KEY(repository_id,id));"
             )
             .replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ")
             .replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ");

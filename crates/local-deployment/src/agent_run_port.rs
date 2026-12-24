@@ -483,6 +483,84 @@ impl LocalAgentRunPort {
         .await
     }
 
+    pub(crate) async fn source_warnings(
+        &self,
+        run: Uuid,
+        warnings: Vec<(Uuid, utils::repository_memory::SourceWarning)>,
+    ) {
+        use utils::repository_memory::{SourceWarning, auto_commit_warning_id};
+        if warnings.is_empty() {
+            return;
+        }
+        let Ok((request, attempt)) = self.load_request(run).await else {
+            tracing::warn!(%run,"Cannot load Run for source warning");
+            return;
+        };
+        let mut commit = vec![];
+        let mut manifests = vec![];
+        let repos =
+            WorkspaceRepo::find_repos_for_workspace(&self.db.pool, request.workspace.workspace_id)
+                .await
+                .unwrap_or_default();
+        for (id, warning) in warnings {
+            let repo = repos
+                .iter()
+                .find(|r| r.id == id)
+                .map(|r| r.name.clone())
+                .unwrap_or_else(|| id.to_string());
+            match warning {
+                SourceWarning::Commit(reason) => commit.push(format!(
+                    "自動コミットに失敗しました（Repository: {repo}、原因: {reason}）。未コミットの変更が残っている可能性があります。"
+                )),
+                SourceWarning::Unknown => commit.push(format!(
+                    "自動コミットの結果を確認できませんでした（Repository: {repo}）。未コミットの変更が残っている可能性があります。"
+                )),
+                SourceWarning::Manifest(reason) => manifests.push(format!(
+                    "Change Manifest が作成できませんでした（Repository: {repo}、原因: {reason}）。"
+                )),
+            }
+        }
+        for (messages, id) in [
+            (commit, auto_commit_warning_id(attempt.run_attempt_id)),
+            (manifests, Uuid::new_v4()),
+        ] {
+            if messages.is_empty() {
+                continue;
+            }
+            // A manual transfer may carry the same Worker diagnosis.
+            if sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM agent_events WHERE event_id=?)",
+            )
+            .bind(id)
+            .fetch_one(&self.db.pool)
+            .await
+            .unwrap_or(false)
+            {
+                continue;
+            }
+            if let Err(error) = self
+                .append_event(
+                    &request,
+                    &attempt,
+                    AgentEventPayload::Message {
+                        message: CanonicalMessage {
+                            message_id: id,
+                            role: AgentRuntimeMessageRole::System,
+                            content: messages.join("\n"),
+                        },
+                        final_output: false,
+                    },
+                    vec![],
+                    Utc::now(),
+                    Some(id),
+                )
+                .await
+            {
+                tracing::warn!(%run,%error,"Cannot append source warning");
+            }
+        }
+    }
+
     async fn append_event(
         &self,
         request: &AgentRunRequestEnvelope,
@@ -938,42 +1016,26 @@ impl LocalAgentRunPort {
                         }
                     };
                     memory_instructions.push(format!("{}\n{}", root.display(), policy.trim_end()));
-                }
-                if workspace.is_execution_only() {
-                    if state.maintenance_workspace_id == Some(workspace.id) {
-                        if state.maintenance_session_id != Some(request.session_id)
-                            || state
-                                .active_run_id
-                                .is_some_and(|id| id != request.agent_run_id)
-                            || state.error.is_some()
-                        {
-                            return Err(AgentRunPortError::Rejected("This workspace belongs to repository maintenance. Use Sync Wiki to start a fenced maintenance run.".into()));
-                        }
-                        memory_instructions.push(services::services::openwiki::OpenWikiAdapter::maintenance_instructions(
-                            &root, &store, repo.id, &state,
-                        ).map_err(|error| AgentRunPortError::Rejected(format!("Invalid OpenWiki input: {error:#}")))?);
-                        openwiki_maintenance = true;
+                } else if state.maintenance_workspace_id == Some(workspace.id) {
+                    if state.maintenance_session_id != Some(request.session_id)
+                        || state
+                            .active_run_id
+                            .is_some_and(|id| id != request.agent_run_id)
+                        || state.error.is_some()
+                    {
+                        return Err(AgentRunPortError::Rejected("This workspace belongs to repository maintenance. Use Sync Wiki to start a fenced maintenance run.".into()));
                     }
-                } else if !remote
-                    && source_completion_allowed
-                    && !crate::container::should_disable_default_commit_for_workspace(
-                        &self.db.pool,
-                        workspace.id,
-                    )
-                    .await
-                    .map_err(port_database)?
-                {
-                    services::services::repository_memory::complete_successful_coding_runs(
-                        &self.db.pool,
-                        &store,
-                        workspace.id,
-                        Some(request.agent_run_id),
-                        self.config.read().await.manifest_in_commit_body,
-                    )
-                    .await
-                    .map_err(|error| {
-                        AgentRunPortError::Rejected(format!("Repository memory: {error:#}"))
-                    })?;
+                    memory_instructions.push(
+                        services::services::openwiki::OpenWikiAdapter::maintenance_instructions(
+                            &root, &store, repo.id, &state,
+                        )
+                        .map_err(|error| {
+                            AgentRunPortError::Rejected(format!(
+                                "Invalid OpenWiki input: {error:#}"
+                            ))
+                        })?,
+                    );
+                    openwiki_maintenance = true;
                 }
             }
             if remote {
@@ -1641,7 +1703,7 @@ impl LocalAgentRunPort {
         for event in committed.publish(&self.db.pool) {
             self.event_senders.send(request.agent_run_id, event);
         }
-        self.finish_host_projection(attempt, None).await
+        self.finish_host_projection(attempt, None, true).await
     }
 
     async fn record_host_recovery_failure(
@@ -1743,7 +1805,8 @@ impl LocalAgentRunPort {
             // The exit and cursor committed together. Repeat only local cleanup and ACK.
             drop(_guard);
             if let Some(sequence) = replayed_terminal {
-                self.finish_host_projection(attempt, Some(sequence)).await?;
+                self.finish_host_projection(attempt, Some(sequence), false)
+                    .await?;
             }
             return Ok(());
         };
@@ -2029,7 +2092,8 @@ impl LocalAgentRunPort {
         debug_assert!(live_by_id.is_empty());
 
         if let Some(sequence) = terminal_ack {
-            self.finish_host_projection(attempt, Some(sequence)).await?;
+            self.finish_host_projection(attempt, Some(sequence), true)
+                .await?;
         }
         Ok(())
     }
@@ -2038,6 +2102,7 @@ impl LocalAgentRunPort {
         &self,
         attempt: &RunAttemptRequest,
         terminal_ack: Option<u64>,
+        notify: bool,
     ) -> Result<(), AgentRunPortError> {
         if let Err(error) = self
             .process_registry
@@ -2064,9 +2129,7 @@ impl LocalAgentRunPort {
                 .await;
             });
         }
-        // This also runs on terminal journal replay after the canonical batch
-        // already committed. Subscribers never race a still-running registry.
-        {
+        if notify {
             let settled: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_process_registry p JOIN agent_run_attempts a ON a.id=p.run_attempt_id JOIN agent_run_state s ON s.agent_run_id=a.agent_run_id WHERE p.run_attempt_id=? AND s.last_run_attempt_id=a.id AND s.projection_status='current' AND a.projection_status='current' AND NOT EXISTS(SELECT 1 FROM agent_run_attempts later WHERE later.agent_run_id=a.agent_run_id AND later.attempt_number>a.attempt_number) AND ((p.registry_status='exited' AND p.observed_exited_at IS NOT NULL) OR (p.registry_status='released' AND a.status IN ('cancelled','crashed','failed','audit_failed'))))")
                 .bind(attempt.run_attempt_id).fetch_one(&self.db.pool).await.map_err(port_database)?;
             if settled
@@ -5751,10 +5814,7 @@ mod tests {
         port.apply_host_events(&request, &attempt, events[1..].to_vec())
             .await
             .unwrap();
-        assert_eq!(
-            terminal.try_recv().unwrap().agent_run_id,
-            request.agent_run_id
-        );
+        assert!(terminal.try_recv().is_err());
         let after: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM agent_events WHERE agent_run_id=?")
                 .bind(request.agent_run_id)

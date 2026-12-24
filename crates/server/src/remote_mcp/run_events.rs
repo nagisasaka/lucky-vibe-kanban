@@ -877,6 +877,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn auto_commit_warning_is_attempt_scoped_and_read_from_the_saved_system_event()
+    -> anyhow::Result<()> {
+        let (remote, _, _, target, _) = fixture().await;
+        emit_questions(&remote.pool, &target).await;
+        let args = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"agent_run_id":target.agent_run_id});
+        let read = || super::super::runtime_read::call(&remote, "get_run", args.clone());
+        let attempt: Uuid =
+            sqlx::query_scalar("SELECT run_attempt_id FROM agent_events WHERE agent_run_id=?")
+                .bind(target.agent_run_id)
+                .fetch_one(&remote.pool)
+                .await?;
+        sqlx::query("UPDATE agent_run_state SET last_run_attempt_id=? WHERE agent_run_id=?")
+            .bind(attempt)
+            .bind(target.agent_run_id)
+            .execute(&remote.pool)
+            .await?;
+        let system = |text| json!({"type":"message","data":{"message":{"role":"system","content":text},"final_output":false}});
+        append(
+            &remote,
+            &target,
+            75,
+            system("Change Manifest が作成できませんでした"),
+        )
+        .await;
+        assert!(read().await?.get("auto_commit_warning").is_none());
+        let text = "自動コミットの結果を確認できませんでした";
+        let old = append(&remote, &target, 76, system(text)).await;
+        assert!(read().await?.get("auto_commit_warning").is_none());
+        let id = utils::repository_memory::auto_commit_warning_id(attempt);
+        sqlx::query("UPDATE agent_events SET event_id=? WHERE event_id=?")
+            .bind(id)
+            .bind(old)
+            .execute(&remote.pool)
+            .await?;
+        let run = read().await?;
+        assert_eq!(run["auto_commit_warning"]["content"], text);
+        assert_eq!(run["auto_commit_warning"]["event_id"], json!(id));
+        let retry = Uuid::new_v4();
+        sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,
+            attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope)
+            SELECT ?,agent_run_id,turn_id,?,?,2,mode,transport,1,1,capability_snapshot,request_envelope
+            FROM agent_run_attempts WHERE id=?")
+            .bind(retry).bind(retry).bind(retry.to_string()).bind(attempt)
+            .execute(&remote.pool).await?;
+        sqlx::query("UPDATE agent_run_state SET last_run_attempt_id=?,last_run_attempt_number=2 WHERE agent_run_id=?")
+            .bind(retry)
+            .bind(target.agent_run_id)
+            .execute(&remote.pool)
+            .await?;
+        assert!(read().await?.get("auto_commit_warning").is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn saved_system_notifications_and_diagnostics_share_list_and_evidence_projection() {
         let (remote, _, _, target, _) = fixture().await;
         emit_questions(&remote.pool, &target).await;

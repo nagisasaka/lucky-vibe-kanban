@@ -101,16 +101,7 @@ pub(crate) async fn status_snapshot(
     id: Uuid,
 ) -> Result<(RepositoryMemoryState, Option<String>), ApiError> {
     let repo = repo(deployment, id).await?;
-    let store = RepositoryMemoryStore::read_only_configured_for_repository(
-        &deployment.db().pool,
-        &repo.name,
-        id,
-    )
-    .await?;
     let mut state = saved_state(&deployment.db().pool, &repo).await?;
-    if let Some(store) = &store {
-        state.coding_errors = store.coding_errors().await?;
-    }
     // A removed Wiki branch must remain editable, even when the new
     // documentation mode no longer uses a Wiki target.
     let current_source = if let Some(branch) = &state.target_branch {
