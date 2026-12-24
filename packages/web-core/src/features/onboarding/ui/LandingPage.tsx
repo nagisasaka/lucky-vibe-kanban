@@ -7,7 +7,12 @@ import {
   WarningIcon,
 } from '@phosphor-icons/react';
 import { LVK_GITHUB_URL } from '@vibe/ui/lib/repository';
-import { BaseCodingAgent, ThemeMode, type EditorConfig } from 'shared/types';
+import {
+  BaseCodingAgent,
+  ThemeMode,
+  type ConfigSnapshot,
+  type EditorConfig,
+} from 'shared/types';
 import { useUserSystem } from '@/shared/hooks/useUserSystem';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AgentIcon, getAgentName } from '@/shared/components/AgentIcon';
@@ -48,9 +53,19 @@ export function LandingPage() {
   const { t } = useTranslation('common');
   const appNavigation = useAppNavigation();
   const { theme } = useTheme();
-  const { config, profiles, updateAndSaveConfig, loading } = useUserSystem();
+  const {
+    config,
+    revision,
+    profiles,
+    saveConfig,
+    reloadSystem,
+    loading,
+    skipOnboarding,
+  } = useUserSystem();
 
-  const [initialized, setInitialized] = useState(false);
+  const [base, setBase] = useState<ConfigSnapshot | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const acknowledged = skipOnboarding || config?.onboarding_acknowledged;
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [selectedAgent, setSelectedAgent] = useState<BaseCodingAgent>(
@@ -65,21 +80,21 @@ export function LandingPage() {
     resolveTheme(theme) === 'dark' ? '/lvk-logo-dark.svg' : '/lvk-logo.svg';
 
   useEffect(() => {
-    if (!config || initialized) return;
+    if (!config || !revision || base) return;
 
     setSelectedAgent(config.executor_profile.executor);
     setEditorConfig(config.editor);
-    setInitialized(true);
-  }, [config, initialized]);
+    setBase({ config, revision });
+  }, [config, revision, base]);
 
   useEffect(() => {
-    if (!config?.onboarding_acknowledged || hasRedirectedToRootRef.current) {
+    if (!acknowledged || hasRedirectedToRootRef.current) {
       return;
     }
 
     hasRedirectedToRootRef.current = true;
     appNavigation.goToRoot({ replace: true });
-  }, [appNavigation, config?.onboarding_acknowledged]);
+  }, [appNavigation, acknowledged]);
 
   const executorOptions = useMemo(() => {
     const compareAgents = (a: BaseCodingAgent, b: BaseCodingAgent) => {
@@ -117,24 +132,45 @@ export function LandingPage() {
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
-  const canContinue = !saving;
+  const canContinue = !saving && !conflict;
+
+  const reload = async () => {
+    setSaving(true);
+    if (await reloadSystem()) {
+      setBase(null);
+      setConflict(false);
+      setSaveError(null);
+    } else {
+      setSaveError(t('settings:settings.general.save.reloadFailed'));
+    }
+    setSaving(false);
+  };
 
   const handleContinue = async () => {
-    if (!config || !canContinue) return;
+    if (!base || !canContinue) return;
 
     setSaveError(null);
     setSaving(true);
-    const success = await updateAndSaveConfig(
+    const success = await saveConfig(
       {
-        onboarding_acknowledged: true,
-        disclaimer_acknowledged: true,
-        executor_profile: {
-          executor: selectedAgent,
-          variant: null,
+        expected_revision: base.revision,
+        config: {
+          ...base.config,
+          onboarding_acknowledged: true,
+          disclaimer_acknowledged: true,
+          executor_profile: {
+            executor: selectedAgent,
+            variant: null,
+          },
+          editor: editorConfig,
         },
-        editor: editorConfig,
       },
-      (message) => setSaveError(message)
+      (message, stale) => {
+        setConflict(stale);
+        setSaveError(
+          stale ? t('settings:settings.general.save.conflict') : message
+        );
+      }
     );
     setSaving(false);
 
@@ -145,7 +181,7 @@ export function LandingPage() {
     }
   };
 
-  if (loading || !config || !initialized) {
+  if (loading || !config || !base) {
     return (
       <div className="h-screen bg-primary flex items-center justify-center">
         <p className="text-low">{t('onboarding.loading')}</p>
@@ -153,7 +189,7 @@ export function LandingPage() {
     );
   }
 
-  if (config.onboarding_acknowledged) {
+  if (acknowledged) {
     return null;
   }
 
@@ -256,6 +292,13 @@ export function LandingPage() {
                 <p role="alert" className="text-error">
                   {t('onboarding.saveUnconfirmed')} {saveError}
                 </p>
+              )}
+              {conflict && (
+                <PrimaryButton
+                  disabled={saving}
+                  value={t('settings:settings.general.save.reload')}
+                  onClick={reload}
+                />
               )}
             </section>
           </div>

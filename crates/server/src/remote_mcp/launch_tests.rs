@@ -33,7 +33,6 @@ pub(super) struct FixtureLaunch {
     wiki_requests: tokio::sync::Mutex<Vec<Value>>,
     wiki_success: std::sync::atomic::AtomicBool,
     pause: bool,
-    validation_default: tokio::sync::Mutex<IntegrationValidationMode>,
     admission_failure: tokio::sync::Mutex<Option<crate::routes::integrations::AdmissionFailure>>,
     entered: tokio::sync::Notify,
     release: tokio::sync::Notify,
@@ -183,8 +182,7 @@ impl LaunchActions for FixtureLaunch {
             return Err(failure);
         }
         let payload = db::models::integration::IntegrationPayload {
-            validation_mode: request
-                .resolved_validation_mode(*self.validation_default.lock().await),
+            validation_mode: request.resolved_validation_mode(),
             ..Default::default()
         };
         let id = Uuid::new_v4();
@@ -291,7 +289,6 @@ pub(super) async fn fixture(
         wiki_requests: Default::default(),
         wiki_success: Default::default(),
         pause,
-        validation_default: Default::default(),
         admission_failure: Default::default(),
         entered: Default::default(),
         release: Default::default(),
@@ -905,13 +902,13 @@ async fn integration_validation_choice_survives_retry_and_reconnection() {
     use IntegrationValidationMode::*;
     let (directory, remote, dispatch, principal, target, issue, repo) = fixture(false).await;
     let head = git(directory.path(), &["rev-parse", "main"]);
-    // Reconnect after flipping each default.
-    for (default, choice, expected) in [
-        (Full, None, Full),
-        (Skip, Some(Value::Null), Skip),
-        (Full, Some(json!("auto")), Auto),
+    for (choice, expected) in [
+        (None, Auto),
+        (Some(Value::Null), Auto),
+        (Some(json!("auto")), Auto),
+        (Some(json!("skip")), Skip),
+        (Some(json!("full")), Full),
     ] {
-        *dispatch.validation_default.lock().await = default;
         let mut input = json!({"project_id":target.project_id,"request_id":Uuid::new_v4(),"repository_id":repo,"target_branch":"main","expected_target_commit":head,"selections":[{"issue_id":issue,"workspace_id":target.workspace_id,"expected_commit":head}]});
         if let Some(choice) = &choice {
             input["validation_mode"] = choice.clone();
@@ -925,7 +922,6 @@ async fn integration_validation_choice_survives_retry_and_reconnection() {
             dispatch.integrations.lock().await.last().unwrap()["validation_mode"],
             choice.clone().unwrap_or(Value::Null)
         );
-        *dispatch.validation_default.lock().await = if default == Full { Auto } else { Full };
         let mut reconnected = remote.clone();
         reconnected.process_instance = Uuid::new_v4();
         let replay = launch::call(&reconnected, &principal, "start_auto_merge", input.clone())
@@ -973,7 +969,7 @@ async fn integration_validation_choice_survives_retry_and_reconnection() {
                 .is_err()
         );
     }
-    assert_eq!(dispatch.integrations.lock().await.len(), 3);
+    assert_eq!(dispatch.integrations.lock().await.len(), 5);
 }
 
 #[tokio::test]
@@ -997,70 +993,67 @@ async fn integration_validation_http_dispatch_and_get_reconnect() {
             .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}}))
     };
     use IntegrationValidationMode::*;
-    for default in [Auto, Full] {
-        for choice in [
-            None,
-            Some(Value::Null),
-            Some(json!("auto")),
-            Some(json!("skip")),
-            Some(json!("full")),
-        ] {
-            *dispatch.validation_default.lock().await = default;
-            let expected = choice
-                .as_ref()
-                .filter(|v| !v.is_null())
-                .cloned()
-                .unwrap_or(json!(default));
-            let mut input = json!({"project_id":target.project_id,"request_id":Uuid::new_v4(),"repository_id":repo,"target_branch":"main","expected_target_commit":head,"selections":[{"issue_id":issue,"workspace_id":target.workspace_id,"expected_commit":head}]});
-            if let Some(choice) = &choice {
-                input["validation_mode"] = choice.clone();
-            }
-            let first: Value = call("start_auto_merge", input.clone(), "merge")
-                .send()
-                .await
-                .unwrap()
-                .json()
-                .await
-                .unwrap();
-            assert_ne!(first["result"]["isError"], true, "{first}");
-            let receipt = &first["result"]["structuredContent"];
-            assert_eq!(receipt["result"]["validation_mode"], expected, "{first}");
-            *dispatch.validation_default.lock().await = if default == Full { Auto } else { Full };
-            let get: Value = call(
-                "get_auto_merge",
-                json!({"auto_merge_id":receipt["result"]["auto_merge_id"],"section":"summary"}),
-                "read-only",
-            )
+
+    for choice in [
+        None,
+        Some(Value::Null),
+        Some(json!("auto")),
+        Some(json!("skip")),
+        Some(json!("full")),
+    ] {
+        let expected = choice
+            .as_ref()
+            .filter(|v| !v.is_null())
+            .cloned()
+            .unwrap_or(json!(Auto));
+        let mut input = json!({"project_id":target.project_id,"request_id":Uuid::new_v4(),"repository_id":repo,"target_branch":"main","expected_target_commit":head,"selections":[{"issue_id":issue,"workspace_id":target.workspace_id,"expected_commit":head}]});
+        if let Some(choice) = &choice {
+            input["validation_mode"] = choice.clone();
+        }
+        let first: Value = call("start_auto_merge", input.clone(), "merge")
             .send()
             .await
             .unwrap()
             .json()
             .await
             .unwrap();
-            assert_eq!(
-                get["result"]["structuredContent"]["validation_mode"], expected,
-                "{get}"
-            );
-            let replay: Value = call("start_auto_merge", input.clone(), "merge")
-                .send()
-                .await
-                .unwrap()
-                .json()
-                .await
-                .unwrap();
-            assert_eq!(&replay["result"]["structuredContent"], receipt);
-            input["validation_mode"] = json!(if expected == "full" { Auto } else { Full });
-            let mismatch: Value = call("start_auto_merge", input, "merge")
-                .send()
-                .await
-                .unwrap()
-                .json()
-                .await
-                .unwrap();
-            assert_eq!(mismatch["result"]["isError"], true, "{mismatch}");
-        }
+        assert_ne!(first["result"]["isError"], true, "{first}");
+        let receipt = &first["result"]["structuredContent"];
+        assert_eq!(receipt["result"]["validation_mode"], expected, "{first}");
+        let get: Value = call(
+            "get_auto_merge",
+            json!({"auto_merge_id":receipt["result"]["auto_merge_id"],"section":"summary"}),
+            "read-only",
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(
+            get["result"]["structuredContent"]["validation_mode"], expected,
+            "{get}"
+        );
+        let replay: Value = call("start_auto_merge", input.clone(), "merge")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(&replay["result"]["structuredContent"], receipt);
+        input["validation_mode"] = json!(if expected == "full" { Auto } else { Full });
+        let mismatch: Value = call("start_auto_merge", input, "merge")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(mismatch["result"]["isError"], true, "{mismatch}");
     }
-    assert_eq!(dispatch.integrations.lock().await.len(), 10);
+    assert_eq!(dispatch.integrations.lock().await.len(), 5);
     server.abort();
     let _ = server.await;
     provider.abort();

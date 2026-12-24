@@ -43,9 +43,12 @@ test("Claude uses the common approval UI and returns decisions to the original r
   await api(
     "/api/config",
     {
-      ...info.config,
-      disclaimer_acknowledged: true,
-      onboarding_acknowledged: true,
+      expected_revision: info.revision,
+      config: {
+        ...info.config,
+        disclaimer_acknowledged: true,
+        onboarding_acknowledged: true,
+      },
     },
     "PUT",
   );

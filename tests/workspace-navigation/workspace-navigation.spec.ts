@@ -11,18 +11,20 @@ test("通常遷移・＋・キャンセル・再訪問・サーバーパス選�
     throw new Error("テスト専用ディレクトリLVK_E2E_DIRECTORYが必要です");
   const info = await request.get("/api/info");
   expect(info.ok()).toBe(true);
-  const config = (await info.json()).data.config;
+  const { config, revision: configRevision } = (await info.json()).data;
   const access = await request.get("/api/access/status");
   const csrf = (await access.json()).csrf;
   const headers = { "x-lvk-csrf": csrf };
   const configured = await request.put("/api/config", {
     headers,
     data: {
-      ...config,
-      onboarding_acknowledged: true,
-      disclaimer_acknowledged: true,
-      language: "EN",
-      showcases: { seen_features: ["workspaces-guide"] },
+      expected_revision: configRevision,
+      config: {
+        ...config,
+        onboarding_acknowledged: true,
+        disclaimer_acknowledged: true,
+        language: "EN",
+      },
     },
   });
   expect(configured.ok(), await configured.text()).toBe(true);
@@ -161,17 +163,21 @@ test("日本語・ダークテーマ・狭い画面でサーバー参照でき�
   request,
 }, testInfo) => {
   const directory = process.env.LVK_E2E_DIRECTORY!;
-  const config = (await (await request.get("/api/info")).json()).data.config;
+  const { config, revision: configRevision } = (
+    await (await request.get("/api/info")).json()
+  ).data;
   const csrf = (await (await request.get("/api/access/status")).json()).csrf;
   const response = await request.put("/api/config", {
     headers: { "x-lvk-csrf": csrf },
     data: {
-      ...config,
-      language: "JA",
-      theme: "DARK",
-      onboarding_acknowledged: true,
-      disclaimer_acknowledged: true,
-      showcases: { seen_features: ["workspaces-guide"] },
+      expected_revision: configRevision,
+      config: {
+        ...config,
+        language: "JA",
+        theme: "DARK",
+        onboarding_acknowledged: true,
+        disclaimer_acknowledged: true,
+      },
     },
   });
   expect(response.ok(), await response.text()).toBe(true);

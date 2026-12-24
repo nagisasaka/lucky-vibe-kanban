@@ -246,18 +246,25 @@ export function AgentsSettingsSection() {
     }
   };
 
+  const reportConfigError = (message: string, conflict: boolean) => {
+    setSaveError(null);
+    setErrorDetail(
+      conflict ? t('settings.general.save.immediateConflict') : message
+    );
+  };
+
   const handleMakeDefault = async (executor: string, config: string) => {
-    try {
-      await updateAndSaveConfig({
+    setSaveError(null);
+    setErrorDetail(null);
+    await updateAndSaveConfig(
+      {
         executor_profile: {
           executor: executor as BaseCodingAgent,
           variant: config,
         },
-      });
-      reloadSystem();
-    } catch (err) {
-      console.error('Error setting default:', err);
-    }
+      },
+      reportConfigError
+    );
   };
 
   const handleToggleAgentVisibility = async (executor: BaseCodingAgent) => {
@@ -275,18 +282,12 @@ export function AgentsSettingsSection() {
     }
 
     try {
-      const success = await updateAndSaveConfig({
-        hidden_agents: Array.from(hiddenAgents),
-      });
-      if (!success) {
-        setSaveError('visibilitySaveFailed');
-        return;
-      }
-      await reloadSystem();
-    } catch (err) {
-      console.error('Error updating agent visibility:', err);
-      setErrorDetail(errorDiagnostic(err));
-      setSaveError('visibilitySaveFailed');
+      await updateAndSaveConfig(
+        {
+          hidden_agents: Array.from(hiddenAgents),
+        },
+        reportConfigError
+      );
     } finally {
       setVisibilitySavingAgent(null);
     }
@@ -452,6 +453,11 @@ export function AgentsSettingsSection() {
         </div>
       )}
 
+      {!saveError && errorDetail && (
+        <p role="alert" className="text-error">
+          {errorDetail}
+        </p>
+      )}
       {saveError && (
         <div
           className="bg-error/10 border border-error/50 rounded-sm p-4 text-error mb-4"

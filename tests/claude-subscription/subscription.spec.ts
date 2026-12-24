@@ -57,11 +57,13 @@ test("subscription preflight, real runtime lifecycle and browser output", async 
   await api(
     "/api/config",
     {
-      ...info.config,
-      disclaimer_acknowledged: true,
-      onboarding_acknowledged: true,
-      language: "EN",
-      showcases: { seen_features: ["workspaces-guide"] },
+      expected_revision: info.revision,
+      config: {
+        ...info.config,
+        disclaimer_acknowledged: true,
+        onboarding_acknowledged: true,
+        language: "EN",
+      },
     },
     "PUT",
   );

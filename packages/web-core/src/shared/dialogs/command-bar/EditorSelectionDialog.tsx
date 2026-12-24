@@ -1,3 +1,4 @@
+import { editorHref } from '@/shared/lib/externalEditors';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -72,7 +73,7 @@ const EditorSelectionDialogImpl = create<EditorSelectionDialogProps>(
                   {entry.url ? (
                     <a
                       className="block break-words rounded border border-border p-base text-high hover:bg-secondary focus:ring-1 focus:ring-brand"
-                      href={entry.url}
+                      href={editorHref(entry.url, window.location.hostname)}
                       target="_blank"
                       rel="noopener noreferrer"
                     >

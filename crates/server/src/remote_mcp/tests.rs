@@ -387,7 +387,7 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
             let mode = &schema["properties"]["validation_mode"];
             assert_eq!(
                 mode["description"],
-                "auto lets the agent decide. skip omits additional verification. full runs all repository-configured verification commands. Omit or null to inherit the server setting."
+                "auto lets the agent decide. skip omits additional verification. full runs all repository-configured verification commands. Omit or null for auto. This choice applies only to this run."
             );
             assert_eq!(mode["type"], json!(["string", "null"]));
             assert_eq!(mode["enum"], json!(["auto", "skip", "full", null]));

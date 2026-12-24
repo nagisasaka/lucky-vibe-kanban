@@ -110,11 +110,13 @@ with db:
     await api(
       "/api/config",
       {
-        ...info.config,
-        onboarding_acknowledged: true,
-        disclaimer_acknowledged: true,
-        language: "EN",
-        showcases: { seen_features: ["workspaces-guide"] },
+        expected_revision: info.revision,
+        config: {
+          ...info.config,
+          onboarding_acknowledged: true,
+          disclaimer_acknowledged: true,
+          language: "EN",
+        },
       },
       "PUT",
     );
@@ -130,7 +132,14 @@ with db:
     writeFileSync(instance + "/tokens-fixture.json", JSON.stringify(scope));
   }
   const displayInfo = await api("/api/info");
-  await api("/api/config", { ...displayInfo.config, language: "EN" }, "PUT");
+  await api(
+    "/api/config",
+    {
+      expected_revision: displayInfo.revision,
+      config: { ...displayInfo.config, language: "EN" },
+    },
+    "PUT",
+  );
   await page.goto(
     `/workspaces/${scope.workspace.id}?sessionId=${scope.session.id}`,
   );
@@ -173,7 +182,14 @@ with db:
   ).toContainText("200");
   // Verify the user-facing Japanese range label as well as English details.
   const currentInfo = await api("/api/info");
-  await api("/api/config", { ...currentInfo.config, language: "JA" }, "PUT");
+  await api(
+    "/api/config",
+    {
+      expected_revision: currentInfo.revision,
+      config: { ...currentInfo.config, language: "JA" },
+    },
+    "PUT",
+  );
   await page.reload();
   await expect(page.getByTestId("workspace-tokens")).toContainText(
     "Workspace累積トークン",

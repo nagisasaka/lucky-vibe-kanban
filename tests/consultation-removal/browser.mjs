@@ -145,13 +145,14 @@ try {
     "aa59ab5855ae90b0fe3cf65a2017ff60be52df61",
   );
   await api("/api/config", "PUT", {
-    ...info.config,
-    language: "EN",
-    theme: "DARK",
-    disclaimer_acknowledged: true,
-    onboarding_acknowledged: true,
-    remote_onboarding_acknowledged: true,
-    showcases: { seen_features: ["workspaces-guide"] },
+    expected_revision: info.revision,
+    config: {
+      ...info.config,
+      language: "EN",
+      theme: "DARK",
+      disclaimer_acknowledged: true,
+      onboarding_acknowledged: true,
+    },
   });
   // Vite port 0 chooses an unused loopback port; no existing listener is touched.
   await writeFile(path.join(output, "vite.stdout.log"), "");

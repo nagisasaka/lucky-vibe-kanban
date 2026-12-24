@@ -560,7 +560,7 @@ export type BuildInfo = { revision: string,
  */
 frontend_revision?: string, kind: string | null, release_tag: string | null, dirty: boolean | null, };
 
-export type UserSystemInfo = { version: string, build_info?: BuildInfo, config: Config, login_status: LoginStatus, environment: Environment,
+export type UserSystemInfo = { version: string, build_info?: BuildInfo, config: Config, revision: string, login_status: LoginStatus, environment: Environment,
 /**
  * Capabilities supported per executor (e.g., { "CLAUDE_CODE": ["SESSION_FORK"] })
  */
@@ -804,7 +804,7 @@ light_color_theme: LightColorTheme,
 /**
  * Instance-wide colour theme for the dark appearance.
  */
-dark_color_theme: DarkColorTheme, executor_profile: ExecutorProfileId, disclaimer_acknowledged: boolean, onboarding_acknowledged: boolean, editor: EditorConfig, github: GitHubConfig, workspace_dir: string | null, language: string, git_branch_prefix: string, showcases: ShowcaseState, pr_auto_description_enabled: boolean, pr_auto_description_prompt: string | null,
+dark_color_theme: DarkColorTheme, executor_profile: ExecutorProfileId, disclaimer_acknowledged: boolean, onboarding_acknowledged: boolean, editor: EditorConfig, github: GitHubConfig, workspace_dir: string | null, language: string, git_branch_prefix: string, pr_auto_description_enabled: boolean, pr_auto_description_prompt: string | null,
 /**
  * Include semantic intent in normal LVK-created source commits (shared through Git).
  */
@@ -812,11 +812,7 @@ manifest_in_commit_body: boolean,
 /**
  * Archive adopted saved Issue bodies in Auto-merge candidates; shared through Git.
  */
-issue_archive_enabled: boolean, send_message_shortcut: SendMessageShortcut, hidden_agents: Array<BaseCodingAgent>,
-/**
- * Default for new Auto-merge runs, including chat/MCP submissions.
- */
-integration_validation_mode: IntegrationValidationMode, };
+issue_archive_enabled: boolean, send_message_shortcut: SendMessageShortcut, hidden_agents: Array<BaseCodingAgent>, };
 
 export enum ThemeMode { LIGHT = "LIGHT", DARK = "DARK", SYSTEM = "SYSTEM" }
 
@@ -824,12 +820,7 @@ export enum LightColorTheme { STANDARD = "STANDARD", PAPER = "PAPER", LINEN = "L
 
 export enum DarkColorTheme { STANDARD = "STANDARD", NAVY = "NAVY", INDIGO = "INDIGO" }
 
-export type EditorConfig = {
-/**
- * None is uninitialized; Some([]) is an intentionally empty list.
- * Unknown legacy editor/command/SSH fields are ignored, never executed.
- */
-entries: Array<EditorEntry> | null, };
+export type EditorConfig = { entries: Array<EditorEntry>, };
 
 export type EditorEntry = { name: string, uri_template: string, };
 
@@ -839,7 +830,9 @@ export type EditorOpenError = { message: string, };
 
 export type GitHubConfig = { pat: string | null, oauth_token: string | null, default_pr_base: string | null, };
 
-export type ShowcaseState = { seen_features: Array<string>, };
+export type ConfigSnapshot = { config: Config, revision: string, };
+
+export type UpdateConfig = { expected_revision: string, config: Config, };
 
 export type SendMessageShortcut = "ModifierEnter" | "Enter";
 

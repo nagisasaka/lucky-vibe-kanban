@@ -167,6 +167,7 @@ async fn trigger_pr_description_follow_up(
             .config()
             .read()
             .await
+            .config
             .pr_auto_description_prompt
             .as_deref(),
         pr_number,

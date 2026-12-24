@@ -87,16 +87,17 @@ try {
   }
   assert.ok(base, "server did not start");
   console.log("Isolated app ready:", base);
-  const config = (await api("/api/info")).data.config;
+  const { config, revision: configRevision } = (await api("/api/info")).data;
   await api("/api/config", "PUT", {
-    ...config,
-    language: "JA",
-    send_message_shortcut: "ModifierEnter", // Old preference must not override chat.
-    theme: "DARK",
-    disclaimer_acknowledged: true,
-    onboarding_acknowledged: true,
-    remote_onboarding_acknowledged: true,
-    showcases: { seen_features: ["workspaces-guide"] },
+    expected_revision: configRevision,
+    config: {
+      ...config,
+      language: "JA",
+      send_message_shortcut: "ModifierEnter", // Old preference must not override chat.
+      theme: "DARK",
+      disclaimer_acknowledged: true,
+      onboarding_acknowledged: true,
+    },
   });
   const workspace = (
     await api("/api/workspaces", "POST", { name: "チャット入力検証" })

@@ -15,7 +15,7 @@ const stubs = {
   usePageTitle: "export const usePageTitle=()=>{};",
   useAppNavigation:
     "export const useAppNavigation=()=>({goToWorkspace:()=>{}});",
-  useUserSystem: `export const useUserSystem=()=>({config:{showcases:{seen_features:['workspaces-guide']}},loading:false});`,
+  useUserSystem: `export const useUserSystem=()=>({config:{},loading:false});`,
   WorkspacesGuideDialog: "export const WorkspacesGuideDialog={};",
   ReviewProvider: passthrough("ReviewProvider"),
   ChangesViewProvider: passthrough("ChangesViewProvider"),

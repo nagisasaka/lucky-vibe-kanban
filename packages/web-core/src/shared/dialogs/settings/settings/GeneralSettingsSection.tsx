@@ -1,12 +1,14 @@
 import { ExternalEditorSettings } from '@/shared/components/ExternalEditorSettings';
 import { WebPushSettings } from '@/shared/components/web-push/WebPushSettings';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { cloneDeep, isEqual, merge } from 'lodash';
+import { isEqual } from 'lodash';
 import { FolderSimpleIcon, SpinnerIcon } from '@phosphor-icons/react';
 import { FolderPickerDialog } from '@/shared/dialogs/shared/FolderPickerDialog';
 import {
   type BaseCodingAgent,
+  type Config,
+  type UpdateConfig,
   DarkColorTheme,
   DEFAULT_PR_DESCRIPTION_PROMPT,
   type ExecutorProfileId,
@@ -59,16 +61,28 @@ export function GeneralSettingsSection({
 
   const isMobile = useIsMobile();
   const [mobileFontScale, setMobileFontScale] = useMobileFontScale();
-  const { config, loading, updateAndSaveConfig, profiles } = useUserSystem();
+  const {
+    config,
+    revision,
+    loading,
+    saveConfig,
+    updateAndSaveConfig,
+    reloadSystem,
+    profiles,
+  } = useUserSystem();
 
-  const [draft, setDraft] = useState(() => (config ? cloneDeep(config) : null));
+  // Keep the original value and revision together across background refetches.
+  const [edit, setEdit] = useState<(UpdateConfig & { base: Config }) | null>(
+    null
+  );
+  const draft = edit?.config ?? config;
+  const [conflict, setConflict] = useState(false);
   const languageSelection = getLanguageSelection(
     draft?.language,
     t('language.browserDefault', { ns: 'common' }),
     (locale, language) =>
       t('language.unavailable', { ns: 'common', locale, language })
   );
-  const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -127,17 +141,7 @@ export function GeneralSettingsSection({
     }
   };
 
-  useEffect(() => {
-    if (!config) return;
-    if (!dirty) {
-      setDraft(cloneDeep(config));
-    }
-  }, [config, dirty]);
-
-  const hasUnsavedChanges = useMemo(() => {
-    if (!draft || !config) return false;
-    return !isEqual(draft, config);
-  }, [draft, config]);
+  const hasUnsavedChanges = edit !== null;
 
   // Sync dirty state to context for unsaved changes confirmation
   useEffect(() => {
@@ -146,21 +150,22 @@ export function GeneralSettingsSection({
   }, [hasUnsavedChanges, setContextDirty]);
 
   const updateDraft = useCallback(
-    (patch: Partial<typeof config>) => {
+    (patch: Partial<Config>) => {
+      if (!config || !revision || saving) return;
       setSuccess(false);
-      setDraft((prev: typeof config) => {
-        if (!prev) return prev;
-        const next = merge({}, prev, patch);
-        // Entries are an ordered replacement, not an index-wise array merge:
-        // removals (including []) must not retain rows from the previous draft.
-        if (patch?.editor) next.editor = cloneDeep(patch.editor);
-        if (!isEqual(next, config)) {
-          setDirty(true);
-        }
-        return next;
+      setEdit((prev) => {
+        const base = prev?.base ?? config;
+        const next = { ...(prev?.config ?? base), ...patch };
+        return isEqual(next, base)
+          ? null
+          : {
+              base,
+              config: next,
+              expected_revision: prev?.expected_revision ?? revision,
+            };
       });
     },
-    [config]
+    [config, revision, saving]
   );
 
   useEffect(() => {
@@ -173,47 +178,70 @@ export function GeneralSettingsSection({
     return () => window.removeEventListener('beforeunload', handler);
   }, [hasUnsavedChanges]);
 
-  const handleSave = async () => {
-    if (!draft) return;
+  const reportError = (message: string, stale: boolean) => {
+    setConflict(stale);
+    setSaveError(stale ? t('settings.general.save.conflict') : message);
+  };
 
+  const handleSave = async () => {
+    if (!edit || !draft) return;
     setSaving(true);
     setSaveError(null);
     setSuccess(false);
-
     try {
-      if (
-        !(await updateAndSaveConfig(draft, (message) => setSaveError(message)))
-      )
-        return;
-      // Appearance is applied only after a successful save.
+      const ok = await saveConfig(
+        {
+          config: edit.config,
+          expected_revision: edit.expected_revision,
+        },
+        reportError
+      );
+      if (!ok) return;
       setTheme(draft.theme);
       setColorThemes({
         light: draft.light_color_theme ?? LightColorTheme.STANDARD,
         dark: draft.dark_color_theme ?? DarkColorTheme.STANDARD,
       });
-      setDirty(false);
+      setEdit(null);
       setSuccess(true);
-      setTimeout(() => setSuccess(false), 3000);
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : String(err));
-      console.error('Error saving config:', err);
     } finally {
       setSaving(false);
     }
   };
 
   const handleDiscard = () => {
-    if (!config) return;
-    setDraft(cloneDeep(config));
-    setDirty(false);
+    setEdit(null);
+    setConflict(false);
+    setSaveError(null);
+    setBranchPrefixError(null);
     setSuccess(false);
   };
 
+  const reload = async () => {
+    setSaving(true);
+    try {
+      if (await reloadSystem()) handleDiscard();
+      else setSaveError(t('settings.general.save.reloadFailed'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const resetOnboarding = async () => {
-    if (!config) return;
-    updateAndSaveConfig({
-      onboarding_acknowledged: false,
-    });
+    setSuccess(false);
+    setSaveError(null);
+    setSaving(true);
+    try {
+      await updateAndSaveConfig(
+        { onboarding_acknowledged: false },
+        (message, stale) =>
+          setSaveError(
+            stale ? t('settings.general.save.immediateConflict') : message
+          )
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   if (loading) {
@@ -243,7 +271,16 @@ export function GeneralSettingsSection({
       {/* Status messages */}
       {saveError && (
         <div className="bg-error/10 border border-error/50 rounded-sm p-4 text-error">
-          {t('settings.general.save.error')} {saveError}
+          <span role="alert">
+            {!conflict && t('settings.general.save.error')} {saveError}
+          </span>
+          {conflict && (
+            <PrimaryButton
+              disabled={saving}
+              value={t('settings.general.save.reload')}
+              onClick={reload}
+            />
+          )}
         </div>
       )}
 
@@ -634,6 +671,7 @@ export function GeneralSettingsSection({
             <PrimaryButton
               variant="tertiary"
               value={t('settings.general.safety.onboarding.button')}
+              disabled={saving || hasUnsavedChanges || conflict}
               onClick={resetOnboarding}
             />
           </div>
@@ -643,7 +681,7 @@ export function GeneralSettingsSection({
       <SettingsSaveBar
         show={hasUnsavedChanges}
         saving={saving}
-        saveDisabled={!!branchPrefixError}
+        saveDisabled={!!branchPrefixError || conflict}
         onSave={handleSave}
         onDiscard={handleDiscard}
       />

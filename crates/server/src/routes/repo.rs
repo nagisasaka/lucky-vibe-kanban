@@ -242,7 +242,10 @@ pub async fn open_repo_in_editor(
     }
     let directory = existing_editor_directory(&repo.path).await?;
     let config = deployment.config().read().await;
-    let entries = config.editor.links(&directory.to_string_lossy(), None);
+    let entries = config
+        .config
+        .editor
+        .links(&directory.to_string_lossy(), None);
     Ok(ResponseJson(ApiResponse::success(OpenEditorResponse {
         entries,
     })))

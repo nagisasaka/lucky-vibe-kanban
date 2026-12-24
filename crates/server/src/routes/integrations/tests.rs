@@ -291,14 +291,14 @@ async fn failed_admission_reconciles_durable_identity_without_replaying_or_leaki
 }
 
 #[test]
-fn omitted_validation_choice_preserves_default_and_rejects_unknown_modes() {
+fn omitted_validation_choice_uses_auto_and_rejects_unknown_modes() {
     let mut value = serde_json::json!({
         "request_id": Uuid::new_v4(), "project_id": Uuid::new_v4(),
         "repository_id": Uuid::new_v4(), "target_branch": "main", "selections": []
     });
     for (choice, expected) in [
-        (None, Full),
-        (Some(serde_json::Value::Null), Full),
+        (None, Auto),
+        (Some(serde_json::Value::Null), Auto),
         (Some(serde_json::json!("auto")), Auto),
         (Some(serde_json::json!("skip")), Skip),
         (Some(serde_json::json!("full")), Full),
@@ -308,7 +308,7 @@ fn omitted_validation_choice_preserves_default_and_rejects_unknown_modes() {
             input["validation_mode"] = choice;
         }
         let request: super::CreateIntegrationRequest = serde_json::from_value(input).unwrap();
-        assert_eq!(request.resolved_validation_mode(Full), expected);
+        assert_eq!(request.resolved_validation_mode(), expected);
     }
     value["validation_mode"] = serde_json::json!("true");
     assert!(serde_json::from_value::<super::CreateIntegrationRequest>(value).is_err());

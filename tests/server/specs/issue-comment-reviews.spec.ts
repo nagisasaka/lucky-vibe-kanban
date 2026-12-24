@@ -80,11 +80,13 @@ test("shared review comments retain attribution, show older targets and allow or
   await api(
     "/api/config",
     {
-      ...info.config,
-      onboarding_acknowledged: true,
-      disclaimer_acknowledged: true,
-      language: "EN",
-      showcases: { seen_features: ["workspaces-guide"] },
+      expected_revision: info.revision,
+      config: {
+        ...info.config,
+        onboarding_acknowledged: true,
+        disclaimer_acknowledged: true,
+        language: "EN",
+      },
     },
     "PUT",
   );

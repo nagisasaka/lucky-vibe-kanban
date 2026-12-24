@@ -41,7 +41,7 @@ use futures::{FutureExt, StreamExt, TryStreamExt, stream::select};
 use git::GitService;
 use services::services::{
     approvals::Approvals,
-    config::Config,
+    config::ConfigSnapshot,
     container::{ContainerError, ContainerRef, ContainerService},
     diff_stream::{self, DiffStreamHandle},
     execution_process::{ExecutionCompletedEvent, publish_execution_completed},
@@ -187,7 +187,7 @@ pub struct LocalContainerService {
     exit_monitor_handles: Arc<RwLock<HashMap<Uuid, JoinHandle<()>>>>,
     agent_process_registry: AgentProcessRegistry,
     workspace_touch_times: Arc<RwLock<HashMap<Uuid, Instant>>>,
-    config: Arc<RwLock<Config>>,
+    config: Arc<RwLock<ConfigSnapshot>>,
     git: GitService,
     queued_message_service: QueuedMessageService,
 }
@@ -198,7 +198,7 @@ impl LocalContainerService {
         db: DBService,
         agent_run_port: LocalAgentRunPort,
         msg_stores: Arc<RwLock<HashMap<Uuid, Arc<MsgStore>>>>,
-        config: Arc<RwLock<Config>>,
+        config: Arc<RwLock<ConfigSnapshot>>,
         git: GitService,
         _approvals: Approvals,
         queued_message_service: QueuedMessageService,
@@ -542,7 +542,7 @@ impl LocalContainerService {
             };
             if let Some(run) = store.run(run_id).await? {
                 let (owned_store, owned_run) = (store.clone(), run.clone());
-                let include_manifest = self.config.read().await.manifest_in_commit_body;
+                let include_manifest = self.config.read().await.config.manifest_in_commit_body;
                 if let Err(warning) = tokio::task::spawn_blocking(move || {
                     tokio::runtime::Handle::current().block_on(
                         services::services::repository_memory::complete_coding_run(
@@ -1471,7 +1471,7 @@ impl ContainerService for LocalContainerService {
     }
 
     async fn git_branch_prefix(&self) -> String {
-        self.config.read().await.git_branch_prefix.clone()
+        self.config.read().await.config.git_branch_prefix.clone()
     }
 
     fn workspace_to_current_dir(&self, workspace: &Workspace) -> PathBuf {

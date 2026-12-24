@@ -219,7 +219,7 @@ struct MergeArgs {
     expected_target_commit: String,
     #[schemars(length(min = 1, max = 100))]
     selections: Vec<Selection>,
-    /// auto lets the agent decide. skip omits additional verification. full runs all repository-configured verification commands. Omit or null to inherit the server setting.
+    /// auto lets the agent decide. skip omits additional verification. full runs all repository-configured verification commands. Omit or null for auto. This choice applies only to this run.
     validation_mode: Option<IntegrationValidationMode>,
     instructions: Option<String>,
 }
@@ -393,7 +393,14 @@ impl LaunchActions for ExistingLaunch {
         )
     }
     async fn defaults(&self) -> ExecutorConfig {
-        self.0.config().read().await.executor_profile.clone().into()
+        self.0
+            .config()
+            .read()
+            .await
+            .config
+            .executor_profile
+            .clone()
+            .into()
     }
     async fn start(
         &self,

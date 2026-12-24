@@ -10,7 +10,7 @@ use futures::{StreamExt, TryStreamExt};
 use git::{GitService, GitServiceError};
 use services::services::{
     approvals::Approvals,
-    config::{Config, ConfigError},
+    config::{ConfigError, ConfigSnapshot},
     container::{ContainerError, ContainerService},
     events::{EventError, EventService},
     file::{FileError, FileService},
@@ -60,7 +60,7 @@ pub enum DeploymentError {
 pub trait Deployment: Clone + Send + Sync + 'static {
     async fn new(shutdown: CancellationToken) -> Result<Self, DeploymentError>;
 
-    fn config(&self) -> &Arc<RwLock<Config>>;
+    fn config(&self) -> &Arc<RwLock<ConfigSnapshot>>;
 
     fn db(&self) -> &DBService;
 

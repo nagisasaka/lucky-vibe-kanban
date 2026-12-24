@@ -23,7 +23,8 @@ import type {
   CopyProfileWriteRequest as CopyProfilePreviewRequest,
   ConfigProfileView as ConfigProfile,
   CreateAgentToolWriteRequest as CreateAgentToolRequest,
-  Config,
+  ConfigSnapshot,
+  UpdateConfig,
   EmbeddingStatus,
   GetMcpServerResponse,
   GitBranch,
@@ -101,7 +102,7 @@ export interface MachineClient {
   target: MachineTarget;
   queryScopeKey: readonly ['machine', string];
   getConfig: () => Promise<UserSystemInfo>;
-  saveConfig: (config: Config) => Promise<Config>;
+  saveConfig: (config: UpdateConfig) => Promise<ConfigSnapshot>;
   getVectorSearchStatus: () => Promise<EmbeddingStatus>;
   regenerateVectorSearch: () => Promise<void>;
   listRepos: () => Promise<Repo[]>;
@@ -313,7 +314,7 @@ export function createMachineClient(
         })
       ),
     saveConfig: async (config) =>
-      handleApiResponse<Config>(
+      handleApiResponse<ConfigSnapshot>(
         await makeMachineRequest(runtime, target, '/api/config', {
           method: 'PUT',
           body: JSON.stringify(config),

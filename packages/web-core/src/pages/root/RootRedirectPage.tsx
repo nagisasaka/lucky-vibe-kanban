@@ -6,7 +6,7 @@ import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 
 export function RootRedirectPage() {
   const { t } = useTranslation('common');
-  const { config, loading, loginStatus } = useUserSystem();
+  const { config, loading, loginStatus, skipOnboarding } = useUserSystem();
   const appNavigation = useAppNavigation();
 
   useEffect(() => {
@@ -16,7 +16,7 @@ export function RootRedirectPage() {
 
     let isActive = true;
     void (async () => {
-      if (!config.onboarding_acknowledged) {
+      if (!skipOnboarding && !config.onboarding_acknowledged) {
         appNavigation.goToOnboarding({ replace: true });
         return;
       }
@@ -42,7 +42,7 @@ export function RootRedirectPage() {
     return () => {
       isActive = false;
     };
-  }, [appNavigation, config, loading, loginStatus?.status]);
+  }, [appNavigation, config, loading, loginStatus?.status, skipOnboarding]);
 
   return (
     <div className="h-screen bg-primary flex items-center justify-center">

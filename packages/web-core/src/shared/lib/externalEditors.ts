@@ -1,18 +1,6 @@
-import type { EditorConfig } from 'shared/types';
-
-export function initializeExternalEditors(
-  editor: EditorConfig,
-  hostname: string
-): EditorConfig {
-  if (editor.entries !== null && editor.entries !== undefined) return editor;
-  return {
-    entries: [
-      {
-        name: 'VS Code',
-        uri_template: `vscode://vscode-remote/ssh-remote+${hostname}<lvk_workspace_dir>`,
-      },
-    ],
-  };
+// Only a literal template token survives server-side path encoding.
+export function editorHref(url: string, hostname: string): string {
+  return url.replaceAll('<lvk_hostname>', () => hostname);
 }
 
 // Diff streams always prefix paths with the owning repository's name. File

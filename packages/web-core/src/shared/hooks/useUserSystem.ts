@@ -3,6 +3,7 @@ import { createHmrContext } from '@/shared/lib/hmrContext';
 import type {
   BuildInfo,
   Config,
+  UpdateConfig,
   Environment,
   BaseAgentCapability,
   LoginStatus,
@@ -22,17 +23,21 @@ export interface UserSystemState {
 export interface UserSystemContextType {
   // Full system state
   system: UserSystemState;
+  skipOnboarding?: boolean;
 
   // Hot path - config helpers (most frequently used)
   appVersion: string | null;
   buildInfo?: BuildInfo | null;
   config: Config | null;
-  updateConfig: (updates: Partial<Config>) => void;
+  revision: string | undefined;
   updateAndSaveConfig: (
     updates: Partial<Config>,
-    onError?: (message: string) => void
+    onError?: (message: string, conflict: boolean) => void
   ) => Promise<boolean>;
-  saveConfig: () => Promise<boolean>;
+  saveConfig: (
+    request: UpdateConfig,
+    onError: (message: string, conflict: boolean) => void
+  ) => Promise<boolean>;
 
   // System data access
   environment: Environment | null;
@@ -44,7 +49,7 @@ export interface UserSystemContextType {
   setCapabilities: (caps: Record<string, BaseAgentCapability[]> | null) => void;
 
   // Reload system data
-  reloadSystem: () => Promise<void>;
+  reloadSystem: () => Promise<boolean>;
 
   // State
   loading: boolean;

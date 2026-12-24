@@ -66,7 +66,13 @@ pub(crate) async fn ask(deployment: &DeploymentImpl, payload: AskHelp) -> Result
     }
     let source =
         crate::bundled_source::current().map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    let profile = deployment.config().read().await.executor_profile.clone();
+    let profile = deployment
+        .config()
+        .read()
+        .await
+        .config
+        .executor_profile
+        .clone();
     let mut config = ExecutorConfig::new(profile.executor);
     config.variant = profile.variant;
     let (session, workspace) = if let Some(id) = payload.session_id {

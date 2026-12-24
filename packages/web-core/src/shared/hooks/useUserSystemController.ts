@@ -1,9 +1,10 @@
-import { initializeExternalEditors } from '@/shared/lib/externalEditors';
 import { useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   BaseAgentCapability,
   Config,
+  UpdateConfig,
+  ConfigSnapshot,
   Environment,
   ExecutorProfile,
   UserSystemInfo,
@@ -14,7 +15,7 @@ interface UseUserSystemControllerOptions {
   queryKey: readonly unknown[];
   enabled?: boolean;
   load: () => Promise<UserSystemInfo>;
-  save: (config: Config) => Promise<Config>;
+  save: (request: UpdateConfig) => Promise<ConfigSnapshot>;
   loading?: boolean;
 }
 
@@ -31,23 +32,18 @@ export function useUserSystemController({
 } {
   const queryClient = useQueryClient();
 
-  const { data: userSystemInfo, isLoading } = useQuery({
+  const {
+    data: userSystemInfo,
+    isLoading,
+    refetch,
+  } = useQuery({
     queryKey,
-    queryFn: async () => {
-      const info = await load();
-      if (info.config.editor.entries == null) {
-        const editor = initializeExternalEditors(
-          info.config.editor,
-          window.location.hostname
-        );
-        info.config = await save({ ...info.config, editor });
-      }
-      return info;
-    },
+    queryFn: load,
     enabled,
     staleTime: 5 * 60 * 1000,
   });
 
+  const revision = userSystemInfo?.revision;
   const config = userSystemInfo?.config || null;
   const buildInfo = userSystemInfo?.build_info ?? null;
   const appVersion = userSystemInfo?.version || null;
@@ -63,63 +59,45 @@ export function useUserSystemController({
     > | null) || null;
   const loading = loadingOverride ?? isLoading;
 
-  const updateConfig = useCallback(
-    (updates: Partial<Config>) => {
-      queryClient.setQueryData<UserSystemInfo>(queryKey, (old) => {
-        if (!old) return old;
-        return {
-          ...old,
-          config: { ...old.config, ...updates },
-        };
-      });
-    },
-    [queryClient, queryKey]
+  const reloadSystem = useCallback(
+    async () => (await refetch()).isSuccess,
+    [refetch]
   );
 
-  const saveConfig = useCallback(async (): Promise<boolean> => {
-    if (!config) return false;
-    try {
-      await save(config);
-      return true;
-    } catch (err) {
-      console.error('Error saving config:', err);
-      return false;
-    }
-  }, [config, save]);
+  const saveConfig = useCallback<UserSystemContextType['saveConfig']>(
+    async (request, onError) => {
+      try {
+        const saved = await save(request);
+        await queryClient.cancelQueries({ queryKey });
+        queryClient.setQueryData<UserSystemInfo>(queryKey, (old) =>
+          old ? { ...old, ...saved } : old
+        );
+        return true;
+      } catch (err) {
+        const conflict =
+          err instanceof Error && 'status' in err && err.status === 409;
+        onError(err instanceof Error ? err.message : String(err), conflict);
+        return false;
+      }
+    },
+    [queryClient, queryKey, save]
+  );
 
   const updateAndSaveConfig = useCallback(
     async (
       updates: Partial<Config>,
-      onError?: (message: string) => void
+      onError?: (message: string, conflict: boolean) => void
     ): Promise<boolean> => {
-      if (!config) return false;
-
-      const newConfig = { ...config, ...updates };
-      updateConfig(updates);
-
-      try {
-        const saved = await save(newConfig);
-        queryClient.setQueryData<UserSystemInfo>(queryKey, (old) => {
-          if (!old) return old;
-          return {
-            ...old,
-            config: saved,
-          };
-        });
-        return true;
-      } catch (err) {
-        onError?.(err instanceof Error ? err.message : String(err));
-        console.error('Error saving config:', err);
-        queryClient.invalidateQueries({ queryKey });
-        return false;
-      }
+      if (!config || !revision) return false;
+      const ok = await saveConfig(
+        { config: { ...config, ...updates }, expected_revision: revision },
+        (message, conflict) => onError?.(message, conflict)
+      );
+      if (!ok) await reloadSystem();
+      return ok;
     },
-    [config, queryClient, queryKey, save, updateConfig]
+    [config, revision, saveConfig, reloadSystem]
   );
-
-  const reloadSystem = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey });
-  }, [queryClient, queryKey]);
 
   const setEnvironment = useCallback(
     (env: Environment | null) => {
@@ -172,7 +150,7 @@ export function useUserSystemController({
       profiles,
       capabilities,
       loginStatus,
-      updateConfig,
+      revision,
       saveConfig,
       updateAndSaveConfig,
       setEnvironment,
@@ -196,7 +174,7 @@ export function useUserSystemController({
       setEnvironment,
       setProfiles,
       updateAndSaveConfig,
-      updateConfig,
+      revision,
     ]
   );
 

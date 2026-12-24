@@ -5,8 +5,9 @@ export function installFixtureApi() {
   const params = new URLSearchParams(location.search);
   const role = params.get("role") ?? "admin";
   const mode = params.get("auth") ?? "basic";
+  let revision = crypto.randomUUID();
   const config = {
-    config_version: "v2",
+    config_version: "v10",
     theme: "SYSTEM",
     language:
       params.get("browserLanguage") === "true"
@@ -25,9 +26,7 @@ export function installFixtureApi() {
     pr_auto_description_enabled: true,
     pr_auto_description_prompt: null,
     manifest_in_commit_body: false,
-    showcases: {},
     send_message_shortcut: "ModifierEnter",
-    integration_skip_validation: false,
   };
   let runtime = {
     revision: 0,
@@ -196,6 +195,7 @@ export function installFixtureApi() {
     if (path === "/api/info")
       return success({
         config,
+        revision,
         version: "settings-prototype",
         environment: {
           os_type: "linux",
@@ -205,10 +205,14 @@ export function installFixtureApi() {
         login_status: { status: "loggedout" },
       });
     if (path === "/api/config" && method === "PUT") {
-      if (params.get("failSave") === "true")
+      if (
+        params.get("failSave") === "true" ||
+        body.expected_revision !== revision
+      )
         return json({ success: false, message: "Fixture save rejected" }, 409);
-      Object.assign(config, body);
-      return success(config);
+      Object.assign(config, body.config);
+      revision = crypto.randomUUID();
+      return success({ config, revision });
     }
     if (path === "/api/interaction-settings") return nativeFetch(input, init);
     if (path.startsWith("/api/webhooks")) return nativeFetch(input, init);

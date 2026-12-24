@@ -228,12 +228,13 @@ try {
   let server = await startMain();
   const info = await api("/info");
   await api("/config", "PUT", {
-    ...info.config,
-    language: "EN",
-    disclaimer_acknowledged: true,
-    onboarding_acknowledged: true,
-    remote_onboarding_acknowledged: true,
-    showcases: { seen_features: ["workspaces-guide"] },
+    expected_revision: info.revision,
+    config: {
+      ...info.config,
+      language: "EN",
+      disclaimer_acknowledged: true,
+      onboarding_acknowledged: true,
+    },
   });
   execFileSync(
     "openssl",
