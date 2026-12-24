@@ -321,6 +321,10 @@ impl GitService {
         self.require_commit_identity(path, false)?;
         git.add_all(path)
             .map_err(|e| GitServiceError::InvalidRepository(format!("git add failed: {e}")))?;
+        // Exclusions or re-staging a reverted edit can leave the index equal to HEAD.
+        if !git.has_staged_changes(path)? {
+            return Ok(false);
+        }
         git.commit(path, message)
             .map_err(|e| GitServiceError::InvalidRepository(format!("git commit failed: {e}")))?;
         Ok(true)

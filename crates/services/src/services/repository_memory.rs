@@ -585,6 +585,60 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn empty_index_after_add_skips_hook_and_preserves_agent_manifest() -> anyhow::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+
+        for agent_commit in [false, true] {
+            let temp = tempfile::tempdir()?;
+            let root = temp.path().join("repo");
+            repository(&root);
+            let store = RepositoryMemoryStore::at_artifacts(temp.path())?;
+            let context = run(&store, &root);
+            if agent_commit {
+                std::fs::write(root.join("agent.txt"), "committed")?;
+                git_command(&root, &["add", "agent.txt"]);
+                git_command(&root, &["commit", "-m", "agent"]);
+            }
+            let head = git_command(&root, &["rev-parse", "HEAD"]);
+            let hook = root.join(".git/hooks/pre-commit");
+            std::fs::write(&hook, "#!/bin/sh\ntouch .git/called\nexit 1\n")?;
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))?;
+
+            if agent_commit {
+                let file = root.join("source.txt");
+                std::fs::write(&file, "staged edit")?;
+                git_command(&root, &["add", "source.txt"]);
+                std::fs::write(file, "original source\n")?;
+                assert_eq!(
+                    git_command(&root, &["status", "--porcelain"]),
+                    "MM source.txt"
+                );
+            } else {
+                std::fs::create_dir(root.join("node_modules"))?;
+                std::fs::write(root.join("node_modules/dependency"), "excluded")?;
+                assert_eq!(
+                    git_command(&root, &["status", "--porcelain"]),
+                    "?? node_modules/"
+                );
+            }
+
+            let event = complete_coding_run(&store, &context, false).await.unwrap();
+            assert!(!root.join(".git/called").exists());
+            assert_eq!(git_command(&root, &["rev-parse", "HEAD"]), head);
+            assert_eq!(store.event(context.run_id).await?, event);
+            if agent_commit {
+                let event = event.unwrap();
+                assert_eq!(event.source_commit, head);
+                assert_eq!(event.changed_paths, ["agent.txt"]);
+            } else {
+                assert!(event.is_none());
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn hook_output_and_rejection_follow_real_commits() -> anyhow::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir()?;
