@@ -532,6 +532,7 @@ pub struct AgentCommand {
 pub enum AgentOperation {
     Launch {
         launch: Box<HostLaunchRequest>,
+        git_identities: HashMap<Uuid, git::GitIdentity>,
         source_completion: bool,
         issue: Option<Uuid>,
     },

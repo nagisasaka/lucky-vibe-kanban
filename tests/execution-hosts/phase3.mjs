@@ -62,10 +62,7 @@ const environment = (home) => ({
   CODEX_HOME: join(home, "codex"),
   TOKIO_WORKER_THREADS: "2",
   VIBE_KANBAN_AGENT_PROCESS_HOST: bin("agent-process-host"),
-  GIT_AUTHOR_NAME: "Isolated",
-  GIT_AUTHOR_EMAIL: "local@example.com",
-  GIT_COMMITTER_NAME: "Isolated",
-  GIT_COMMITTER_EMAIL: "local@example.com",
+  GIT_CONFIG_NOSYSTEM: "1",
 });
 const git = (cwd, ...args) =>
   execFileSync("git", args, {
@@ -160,6 +157,10 @@ const post = (path, body = {}) => api(path, "POST", body);
 async function register(name) {
   const home = join(root, name);
   await prepare(home);
+  await writeFile(
+    join(environment(home).HOME, ".gitconfig"),
+    "[user]\nname = Worker\nemail = worker@example.invalid\n",
+  );
   const { token } = await post("/execution-hosts/tokens", {
     display_name: "Worker " + name,
   });
@@ -307,6 +308,8 @@ try {
     const path = join(root, name);
     await mkdir(path);
     git(path, "init", "-q", "-b", "main");
+    git(path, "config", "user.name", name);
+    git(path, "config", "user.email", name + "@example.invalid");
     await writeFile(join(path, "tracked.txt"), "committed");
     await writeFile(join(path, ".gitignore"), "secret\n");
     git(path, "add", ".");
@@ -830,11 +833,17 @@ try {
       2,
     );
     const heads = JSON.parse(receipts()[0].heads);
-    for (const r of repos)
+    const signatures = (path, ref) =>
+      git(path, "log", "-1", "--format=%an <%ae> / %cn <%ce>", ref);
+    for (const r of repos) {
       assert.equal(
         heads[r.id],
         git(r.path, "rev-parse", created.workspace.branch),
       );
+      assert.notEqual(heads[r.id], git(r.path, "rev-parse", "main"));
+      assert.equal(signatures(r.path, heads[r.id]), signatures(r.path, "main"));
+    }
+    console.log("PASS Worker commits match both Main repository identities");
     assert.equal(asId(receipts()[0].request_id), pending.run_attempt_id);
     if (linked_issue) {
       const inspect = (target) =>
@@ -914,8 +923,24 @@ try {
         "PASS DevServer observation after Main restart and Worker remains available after DevServer failure",
       );
     }
+    const alphaIdentity = "/repos/" + repos[0].id + "/git-identity";
+    git(repos[0].path, "config", "--unset", "user.name");
+    git(repos[0].path, "config", "--unset", "user.email");
     const second = (await follow()).agent_run_id;
     await approval(second);
+    const alpha = join(workspace, "alpha");
+    const directCommit = (...args) =>
+      execFileSync("git", ["commit", ...args], {
+        cwd: alpha,
+        env: environment(a.home),
+        stdio: "pipe",
+      });
+    assert.throws(
+      () => directCommit("--allow-empty", "-qm", "must fail"),
+      /empty ident name/,
+    );
+    assert.equal(git(alpha, "rev-parse", "HEAD"), heads[repos[0].id]);
+    console.log("PASS cleared Main identity masks previous and Worker defaults");
     const beforeCancel = (await location()).last_synced_at;
     await a.stop();
     await assert.rejects(cancel(second));
@@ -943,6 +968,9 @@ try {
     console.log(
       "PASS new Run same Session, Worker restart, cancellation without collection",
     );
+    const revised = { name: "Revised", email: "revised@example.invalid" };
+    await api(alphaIdentity, "PUT", revised);
+    assert.deepEqual(await api(alphaIdentity), revised);
     if (!process.argv.includes("--short")) {
       const collected = (id) =>
         receipts().filter((receipt) => asId(receipt.request_id) === id).length;
@@ -962,10 +990,11 @@ try {
         ),
       );
       assert.equal(collected(next), 0);
-      const repo = join(workspace, "alpha");
-      git(repo, "reset", "--soft", "HEAD~1");
-      git(repo, "commit", "-qm", "Manual Worker rewrite");
-      const rewritten = git(repo, "rev-parse", "HEAD");
+      git(alpha, "reset", "--soft", "HEAD~1");
+      directCommit("-qm", "Manual Worker rewrite");
+      const rewritten = git(alpha, "rev-parse", "HEAD");
+      const expected = `${revised.name} <${revised.email}>`;
+      assert.equal(signatures(alpha, rewritten), expected + " / " + expected);
       await post("/agent-runs/" + second + "/approval", {
         ...identity(),
         approval_id: more.payload.data.approval_id,

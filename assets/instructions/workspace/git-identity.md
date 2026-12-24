@@ -1,1 +1,1 @@
-Do not create commits until the user configures or explicitly confirms the repository identity. You may investigate or edit without committing. Never set identity or acknowledge the legacy identity on the user's behalf.
+You may investigate and edit. Do not set the user's Git identity or commit with a missing identity.

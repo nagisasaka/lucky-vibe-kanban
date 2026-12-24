@@ -1,6 +1,6 @@
 use std::{fs, path::Path, process::Command};
 
-use git::{GitCli, GitService};
+use git::{GitCli, GitIdentity, GitService};
 use git2::Repository;
 
 fn git(path: &Path, args: &[&str]) -> String {
@@ -19,7 +19,6 @@ fn identity_policy_in_isolated_processes() {
     for mode in [
         "configured",
         "missing",
-        "legacy",
         "overrides",
         "config-overrides",
         "global",
@@ -84,6 +83,14 @@ fn identity_fixture() {
 
     if mode == "missing" {
         assert!(!service.pending_initial_identity_setup(&root).unwrap());
+        // A fresh LVK init creates main, independently of Git's default branch.
+        let fresh = temp.path().join("fresh");
+        assert!(service.initialize_repo_with_main_branch(&fresh).is_err());
+        git(&fresh, &["config", "init.defaultBranch", "other"]);
+        assert!(service.pending_initial_identity_setup(&fresh).unwrap());
+        configure(&fresh, "Configured", "configured@example.invalid");
+        service.initialize_repo_with_main_branch(&fresh).unwrap();
+        assert!(!service.pending_initial_identity_setup(&fresh).unwrap());
         for (name, email) in [
             ("", ""),
             ("Configured", ""),
@@ -106,10 +113,7 @@ fn identity_fixture() {
             .require_commit_identity(&root, false)
             .unwrap_err()
             .to_string();
-        assert!(
-            !error.contains("YOUR NAME"),
-            "do not repeat the setup question"
-        );
+        assert!(error.contains("Repository settings"));
         configure(&root, "Configured", "configured@example.invalid");
         service.initialize_repo_with_main_branch(&root).unwrap();
         assert!(!service.pending_initial_identity_setup(&root).unwrap());
@@ -117,56 +121,20 @@ fn identity_fixture() {
         return;
     }
 
-    if mode == "legacy" {
-        configure(&root, "Vibe Kanban", "noreply@vibekanban.com");
-        let before = fs::read(repo.path().join("config")).unwrap();
-        let error = service
-            .initialize_repo_with_main_branch(&root)
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("lvk.allowLegacyIdentity"));
-        assert_eq!(before, fs::read(repo.path().join("config")).unwrap());
-        git(
-            &root,
-            &["config", "--local", "lvk.allowLegacyIdentity", "true"],
-        );
-        service.initialize_repo_with_main_branch(&root).unwrap();
-        let wt = temp.path().join("worktree");
-        git(&root, &["branch", "feature"]);
-        service.add_worktree(&root, &wt, "feature", false).unwrap();
-        git(
-            &root,
-            &["config", "--local", "--unset", "lvk.allowLegacyIdentity"],
-        );
-        let error = service
-            .require_commit_identity(&wt, false)
-            .unwrap_err()
-            .to_string();
-        assert!(
-            !error.contains("YOUR NAME"),
-            "linked worktrees share the notice"
-        );
-        configure(&root, "Configured", "configured@example.invalid");
-        service.require_commit_identity(&wt, false).unwrap();
-        // A different repository has independent guidance and identity.
-        let other = temp.path().join("other");
-        Repository::init(&other).unwrap();
-        assert!(
-            service
-                .require_commit_identity(&other, false)
-                .unwrap_err()
-                .to_string()
-                .contains("YOUR NAME")
-        );
-        return;
-    }
-
-    if mode != "global" {
-        configure(&root, "Configured", "configured@example.invalid");
-    }
-    if mode == "overrides" {
-        // Explicit per-command/environment identities also beat an old stored pair.
-        configure(&root, "Vibe Kanban", "noreply@vibekanban.com");
+    let expected = GitIdentity {
+        name: "Configured".into(),
+        email: "configured@example.invalid".into(),
+    };
+    let local = repo.path().join("config");
+    let before = fs::read(&local).unwrap();
+    let effective = GitIdentity::read(&root).unwrap();
+    assert_eq!(before, fs::read(&local).unwrap());
+    if mode == "global" {
+        assert_eq!(effective, expected);
+    } else {
+        assert_eq!(effective, GitIdentity::default());
+        expected.save_local(&root).unwrap();
+        assert_eq!(GitIdentity::read(&root).unwrap(), expected);
     }
     if mode == "config-overrides" {
         for (key, value) in [
@@ -234,6 +202,16 @@ fn identity_fixture() {
         let wt = temp.path().join("linked");
         git(&root, &["branch", "linked"]);
         service.add_worktree(&root, &wt, "linked", false).unwrap();
+        assert_eq!(GitIdentity::read(&wt).unwrap(), expected);
+        GitIdentity::default().save_local(&root).unwrap();
+        fs::write(wt.join("local"), "editing without identity").unwrap();
+        assert!(service.commit(&wt, "missing").is_err());
+        assert_eq!(
+            git(&wt, &["rev-parse", "HEAD"]),
+            git(&root, &["rev-parse", "HEAD"])
+        );
+        assert!(!repo.commondir().join("lvk-identity-guidance").exists());
+        expected.save_local(&root).unwrap();
         git(&root, &["config", "extensions.worktreeConfig", "true"]);
         git(
             &wt,

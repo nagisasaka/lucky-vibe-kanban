@@ -223,6 +223,19 @@ impl ExecutionEnv {
                 command.env(key, value);
             }
         }
+        if self.contains_key("VK_RUN_ATTEMPT_ID") {
+            // Append to Git's command-scope config without replacing profile entries.
+            let count = self
+                .get("GIT_CONFIG_COUNT")
+                .cloned()
+                .or_else(|| std::env::var("GIT_CONFIG_COUNT").ok())
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(0);
+            command
+                .env("GIT_CONFIG_COUNT", (count + 1).to_string())
+                .env(format!("GIT_CONFIG_KEY_{count}"), "user.useConfigOnly")
+                .env(format!("GIT_CONFIG_VALUE_{count}"), "true");
+        }
         if self.contains_key("VK_WORKSPACE_ID") {
             command.env_remove("LVK_INSTANCE_DIR");
             command.env("LVK_REQUIRE_ISOLATED_INSTANCE", "1");
@@ -241,6 +254,41 @@ impl ExecutionEnv {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_git_requires_config_and_keeps_existing_entries() {
+        let home = tempfile::tempdir().unwrap();
+        let mut env = ExecutionEnv::new(RepoContext::default());
+        env.insert("VK_RUN_ATTEMPT_ID", "attempt");
+        env.insert("GIT_CONFIG_COUNT", "1");
+        env.insert("GIT_CONFIG_KEY_0", "user.name");
+        env.insert("GIT_CONFIG_VALUE_0", "Agent Test");
+        let git = |args: &[&str]| {
+            let mut child = Command::new("git");
+            child
+                .current_dir(home.path())
+                .env_clear()
+                .env("HOME", home.path())
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("EMAIL", "guess@example.invalid")
+                .args(args);
+            env.apply_to_command(&mut child);
+            child.as_std_mut().output().unwrap()
+        };
+        assert!(git(&["init", "-q"]).status.success());
+        let commit = ["commit", "--allow-empty", "-qm", "direct"];
+        assert!(!git(&commit).status.success());
+        assert!(
+            git(&["config", "user.email", "set@example.invalid"])
+                .status
+                .success()
+        );
+        assert!(git(&commit).status.success());
+        assert_eq!(
+            git(&["log", "-1", "--format=%an <%ae>"]).stdout,
+            b"Agent Test <set@example.invalid>\n"
+        );
+    }
 
     #[test]
     fn native_mcp_is_limited_to_ordinary_managed_workspaces() {

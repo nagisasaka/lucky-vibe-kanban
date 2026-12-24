@@ -177,6 +177,7 @@ pub struct LocalAgentRunPort {
 }
 
 struct FrozenDirectProviderLaunchSpec {
+    git_identities: HashMap<Uuid, git::GitIdentity>,
     source_completion: bool,
     issue: Option<Uuid>,
     provider: DirectProvider,
@@ -244,6 +245,7 @@ impl FrozenDirectProviderLaunchSpec {
     ) -> Result<Self, AgentRunPortError> {
         Ok(Self {
             provider,
+            git_identities: HashMap::new(),
             source_completion: false,
             issue: None,
             executor_config: attempt.executor_config.clone(),
@@ -891,9 +893,14 @@ impl LocalAgentRunPort {
                 &attempt.executor_config,
                 (!literal_input).then_some(request.input.content.as_str()),
             );
+        let mut git_identities = HashMap::new();
         for repo in &repos {
             let root = PathBuf::from(&request.workspace.path).join(repo.worktree_name());
-            if !remote {
+            if remote {
+                let identity = git::GitIdentity::read(&repo.path)
+                    .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
+                git_identities.insert(repo.id, identity);
+            } else {
                 let identity_instructions = git::GitService::new()
                     .commit_identity_instructions(&root)
                     .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
@@ -1135,6 +1142,7 @@ impl LocalAgentRunPort {
                 provider,
                 env,
             )?;
+            spec.git_identities = git_identities;
             spec.source_completion = source_completion_allowed;
             spec.issue = issue;
             executors::repo_skills::retarget_selected_skills(&mut spec.selected_skills, &mappings);

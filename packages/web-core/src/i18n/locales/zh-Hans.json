@@ -621,6 +621,15 @@
       "diffStreamError": "Diff 流错误：{{message}}"
     },
     "settings": {
+      "gitIdentity": {
+        "title": "Git 提交身份",
+        "description": "保存后，姓名和邮箱将写入此仓库的本地配置，并应用于关联的工作树。Worker 从下次运行起使用此身份。此设置与 GitHub 身份验证无关。",
+        "name": "姓名 (user.name)",
+        "email": "邮箱 (user.email)",
+        "missing": "提交时必须填写这两项。将两项都留空并保存即可清除此仓库的提交身份。",
+        "saved": "已保存 Git 提交身份。",
+        "error": "无法加载或保存 Git 提交身份。"
+      },
       "settings": {
         "common": {
           "unsavedChanges": "• 您有未保存的更改",

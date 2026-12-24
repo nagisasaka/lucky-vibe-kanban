@@ -1781,6 +1781,15 @@
       "diffStreamError": "Diff ストリームエラー: {{message}}"
     },
     "settings": {
+      "gitIdentity": {
+        "title": "Git のコミット名義",
+        "description": "保存すると、このリポジトリのローカル設定とリンクした worktree に反映されます。Worker では次の実行から使われます。GitHub 認証とは別の設定です。",
+        "name": "名前（user.name）",
+        "email": "メールアドレス（user.email）",
+        "missing": "コミットには両方の入力が必要です。両方を空欄にして保存すると、このリポジトリの名義を解除できます。",
+        "saved": "Git のコミット名義を保存しました。",
+        "error": "Git のコミット名義の取得または保存に失敗しました。"
+      },
       "settings": {
         "integrationValidation": {
           "title": "自動マージの検証",

@@ -1,6 +1,6 @@
 //! Worker-local Workspace operations. All paths are derived here, never from Main.
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
 };
@@ -74,20 +74,22 @@ fn store(t: &Target, id: Uuid) -> Result<RepositoryMemoryStore> {
     )?)
 }
 
-pub fn prepare_agent(
+pub async fn prepare_agent(
     t: &Target,
     env: &mut ExecutionEnv,
+    git_identities: HashMap<Uuid, git::GitIdentity>,
     source_completion: bool,
     issue: Option<Uuid>,
 ) -> Result<()> {
     let run = t.run_id.context("Run missing")?;
     let p = placement(t)?;
-    let layout = worker()?.layout(&p)?;
+    let worker = worker()?;
+    let layout = worker.layout(&p)?;
     let targets: BTreeMap<Uuid, String> = read(&dir(t)?.join("targets.json"))?;
     let mut writable = vec![];
     if let Some(project) = p.project {
         env.insert("LVK_PROJECT_SHARED", "1");
-        let shared = worker()?
+        let shared = worker
             .storage
             .join("project-shared")
             .join(project.to_string());
@@ -101,8 +103,14 @@ pub fn prepare_agent(
         env.insert("LVK_PARENT_AGENTS", "1");
     }
     let mut runs = vec![];
+    let mut instructions = vec![];
     for repo in &p.repos {
+        let identity = git_identities
+            .get(&repo.id)
+            .context("Repository identity missing")?;
+        worker.apply_git_identity(repo.id, identity).await?;
         let path = layout.root.join(&repo.worktree_name);
+        instructions.extend(GitService::new().commit_identity_instructions(&path)?);
         let target = targets.get(&repo.id).context("Repository target missing")?;
         writable.push(
             dir(t)?
@@ -127,7 +135,8 @@ pub fn prepare_agent(
         "LVK_SHARED_RESOURCE_ROOTS",
         serde_json::to_string(&writable)?,
     );
-    if let Some(text) = coding_run_instructions(&runs) {
+    instructions.extend(coding_run_instructions(&runs));
+    for text in instructions {
         let prompt = env
             .vars
             .entry("LVK_REPOSITORY_MEMORY_INSTRUCTIONS".into())

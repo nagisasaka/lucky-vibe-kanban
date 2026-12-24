@@ -105,12 +105,20 @@ async fn dispatch(
             save(path, &slot)?;
             if let AgentOperation::Launch {
                 launch,
+                git_identities,
                 source_completion,
                 issue,
             } = operation
             {
                 if let Err(error) = slot
-                    .launch(path, root, attempt, *launch, source_completion, issue)
+                    .launch(
+                        path,
+                        root,
+                        *launch,
+                        git_identities,
+                        source_completion,
+                        issue,
+                    )
                     .await
                 {
                     if matches!(slot.attachment, Some((_, Some(_)))) {
@@ -281,11 +289,12 @@ impl Slot {
         &mut self,
         path: &Path,
         root: PathBuf,
-        attempt: Uuid,
         mut launch: HostLaunchRequest,
+        git_identities: HashMap<Uuid, git::GitIdentity>,
         source_completion: bool,
         issue: Option<Uuid>,
     ) -> Result<()> {
+        let attempt = self.target.attempt_id.context("missing Attempt")?;
         let metadata = &launch.audit_metadata;
         ensure!(
             self.target.run_id == Some(metadata.agent_run_id)
@@ -301,7 +310,14 @@ impl Slot {
             "foreign APH workspace"
         );
         let mut env = launch.env.into_execution_env();
-        crate::workspace::prepare_agent(&self.target, &mut env, source_completion, issue)?;
+        crate::workspace::prepare_agent(
+            &self.target,
+            &mut env,
+            git_identities,
+            source_completion,
+            issue,
+        )
+        .await?;
         env.vars.extend(crate::worker::mcp_env(&self.target)?);
         launch.env = HostExecutionEnv::from(&env);
         launch.audited_launch_payload = serde_json::to_vec(&serde_json::json!({

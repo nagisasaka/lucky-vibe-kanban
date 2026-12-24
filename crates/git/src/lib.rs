@@ -29,6 +29,7 @@ pub mod workspace_snapshot;
 
 use cli::{ChangeType, StatusDiffEntry, StatusDiffOptions};
 pub use cli::{GitCli, GitCliError, StatusEntry, WorktreeStatus};
+pub use identity::GitIdentity;
 pub use utils::path::ALWAYS_SKIP_DIRS;
 pub use validation::is_valid_branch_prefix;
 
@@ -275,9 +276,17 @@ impl GitService {
         )?;
 
         // Create initial commit
-        self.create_initial_commit(&repo)?;
-
-        Ok(())
+        let result = self.create_initial_commit(&repo);
+        if matches!(result, Err(GitServiceError::CommitIdentity(_))) {
+            // Preserve the existing empty-repository retry path only for initialization.
+            let path = repo.commondir().join("lvk-identity-guidance");
+            if let Err(error) = std::fs::File::create_new(path)
+                && error.kind() != std::io::ErrorKind::AlreadyExists
+            {
+                return Err(error.into());
+            }
+        }
+        result
     }
 
     fn create_initial_commit(&self, repo: &Repository) -> Result<(), GitServiceError> {
@@ -1731,6 +1740,7 @@ impl GitService {
     /// Continue an in-progress rebase. Fails if there are unresolved conflicts.
     pub fn continue_rebase(&self, worktree_path: &Path) -> Result<(), GitServiceError> {
         let git = GitCli::new();
+        self.require_commit_identity(worktree_path, true)?;
         git.continue_rebase(worktree_path).map_err(|e| {
             GitServiceError::InvalidRepository(format!("git rebase --continue failed: {e}"))
         })

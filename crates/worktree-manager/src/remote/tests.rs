@@ -53,6 +53,35 @@ fn prepare(
 }
 
 #[tokio::test]
+async fn shared_bare_masks_incomplete_main_identity_for_all_linked_worktrees() {
+    let tmp = tempfile::tempdir().unwrap();
+    let main = tmp.path().join("main");
+    let worker = Worker {
+        storage: tmp.path().join("worker"),
+    };
+    let mut p = placement(vec![source(&main, "alpha")]);
+    let id = p.repos[0].id;
+    let archive = tmp.path().join("initial.tar");
+    let mut paths = vec![];
+    for _ in 0..2 {
+        p.workspace = Uuid::new_v4();
+        prepare(&main, &p, &worker, tmp.path(), &archive);
+        worker.place(&p, tmp.path(), &archive).await.unwrap();
+        paths.push(worker.root(&p).join("alpha"));
+    }
+    let mut identity = GitIdentity::read(&main.join("alpha")).unwrap();
+    worker.apply_git_identity(id, &identity).await.unwrap();
+    for path in &paths {
+        assert_eq!(GitIdentity::read(path).unwrap(), identity);
+    }
+    identity.email.clear();
+    worker.apply_git_identity(id, &identity).await.unwrap();
+    for path in &paths {
+        assert_eq!(GitIdentity::read(path).unwrap(), GitIdentity::default());
+    }
+}
+
+#[tokio::test]
 async fn shared_bare_isolated_branches_initial_content_and_archive() {
     let tmp = tempfile::tempdir().unwrap();
     let main = tmp.path().join("main");
