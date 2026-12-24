@@ -86,11 +86,11 @@
       "completedRunId": "a99331bb-c0b5-4cd4-9911-7bad87bd02cb"
     },
     "/openwiki/concepts/formal-integration.md": {
+      "gitHead": "9af2d065c583fd922a9857b58b20213273664877",
+      "sourceFingerprint": "sha256:5dcdb64fd35e0c300dd56f8e0b7af2a0ca9fc2e0fe5d75103967cf7f8b405808",
       "pageVersion": "sha256:da75d92dbf205d7b47e4fef290df4e7456451725fbda65a73d3eb8fc66b08e95",
       "completedBy": "codex",
-      "completedRunId": "51e86725-4d1f-49db-909d-ea5b3ebd8dc7",
-      "gitHead": "9af2d065c583fd922a9857b58b20213273664877",
-      "sourceFingerprint": "sha256:5dcdb64fd35e0c300dd56f8e0b7af2a0ca9fc2e0fe5d75103967cf7f8b405808"
+      "completedRunId": "51e86725-4d1f-49db-909d-ea5b3ebd8dc7"
     },
     "/openwiki/concepts/glossary.md": {
       "gitHead": "4830579b01b18be7a83048123421718d7eb3cb39",
@@ -289,11 +289,11 @@
       "completedRunId": "2b22d2db-5254-4dae-bc32-a851a411a43d"
     },
     "/openwiki/operations/execution-hosts.md": {
-      "pageVersion": "sha256:4cb58f22b733bbfe2aea30acbcac0d6af01a110dcda3ad4193445e5824e3e924",
+      "pageVersion": "sha256:bce0a49c5e78b810101700190648cbe0989f92a0897cb0c1e2f098376a3a9709",
       "completedBy": "codex",
-      "completedRunId": "51e86725-4d1f-49db-909d-ea5b3ebd8dc7",
-      "gitHead": "9af2d065c583fd922a9857b58b20213273664877",
-      "sourceFingerprint": "sha256:5dcdb64fd35e0c300dd56f8e0b7af2a0ca9fc2e0fe5d75103967cf7f8b405808"
+      "completedRunId": "2977c971-f8a8-4212-a8d8-faca18ba5db4",
+      "gitHead": "b1bbb62b80608d5ff6bea1ecc314c79d009e2aed",
+      "sourceFingerprint": "sha256:4988223824dbfd0cdd6ed70b8cdf69866665a0ce3cb7db95428367f839e9a95e"
     },
     "/openwiki/operations/openwiki-maintenance.md": {
       "gitHead": "9638807bd1a6700bb068fa52511b744aeeb937b7",

@@ -5,7 +5,7 @@ description: Linux の Worker を Main に登録し、Workspace を配置し、�
 tags: [execution-host, worker, linux, authentication]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-24T18:36:22.890Z
+    at: 2026-12-24T19:17:02.232Z
 sources:
   - id: openwiki-source-c5dbbfb26df4830631b907d3
     resource: repo://crates/db/migrations/20261217134006_execution_hosts.sql
@@ -77,7 +77,7 @@ sources:
     resource: repo://scripts/build-linux-worker.sh
   - id: openwiki-source-c6af8c7626dd0e962b906110
     resource: repo://tests/execution-hosts/PHASE3.md
-generated: { by: "codex", at: "2026-12-24T18:36:22.890Z" }
+generated: { by: "codex", at: "2026-12-24T19:17:02.232Z" }
 ---
 
 # 実行ホストと Worker の登録・接続管理
@@ -86,7 +86,16 @@ generated: { by: "codex", at: "2026-12-24T18:36:22.890Z" }
 
 ## 登録して接続する
 
-Linux amd64（カーネル 5.6 以上）では、Workspace の保護に `openat2` を使う。[WSL2 Ubuntu 向けの準備手順](../../deploy/developer/linux-worker.md)に従い、ビルド側で `scripts/build-linux-worker.sh` を実行する。静的リンクの検査を通った `target/x86_64-unknown-linux-musl/release/lvk-worker` だけを実行先へコピーする。SHA-256 を照合して `chmod +x ./lvk-worker` を実行する。
+実行先で `uname -r` と `uname -m` を確認する。Workspace の保護に `openat2` を使うため、Linux カーネル 5.6 以上が必要になる。Linux amd64 のビルド環境で[対象 CPU 用のツールチェーン](../../deploy/developer/linux-worker.md)を準備し、リポジトリ直下でビルドする。
+
+| 実行先 | コマンド | コピーするファイル |
+| --- | --- | --- |
+| amd64（`x86_64`） | `scripts/build-linux-worker.sh` | `target/x86_64-unknown-linux-musl/release/lvk-worker` |
+| ARM64（`aarch64`） | `scripts/build-linux-worker.sh arm64` | `target/aarch64-unknown-linux-musl/release/lvk-worker` |
+
+ARM64 ではホストのヘッダーが混ざらないよう、SQLite の型生成と AWS-LC のビルドにクロスコンパイラ側のヘッダーを使う。ヘッダーが見つからない場合は、クロス GCC の sysroot と ARM64 用の Linux UAPI を確認する。
+
+[ビルドスクリプト](../../scripts/build-linux-worker.sh)は両方で ELF64 と対象 CPU を確認し、動的ローダー（`PT_INTERP`）や共有ライブラリ依存（`DT_NEEDED`）があると停止する。`--version` を実行するのは amd64 だけで、ARM64 のビルドに QEMU は不要。検査済みのファイルを実行先にコピーし、出力された SHA-256 と照合してから `chmod +x ./lvk-worker` を実行する。
 
 [Worker](../../crates/lvk-worker/src/main.rs) は Agent Process Host と stdio MCP を同じ実行ファイルからそれぞれ別プロセスとして起動する。これにより配布を一本化しつつ、Worker の再接続中も Agent Process Host は独立して動作できる。Main では引き続き専用の実行ファイルを使う。
 
@@ -95,6 +104,8 @@ Linux amd64（カーネル 5.6 以上）では、Workspace の保護に `openat2
 3. Web 管理者が「設定」→「ホストとペット」→「実行ホスト」で一覧を開き、「Worker を登録」から表示名を入力する。承認済みメンバーが既存権限の範囲で環境を共有する。実行ユーザーの OS 権限と CLI 利用枠を共有してよい環境だけに登録トークンを発行する。
 4. 10 分以内に Worker で `./lvk-worker register https://main.example.org` を実行し、標準入力にトークンを一度だけ渡す。画面や端末の記録に注意する。私設 CA なら末尾に `--ca trusted.pem` を付ける。指定した PEM は OS の信頼ストアに代わり両経路で使われる。接続先名と証明書の検証は省略できない。
 5. 表示された Host ID と Ed25519 公開鍵の指紋を確認する。Web の指紋と任意で照合できる。同じユーザーと保存先で `./lvk-worker run` を実行し、`Worker connected` と一覧のオンライン表示を確認する。再起動時もこのコマンドを使う。バックグラウンドで動かす場合は `nohup ./lvk-worker run > worker.log 2>&1 &` を使う。
+
+ARM64 で実動作を確認するには、接続後にその Worker で Agent Run を開始する。stdio MCP の `get_workspace` が返す `execution_host_id` と登録時の Host ID を照合する。
 
 [登録処理](../../crates/server/src/execution_hosts/mod.rs) はトークンのハッシュだけを DB に保存し、消費と公開鍵の登録を同じ取引で行う。[Worker の保存先](../../crates/execution-host/src/worker/identity.rs) は専用ルート内の `data/worker`（0700）と `identity.json`（0600）。秘密鍵を含むため Workspace、同期対象、ログに入れない。同じ OS ユーザーのプロセスからは読める。
 
