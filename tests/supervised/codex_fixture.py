@@ -87,6 +87,11 @@ for line in sys.stdin:
     elif method == 'account/rateLimits/read':
         result = {'rateLimits': {'primary': None, 'secondary': None, 'credits': None, 'planType': None}, 'rateLimitsByLimitId': {}}
     elif method in ('thread/start', 'thread/resume'):
+        if os.environ.get('LVK_MCP_BACKEND_URL') == 'unix://localhost/':
+            config = value['params']['config']
+            assert config['mcp_servers.lvk.command'] == os.environ['LVK_NATIVE_MCP_COMMAND']
+            assert config['mcp_servers.lvk.args'] == ['__mcp']
+            assert 'LVK_INSTANCE_DIR' not in os.environ
         thread = str(uuid.uuid4()) if method == 'thread/start' else value['params']['threadId']
         start['thread']['id'] = thread
         result = start

@@ -3,7 +3,14 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -13,11 +20,12 @@ import { chromium, expect } from '@playwright/test';
 
 const root = await mkdtemp(join(tmpdir(), 'lvk-hosts-'));
 const main = join(root, 'main');
-const worker = join(root, 'worker');
+const workerEnv = { HOME: join(root, 'worker-home'), PATH: '/usr/bin:/bin' };
+const worker = join(workerEnv.HOME, '.local/share/lvk-worker');
 const address = '127.0.0.1';
 const ca = join(root, 'cert.pem');
 const key = join(root, 'key.pem');
-const binary = resolve('target/debug/lvk-worker');
+const binary = join(root, 'bin/lvk-worker');
 const children = [];
 let logs = '';
 let browser, proxy;
@@ -41,8 +49,12 @@ function start(file, args, env) {
 }
 try {
   await mkdir(join(main, 'runtime/worktrees'), { recursive: true });
-  await mkdir(worker);
-  await mkdir(env(worker).HOME);
+  await mkdir(workerEnv.HOME);
+  await mkdir(join(root, 'bin'));
+  await copyFile(
+    process.env.LVK_TEST_WORKER ?? 'target/debug/lvk-worker',
+    binary,
+  );
   await mkdir(env(main).HOME);
   await mkdir(join(main, 'data'));
   const codex = join(main, 'CODEX');
@@ -233,7 +245,7 @@ try {
   const register = spawn(
     binary,
     ['register', `https://${address}:${proxy.address().port}`, '--ca', ca],
-    { env: env(worker), stdio: 'pipe', timeout: 20000 },
+    { env: workerEnv, stdio: 'pipe', timeout: 20000 },
   );
   children.push(register);
   const registered = once(register, 'close');
@@ -246,7 +258,7 @@ try {
   register.stdin.end(token + '\n');
   assert.equal((await registered)[0], 0, 'Worker registration failed');
   const fingerprint = registration.match(/SHA256:[A-Za-z0-9+/]+/)[0];
-  const process = start(binary, ['run'], env(worker));
+  const workerProcess = start(binary, ['run'], workerEnv);
   const row = page.getByRole('article', { name: 'Live Worker' });
   await expect
     .poll(
@@ -290,7 +302,9 @@ try {
   await revoke.click();
   await expect(row).toContainText('Revoked');
   await expect(row).toContainText('Past observation');
-  await expect.poll(() => process.exitCode, { timeout: 10000 }).not.toBeNull();
+  await expect
+    .poll(() => workerProcess.exitCode, { timeout: 10000 })
+    .not.toBeNull();
   for (const event of [
     'Worker registered',
     'Worker authentication succeeded',

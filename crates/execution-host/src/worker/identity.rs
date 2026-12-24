@@ -9,9 +9,10 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use ed25519_dalek::SigningKey;
-use execution_host::fingerprint;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::fingerprint;
 
 pub(super) struct Storage {
     directory: File,

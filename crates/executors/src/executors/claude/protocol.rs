@@ -604,10 +604,7 @@ impl ProtocolPeer {
                 });
                 if !same_command
                     || !same_env
-                    || server
-                        .pointer("/config/args")
-                        .and_then(|v| v.as_array())
-                        .is_some_and(|args| !args.is_empty())
+                    || !crate::env::native_args_match(&server["config"], &native)
                 {
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::AlreadyExists,
@@ -882,6 +879,51 @@ while True:
         }
         let _ = spawned.child.kill().await;
         let _ = spawned.child.wait().await;
+    }
+
+    #[tokio::test]
+    async fn connect_native_mcp_selects_worker_stdio_and_checks_the_role() {
+        let script = r#"
+import json, sys
+def respond(method, value):
+    q = json.loads(sys.stdin.readline())
+    assert q['request']['subtype'] == method
+    print(json.dumps({'type':'control_response','response':{'subtype':'success',
+          'request_id':q['request_id'],'response':value}}), flush=True)
+    return q['request']
+respond('mcp_status', {'mcpServers':[]})
+respond('get_settings', {})
+native = respond('mcp_set_servers', {'errors':{}, 'added':['lvk']})['servers']['lvk']
+assert native == {'command':'/test path/lvk-worker','env':{},'args':['__mcp']}
+for args in [['__mcp'], ['__aph'], []]:
+    server = {'name':'lvk','status':'connected','config':dict(native, args=args)}
+    respond('mcp_status', {'mcpServers':[server]})
+    if args == ['__mcp']:
+        respond('get_settings', {})
+"#;
+        let mut child = Command::new("python3")
+            .args(["-c", script])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let (peer, reader) = ProtocolPeer::spawn_passive(
+            child.stdin.take().unwrap(),
+            child.stdout.take().unwrap(),
+            CancellationToken::new(),
+        );
+        let native =
+            serde_json::json!({"command":"/test path/lvk-worker","env":{},"args":["__mcp"]});
+        for _ in 0..2 {
+            peer.connect_native_mcp(native.clone()).await.unwrap();
+        }
+        for _ in 0..2 {
+            let error = peer.connect_native_mcp(native.clone()).await.unwrap_err();
+            assert!(error.to_string().contains("Reserved Claude MCP name"));
+        }
+        assert!(child.wait().await.unwrap().success());
+        reader.await.unwrap();
     }
 
     #[tokio::test]

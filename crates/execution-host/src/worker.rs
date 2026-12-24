@@ -4,10 +4,6 @@ use std::{env, fs, time::Duration};
 
 use anyhow::{Result, bail, ensure};
 use ed25519_dalek::{Signer, SigningKey};
-use execution_host::{
-    IDLE, INTERVAL, MAX_CLI_REPLY_BYTES, MAX_WORKER_MESSAGE_BYTES, MainFrame, PROTOCOL,
-    WorkerFrame, basic, observation, proof, unknown_observation,
-};
 use futures_util::{SinkExt, StreamExt};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -20,6 +16,10 @@ use self::{
     client::Main,
     identity::{Identity, Storage},
 };
+use crate::{
+    IDLE, INTERVAL, MAX_CLI_REPLY_BYTES, MAX_WORKER_MESSAGE_BYTES, MainFrame, PROTOCOL,
+    WorkerFrame, basic, observation, proof, unknown_observation,
+};
 
 mod client;
 mod identity;
@@ -30,9 +30,10 @@ pub(crate) use rpc::Request;
 #[cfg(test)]
 mod tests;
 
-const USAGE: &str = "Set LVK_INSTANCE_DIR to a dedicated absolute Worker directory.\n\
+const USAGE: &str = "Default storage: ~/.local/share/lvk-worker/ (override with an absolute LVK_INSTANCE_DIR).\n\
     lvk-worker register https://MAIN [--ca trusted.pem]  (read one-time token from stdin)\n\
-    lvk-worker run";
+    lvk-worker run\n\
+    lvk-worker --help | --version";
 
 pub(super) async fn run() -> Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
@@ -47,11 +48,14 @@ pub(super) async fn run() -> Result<()> {
         println!("{USAGE}");
         return Ok(());
     }
-    ensure!(env::var_os("LVK_INSTANCE_DIR").is_some(), "{USAGE}");
-    let root = utils::instance::instance_dir_read_only()?;
-    let storage = Storage::open(&root)?;
+    let open = || -> Result<_> {
+        ensure!(env::var_os("LVK_INSTANCE_DIR").is_some(), "{USAGE}");
+        let root = utils::instance::instance_dir_read_only()?;
+        Ok((Storage::open(&root)?, root))
+    };
     match args.as_slice() {
         [cmd, origin, rest @ ..] if cmd == "register" => {
+            let (storage, _) = open()?;
             storage.check_new()?;
             let ca = match rest {
                 [] => None,
@@ -70,6 +74,7 @@ pub(super) async fn run() -> Result<()> {
             Ok(())
         }
         [cmd] if cmd == "run" => {
+            let (storage, root) = open()?;
             let identity = storage.load()?;
             identity.display();
             let main = Main::new(&identity.main, identity.ca.as_deref())?;

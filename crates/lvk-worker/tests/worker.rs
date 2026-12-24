@@ -1,7 +1,13 @@
 //! Real Worker subprocess + isolated TLS Main fixture. No service credentials.
 #![cfg(target_os = "linux")]
 
-use std::{fs, path::Path, process::Stdio, sync::Arc, time::Duration};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::Arc,
+    time::Duration,
+};
 
 use ed25519_dalek::{Signature, VerifyingKey};
 use execution_host::{
@@ -122,12 +128,106 @@ async fn authenticated(ws: &mut Socket, id: Uuid, key: &[u8; 32], challenge: [u8
     send(ws, MainFrame::Ack { seq, bearer: None }).await;
 }
 
-#[tokio::test]
-async fn registration_reconnect_and_stopped_binary_replacement() {
-    timeout(Duration::from_secs(60), exercise()).await.unwrap();
+fn executable() -> PathBuf {
+    std::env::var_os("LVK_TEST_WORKER")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_lvk-worker").into())
 }
 
-async fn exercise() {
+fn isolated(exe: &Path, home: &Path) -> Command {
+    let mut command = Command::new(exe);
+    command
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", "/usr/bin:/bin")
+        .current_dir(home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    command
+}
+
+#[tokio::test]
+async fn no_implicit_access_to_main_or_worker_state() {
+    let home = tempfile::tempdir().unwrap();
+    let main = home.path().join(".local/share/lucky-vibe-kanban");
+    let worker = home.path().join(".local/share/lvk-worker");
+    let command = || isolated(&executable(), home.path());
+    for arg in ["--help", "--version"] {
+        assert!(command().arg(arg).output().await.unwrap().status.success());
+    }
+    for args in [
+        vec!["__aph", "extra"],
+        vec!["__mcp", "extra"],
+        vec!["run", "extra"],
+        vec!["unknown"],
+    ] {
+        assert!(
+            !command()
+                .args(args)
+                .output()
+                .await
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+    let output = command()
+        .env("LVK_REQUIRE_ISOLATED_INSTANCE", "1")
+        .arg("run")
+        .output()
+        .await
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(!main.exists() && !worker.exists());
+
+    fs::create_dir_all(&main).unwrap();
+    let alias = home.path().join("alias");
+    std::os::unix::fs::symlink(&main, &alias).unwrap();
+    for bad in [
+        Path::new("relative"),
+        &main,
+        &alias,
+        &main.join("sub"),
+        main.parent().unwrap(),
+    ] {
+        let output = command()
+            .env("LVK_INSTANCE_DIR", bad)
+            .arg("run")
+            .output()
+            .await
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(!home.path().join(bad).join("data").exists());
+    }
+    assert!(!worker.exists());
+}
+
+#[tokio::test]
+async fn registration_reconnect_and_stopped_binary_replacement() {
+    let home = tempfile::tempdir().unwrap();
+    let default = home.path().join(".local/share/lvk-worker");
+    let custom = home.path().join("other instance");
+    timeout(
+        Duration::from_secs(60),
+        exercise(home.path(), &default, false),
+    )
+    .await
+    .unwrap();
+    let key = fs::read(default.join("data/worker/identity.json")).unwrap();
+    timeout(
+        Duration::from_secs(60),
+        exercise(home.path(), &custom, true),
+    )
+    .await
+    .unwrap();
+    assert!(key == fs::read(default.join("data/worker/identity.json")).unwrap());
+    assert!(key != fs::read(custom.join("data/worker/identity.json")).unwrap());
+    assert!(!home.path().join(".local/share/lucky-vibe-kanban").exists());
+}
+
+async fn exercise(home: &Path, root: &Path, explicit: bool) {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
     let config = rustls::ServerConfig::builder()
@@ -145,23 +245,16 @@ async fn exercise() {
             .await
             .unwrap()
     };
-    let root = tempfile::tempdir().unwrap();
-    let ca = root.path().join("ca.pem");
+    let ca = home.join("ca.pem");
     fs::write(&ca, cert.cert.pem()).unwrap();
-    let executable = Path::new(env!("CARGO_BIN_EXE_lvk-worker"));
-    let installed = root.path().join("lvk-worker");
-    // Simulate replacing the stopped installation. The replacement is the same
-    // build, with a distinct inode. Main advertises a different product version.
-    std::os::unix::fs::symlink(executable, &installed).unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let installed = bin.path().join("lvk-worker");
+    fs::copy(executable(), &installed).unwrap();
     let worker = || {
-        let mut command = Command::new(&installed);
-        command
-            .env("LVK_INSTANCE_DIR", root.path())
-            .env("LVK_REQUIRE_ISOLATED_INSTANCE", "1")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
+        let mut command = isolated(&installed, home);
+        if explicit {
+            command.env("LVK_INSTANCE_DIR", root);
+        }
         command
     };
     let id = Uuid::new_v4();
@@ -185,25 +278,41 @@ async fn exercise() {
     assert!(!String::from_utf8_lossy(&output.stderr).contains("token-private"));
     fs::remove_file(&ca).unwrap();
 
-    let private = root.path().join("data/worker/identity.json");
+    let private = root.join("data/worker/identity.json");
     let original_key = fs::read(&private).unwrap();
     assert!(!String::from_utf8_lossy(&original_key).contains("token-private"));
-    let work = root.path().join("runtime/worktrees/sentinel");
+    let work = root.join("runtime/worktrees/sentinel");
     fs::write(&work, "keep").unwrap();
-    let mut child = worker().arg("run").spawn().unwrap();
+    let child = worker().arg("run").spawn().unwrap();
     for challenge in [1, 2] {
         let mut ws = accept_async(accept().await).await.unwrap();
         authenticated(&mut ws, id, &key, [challenge; 32]).await;
+        if challenge == 1 {
+            let duplicate = worker().arg("run").output().await.unwrap();
+            assert!(!duplicate.status.success());
+            assert!(String::from_utf8_lossy(&duplicate.stderr).contains("Another Worker"));
+        }
         ws.close(None).await.unwrap();
     }
-    child.kill().await.unwrap();
+    let signal = if explicit { "-INT" } else { "-TERM" };
+    assert!(
+        Command::new("kill")
+            .arg(signal)
+            .arg(child.id().unwrap().to_string())
+            .status()
+            .await
+            .unwrap()
+            .success()
+    );
     let output = child.wait_with_output().await.unwrap();
+    assert!(output.status.success());
     for stream in [output.stdout, output.stderr] {
         assert!(!String::from_utf8_lossy(&stream).contains("bearer-private"));
     }
 
-    fs::remove_file(&installed).unwrap();
-    fs::copy(executable, &installed).unwrap();
+    let replacement = bin.path().join("new");
+    fs::copy(executable(), &replacement).unwrap();
+    fs::rename(replacement, &installed).unwrap();
     let child = worker().arg("run").spawn().unwrap();
     let mut ws = accept_async(accept().await).await.unwrap();
     authenticated(&mut ws, id, &key, [3; 32]).await;

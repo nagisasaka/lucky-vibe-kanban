@@ -10,7 +10,6 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use execution_host::Target;
 use executors::{
     aph::{journal::HostJournalReplay, *},
     executors::provider_adapter::DirectControl,
@@ -19,6 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utils::process::{CancelledDescendants, CapturedDescendant};
 use uuid::Uuid;
+
+use crate::Target;
 
 #[derive(Serialize, Deserialize)]
 struct Slot {
@@ -329,7 +330,9 @@ impl Slot {
         let bootstrap = HostBootstrap::reserve(attempt, self.instance).await?;
         self.attachment = Some((bootstrap.clone(), None));
         save(path, self)?;
-        let ready = bootstrap.spawn().await?;
+        let mut command = tokio::process::Command::new(std::env::current_exe()?);
+        command.arg("__aph");
+        let ready = bootstrap.spawn_with_command(command).await?;
         ensure!(ready.start_identity.is_some(), "APH identity unavailable");
         self.attachment = Some((bootstrap.clone(), Some(ready.clone())));
         save(path, self)?;
@@ -715,7 +718,7 @@ mod tests {
             let reply = tokio::time::timeout(Duration::from_secs(12), probe(after)).await??;
             assert_eq!(reply.event.as_ref().unwrap().sequence, after + 1);
             let bytes = serde_json::to_vec(&reply)?;
-            assert!(bytes.len() < execution_host::MAX_WORKER_MESSAGE_BYTES);
+            assert!(bytes.len() < crate::MAX_WORKER_MESSAGE_BYTES);
             assert!(!String::from_utf8(bytes)?.contains("fixture-secret"));
         }
         assert!(

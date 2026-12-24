@@ -4,7 +4,6 @@ use std::{sync::Arc, time::Duration};
 
 use anyhow::{Result, ensure};
 use ed25519_dalek::SigningKey;
-use execution_host::{CONNECT, REGISTER, Register, Registered};
 use rand::{RngCore, rngs::OsRng};
 use reqwest::{Client, Method, RequestBuilder, Url};
 use rustls::{
@@ -18,6 +17,7 @@ use tokio_tungstenite::{
 };
 
 use super::identity::Identity;
+use crate::{CONNECT, REGISTER, Register, Registered};
 
 pub(super) type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -98,8 +98,8 @@ impl Main {
         let mut url = self.origin.join(CONNECT)?;
         url.set_scheme("wss").expect("https to wss");
         let config = WebSocketConfig::default()
-            .max_message_size(Some(execution_host::MAX_WORKER_MESSAGE_BYTES))
-            .max_frame_size(Some(execution_host::MAX_WORKER_MESSAGE_BYTES));
+            .max_message_size(Some(crate::MAX_WORKER_MESSAGE_BYTES))
+            .max_frame_size(Some(crate::MAX_WORKER_MESSAGE_BYTES));
         let (socket, _) = connect_async_tls_with_config(
             url.as_str(),
             Some(config),

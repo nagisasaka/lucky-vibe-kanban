@@ -8,6 +8,23 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+#[cfg(target_os = "linux")]
+mod manager;
+#[cfg(target_os = "linux")]
+mod scripts;
+#[cfg(target_os = "linux")]
+mod worker;
+#[cfg(target_os = "linux")]
+mod workspace;
+
+#[cfg(target_os = "linux")]
+pub async fn run_worker() -> anyhow::Result<()> {
+    rustls::crypto::aws_lc_rs::default_provider()
+        .install_default()
+        .map_err(|_| anyhow::anyhow!("TLS provider initialization failed"))?;
+    worker::run().await
+}
+
 mod resource_observation;
 pub mod source;
 pub use resource_observation::{observation, unknown_observation};

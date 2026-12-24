@@ -8,6 +8,7 @@ members = [
     "crates/db",
     "crates/executors",
     "crates/execution-host",
+    "crates/lvk-worker",
     "crates/services",
     "crates/worktree-manager",
     "crates/workspace-manager",

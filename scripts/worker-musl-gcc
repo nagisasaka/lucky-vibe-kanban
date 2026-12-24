@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -eu
+# sqlite-vec 0.1.7 uses BSD u_int*_t names without including sys/types.h.
+# Forcing this header for other crates would break feature-test macros and asm.
+if [[ ${CARGO_PKG_NAME:-} == sqlite-vec ]]; then
+    set -- -include sys/types.h "$@"
+fi
+exec "$LVK_MUSL_CC" "$@"

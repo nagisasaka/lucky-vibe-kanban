@@ -7,6 +7,13 @@ use crate::command::CmdOverrides;
 const MEMORY_INSTRUCTIONS: &str = "LVK_REPOSITORY_MEMORY_INSTRUCTIONS";
 const LITERAL_INPUT: &str = "LVK_LITERAL_INPUT";
 
+/// Main permits omitted or empty args. A Worker must select the stdio role exactly.
+pub(crate) fn native_args_match(config: &serde_json::Value, native: &serde_json::Value) -> bool {
+    let args = &config["args"];
+    args == &native["args"]
+        || (args.is_null() && native["args"].as_array().is_some_and(Vec::is_empty))
+}
+
 /// Help has a non-command header at admission. Only the isolated Help
 /// workspace can supply the extracted question at dispatch.
 pub fn is_literal_input(
@@ -144,7 +151,12 @@ impl ExecutionEnv {
         ] {
             env.insert(key.into(), self.get(key)?.clone().into());
         }
-        Some(serde_json::json!({"command":command,"args":[],"env":env}))
+        let args: &[&str] = if env[BACKEND_URL_ENV] == "unix://localhost/" {
+            &["__mcp"]
+        } else {
+            &[]
+        };
+        Some(serde_json::json!({"command":command,"args":args,"env":env}))
     }
 
     /// Host-provided Project storage and repository system artifact directories. Passed through process-host
@@ -304,7 +316,12 @@ mod tests {
         ] {
             env.insert(key, "fixture");
         }
-        assert!(env.native_mcp().is_some());
+        assert_eq!(env.native_mcp().unwrap()["args"], serde_json::json!([]));
+        env.insert("LVK_MCP_BACKEND_URL", "unix://localhost/");
+        env.insert("LVK_NATIVE_MCP_COMMAND", "/test path/lvk-worker");
+        let worker = env.native_mcp().unwrap();
+        assert_eq!(worker["command"], "/test path/lvk-worker");
+        assert_eq!(worker["args"], serde_json::json!(["__mcp"]));
         for excluded in ["LVK_INTEGRATION_WORKER", "LVK_OPENWIKI_MAINTENANCE"] {
             let mut restricted = env.clone();
             restricted.insert(excluded, "1");

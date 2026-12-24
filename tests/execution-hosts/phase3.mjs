@@ -8,6 +8,9 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
   chmod,
+  copyFile,
+  readlink,
+  rename,
   mkdir,
   mkdtemp,
   readFile,
@@ -27,6 +30,9 @@ const main = join(root, "main"),
   addr = "127.0.0.1",
   ca = join(root, "ca"),
   key = join(root, "key");
+const workerSource = resolve(
+  process.env.LVK_TEST_WORKER ?? "target/debug/lvk-worker",
+);
 const bin = (name) => resolve("target/debug", name);
 const children = [],
   sockets = new Set();
@@ -61,7 +67,6 @@ const environment = (home) => ({
   LVK_REQUIRE_ISOLATED_INSTANCE: "1",
   CODEX_HOME: join(home, "codex"),
   TOKIO_WORKER_THREADS: "2",
-  VIBE_KANBAN_AGENT_PROCESS_HOST: bin("agent-process-host"),
   GIT_CONFIG_NOSYSTEM: "1",
 });
 const git = (cwd, ...args) =>
@@ -80,7 +85,7 @@ async function until(label, fn, timeout = 40000) {
   throw Error("Timeout: " + label);
 }
 function start(file, args, env) {
-  const child = spawn(bin(file), args, {
+  const child = spawn(file, args, {
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -115,8 +120,9 @@ async function prepare(home) {
   );
 }
 async function startMain() {
-  const server = start("server", [], {
+  const server = start(bin("server"), [], {
     ...environment(main),
+    VIBE_KANBAN_AGENT_PROCESS_HOST: bin("agent-process-host"),
     HOST: addr,
     BACKEND_PORT: "0",
     LVK_AUTH_MODE: "local",
@@ -156,6 +162,10 @@ async function api(path, method = "GET", body) {
 const post = (path, body = {}) => api(path, "POST", body);
 async function register(name) {
   const home = join(root, name);
+  const install = join(root, name + " standalone");
+  await mkdir(install);
+  const executable = join(install, "lvk-worker");
+  await copyFile(workerSource, executable);
   await prepare(home);
   await writeFile(
     join(environment(home).HOME, ".gitconfig"),
@@ -165,7 +175,7 @@ async function register(name) {
     display_name: "Worker " + name,
   });
   const registration = spawn(
-    bin("lvk-worker"),
+    executable,
     ["register", "https://" + addr + ":" + proxy.address().port, "--ca", ca],
     { env: environment(home), stdio: "pipe", timeout: 20000 },
   );
@@ -185,13 +195,14 @@ async function register(name) {
         )?.online === value,
     );
   const run = async () => {
-    child = start("lvk-worker", ["run"], environment(home));
+    child = start(executable, ["run"], environment(home));
     await online(true);
   };
   await run();
   return {
     id,
     home,
+    executable,
     run,
     online,
     stop: async () => {
@@ -710,6 +721,12 @@ try {
         (await events(r)).find((e) => e.payload.type === "approval_requested"),
       );
     const pending = await approval(run);
+    const attempt = pending.run_attempt_id;
+    const slotPath = join(a.home, "data/worker", `agent-${attempt}.json`);
+    const ready = JSON.parse(await text(slotPath)).attachment[1];
+    const proc = `/proc/${ready.host_pid}`;
+    assert.equal(await readlink(join(proc, "exe")), a.executable);
+    assert.equal((await text(join(proc, "cmdline"))).split("\0")[1], "__aph");
     assert.equal((await text(file("alpha", "setup.txt"))).trim(), "ready");
     assert.ok(
       !JSON.stringify(await api(url + "/files/tree")).includes("setup.txt"),
@@ -838,6 +855,45 @@ try {
       "PASS partial collection, archive warning, retry without Agent launch",
     );
     await waitFor(run, "succeeded");
+
+    // Upgrade a stopped Worker with a fresh inode. Keep a second Worker online.
+    await a.stop();
+    const runtime = join(a.home, "data/runtime");
+    const audit = join(
+      runtime,
+      "native-audit/v1/sessions",
+      sid.slice(0, 2),
+      sid,
+      "agent-runs",
+      run,
+      "attempts",
+      attempt,
+    );
+    const retained = [
+      join(a.home, "data/worker/identity.json"),
+      slotPath,
+      join(
+        runtime,
+        "host-events",
+        `${attempt}-${ready.host_instance_id}.v1.jsonl`,
+      ),
+      join(audit, "manifest.json"),
+      join(audit, "frames.jsonl"),
+      file("alpha", "result.txt"),
+    ];
+    const before = await Promise.all(retained.map((path) => readFile(path)));
+    await copyFile(workerSource, a.executable + ".next");
+    await rename(a.executable + ".next", a.executable);
+    await a.run();
+    for (const [i, path] of retained.entries()) {
+      assert.ok(
+        before[i].length && before[i].equals(await readFile(path)),
+        path,
+      );
+    }
+    console.log(
+      "PASS stopped single-file replacement preserves identity, Workspace, APH journal and audit",
+    );
     const receipts = () =>
       query(
         "SELECT * FROM workspace_collections WHERE workspace_id=? ORDER BY id",
