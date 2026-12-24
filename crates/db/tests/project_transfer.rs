@@ -673,7 +673,7 @@ async fn record_run(
         updated_at: chrono::Utc::now(),
     };
     sqlx::query("UPDATE agent_run_state SET state_json=?,last_event_sequence=?,last_event_id=? WHERE agent_run_id=?").bind(serde_json::to_string(&state).unwrap()).bind(last_sequence as i64).bind(last_event).bind(r).execute(pool).await.unwrap();
-    let manifest = utils::repository_memory::ChangeManifest {
+    let manifest = utils::change_manifest::ChangeManifest {
         version: 1,
         event_id: r,
         repository_id: repo,
@@ -684,7 +684,7 @@ async fn record_run(
         source_commit: "b".repeat(40),
         target_branch: Some("main".into()),
         changed_paths: vec!["src/example.rs".into()],
-        semantics: utils::repository_memory::SemanticChanges {
+        semantics: utils::change_manifest::SemanticChanges {
             goal: "portable goal".into(),
             summary: "portable semantic Manifest".into(),
             ..Default::default()

@@ -3,7 +3,7 @@ use executors::runtime::{
     AgentEventEnvelope, AgentEventPayload, AgentRunStatus, AgentRuntimeMessageRole,
     ProjectionStatus, RUN_STATE_REDUCER_VERSION, RUN_STATE_SCHEMA_VERSION, RunState,
 };
-use utils::repository_memory::{ChangeManifest, SemanticChanges};
+use utils::change_manifest::{ChangeManifest, SemanticChanges};
 
 use super::*;
 pub(super) const OMISSIONS: &str = "Legacy logs, noncanonical/invalid events, thinking, tool I/O, provider metadata and ambiguous ownership are omitted. Only final assistant answers and canonical user message text are eligible; opt-out excludes all conversation text. Free text is preserved and may contain sensitive information.";

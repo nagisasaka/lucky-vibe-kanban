@@ -215,7 +215,7 @@ fn owned_worktree(repo: &Repo, child: &Path, branch: Option<&str>) -> bool {
     check(repo, child, branch).unwrap_or(false)
 }
 fn shared_root() -> std::io::Result<PathBuf> {
-    let path = utils::path::get_vibe_kanban_temp_dir_read_only()?.join("shared");
+    let path = utils::path::get_vibe_kanban_temp_dir_read_only()?.join("project-shared");
     Ok(path.canonicalize().unwrap_or(path))
 }
 pub(crate) fn owned_container_path(ws: &Workspace, repos: &[Repo], base: &Path) -> Option<PathBuf> {

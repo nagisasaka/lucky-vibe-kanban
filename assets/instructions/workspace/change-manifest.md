@@ -54,4 +54,4 @@ Do not include full logs, exhaustive test case lists, or incidental environment 
 
 Record relevant unperformed verification and its reason. Do not report unperformed tests as passed.
 
-The Change Manifest contract and the following repository and draft paths apply only to the current Run. Never reuse draft paths from previous Runs, even when continuing the same task within the same Session.
+Use the following paths only for the current Attempt. LVK removes these temporary drafts after use, failure or cancellation. On Resume or Restart, use the newly supplied paths even within the same Run.

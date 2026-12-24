@@ -14,7 +14,7 @@ pub fn worker_context(
     wiki_skill: Option<&std::path::Path>,
 ) -> String {
     use db::models::integration::IntegrationValidationMode;
-    use utils::repository_memory::DocumentationMode;
+    use utils::repository_wiki::DocumentationMode;
     let verification = match run.payload.validation_mode {
         IntegrationValidationMode::Auto => {
             include_str!("../../../../assets/instructions/auto-merge/verification-auto.md")

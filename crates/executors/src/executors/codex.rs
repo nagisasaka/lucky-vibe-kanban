@@ -1124,10 +1124,10 @@ impl Codex {
                 );
             }
         }
-        if let Some(memory) = env.repository_memory_instructions() {
+        if let Some(run) = env.run_instructions() {
             params.developer_instructions = Some(match params.developer_instructions.take() {
-                Some(existing) => format!("{existing}\n\n{memory}"),
-                None => memory,
+                Some(existing) => format!("{existing}\n\n{run}"),
+                None => run,
             });
         }
         let roots = env.shared_resource_roots();
@@ -2915,19 +2915,18 @@ mod goal_skill_tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn large_sync_instructions_use_native_delivery_without_exec_env_duplication() {
+    async fn large_run_instructions_use_native_delivery_without_exec_env_duplication() {
         let codex: Codex = serde_json::from_value(serde_json::json!({})).unwrap();
         let mut env = ExecutionEnv::new(RepoContext::default());
         env.insert("LVK_OPENWIKI_MAINTENANCE", "1");
-        let id = uuid::Uuid::nil();
-        let paths: Vec<_> = (0..750).map(|n| format!("/var/tmp/lvk-instances/staging/runtime/tmp/repository-memory/{id}/knowledge/sync-inputs/{id}/chunk-{n:06}.json")).collect();
-        let body =
-            serde_json::to_string_pretty(&serde_json::json!({"change_manifest_paths":paths}))
-                .unwrap();
+        let body = "large run instructions ".repeat(7000);
         assert!(body.len() > 128 * 1024);
-        env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", body.clone());
+        env.insert("LVK_RUN_INSTRUCTIONS", body.clone());
         let mut child = tokio::process::Command::new("/bin/sh");
-        child.env("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", "inherited").args(["-c", r#"test -z "${LVK_REPOSITORY_MEMORY_INSTRUCTIONS+x}" && test "$LVK_OPENWIKI_MAINTENANCE" = 1"#]);
+        child.env("LVK_RUN_INSTRUCTIONS", "inherited").args([
+            "-c",
+            r#"test -z "${LVK_RUN_INSTRUCTIONS+x}" && test "$LVK_OPENWIKI_MAINTENANCE" = 1"#,
+        ]);
         env.apply_to_command(&mut child);
         assert!(child.status().await.unwrap().success());
         let params = codex.build_thread_start_params_with_resources(Path::new("/workspace"), &env);
@@ -2949,10 +2948,7 @@ mod goal_skill_tests {
     fn manifest_guidance_is_persistent_for_initial_and_resumed_threads() {
         let codex: Codex = serde_json::from_value(serde_json::json!({})).unwrap();
         let mut env = ExecutionEnv::new(RepoContext::default());
-        env.insert(
-            "LVK_REPOSITORY_MEMORY_INSTRUCTIONS",
-            "CURRENT draft_path=/current.json",
-        );
+        env.insert("LVK_RUN_INSTRUCTIONS", "CURRENT draft_path=/current.json");
         let params = codex.build_thread_start_params_with_resources(Path::new("/workspace"), &env);
         assert!(
             params

@@ -3,7 +3,6 @@
 use db::models::{
     integration::{IntegrationPayload, IntegrationSelection, IntegrationSource},
     repo::Repo,
-    repository_state::RepositoryMemoryStore,
     workspace_diff_stats::WorkspaceDiffStats,
 };
 use executors::{executors::BaseCodingAgent, profile::ExecutorConfig};
@@ -603,17 +602,17 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         let mut code_candidate = candidate.clone();
         if wiki {
             let mut configured = IntegrationRun::find(pool, id).await?;
-            use utils::repository_memory::DocumentationMode;
-            let store = RepositoryMemoryStore::for_repository(pool, &repo.name, repo.id)?;
-            let mut state = store.state().await?;
+            use utils::repository_wiki::DocumentationMode;
+
+            let mut state = db::models::repository_wiki::state(pool, repo.id).await?;
             state.documentation_mode = DocumentationMode::OpenWiki;
-            store.save_state(&state).await?;
+            db::models::repository_wiki::save_state(pool, repo.id, &state).await?;
             admission::freeze_documentation(pool, &repo, &mut configured.payload).await?;
             configured.save(pool).await?;
             if mode == "wiki-policy-changed" {
                 state.documentation_mode = DocumentationMode::General;
                 state.target_branch = Some("main".into());
-                store.save_state(&state).await?;
+                db::models::repository_wiki::save_state(pool, repo.id, &state).await?;
                 let frozen = IntegrationRun::find(pool, id).await?;
                 ensure!(frozen.payload.wiki_enabled);
                 ensure!(frozen.payload.documentation_mode == DocumentationMode::OpenWiki);
@@ -1390,18 +1389,14 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 }
                 if mode == "wiki-policy-changed" {
                     ensure!(!root.join("openwiki/INSTRUCTIONS.md").exists());
-                    let store =
-                        RepositoryMemoryStore::existing_for_repository(pool, &repo.name, repo.id)
-                            .await?
-                            .unwrap();
-                    let state = store.state().await?;
+                    let state = db::models::repository_wiki::state(pool, repo.id).await?;
                     ensure!(
                         state.documentation_mode
-                            == utils::repository_memory::DocumentationMode::General
+                            == utils::repository_wiki::DocumentationMode::General
                     );
                     ensure!(
                         end.payload.documentation_mode
-                            == utils::repository_memory::DocumentationMode::OpenWiki
+                            == utils::repository_wiki::DocumentationMode::OpenWiki
                     );
                 }
             }
@@ -1584,10 +1579,10 @@ async fn reject_wiki_setup(
     let repo = Repo::find_by_id(pool, stopped.repository_id)
         .await?
         .unwrap();
-    let store = RepositoryMemoryStore::for_repository(pool, &repo.name, repo.id)?;
-    let mut state = store.state().await?;
-    state.documentation_mode = utils::repository_memory::DocumentationMode::General;
-    store.save_state(&state).await?;
+
+    let mut state = db::models::repository_wiki::state(pool, repo.id).await?;
+    state.documentation_mode = utils::repository_wiki::DocumentationMode::General;
+    db::models::repository_wiki::save_state(pool, repo.id, &state).await?;
     let workspace_id = stopped.workspace_id.unwrap();
     let choices = services::services::integration_admission::wiki_code_candidates(
         pool,

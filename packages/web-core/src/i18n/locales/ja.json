@@ -2834,7 +2834,7 @@
         "working": "処理中…",
         "forbidden": "GitHub認証情報の変更・接続確認には認証管理の権限が必要です。"
       },
-      "repositoryMemory": {
+      "repositoryDocumentation": {
         "title": "ドキュメント",
         "description": "自動マージ時の文書管理方法を選択します。手動での文書編集は制限されず、ソースの自動コミットとChange Manifestの保存にも影響しません。",
         "mode": "文書の自動管理",

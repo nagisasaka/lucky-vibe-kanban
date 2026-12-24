@@ -92,6 +92,16 @@ for line in sys.stdin:
             assert config['mcp_servers.lvk.command'] == os.environ['LVK_NATIVE_MCP_COMMAND']
             assert config['mcp_servers.lvk.args'] == ['__mcp']
             assert 'LVK_INSTANCE_DIR' not in os.environ
+        # Simulate a failed first launch before a native session exists.
+        if method == 'thread/start' and os.environ.get('CODEX_HOME'):
+            gate = Path(os.environ['CODEX_HOME']) / 'fail-before-thread'
+            if gate.exists():
+                gate.with_suffix('.ready').touch()
+                for _ in range(400):
+                    if not gate.exists():
+                        break
+                    time.sleep(0.1)
+                raise SystemExit(1)
         thread = str(uuid.uuid4()) if method == 'thread/start' else value['params']['threadId']
         start['thread']['id'] = thread
         result = start

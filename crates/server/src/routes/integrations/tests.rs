@@ -315,8 +315,7 @@ fn omitted_validation_choice_uses_auto_and_rejects_unknown_modes() {
 
 #[tokio::test]
 async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_event_files() {
-    use db::models::repository_state::RepositoryMemoryStore;
-    use utils::repository_memory::{ChangeManifest, SemanticChanges};
+    use utils::change_manifest::{ChangeManifest, SemanticChanges};
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("repo");
     std::fs::create_dir(&root).unwrap();
@@ -333,11 +332,7 @@ async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_e
     let repo = Repo::find_or_create(&pool, &root, "manifest fixture")
         .await
         .unwrap();
-    std::fs::create_dir(temp.path().join("memory")).unwrap();
-    let files =
-        utils::repository_memory::RepositoryMemoryStore::at_artifacts(&temp.path().join("memory"))
-            .unwrap();
-    let store = RepositoryMemoryStore::with_artifacts(&pool, repo.id, files);
+
     let (project_id, issue) = project(&pool, "TEST").await;
     let workspace = Uuid::new_v4();
     let event = ChangeManifest {
@@ -363,7 +358,7 @@ async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_e
         .unwrap();
     assert!(
         admission::selected_manifest_ids(
-            &store,
+            &pool,
             &git::GitService::new(),
             &repo,
             workspace,
@@ -372,17 +367,21 @@ async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_e
         .await
         .is_empty()
     );
-    store.publish_event(&event).await.unwrap();
+    db::models::change_manifest::publish_event(&pool, &event)
+        .await
+        .unwrap();
     // The later commit has no Manifest. Its ancestor still provides a valid hint.
     assert_eq!(
-        admission::selected_manifest_ids(&store, &git::GitService::new(), &repo, workspace, &later)
+        admission::selected_manifest_ids(&pool, &git::GitService::new(), &repo, workspace, &later)
             .await,
         vec![event.event_id]
     );
     let mut future = event.clone();
     future.event_id = Uuid::new_v4();
     future.source_commit = later;
-    store.publish_event(&future).await.unwrap();
+    db::models::change_manifest::publish_event(&pool, &future)
+        .await
+        .unwrap();
     let mut peer = event.clone();
     peer.event_id = Uuid::new_v4();
     peer.workspace_id = Uuid::new_v4();
@@ -391,11 +390,13 @@ async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_e
         .execute(&pool)
         .await
         .unwrap();
-    store.publish_event(&peer).await.unwrap();
-    assert!(!temp.path().join("memory/knowledge/events").exists());
+    db::models::change_manifest::publish_event(&pool, &peer)
+        .await
+        .unwrap();
+
     assert_eq!(
         admission::selected_manifest_ids(
-            &store,
+            &pool,
             &git::GitService::new(),
             &repo,
             workspace,
@@ -405,11 +406,13 @@ async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_e
         vec![event.event_id]
     );
 
-    let scope = utils::repository_memory::RepositoryWikiSyncScope::SinceCommit {
+    let scope = utils::repository_wiki::RepositoryWikiSyncScope::SinceCommit {
         base_commit: selected.clone(),
     };
     let hints = || {
-        services::services::openwiki::sync_scope::manifest_hints(&store, &root, &selected, &scope)
+        services::services::openwiki::sync_scope::manifest_hints(
+            &pool, repo.id, &root, &selected, &scope,
+        )
     };
     assert_eq!(hints().await.len(), 2);
 
@@ -440,10 +443,18 @@ async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_e
     late.event_id = Uuid::new_v4();
     for deleted in [&event, &future, &late] {
         assert_eq!(
-            store.publish_event(deleted).await.unwrap_err().kind(),
+            db::models::change_manifest::publish_event(&pool, deleted)
+                .await
+                .unwrap_err()
+                .kind(),
             std::io::ErrorKind::NotFound
         );
-        assert_eq!(store.event(deleted.event_id).await.unwrap(), None);
+        assert_eq!(
+            db::models::change_manifest::read_event(&pool, repo.id, deleted.event_id)
+                .await
+                .unwrap(),
+            None
+        );
     }
     assert_eq!(hints().await, vec![peer.clone()]);
     let remaining = search().await;
@@ -454,7 +465,7 @@ async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_e
     );
     assert!(
         admission::selected_manifest_ids(
-            &store,
+            &pool,
             &git::GitService::new(),
             &repo,
             workspace,
@@ -465,7 +476,7 @@ async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_e
     );
     assert_eq!(
         admission::selected_manifest_ids(
-            &store,
+            &pool,
             &git::GitService::new(),
             &repo,
             peer.workspace_id,

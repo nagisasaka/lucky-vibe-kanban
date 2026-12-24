@@ -2714,8 +2714,8 @@ pub fn validate_goal_prompt(
 }
 
 /// Control-only calls must never sweep pre-existing dirty source into a commit.
-/// Keep provider slash parsing here, not in the repository-memory service.
-pub fn memory_source_completion_allowed(
+/// Apply the provider’s own slash command rules before preparing source completion.
+pub fn source_completion_allowed(
     provider: DirectProvider,
     executor_config: &ExecutorConfig,
     command_input: Option<&str>,
@@ -2827,7 +2827,7 @@ mod tests {
     }
 
     #[test]
-    fn repository_memory_does_not_commit_on_compaction_review_or_control_commands() {
+    fn source_completion_is_disabled_on_compaction_review_or_control_commands() {
         for prompt in [
             "/compact",
             "/compact keep design",
@@ -2837,7 +2837,7 @@ mod tests {
             "/review",
         ] {
             assert!(
-                !memory_source_completion_allowed(
+                !source_completion_allowed(
                     DirectProvider::Codex,
                     &ExecutorConfig::new(crate::executors::BaseCodingAgent::Codex),
                     Some(prompt)
@@ -2851,7 +2851,7 @@ mod tests {
             "/goal resume",
         ] {
             assert!(
-                memory_source_completion_allowed(
+                source_completion_allowed(
                     DirectProvider::Codex,
                     &ExecutorConfig::new(crate::executors::BaseCodingAgent::Codex),
                     Some(prompt)
@@ -2871,7 +2871,7 @@ mod tests {
             (ExecutionMode::Goal, true),
         ] {
             assert_eq!(
-                memory_source_completion_allowed(
+                source_completion_allowed(
                     DirectProvider::Codex,
                     &ExecutorConfig {
                         execution_mode: Some(mode),

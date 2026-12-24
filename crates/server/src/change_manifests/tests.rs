@@ -65,11 +65,7 @@ pub(crate) async fn publish_fixture(
     m.repository_id = repo;
     m.workspace_id = workspace;
     m.event_id = id;
-    let files = utils::repository_memory::RepositoryMemoryStore::paths_for_repository(repo);
-    RepositoryMemoryStore::with_artifacts(pool, repo, files)
-        .publish_event(&m)
-        .await
-        .unwrap();
+    change_manifest::publish_event(pool, &m).await.unwrap();
 }
 
 async fn import(conn: &mut SqliteConnection, m: &ChangeManifest) -> sqlx::Result<()> {
@@ -111,10 +107,7 @@ async fn indexed_history_lifecycle() -> anyhow::Result<()> {
         .bind(m.workspace_id)
         .execute(&pool)
         .await?;
-    let files = utils::repository_memory::RepositoryMemoryStore::at_artifacts(dir.path())?;
-    RepositoryMemoryStore::with_artifacts(&pool, m.repository_id, files)
-        .publish_event(&m)
-        .await?;
+    change_manifest::publish_event(&pool, &m).await?;
     let mut tx = pool.begin().await?;
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM manifest_search_fts")

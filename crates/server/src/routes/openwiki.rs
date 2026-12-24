@@ -1,6 +1,6 @@
 //! Repository maintenance uses ordinary LVK workspace/session/AgentRun owners.
 //! The shared durable pointer and OS lock fence writers across server restarts.
-use db::models::repository_state::RepositoryMemoryStore;
+use db::models::repository_wiki;
 pub(crate) mod completion;
 #[cfg(test)]
 mod maintenance_tests;
@@ -38,8 +38,8 @@ use services::services::{
 use sha2::{Digest, Sha256};
 use ts_rs::TS;
 use utils::{
-    repository_memory::{
-        DocumentationMode, RepositoryMemoryState, RepositoryWikiOperation, RepositoryWikiStatus,
+    repository_wiki::{
+        DocumentationMode, DocumentationState, RepositoryWikiOperation, RepositoryWikiStatus,
         RepositoryWikiSyncScope,
     },
     response::ApiResponse,
@@ -51,7 +51,7 @@ use crate::{DeploymentImpl, error::ApiError};
 #[derive(Debug, Deserialize, TS, schemars::JsonSchema)]
 #[schemars(inline)]
 #[serde(deny_unknown_fields)]
-pub struct ConfigureRepositoryMemory {
+pub struct ConfigureDocumentation {
     #[schemars(description = "Select disabled, openwiki or general for this repository.")]
     pub documentation_mode: DocumentationMode,
     #[schemars(description = "Local branch for OpenWiki. Omit to keep the saved branch.")]
@@ -64,7 +64,7 @@ pub struct ConfigureRepositoryMemory {
 
 #[derive(Debug, Default, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
-pub struct SyncRepositoryMemory {
+pub struct SyncRepositoryWiki {
     /// Optional originating Project; omitted by repository-only and older clients.
     #[ts(optional)]
     pub project_id: Option<Uuid>,
@@ -86,10 +86,18 @@ async fn repo(deployment: &DeploymentImpl, id: Uuid) -> Result<Repo, ApiError> {
         .ok_or_else(|| api_error("Repository not found"))
 }
 
+#[derive(Debug, serde::Serialize, ts_rs::TS)]
+pub struct RepositoryDocumentation {
+    #[serde(flatten)]
+    pub state: DocumentationState,
+    pub status: RepositoryWikiStatus,
+    pub wiki_exists: bool,
+}
+
 pub async fn get_status(
     State(deployment): State<DeploymentImpl>,
     Path(id): Path<Uuid>,
-) -> Result<Json<ApiResponse<RepositoryMemoryState>>, ApiError> {
+) -> Result<Json<ApiResponse<RepositoryDocumentation>>, ApiError> {
     let (state, _) = status_snapshot(&deployment, id).await?;
     Ok(Json(ApiResponse::success(state)))
 }
@@ -99,7 +107,7 @@ pub async fn get_status(
 pub(crate) async fn status_snapshot(
     deployment: &DeploymentImpl,
     id: Uuid,
-) -> Result<(RepositoryMemoryState, Option<String>), ApiError> {
+) -> Result<(RepositoryDocumentation, Option<String>), ApiError> {
     let repo = repo(deployment, id).await?;
     let mut state = saved_state(&deployment.db().pool, &repo).await?;
     // A removed Wiki branch must remain editable, even when the new
@@ -118,16 +126,17 @@ pub(crate) async fn status_snapshot(
     } else {
         None
     };
-    if let Some(head) = current_source.as_deref() {
-        let exists = if state.generation_suppressed {
+    let wiki_exists = if let Some(head) = current_source.as_deref() {
+        if state.generation_suppressed {
             !services::services::openwiki::management::generated_paths(&repo.path, head)
                 .map_err(api_error)?
                 .is_empty()
         } else {
             services::services::openwiki::has_canonical_wiki(&repo.path, head).map_err(api_error)?
-        };
-        state.wiki_exists = exists;
-    }
+        }
+    } else {
+        false
+    };
     let pool = &deployment.db().pool;
     let result = match state.maintenance_workspace_id {
         Some(id) => Workspace::find_by_id(pool, id)
@@ -142,7 +151,7 @@ pub(crate) async fn status_snapshot(
             .is_none_or(|run| run.status.is_terminal() || run.status == AgentRunStatus::Pending),
         None => state.file_operation.is_some() || state.active_source_commit.is_some(),
     };
-    state.status = if !state.openwiki_enabled() {
+    let status = if !state.openwiki_enabled() {
         RepositoryWikiStatus::Disabled
     } else if interrupted || (state.active_run_id.is_some() && state.error.is_some()) {
         RepositoryWikiStatus::Unconfirmed
@@ -156,12 +165,19 @@ pub(crate) async fn status_snapshot(
         RepositoryWikiStatus::Error
     } else if state.error.is_some() {
         RepositoryWikiStatus::Error
-    } else if state.wiki_exists {
+    } else if wiki_exists {
         RepositoryWikiStatus::Available
     } else {
         RepositoryWikiStatus::Uninitialized
     };
-    Ok((state, current_source))
+    Ok((
+        RepositoryDocumentation {
+            state,
+            status,
+            wiki_exists,
+        },
+        current_source,
+    ))
 }
 
 /// Main-repository viewing follows canonical generation state. Preserved human
@@ -171,11 +187,11 @@ pub(crate) async fn canonical_snapshot(
     id: Uuid,
 ) -> Result<services::services::wiki::WikiSnapshot, ApiError> {
     let repo = repo(deployment, id).await?;
-    let (state, _) = status_snapshot(deployment, id).await?;
-    if !state.openwiki_enabled() {
+    let (view, _) = status_snapshot(deployment, id).await?;
+    if !view.state.openwiki_enabled() {
         return Err(api_error("OpenWiki disabled"));
     }
-    if !state.wiki_exists {
+    if !view.wiki_exists {
         return Ok(services::services::wiki::WikiSnapshot {
             quality_warnings: None,
             exists: false,
@@ -190,34 +206,34 @@ pub(crate) async fn canonical_snapshot(
     .await
     .map_err(api_error)?
     .map_err(api_error)?;
-    snapshot.quality_warnings = Some(state.quality_warnings);
+    snapshot.quality_warnings = Some(view.state.quality_warnings);
     Ok(snapshot)
 }
 
 pub async fn configure(
     State(deployment): State<DeploymentImpl>,
     Path(id): Path<Uuid>,
-    Json(request): Json<ConfigureRepositoryMemory>,
-) -> Result<Json<ApiResponse<RepositoryMemoryState>>, ApiError> {
+    Json(request): Json<ConfigureDocumentation>,
+) -> Result<Json<ApiResponse<RepositoryDocumentation>>, ApiError> {
     configure_checked(&deployment, id, request, None).await?;
     get_status(State(deployment), Path(id)).await
 }
 pub(crate) async fn saved_state(
     pool: &sqlx::SqlitePool,
     repo: &Repo,
-) -> Result<RepositoryMemoryState, ApiError> {
+) -> Result<DocumentationState, ApiError> {
     Ok(
-        RepositoryMemoryStore::state_on(&mut *pool.acquire().await?, repo.id)
+        repository_wiki::state_on(&mut *pool.acquire().await?, repo.id)
             .await?
             .unwrap_or_else(|| {
-                RepositoryMemoryState::defaults_for_branch(
-                    workspace_manager::shared_resources::default_memory_target_branch(repo),
+                DocumentationState::defaults_for_branch(
+                    services::services::repo::default_documentation_branch(repo),
                 )
             }),
     )
 }
 
-pub(crate) fn settings_token(state: &RepositoryMemoryState) -> String {
+pub(crate) fn settings_token(state: &DocumentationState) -> String {
     let settings = serde_json::json!([
         state.documentation_mode,
         state.target_branch,
@@ -228,17 +244,16 @@ pub(crate) fn settings_token(state: &RepositoryMemoryState) -> String {
 pub(crate) async fn configure_checked(
     deployment: &DeploymentImpl,
     id: Uuid,
-    request: ConfigureRepositoryMemory,
+    request: ConfigureDocumentation,
     expected: Option<&str>,
 ) -> Result<(), ApiError> {
     let repo = repo(deployment, id).await?;
-    let store = RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, repo.id)?;
-    let _lock = store.try_lock()?;
+    let _lock = utils::repository_wiki::try_lock(repo.id)?;
     let mut state = saved_state(&deployment.db().pool, &repo).await?;
     if expected.is_some_and(|v| v != settings_token(&state)) {
         return Err(ApiError::Conflict("Wiki settings changed; reload".into()));
     }
-    confirm_interrupted(deployment, &repo, &store, &mut state, false)
+    confirm_interrupted(deployment, &repo, &mut state, false)
         .await
         .map_err(api_error)?;
     if state.active_run_id.is_some()
@@ -271,7 +286,7 @@ pub(crate) async fn configure_checked(
     state.target_branch = branch.cloned();
     state.output_language = language;
     state.error = None;
-    store.save_state(&state).await?;
+    repository_wiki::save_state(&deployment.db().pool, repo.id, &state).await?;
     drop(_lock);
     Ok(())
 }
@@ -279,14 +294,8 @@ pub(crate) async fn configure_checked(
 pub async fn sync(
     State(deployment): State<DeploymentImpl>,
     Path(id): Path<Uuid>,
-    body: axum::body::Bytes,
-) -> Result<Json<ApiResponse<RepositoryMemoryState>>, ApiError> {
-    // Older clients send an empty POST with application/json already set.
-    let request = if body.is_empty() {
-        SyncRepositoryMemory::default()
-    } else {
-        serde_json::from_slice(&body).map_err(api_error)?
-    };
+    Json(request): Json<SyncRepositoryWiki>,
+) -> Result<Json<ApiResponse<RepositoryDocumentation>>, ApiError> {
     start_reconciliation_request(&deployment, id, request, None)
         .await
         .map_err(api_error)?;
@@ -297,11 +306,11 @@ pub async fn rebuild(
     State(deployment): State<DeploymentImpl>,
     Path(id): Path<Uuid>,
     Json(request): Json<management::RebuildRepositoryWiki>,
-) -> Result<Json<ApiResponse<RepositoryMemoryState>>, ApiError> {
+) -> Result<Json<ApiResponse<RepositoryDocumentation>>, ApiError> {
     start_request(
         &deployment,
         id,
-        SyncRepositoryMemory {
+        SyncRepositoryWiki {
             project_id: request.project_id,
             from_commit: None,
             initialize: None,
@@ -319,10 +328,10 @@ pub async fn rebuild(
 pub(crate) async fn sync_checked(
     deployment: &DeploymentImpl,
     id: Uuid,
-    request: SyncRepositoryMemory,
+    request: SyncRepositoryWiki,
     expected_branch: &str,
     expected_source: &str,
-) -> anyhow::Result<RepositoryMemoryState> {
+) -> anyhow::Result<DocumentationState> {
     start_reconciliation_request(
         deployment,
         id,
@@ -332,7 +341,7 @@ pub(crate) async fn sync_checked(
     .await
 }
 
-fn check_sync_available(state: &RepositoryMemoryState) -> anyhow::Result<()> {
+fn check_sync_available(state: &DocumentationState) -> anyhow::Result<()> {
     if !state.openwiki_enabled() {
         bail!("Enable OpenWiki first");
     }
@@ -348,7 +357,7 @@ fn check_sync_available(state: &RepositoryMemoryState) -> anyhow::Result<()> {
 }
 
 fn check_sync_target(
-    state: &RepositoryMemoryState,
+    state: &DocumentationState,
     source: &str,
     initial: bool,
     expected: Option<(&str, &str)>,
@@ -392,27 +401,26 @@ fn check_initialization_intent(initial: bool, initialize: Option<bool>) -> anyho
 async fn start_reconciliation_request(
     deployment: &DeploymentImpl,
     id: Uuid,
-    request: SyncRepositoryMemory,
+    request: SyncRepositoryWiki,
     expected: Option<(&str, &str)>,
-) -> anyhow::Result<RepositoryMemoryState> {
+) -> anyhow::Result<DocumentationState> {
     start_request(deployment, id, request, expected, false).await
 }
 
 async fn start_request(
     deployment: &DeploymentImpl,
     id: Uuid,
-    request: SyncRepositoryMemory,
+    request: SyncRepositoryWiki,
     expected: Option<(&str, &str)>,
     rebuild: bool,
-) -> anyhow::Result<RepositoryMemoryState> {
+) -> anyhow::Result<DocumentationState> {
     let _admission = services::services::integration_admission::MUTATIONS
         .lock()
         .await;
     let repo = repo(deployment, id).await?;
     let project_id = request.project_id;
     project_context::validate(&deployment.db().pool, id, project_id).await?;
-    workspace_manager::shared_resources::ensure_repository_memory(&deployment.db().pool, &repo)
-        .await?;
+    services::services::repo::initialize_documentation(&deployment.db().pool, &repo).await?;
     let storage = deployment
         .git()
         .storage_identity(&repo.path)?
@@ -422,12 +430,10 @@ async fn start_request(
     if pending {
         bail!("Auto-merge publication is still being reconciled; source is retained");
     }
-    let store = RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, id)?;
-    let _lock = store
-        .try_lock()
+    let _lock = utils::repository_wiki::try_lock(repo.id)
         .context("Another repository maintainer is starting or publishing")?;
-    let mut state = store.state().await?;
-    confirm_interrupted(deployment, &repo, &store, &mut state, false).await?;
+    let mut state = repository_wiki::state(&deployment.db().pool, repo.id).await?;
+    confirm_interrupted(deployment, &repo, &mut state, false).await?;
     check_sync_available(&state)?;
     // Validate user input before reserving a writer or changing error/freshness state.
     let branch = state
@@ -472,25 +478,21 @@ async fn start_request(
         &source,
         request.from_commit.as_deref(),
     )?;
-    let result = prepare_run(
-        deployment, &repo, &store, &mut state, &source, scope, project_id,
-    )
-    .await;
+    let result = prepare_run(deployment, &repo, &mut state, &source, scope, project_id).await;
     if let Err(error) = result {
-        state = store.state().await?;
+        state = repository_wiki::state(&deployment.db().pool, repo.id).await?;
         state.error = Some(format!("{error:#}"));
-        store.save_state(&state).await?;
+        repository_wiki::save_state(&deployment.db().pool, repo.id, &state).await?;
         return Err(error);
     }
-    Ok(store.state().await?)
+    Ok(repository_wiki::state(&deployment.db().pool, repo.id).await?)
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn prepare_run(
     deployment: &DeploymentImpl,
     repo: &Repo,
-    store: &RepositoryMemoryStore,
-    state: &mut RepositoryMemoryState,
+    state: &mut DocumentationState,
     source: &str,
     scope: RepositoryWikiSyncScope,
     project_id: Option<Uuid>,
@@ -558,10 +560,10 @@ async fn prepare_run(
     }
     let input_digest = if state.active_operation == RepositoryWikiOperation::Sync {
         let events = services::services::openwiki::sync_scope::manifest_hints(
-            store, &repo.path, &source, &state.active_sync_scope,
+            &deployment.db().pool,repo.id, &repo.path, &source, &state.active_sync_scope,
         ).await;
         Some(services::services::openwiki::sync_input::prepare(
-            store, repo.id, workspace.id, &source, &branch, &events, &state.active_sync_scope,
+            repo.id, workspace.id, &source, &branch, &events, &state.active_sync_scope,
         )?)
     } else {
         None
@@ -581,7 +583,7 @@ async fn prepare_run(
     state.active_sync_input_digest = input_digest;
     state.active_source_commit = Some(source.clone());
     state.error = None;
-    store.save_state(state).await?;
+    repository_wiki::save_state(&deployment.db().pool,repo.id,state).await?;
     let snapshot = super::sessions::reserve_coding_agent_execution_for_session(
         deployment,
         session,
@@ -593,7 +595,7 @@ async fn prepare_run(
     )
     .await?;
     state.active_run_id = Some(snapshot.agent_run_id);
-    store.save_state(state).await?;
+    repository_wiki::save_state(&deployment.db().pool,repo.id,state).await?;
     Workspace::bind_execution_owner(&deployment.db().pool, workspace.id, owner_kind, snapshot.agent_run_id).await?;
     watch_sync_completion(deployment, repo.id, snapshot.agent_run_id).await?;
     super::sessions::launch_reserved_coding_agent_execution(deployment, snapshot.agent_run_id)
@@ -622,6 +624,7 @@ async fn prepare_run(
                 },
             )
             .await?;
+            cleanup_artifacts(workspace.id);
             release_maintenance(deployment, workspace.id);
         }
     }
@@ -695,9 +698,8 @@ async fn complete_sync(
 ) -> anyhow::Result<()> {
     let pool = &deployment.db().pool;
     let repo = repo(deployment, repo_id).await?;
-    let store = RepositoryMemoryStore::for_repository(pool, &repo.name, repo.id)?;
-    let _lock = store.try_lock()?;
-    let mut state = store.state().await?;
+    let _lock = utils::repository_wiki::try_lock(repo.id)?;
+    let mut state = repository_wiki::state(&deployment.db().pool, repo.id).await?;
     if state.active_run_id != Some(run_id) {
         return Ok(());
     }
@@ -714,7 +716,7 @@ async fn complete_sync(
             && owner.run_id == Some(run_id),
         "Wiki completion owner mismatch"
     );
-    let result = finish_run(deployment, &repo, &store, &state, &run).await;
+    let result = finish_run(deployment, &repo, &state, &run).await;
     if result.as_ref().err().is_some_and(retryable_completion) {
         return result.map(|_| ());
     }
@@ -722,12 +724,12 @@ async fn complete_sync(
         && error.is::<completion::MaintenanceFenced>()
     {
         state.error = Some(format!("{error:#}"));
-        store.save_state(&state).await?;
+        repository_wiki::save_state(&deployment.db().pool, repo.id, &state).await?;
         return Ok(());
     }
     settle_sync(
         deployment,
-        &store,
+        repo.id,
         &mut state,
         run.workspace_id,
         Some(run.id),
@@ -740,13 +742,12 @@ async fn complete_sync(
 pub(crate) async fn confirm_interrupted(
     deployment: &DeploymentImpl,
     repo: &Repo,
-    store: &RepositoryMemoryStore,
-    state: &mut RepositoryMemoryState,
+    state: &mut DocumentationState,
     reattach: bool,
 ) -> anyhow::Result<()> {
     let pool = &deployment.db().pool;
     if state.file_operation.is_some() {
-        return management::finish_file_operation(deployment, repo, store, state, false).await;
+        return management::finish_file_operation(deployment, repo, state, false).await;
     }
     let Some(workspace_id) = state.maintenance_workspace_id else {
         return Ok(());
@@ -756,7 +757,7 @@ pub(crate) async fn confirm_interrupted(
     }
     let workspace = Workspace::find_by_id(pool, workspace_id).await?;
     if state.active_source_commit.is_none() {
-        cleanup_artifacts(store, workspace_id);
+        cleanup_artifacts(workspace_id);
         return Ok(());
     }
     let ws = workspace.context("Missing Wiki Workspace")?;
@@ -809,11 +810,7 @@ pub(crate) async fn confirm_interrupted(
             }
         }
         if !run.status.is_terminal() {
-            if reattach
-                && owner.run_id == Some(id)
-                && state.active_run_id == Some(id)
-                && state.active_sync_scope != RepositoryWikiSyncScope::PendingChanges
-            {
+            if reattach && owner.run_id == Some(id) && state.active_run_id == Some(id) {
                 watch_sync_completion(deployment, repo.id, id).await?;
             }
             return Ok(());
@@ -835,7 +832,8 @@ pub(crate) async fn confirm_interrupted(
         Some(id) => {
             services::services::openwiki::inspect_wiki_publication(
                 deployment.git(),
-                store,
+                &deployment.db().pool,
+                repo.id,
                 &repo.path,
                 branch,
                 source,
@@ -854,7 +852,7 @@ pub(crate) async fn confirm_interrupted(
     };
     settle_sync(
         deployment,
-        store,
+        repo.id,
         state,
         workspace_id,
         owner.run_id,
@@ -873,8 +871,8 @@ pub(crate) fn release_maintenance(deployment: &DeploymentImpl, workspace_id: Uui
 
 async fn settle_sync(
     deployment: &DeploymentImpl,
-    store: &RepositoryMemoryStore,
-    state: &mut RepositoryMemoryState,
+    repo_id: Uuid,
+    state: &mut DocumentationState,
     workspace_id: Uuid,
     run_id: Option<Uuid>,
     agent_status: AgentRunStatus,
@@ -899,39 +897,39 @@ async fn settle_sync(
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     Workspace::save_execution_result_on(&mut tx, workspace_id, OPENWIKI_SYNC, run_id, &outcome)
         .await?;
-    store.save_state_on(&mut tx, state).await?;
+    repository_wiki::save_state_on(repo_id, &mut tx, state).await?;
     db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
-    cleanup_artifacts(store, workspace_id);
+    cleanup_artifacts(workspace_id);
     release_maintenance(deployment, workspace_id);
     Ok(())
 }
 
-pub(crate) fn cleanup_artifacts(store: &RepositoryMemoryStore, workspace: Uuid) {
-    if let Err(error) = store.cleanup_wiki(workspace) {
+pub(crate) fn cleanup_artifacts(workspace: Uuid) {
+    if let Err(error) = services::services::openwiki::sync_input::cleanup(workspace) {
         tracing::warn!(%workspace, %error, "OpenWiki artifacts retained");
     }
 }
 
 #[cfg(test)]
 pub(crate) async fn record_reconciliation_result(
-    store: &RepositoryMemoryStore,
-    state: &mut RepositoryMemoryState,
+    pool: &sqlx::SqlitePool,
+    repo_id: Uuid,
+    state: &mut DocumentationState,
     result: anyhow::Result<(Option<String>, bool)>,
 ) -> anyhow::Result<()> {
     finish_state(state, result.is_ok());
     state.error = result.err().map(|error| format!("{error:#}"));
-    store.save_state(state).await?;
+    repository_wiki::save_state(pool, repo_id, state).await?;
     Ok(())
 }
 
-fn finish_state(state: &mut RepositoryMemoryState, succeeded: bool) {
+fn finish_state(state: &mut DocumentationState, succeeded: bool) {
     if succeeded {
         match &state.active_sync_scope {
             RepositoryWikiSyncScope::CurrentSource => state.unverified_before = None,
             RepositoryWikiSyncScope::SinceCommit { base_commit } => {
                 state.unverified_before = Some(base_commit.clone())
             }
-            RepositoryWikiSyncScope::PendingChanges => {}
         }
         if state.active_operation != RepositoryWikiOperation::Sync {
             state.quality_warnings.clear();
@@ -950,8 +948,7 @@ fn finish_state(state: &mut RepositoryMemoryState, succeeded: bool) {
 pub(crate) async fn finish_run(
     deployment: &DeploymentImpl,
     repo: &Repo,
-    store: &RepositoryMemoryStore,
-    state: &RepositoryMemoryState,
+    state: &DocumentationState,
     run: &AgentRunRecord,
 ) -> anyhow::Result<(Option<String>, bool)> {
     if !run.status.is_terminal() {
@@ -979,11 +976,13 @@ pub(crate) async fn finish_run(
         .as_deref()
         .ok_or_else(|| completion::MaintenanceFenced("Missing source checkpoint".into()))?;
     // Only the settled writer may supply output for the fixed source.
-    let publication = store.publication(run.id).await.map_err(|error| {
-        completion::MaintenanceFenced(format!(
-            "Cannot read the Wiki publication checkpoint: {error:#}"
-        ))
-    })?;
+    let publication = repository_wiki::publication(&deployment.db().pool, repo.id, run.id)
+        .await
+        .map_err(|error| {
+            completion::MaintenanceFenced(format!(
+                "Cannot read the Wiki publication checkpoint: {error:#}"
+            ))
+        })?;
     if publication.is_none() {
         anyhow::ensure!(
             run.status == AgentRunStatus::Succeeded,
@@ -1006,7 +1005,7 @@ pub(crate) async fn finish_run(
             policy,
         )
         .await?;
-        services::services::openwiki::sync_input::validated_paths(store, repo.id, state)?;
+        services::services::openwiki::sync_input::validated_paths(repo.id, state)?;
     } else if run.status != AgentRunStatus::Succeeded {
         bail!("A failed AgentRun cannot publish an OpenWiki checkpoint");
     }
@@ -1028,7 +1027,8 @@ pub(crate) async fn finish_run(
     };
     let error = match services::services::openwiki::publish_validated_wiki(
         deployment.git(),
-        store,
+        &deployment.db().pool,
+        repo.id,
         &request,
     )
     .await
@@ -1041,7 +1041,8 @@ pub(crate) async fn finish_run(
     };
     match services::services::openwiki::inspect_wiki_publication(
         deployment.git(),
-        store,
+        &deployment.db().pool,
+        repo.id,
         &repo.path,
         branch,
         source,
@@ -1070,10 +1071,9 @@ pub async fn confirm_startup(deployment: &DeploymentImpl) -> anyhow::Result<()> 
     for id in repos {
         let result = async {
             let repo = repo(deployment, id).await?;
-            let store = RepositoryMemoryStore::for_repository(pool, &repo.name, id)?;
-            let _lock = store.try_lock()?;
-            let mut state = store.state().await?;
-            confirm_interrupted(deployment, &repo, &store, &mut state, true).await
+            let _lock = utils::repository_wiki::try_lock(repo.id)?;
+            let mut state = repository_wiki::state(&deployment.db().pool, repo.id).await?;
+            confirm_interrupted(deployment, &repo, &mut state, true).await
         }
         .await;
         if let Err(error) = result {
@@ -1153,7 +1153,7 @@ mod adoption_tests {
 
     #[test]
     fn checked_sync_rejects_stale_target_missing_wiki_and_existing_owner() {
-        let mut state = RepositoryMemoryState::defaults_for_branch(Some("main".into()));
+        let mut state = DocumentationState::defaults_for_branch(Some("main".into()));
         state.documentation_mode = DocumentationMode::OpenWiki;
         let source = "a".repeat(40);
         assert!(check_sync_available(&state).is_ok());
@@ -1182,21 +1182,22 @@ mod adoption_tests {
 
     #[tokio::test]
     async fn scoped_coverage_survives_repeated_sync_and_failed_full_review() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        let mut state = RepositoryMemoryState {
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        db::run_migrations(&pool).await.unwrap();
+        let repo_id = Uuid::new_v4();
+        let mut state = DocumentationState {
             active_source_commit: Some("b".repeat(40)),
             active_sync_scope: RepositoryWikiSyncScope::SinceCommit {
                 base_commit: "a".repeat(40),
             },
-            ..RepositoryMemoryState::defaults_for_branch(Some("main".into()))
+            ..DocumentationState::defaults_for_branch(Some("main".into()))
         };
-        record_reconciliation_result(&store, &mut state, Ok((None, true)))
+        record_reconciliation_result(&pool, repo_id, &mut state, Ok((None, true)))
             .await
             .unwrap();
         assert_eq!(state.unverified_before, Some("a".repeat(40)));
         state.active_source_commit = Some("c".repeat(40));
-        record_reconciliation_result(&store, &mut state, Ok((None, true)))
+        record_reconciliation_result(&pool, repo_id, &mut state, Ok((None, true)))
             .await
             .unwrap();
         assert!(state.unverified_before.is_none());
@@ -1206,18 +1207,23 @@ mod adoption_tests {
         state.active_sync_scope = RepositoryWikiSyncScope::SinceCommit {
             base_commit: "d".repeat(40),
         };
-        record_reconciliation_result(&store, &mut state, Ok((None, true)))
+        record_reconciliation_result(&pool, repo_id, &mut state, Ok((None, true)))
             .await
             .unwrap();
         assert_eq!(state.unverified_before, Some("d".repeat(40)));
         state.active_sync_scope = RepositoryWikiSyncScope::CurrentSource;
-        record_reconciliation_result(&store, &mut state, Err(anyhow::anyhow!("review failed")))
-            .await
-            .unwrap();
+        record_reconciliation_result(
+            &pool,
+            repo_id,
+            &mut state,
+            Err(anyhow::anyhow!("review failed")),
+        )
+        .await
+        .unwrap();
         assert_eq!(state.unverified_before, Some("d".repeat(40)));
         state.active_source_commit = Some("c".repeat(40));
         state.active_sync_scope = RepositoryWikiSyncScope::CurrentSource;
-        record_reconciliation_result(&store, &mut state, Ok((None, true)))
+        record_reconciliation_result(&pool, repo_id, &mut state, Ok((None, true)))
             .await
             .unwrap();
         assert!(state.unverified_before.is_none());

@@ -1826,6 +1826,7 @@ async fn todo_rejects_new_runs_and_rechecks_deferred_process_reservation() {
     let reserved = AgentRunRecord::reserve_process_host(
         &pool,
         attempt.run_attempt_id,
+        None,
         "fixture",
         "fixture",
         Uuid::new_v4(),

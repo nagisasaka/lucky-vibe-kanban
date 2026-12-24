@@ -6,7 +6,6 @@ use axum::{Json, extract::State};
 use db::models::{
     agent_runtime::AgentRunRecord,
     integration::{IntegrationPublicationRequest, IntegrationRun},
-    repository_state::RepositoryMemoryStore,
     session::{CreateSession, Session},
     workspace::Workspace,
 };
@@ -481,22 +480,12 @@ pub(super) async fn advance(
             .git()
             .require_clean_source(&root, &run.payload.observed_target)?;
         run.status = "integrating".into();
-        let memory = runtime::integration_memory(
-            &run,
-            RepositoryMemoryStore::read_only_configured_for_repository(
-                &deployment.db().pool,
-                &repo.name,
-                repo.id,
-            )
-            .await?
-            .as_ref(),
-        )
-        .await?;
+        let manifests = runtime::integration_manifests(&run, &deployment.db().pool).await?;
         let references = run
             .payload
             .reference_materials
             .get_or_insert_with(|| json!({}));
-        references["public_manifests"] = memory;
+        references["public_manifests"] = manifests;
         let content = support::worker_content(&run);
         let dispatch = support::worker_request(&run, container, content)?;
         let AgentRunPortCommand::Create { request, .. } = &dispatch else {

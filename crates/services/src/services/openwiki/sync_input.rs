@@ -1,124 +1,118 @@
-//! Sync exposes one ordered JSON array of frozen Change Manifests.
-//! Earlier Syncs keep their original numbered files and digests.
+//! One immutable batch of hints for an explicit Wiki sync.
 use std::path::PathBuf;
 
 use anyhow::{Context, ensure};
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use utils::repository_memory::{
-    ChangeManifest, RepositoryMemoryState, RepositoryMemoryStore, RepositoryWikiSyncScope,
+use utils::{
+    change_manifest::ChangeManifest,
+    path::{managed_directory, open_regular, reject_symlinks},
+    repository_wiki::{DocumentationState, RepositoryWikiOperation, RepositoryWikiSyncScope},
 };
 use uuid::Uuid;
 
-#[derive(Debug, Serialize, Deserialize)]
-struct InputManifest {
-    version: u32,
-    repository_id: Uuid,
-    maintenance_workspace_id: Uuid,
-    source_commit: String,
-    target_branch: String,
-    event_ids: Vec<Uuid>,
-    #[serde(default)]
-    scope: RepositoryWikiSyncScope,
-    /// Chunk numbers are their positions, never agent-controlled paths.
-    chunks: Vec<String>,
+fn path(workspace: Uuid) -> PathBuf {
+    utils::path::get_vibe_kanban_temp_dir_uninitialized()
+        .join("tmp/openwiki-sync")
+        .join(workspace.to_string())
+        .join("manifests.json")
 }
-
-fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+fn digest(
+    repo: Uuid,
+    workspace: Uuid,
+    source: &str,
+    target: &str,
+    scope: &RepositoryWikiSyncScope,
+) -> anyhow::Result<Sha256> {
+    Ok(Sha256::new().chain_update(serde_json::to_vec(&(
+        repo, workspace, source, target, scope,
+    ))?))
 }
-
 pub fn prepare(
-    store: &RepositoryMemoryStore,
-    repository_id: Uuid,
-    workspace_id: Uuid,
+    repo: Uuid,
+    workspace: Uuid,
     source: &str,
     target: &str,
     events: &[ChangeManifest],
     scope: &RepositoryWikiSyncScope,
 ) -> anyhow::Result<String> {
-    let mut manifest = InputManifest {
-        version: 1,
-        repository_id,
-        maintenance_workspace_id: workspace_id,
-        source_commit: source.into(),
-        target_branch: target.into(),
-        event_ids: events.iter().map(|event| event.event_id).collect(),
-        chunks: vec![],
-        scope: scope.clone(),
-    };
+    let mut hash = digest(repo, workspace, source, target, scope)?;
     for event in events {
         ensure!(
-            event.repository_id == repository_id,
+            event.repository_id == repo,
             "Foreign repository Change Manifest"
         );
         event.validate()?;
     }
     if !events.is_empty() {
-        store.save_sync_batch(workspace_id, events)?;
-        manifest.chunks.push(digest(&store.read_sync_chunk(
-            workspace_id,
-            0,
-            events.len(),
-        )?));
+        use std::io::Write;
+        let path = path(workspace);
+        let dir = path.parent().unwrap();
+        managed_directory(dir)?;
+        let bytes = serde_json::to_vec(events)?;
+        ensure!(
+            bytes.len() <= 128 * 1024 * events.len(),
+            "Sync input too large"
+        );
+        let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+        temp.write_all(&bytes)?;
+        temp.as_file().sync_all()?;
+        temp.persist_noclobber(path)?;
+        hash.update(bytes);
     }
-    store.save_sync_input(workspace_id, None, &manifest)?;
-    Ok(digest(&store.read_sync_input(workspace_id, None)?))
+    Ok(format!("{:x}", hash.finalize()))
 }
-
-/// The host derives each path from the same identity and index it verified.
-/// No file paths from the input manifest or agent are accepted.
-pub fn validated_paths(
-    store: &RepositoryMemoryStore,
-    repository_id: Uuid,
-    state: &RepositoryMemoryState,
-) -> anyhow::Result<Vec<PathBuf>> {
-    let Some(expected) = &state.active_sync_input_digest else {
-        // Backward-compatible in-flight Sync has hints in its immutable request.
-        return Ok(Vec::new());
-    };
+pub fn validated_paths(repo: Uuid, state: &DocumentationState) -> anyhow::Result<Vec<PathBuf>> {
+    if state.active_operation != RepositoryWikiOperation::Sync {
+        return Ok(vec![]);
+    }
+    let expected = state
+        .active_sync_input_digest
+        .as_ref()
+        .context("Sync digest missing")?;
     let workspace = state
         .maintenance_workspace_id
-        .context("Sync input owner missing")?;
-    let bytes = store.read_sync_input(workspace, None)?;
-    ensure!(&digest(&bytes) == expected, "Sync input manifest changed");
-    let manifest: InputManifest = serde_json::from_slice(&bytes)?;
-    ensure!(
-        manifest.version == 1
-            && manifest.repository_id == repository_id
-            && manifest.maintenance_workspace_id == workspace
-            && Some(manifest.source_commit.as_str()) == state.active_source_commit.as_deref()
-            && Some(manifest.target_branch.as_str()) == state.target_branch.as_deref()
-            && manifest.scope == state.active_sync_scope,
-        "Sync input identity does not match maintenance ownership"
-    );
-    let mut paths = Vec::with_capacity(manifest.chunks.len());
-    for (index, sha) in manifest.chunks.iter().enumerate() {
-        let number = u32::try_from(index)?;
-        let count = if manifest.chunks.len() == 1 {
-            manifest.event_ids.len()
-        } else {
-            1
-        };
-        ensure!(
-            digest(&store.read_sync_chunk(workspace, number, count)?) == *sha,
-            "Sync input chunk {index} changed"
-        );
-        paths.push(store.sync_input_path(workspace, Some(number)));
+        .context("Sync owner missing")?;
+    let mut hash = digest(
+        repo,
+        workspace,
+        state
+            .active_source_commit
+            .as_deref()
+            .context("Sync source missing")?,
+        state
+            .target_branch
+            .as_deref()
+            .context("Sync target missing")?,
+        &state.active_sync_scope,
+    )?;
+    if format!("{:x}", hash.clone().finalize()) == *expected {
+        return Ok(vec![]);
     }
-    Ok(paths)
+    let file = path(workspace);
+    std::io::copy(&mut open_regular(&file)?, &mut hash)?;
+    ensure!(
+        format!("{:x}", hash.finalize()) == *expected,
+        "Sync input or maintenance identity changed"
+    );
+    Ok(vec![file])
 }
-
+pub fn cleanup(workspace: Uuid) -> std::io::Result<()> {
+    let file = path(workspace);
+    let dir = file.parent().unwrap();
+    reject_symlinks(dir)?;
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
 #[cfg(test)]
 mod tests {
-    use utils::repository_memory::SemanticChanges;
+    use utils::change_manifest::SemanticChanges;
 
     use super::*;
 
     #[test]
     fn batch_is_complete_bound_and_frozen() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
         let repository = Uuid::new_v4();
         let workspace = Uuid::new_v4();
         let events: Vec<_> = (0..750)
@@ -136,7 +130,7 @@ mod tests {
                 semantics: SemanticChanges {
                     goal: "intent".into(),
                     summary: "Semantic change".into(),
-                    decisions: vec![utils::repository_memory::MemoryDecision {
+                    decisions: vec![utils::change_manifest::ManifestDecision {
                         decision: if i == 0 {
                             "a".repeat(20_000)
                         } else {
@@ -150,7 +144,6 @@ mod tests {
             .collect();
         let current = Uuid::new_v4();
         prepare(
-            &store,
             repository,
             current,
             &"c".repeat(40),
@@ -159,12 +152,8 @@ mod tests {
             &RepositoryWikiSyncScope::CurrentSource,
         )
         .unwrap();
-        let input: InputManifest =
-            serde_json::from_slice(&store.read_sync_input(current, None).unwrap()).unwrap();
-        assert!(input.event_ids.is_empty() && input.chunks.is_empty());
-
+        assert!(!path(current).exists());
         let sha = prepare(
-            &store,
             repository,
             workspace,
             &"c".repeat(40),
@@ -175,7 +164,8 @@ mod tests {
             },
         )
         .unwrap();
-        let mut state = RepositoryMemoryState {
+        let mut state = DocumentationState {
+            active_operation: RepositoryWikiOperation::Sync,
             maintenance_workspace_id: Some(workspace),
             active_source_commit: Some("c".repeat(40)),
             target_branch: Some("target".into()),
@@ -185,7 +175,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let paths = validated_paths(&store, repository, &state).unwrap();
+        let paths = validated_paths(repository, &state).unwrap();
         assert_eq!(paths.len(), 1);
         let batch = std::fs::read(&paths[0]).unwrap();
         assert!(batch.len() > 128 * 1024);
@@ -198,73 +188,20 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(paths[0].metadata().unwrap().permissions().mode() & 0o077, 0);
         }
-        let bytes = store.read_sync_input(workspace, None).unwrap();
-        let manifest: InputManifest = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(manifest.chunks.len(), 1);
-        assert!(validated_paths(&store, Uuid::new_v4(), &state).is_err());
+        assert!(validated_paths(Uuid::new_v4(), &state).is_err());
         state.active_sync_scope = RepositoryWikiSyncScope::CurrentSource;
-        assert!(validated_paths(&store, repository, &state).is_err());
+        assert!(validated_paths(repository, &state).is_err());
         state.active_sync_scope = RepositoryWikiSyncScope::SinceCommit {
             base_commit: "a".repeat(40),
         };
         state.active_source_commit = Some("b".repeat(40));
-        assert!(validated_paths(&store, repository, &state).is_err());
+        assert!(validated_paths(repository, &state).is_err());
         state.active_source_commit = Some("c".repeat(40));
-        std::fs::write(store.sync_input_path(workspace, Some(0)), b"tampered").unwrap();
-        assert!(validated_paths(&store, repository, &state).is_err());
+        std::fs::write(path(workspace), b"tampered").unwrap();
+        assert!(validated_paths(repository, &state).is_err());
 
-        // Existing in-flight records still reference one immutable file per event.
-        let old = Uuid::new_v4();
-        let mut legacy = InputManifest {
-            maintenance_workspace_id: old,
-            chunks: vec![],
-            ..manifest
-        };
-        legacy.event_ids.truncate(2);
-        for (i, event) in events[..2].iter().enumerate() {
-            let index = Some(i as u32);
-            store
-                .save_sync_input(old, index, &serde_json::json!({"change_manifest":event}))
-                .unwrap();
-            legacy
-                .chunks
-                .push(digest(&store.read_sync_input(old, index).unwrap()));
-        }
-        store.save_sync_input(old, None, &legacy).unwrap();
-        state.maintenance_workspace_id = Some(old);
-        state.active_sync_input_digest = Some(digest(&store.read_sync_input(old, None).unwrap()));
-        assert_eq!(
-            validated_paths(&store, repository, &state).unwrap().len(),
-            2
-        );
-    }
-
-    #[test]
-    fn manual_sync_empty_input_and_missing_file_are_distinct() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        let repo = Uuid::new_v4();
-        let workspace = Uuid::new_v4();
-        let sha = prepare(
-            &store,
-            repo,
-            workspace,
-            &"a".repeat(40),
-            "main",
-            &[],
-            &RepositoryWikiSyncScope::CurrentSource,
-        )
-        .unwrap();
-        let mut state = RepositoryMemoryState {
-            maintenance_workspace_id: Some(workspace),
-            active_source_commit: Some("a".repeat(40)),
-            target_branch: Some("main".into()),
-            active_sync_input_digest: Some(sha),
-            active_sync_scope: RepositoryWikiSyncScope::CurrentSource,
-            ..Default::default()
-        };
-        assert!(validated_paths(&store, repo, &state).unwrap().is_empty());
-        state.maintenance_workspace_id = Some(Uuid::new_v4());
-        assert!(validated_paths(&store, repo, &state).is_err());
+        cleanup(workspace).unwrap();
+        assert!(!path(workspace).exists());
+        assert!(validated_paths(repository, &state).is_err());
     }
 }

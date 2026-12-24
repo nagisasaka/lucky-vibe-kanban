@@ -2693,13 +2693,13 @@ mod version_check_tests {
                 client.initialize().await.unwrap();
                 let mut env = crate::env::ExecutionEnv::new(Default::default());
                 env.insert(
-                    "LVK_REPOSITORY_MEMORY_INSTRUCTIONS",
+                    "LVK_RUN_INSTRUCTIONS",
                     RESUME_FIXTURE_INSTRUCTIONS,
                 );
                 let result = client
                     .thread_resume(codex_app_server_protocol::ThreadResumeParams {
                         thread_id: "resumed".into(),
-                        developer_instructions: env.repository_memory_instructions(),
+                        developer_instructions: env.run_instructions(),
                         ..Default::default()
                     })
                     .await;

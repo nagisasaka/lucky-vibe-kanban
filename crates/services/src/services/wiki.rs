@@ -48,7 +48,7 @@ pub struct WikiPage {
 pub struct WikiSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub quality_warnings: Option<Vec<utils::repository_memory::WikiQualityWarning>>,
+    pub quality_warnings: Option<Vec<utils::repository_wiki::WikiQualityWarning>>,
     pub exists: bool,
     pub config: Option<WikiConfig>,
     pub index: Option<WikiPage>,
@@ -139,7 +139,7 @@ fn read_markdown_with(
 mod tests {
     use super::*;
     #[test]
-    fn validates_language_tags_for_repository_memory() {
+    fn validates_documentation_language_tags() {
         for valid in ["en", "ja", "pt-BR", "zh-Hans", "x-private"] {
             assert!(is_valid_language_tag(valid));
         }

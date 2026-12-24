@@ -43,13 +43,13 @@ import type {
   ProfileApplyRequest as ProfileApplyPreviewRequest,
   ProfileCopyPreviewView as ProfileCopyPreview,
   Repo,
-  RepositoryMemoryState,
+  RepositoryDocumentation,
   RepositoryWikiFiles,
   SaveRepositoryWikiFile,
   DeleteRepositoryWiki,
   RebuildRepositoryWiki,
-  ConfigureRepositoryMemory,
-  SyncRepositoryMemory,
+  ConfigureDocumentation,
+  SyncRepositoryWiki,
   WriteConfigProfileRequest as SaveConfigProfileRequest,
   SettingsDiff,
   SettingsPatch,
@@ -146,7 +146,9 @@ export interface MachineClient {
     repoId: string,
     data: SaveIntegrationValidationSettings
   ) => Promise<IntegrationValidationSettings>;
-  getRepositoryMemory: (repoId: string) => Promise<RepositoryMemoryState>;
+  getRepositoryDocumentation: (
+    repoId: string
+  ) => Promise<RepositoryDocumentation>;
   getRepositoryWikiFiles: (repoId: string) => Promise<RepositoryWikiFiles>;
   saveRepositoryWikiFile: (
     repoId: string,
@@ -155,20 +157,20 @@ export interface MachineClient {
   deleteRepositoryWiki: (
     repoId: string,
     data: DeleteRepositoryWiki
-  ) => Promise<RepositoryMemoryState>;
+  ) => Promise<RepositoryDocumentation>;
   rebuildRepositoryWiki: (
     repoId: string,
     data: RebuildRepositoryWiki
-  ) => Promise<RepositoryMemoryState>;
+  ) => Promise<RepositoryDocumentation>;
 
-  configureRepositoryMemory: (
+  configureRepositoryDocumentation: (
     repoId: string,
-    data: ConfigureRepositoryMemory
-  ) => Promise<RepositoryMemoryState>;
-  syncRepositoryMemory: (
+    data: ConfigureDocumentation
+  ) => Promise<RepositoryDocumentation>;
+  syncRepositoryWiki: (
     repoId: string,
-    data?: SyncRepositoryMemory
-  ) => Promise<RepositoryMemoryState>;
+    data?: SyncRepositoryWiki
+  ) => Promise<RepositoryDocumentation>;
   updateRepo: (repoId: string, data: UpdateRepo) => Promise<Repo>;
   deleteRepo: (repoId: string) => Promise<void>;
   registerRepo: (data: {
@@ -467,7 +469,7 @@ export function createMachineClient(
         await makeMachineRequest(
           runtime,
           target,
-          `/api/repos/${repoId}/memory/files`
+          `/api/repos/${repoId}/documentation/files`
         )
       ),
     saveRepositoryWikiFile: async (repoId, data) =>
@@ -475,47 +477,51 @@ export function createMachineClient(
         await makeMachineRequest(
           runtime,
           target,
-          `/api/repos/${repoId}/memory/files`,
+          `/api/repos/${repoId}/documentation/files`,
           { method: 'PUT', body: JSON.stringify(data) }
         )
       ),
     deleteRepositoryWiki: async (repoId, data) =>
-      handleApiResponse<RepositoryMemoryState>(
+      handleApiResponse<RepositoryDocumentation>(
         await makeMachineRequest(
           runtime,
           target,
-          `/api/repos/${repoId}/memory/delete`,
+          `/api/repos/${repoId}/documentation/delete`,
           { method: 'POST', body: JSON.stringify(data) }
         )
       ),
     rebuildRepositoryWiki: async (repoId, data) =>
-      handleApiResponse<RepositoryMemoryState>(
+      handleApiResponse<RepositoryDocumentation>(
         await makeMachineRequest(
           runtime,
           target,
-          `/api/repos/${repoId}/memory/rebuild`,
+          `/api/repos/${repoId}/documentation/rebuild`,
           { method: 'POST', body: JSON.stringify(data) }
         )
       ),
-    getRepositoryMemory: async (repoId) =>
-      handleApiResponse<RepositoryMemoryState>(
-        await makeMachineRequest(runtime, target, `/api/repos/${repoId}/memory`)
-      ),
-    configureRepositoryMemory: async (repoId, data) =>
-      handleApiResponse<RepositoryMemoryState>(
+    getRepositoryDocumentation: async (repoId) =>
+      handleApiResponse<RepositoryDocumentation>(
         await makeMachineRequest(
           runtime,
           target,
-          `/api/repos/${repoId}/memory`,
+          `/api/repos/${repoId}/documentation`
+        )
+      ),
+    configureRepositoryDocumentation: async (repoId, data) =>
+      handleApiResponse<RepositoryDocumentation>(
+        await makeMachineRequest(
+          runtime,
+          target,
+          `/api/repos/${repoId}/documentation`,
           { method: 'PUT', body: JSON.stringify(data) }
         )
       ),
-    syncRepositoryMemory: async (repoId, data) =>
-      handleApiResponse<RepositoryMemoryState>(
+    syncRepositoryWiki: async (repoId, data) =>
+      handleApiResponse<RepositoryDocumentation>(
         await makeMachineRequest(
           runtime,
           target,
-          `/api/repos/${repoId}/memory/sync`,
+          `/api/repos/${repoId}/documentation/sync`,
           {
             method: 'POST',
             body: JSON.stringify(data ?? { from_commit: null }),

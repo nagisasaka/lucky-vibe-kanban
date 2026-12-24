@@ -3,8 +3,6 @@ use axum::{Extension, Json, extract::State};
 use db::models::{
     agent_runtime::{AgentRunRecord, CommandTarget},
     integration::IntegrationRun,
-    repo::Repo,
-    repository_state::RepositoryMemoryStore,
     workspace::Workspace,
     workspace_usage::{INTEGRATION, OPENWIKI_SYNC, WorkspaceExecutionOwner},
 };
@@ -104,35 +102,36 @@ pub async fn describe(
             view.error = run.error;
         }
         (OPENWIKI_SYNC, Some(id)) => {
-            if let Some(store) = owner_store(deployment, owner).await? {
-                let state = store.state().await?;
-                if state.maintenance_workspace_id == Some(workspace.id)
-                    && state.active_run_id == Some(id)
+            if let Some(repo) = owner.repository_id
+                && let Some(state) = db::models::repository_wiki::find(pool, repo).await?
+                && state.maintenance_workspace_id == Some(workspace.id)
+                && state.active_run_id == Some(id)
+            {
+                let run = AgentRunRecord::find(pool, id)
+                    .await?
+                    .ok_or_else(|| error("Maintenance AgentRun missing"))?;
+                if run.workspace_id != workspace.id
+                    || state.maintenance_session_id != Some(run.session_id)
                 {
-                    let run = AgentRunRecord::find(pool, id)
-                        .await?
-                        .ok_or_else(|| error("Maintenance AgentRun missing"))?;
-                    if run.workspace_id != workspace.id
-                        || state.maintenance_session_id != Some(run.session_id)
-                    {
-                        return Err(error("Sync workspace ownership mismatch"));
-                    }
-                    view.terminal = false;
-                    view.stop_requested = run.status == AgentRunStatus::Cancelling;
-                    view.can_stop = !run.status.is_terminal()
-                        && !view.stop_requested
-                        && store.publication(id).await?.is_none();
-                    view.status = if run.status.is_terminal() {
-                        "finalizing".into()
-                    } else {
-                        serde_json::to_value(run.status)
-                            .map_err(error)?
-                            .as_str()
-                            .unwrap_or("unknown")
-                            .into()
-                    };
-                    view.error = state.error;
+                    return Err(error("Sync workspace ownership mismatch"));
                 }
+                view.terminal = false;
+                view.stop_requested = run.status == AgentRunStatus::Cancelling;
+                view.can_stop = !run.status.is_terminal()
+                    && !view.stop_requested
+                    && db::models::repository_wiki::publication(pool, repo, id)
+                        .await?
+                        .is_none();
+                view.status = if run.status.is_terminal() {
+                    "finalizing".into()
+                } else {
+                    serde_json::to_value(run.status)
+                        .map_err(error)?
+                        .as_str()
+                        .unwrap_or("unknown")
+                        .into()
+                };
+                view.error = state.error;
             }
         }
         (OPENWIKI_SYNC, None) if owner.result.is_some() => {}
@@ -144,24 +143,6 @@ pub async fn describe(
         }
     }
     Ok(view)
-}
-
-async fn owner_store(
-    deployment: &DeploymentImpl,
-    owner: &WorkspaceExecutionOwner,
-) -> Result<Option<RepositoryMemoryStore>, ApiError> {
-    let Some(id) = owner.repository_id else {
-        return Ok(None);
-    };
-    let Some(repo) = Repo::find_by_id(&deployment.db().pool, id).await? else {
-        return Ok(None);
-    };
-    Ok(RepositoryMemoryStore::read_only_configured_for_repository(
-        &deployment.db().pool,
-        &repo.name,
-        id,
-    )
-    .await?)
 }
 
 pub async fn get(
@@ -238,17 +219,22 @@ pub(crate) async fn stop_with_command(
             super::super::integrations::request_cancel(deployment, id, supplied).await?;
         }
         OPENWIKI_SYNC => {
-            let store = owner_store(deployment, owner)
+            let repo = owner
+                .repository_id
+                .ok_or_else(|| error("Maintenance owner missing"))?;
+            let _lock = utils::repository_wiki::try_lock(repo).map_err(error)?;
+            let state = db::models::repository_wiki::find(&deployment.db().pool, repo)
                 .await?
                 .ok_or_else(|| error("Maintenance owner missing"))?;
-            let _lock = store.try_lock().map_err(error)?;
-            let state = store.state().await?;
             if state.active_run_id != Some(id)
                 || state.maintenance_workspace_id != Some(workspace.id)
             {
                 return Err(error("Wiki maintenance ownership changed; stop rejected"));
             }
-            if store.publication(id).await?.is_some() {
+            if db::models::repository_wiki::publication(&deployment.db().pool, repo, id)
+                .await?
+                .is_some()
+            {
                 return Err(error(
                     "Wiki publication already started; its outcome must be reconciled, not undone",
                 ));
@@ -273,7 +259,7 @@ pub(crate) async fn stop_with_command(
                         created_at: chrono::Utc::now(),
                         command: AgentRunPortCommand::Cancel {
                             reason: match state.active_operation {
-                                utils::repository_memory::RepositoryWikiOperation::Sync => {
+                                utils::repository_wiki::RepositoryWikiOperation::Sync => {
                                     "OpenWiki Sync cancelled by the user"
                                 }
                                 _ => "OpenWiki generation cancelled by the user",

@@ -145,6 +145,7 @@ async fn reservation_terminal_projection_releases_only_proven_unstarted_attempts
                 AgentRunRecord::reserve_process_host(
                     &pool,
                     attempt.run_attempt_id,
+                    None,
                     "fixture",
                     "fixture",
                     Uuid::new_v4(),

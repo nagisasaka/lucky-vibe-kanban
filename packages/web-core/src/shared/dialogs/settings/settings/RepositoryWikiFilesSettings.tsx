@@ -105,7 +105,7 @@ export function RepositoryWikiFilesSettings({
   return (
     <div className="space-y-double border-t border-border pt-double">
       <p className="text-sm text-normal">
-        {t('repositoryMemory.files.target', {
+        {t('repositoryDocumentation.files.target', {
           repository: repo.name,
           branch: data?.branch ?? '',
         })}
@@ -113,7 +113,7 @@ export function RepositoryWikiFilesSettings({
       {(wikiSettings || dirty) && (
         <>
           <p className="text-sm text-low">
-            {t('repositoryMemory.files.saveHint')}
+            {t('repositoryDocumentation.files.saveHint')}
           </p>
           {file && (
             <div className="space-y-base">
@@ -122,8 +122,8 @@ export function RepositoryWikiFilesSettings({
                 htmlFor={`wiki-file-${file.path}`}
                 description={
                   file.exists
-                    ? t('repositoryMemory.files.existing')
-                    : t('repositoryMemory.files.defaultValue')
+                    ? t('repositoryDocumentation.files.existing')
+                    : t('repositoryDocumentation.files.defaultValue')
                 }
               >
                 <textarea
@@ -144,13 +144,13 @@ export function RepositoryWikiFilesSettings({
               </SettingsField>
               <div className="flex flex-wrap gap-base">
                 <PrimaryButton
-                  value={t('repositoryMemory.files.edit')}
+                  value={t('repositoryDocumentation.files.edit')}
                   variant="tertiary"
                   disabled={blocked || editing}
                   onClick={() => setEditing(true)}
                 />
                 <PrimaryButton
-                  value={t('repositoryMemory.files.reset')}
+                  value={t('repositoryDocumentation.files.reset')}
                   variant="tertiary"
                   disabled={blocked}
                   onClick={() => {
@@ -163,7 +163,7 @@ export function RepositoryWikiFilesSettings({
                   }}
                 />
                 <PrimaryButton
-                  value={t('repositoryMemory.save')}
+                  value={t('repositoryDocumentation.save')}
                   disabled={blocked || (!dirty && file.exists)}
                   onClick={() => void perform('save')}
                 />
@@ -182,28 +182,28 @@ export function RepositoryWikiFilesSettings({
             </div>
           )}
           <p className="text-sm text-low">
-            {t('repositoryMemory.files.ignoreHint')}
+            {t('repositoryDocumentation.files.ignoreHint')}
           </p>
         </>
       )}
       {(query.error || error) && (
         <p role="alert" className="whitespace-pre-wrap text-sm text-error">
-          {t('repositoryMemory.operationUnconfirmed')}{' '}
+          {t('repositoryDocumentation.operationUnconfirmed')}{' '}
           {error ?? query.error?.message}
         </p>
       )}
       {wikiExists && (
         <div className="space-y-double border-t border-error pt-double">
           <h4 className="text-base font-medium text-error">
-            {t('repositoryMemory.files.danger')}
+            {t('repositoryDocumentation.files.danger')}
           </h4>
           {wikiSettings && (
             <div className="space-y-base">
               <p className="text-sm text-normal">
-                {t('repositoryMemory.files.rebuildHint')}
+                {t('repositoryDocumentation.files.rebuildHint')}
               </p>
               <PrimaryButton
-                value={t('repositoryMemory.files.rebuild')}
+                value={t('repositoryDocumentation.files.rebuild')}
                 disabled={!canRebuild}
                 onClick={() => void perform('rebuild')}
               />
@@ -211,13 +211,13 @@ export function RepositoryWikiFilesSettings({
           )}
           <div className="space-y-base">
             <p className="text-sm text-normal">
-              {t('repositoryMemory.files.deleteHint', {
+              {t('repositoryDocumentation.files.deleteHint', {
                 repository: repo.name,
                 branch: data?.branch ?? '',
               })}
             </p>
             <SettingsField
-              label={t('repositoryMemory.files.confirm', {
+              label={t('repositoryDocumentation.files.confirm', {
                 target: `${repo.name}/openwiki`,
               })}
               htmlFor={`wiki-delete-${repo.id}`}
@@ -230,7 +230,7 @@ export function RepositoryWikiFilesSettings({
               />
             </SettingsField>
             <PrimaryButton
-              value={t('repositoryMemory.files.delete')}
+              value={t('repositoryDocumentation.files.delete')}
               className={
                 canDelete
                   ? 'bg-error text-on-error hover:bg-error/90'

@@ -1425,6 +1425,36 @@ impl AgentRunCommandRecord {
     }
 }
 
+impl AgentRunAttemptRecord {
+    /// A terminal notification consumes only its own launch data, even if superseded.
+    pub async fn take_source_start(
+        pool: &SqlitePool,
+        run: Uuid,
+        attempt: Uuid,
+    ) -> Result<Option<(utils::change_manifest::SourceStart, Uuid, String)>, sqlx::Error> {
+        let row: Option<(Json<utils::change_manifest::SourceStart>, Uuid, String)> =
+            sqlx::query_as(
+                "SELECT a.source_start, r.workspace_id, r.workspace_path
+             FROM agent_run_attempts a JOIN agent_runs r ON r.id = a.agent_run_id
+             WHERE a.id = ? AND r.id = ? AND a.source_start IS NOT NULL",
+            )
+            .bind(attempt)
+            .bind(run)
+            .fetch_optional(pool)
+            .await?;
+        let Some((Json(start), workspace, root)) = row else {
+            return Ok(None);
+        };
+        let result = sqlx::query(
+            "UPDATE agent_run_attempts SET source_start = NULL WHERE id = ? AND source_start IS NOT NULL",
+        )
+        .bind(attempt)
+        .execute(pool)
+        .await?;
+        Ok((result.rows_affected() == 1).then_some((start, workspace, root)))
+    }
+}
+
 impl AgentRunRecord {
     pub async fn check_pending_launch_issue(
         connection: &mut SqliteConnection,
@@ -1452,6 +1482,7 @@ impl AgentRunRecord {
     pub async fn reserve_process_host(
         pool: &SqlitePool,
         run_attempt_id: Uuid,
+        source_start: Option<&utils::change_manifest::SourceStart>,
         endpoint: &str,
         token: &str,
         host_instance_id: Uuid,
@@ -1487,6 +1518,13 @@ impl AgentRunRecord {
                 entity: "agent process host reservation",
                 key: run_attempt_id.to_string(),
             });
+        }
+        if let Some(start) = source_start {
+            sqlx::query("UPDATE agent_run_attempts SET source_start=? WHERE id=?")
+                .bind(Json(start))
+                .bind(run_attempt_id)
+                .execute(&mut *tx)
+                .await?;
         }
         tx.commit().await?;
         Ok(())
@@ -3404,6 +3442,7 @@ mod tests {
             AgentRunRecord::reserve_process_host(
                 &pool,
                 attempt.run_attempt_id,
+                None,
                 "127.0.0.1:1",
                 "fixture",
                 Uuid::new_v4(),

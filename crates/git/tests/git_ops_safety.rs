@@ -73,8 +73,13 @@ fn temporary_diff_includes_new_files_without_staging_excluded_resources() {
     write_file(tmp.path(), "openwiki/index.md", "New Wiki\n");
     write_file(tmp.path(), "openwiki/pages/[topic].md", "Literal path\n");
     write_file(tmp.path(), "openwiki/node_modules/hidden.txt", "excluded\n");
-    write_file(tmp.path(), ".lvk/shared/private.txt", "excluded\n");
-    write_file(tmp.path(), ".lvk/attachments/file.txt", "excluded\n");
+    for path in [
+        ".lvk/shared/a",
+        ".lvk/attachments/copy",
+        "nested/.lvk/shared/b",
+    ] {
+        write_file(tmp.path(), path, "ordinary file\n");
+    }
     write_file(tmp.path(), ".lvk/custom-config.json", "{}\n");
     write_file(tmp.path(), ".lvk/preview/config.json", "{}\n");
     write_file(tmp.path(), "src/shared/config.json", "{}\n");
@@ -83,6 +88,9 @@ fn temporary_diff_includes_new_files_without_staging_excluded_resources() {
         paths,
         [
             ".lvk/custom-config.json".to_string(),
+            ".lvk/shared/a".into(),
+            ".lvk/attachments/copy".into(),
+            "nested/.lvk/shared/b".into(),
             ".lvk/preview/config.json".to_string(),
             "src/shared/config.json".to_string(),
             "openwiki/index.md".to_string(),
@@ -101,6 +109,18 @@ fn temporary_diff_includes_new_files_without_staging_excluded_resources() {
             .unwrap()
             .is_empty()
     );
+    write_file(tmp.path(), ".gitignore", ".lvk/shared/ignored\n");
+    write_file(tmp.path(), ".lvk/shared/ignored", "ignored by user");
+    svc.commit(tmp.path(), "Ordinary files").unwrap();
+    let tracked = GitCli::new().git(tmp.path(), ["ls-files"]).unwrap();
+    for path in [
+        ".lvk/shared/a",
+        ".lvk/attachments/copy",
+        "nested/.lvk/shared/b",
+    ] {
+        assert!(tracked.lines().any(|line| line == path));
+    }
+    assert!(!tracked.contains("ignored"));
 }
 
 fn push_ref(repo: &Repository, local: &str, remote: &str) {

@@ -227,7 +227,7 @@ fn worker_input_preserves_user_text_and_separates_fixed_instructions_and_context
     use services::services::{
         integration_admission::worker_context, openwiki::AUTHORING_GUIDELINES,
     };
-    use utils::repository_memory::DocumentationMode;
+    use utils::repository_wiki::DocumentationMode;
 
     let mut run = frozen_run();
     run.payload.instructions = "  今回の追加指示を原文で保持\n/fast は質問の一部  \n".into();
@@ -338,12 +338,9 @@ fn worker_input_preserves_user_text_and_separates_fixed_instructions_and_context
 }
 
 #[tokio::test]
-async fn integration_memory_reads_only_frozen_db_ids_without_legacy_event_files() {
-    use utils::repository_memory::{ChangeManifest, SemanticChanges};
+async fn integration_manifests_reads_only_frozen_db_ids() {
+    use utils::change_manifest::{ChangeManifest, SemanticChanges};
     let (pool, mut run) = fixture().await;
-    let temp = tempfile::tempdir().unwrap();
-    let files = utils::repository_memory::RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-    let store = RepositoryMemoryStore::with_artifacts(&pool, run.repository_id, files);
     let source = &mut run.payload.sources[0];
     let event = ChangeManifest {
         version: 1,
@@ -366,7 +363,9 @@ async fn integration_memory_reads_only_frozen_db_ids_without_legacy_event_files(
         .execute(&pool)
         .await
         .unwrap();
-    store.publish_event(&event).await.unwrap();
+    db::models::change_manifest::publish_event(&pool, &event)
+        .await
+        .unwrap();
     let mut unrelated = event.clone();
     unrelated.event_id = Uuid::new_v4();
     unrelated.workspace_id = Uuid::new_v4();
@@ -375,11 +374,12 @@ async fn integration_memory_reads_only_frozen_db_ids_without_legacy_event_files(
         .execute(&pool)
         .await
         .unwrap();
-    store.publish_event(&unrelated).await.unwrap();
+    db::models::change_manifest::publish_event(&pool, &unrelated)
+        .await
+        .unwrap();
     let missing = Uuid::new_v4();
     source.event_ids = vec![event.event_id, missing];
-    assert!(!temp.path().join("knowledge/events").exists());
-    let material = integration_memory(&run, Some(&store)).await.unwrap();
+    let material = integration_manifests(&run, &pool).await.unwrap();
     assert_eq!(material[0]["events"].as_array().unwrap().len(), 1);
     assert_eq!(
         material[0]["events"][0]["event_id"],
@@ -387,5 +387,5 @@ async fn integration_memory_reads_only_frozen_db_ids_without_legacy_event_files(
     );
     assert_eq!(material[0]["unavailable_event_ids"][0], missing.to_string());
     run.payload.sources[0].event_ids = vec![unrelated.event_id];
-    assert!(integration_memory(&run, Some(&store)).await.is_err());
+    assert!(integration_manifests(&run, &pool).await.is_err());
 }

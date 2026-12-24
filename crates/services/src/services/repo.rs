@@ -78,7 +78,7 @@ impl RepoService {
         let display_name = display_name.unwrap_or(&name);
 
         let repo = RepoModel::find_or_create(pool, &normalized_path, display_name).await?;
-        workspace_manager::shared_resources::ensure_repository_memory(pool, &repo).await?;
+        initialize_documentation(pool, &repo).await?;
         Ok(repo)
     }
 
@@ -129,7 +129,7 @@ impl RepoService {
         git.initialize_repo_with_main_branch(&repo_path)?;
 
         let repo = RepoModel::find_or_create(pool, &repo_path, folder_name).await?;
-        workspace_manager::shared_resources::ensure_repository_memory(pool, &repo).await?;
+        initialize_documentation(pool, &repo).await?;
         Ok(repo)
     }
 
@@ -193,4 +193,49 @@ impl RepoService {
         all_results.truncate(10);
         Ok(all_results)
     }
+}
+
+pub async fn initialize_documentation(pool: &SqlitePool, repo: &RepoModel) -> std::io::Result<()> {
+    if db::models::repository_wiki::find(pool, repo.id)
+        .await?
+        .is_none()
+    {
+        db::models::repository_wiki::initialize_defaults(
+            pool,
+            repo.id,
+            default_documentation_branch(repo),
+        )
+        .await?;
+    }
+    Ok(())
+}
+pub fn default_documentation_branch(repo: &db::models::repo::Repo) -> Option<String> {
+    let git = GitService::new();
+    repo.default_target_branch.clone().or_else(|| {
+        if git.get_branch_oid(&repo.path, "main").is_ok() {
+            Some("main".into())
+        } else {
+            git.get_current_branch(&repo.path).ok()
+        }
+    })
+}
+
+pub async fn check_workspace_source(
+    pool: &sqlx::SqlitePool,
+    workspace: &db::models::workspace::Workspace,
+) -> anyhow::Result<()> {
+    if workspace.is_direct_folder() {
+        anyhow::bail!("Direct folder workspaces do not support LVK Git integration");
+    }
+    let active: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM agent_runs WHERE workspace_id = ?
+         AND status IN ('pending','starting','running','awaiting_input','awaiting_approval','cancelling'))",
+    )
+    .bind(workspace.id)
+    .fetch_one(pool)
+    .await?;
+    if active {
+        anyhow::bail!("Finish the active coding run before integrating source");
+    }
+    Ok(())
 }

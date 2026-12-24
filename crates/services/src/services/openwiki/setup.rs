@@ -2,7 +2,7 @@
 use std::{fs, io::Write, path::Path};
 
 use anyhow::{Context, ensure};
-use utils::repository_memory::reject_symlinks;
+use utils::path::reject_symlinks;
 
 fn require_regular(path: &Path, metadata: &fs::Metadata) -> anyhow::Result<()> {
     ensure!(
@@ -98,7 +98,12 @@ mod tests {
         let temp = tempfile::tempdir()?;
         let root = temp.path();
         let path = root.join(super::super::management::INSTRUCTIONS);
+        git::GitCli::new().git(root, ["init"])?;
+        let exclude = root.join(".git/info/exclude");
+        fs::write(&exclude, "user-rule\n")?;
         prepare(root)?;
+        assert_eq!(fs::read_to_string(&exclude)?, "user-rule\n");
+        assert!(!root.join(".lvk").exists());
         assert!(!path.exists());
         fs::create_dir(root.join("openwiki"))?;
         fs::write(&path, b"user-owned guidance")?;

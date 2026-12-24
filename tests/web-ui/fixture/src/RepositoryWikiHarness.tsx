@@ -5,7 +5,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Repo } from "shared/types";
 import { createMachineClient } from "@/shared/lib/machineClient";
-import { RepositoryMemorySettings } from "@/shared/dialogs/settings/settings/RepositoryMemorySettings";
+import { RepositoryDocumentationSettings } from "@/shared/dialogs/settings/settings/RepositoryDocumentationSettings";
 const query = new QueryClient({
   defaultOptions: { queries: { retry: false } },
 });
@@ -44,7 +44,7 @@ export function RepositoryWikiHarness() {
       >
         <section className="mx-auto max-w-3xl p-double">
           <PublishedWikiState />
-          <RepositoryMemorySettings
+          <RepositoryDocumentationSettings
             repo={
               {
                 id: "wiki-fixture",

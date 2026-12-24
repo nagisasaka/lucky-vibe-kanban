@@ -427,6 +427,12 @@ impl LocalContainerService {
     }
 
     async fn handle_agent_run_terminal(&self, event: AgentRunTerminalEvent) {
+        let drafts = utils::change_manifest::draft_dir(event.attempt_id);
+        self.finish_terminal(event).await;
+        utils::change_manifest::discard_drafts(&drafts);
+    }
+
+    async fn finish_terminal(&self, event: AgentRunTerminalEvent) {
         // Integration owns its result commit and follow-ups. Ordinary terminal
         // finalisation must not create an unvalidated R' or consume user queues.
         match Session::find_by_id(&self.db.pool, event.session_id).await {
@@ -451,12 +457,32 @@ impl LocalContainerService {
             .queued_message_service
             .lock_session(event.session_id)
             .await;
+        let source = match db::models::agent_runtime::AgentRunAttemptRecord::take_source_start(
+            &self.db.pool,
+            event.agent_run_id,
+            event.attempt_id,
+        )
+        .await
+        {
+            Ok(value) => value,
+            Err(error) => {
+                self.queued_message_service.pause(event.session_id);
+                tracing::error!(%error, "Cannot consume Attempt start");
+                return;
+            }
+        };
         // A manual resume can win the lock before an old terminal notification.
         // That notification must not consume another entry or pause the new run.
         match sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM agent_runs WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
-        ).bind(event.session_id).fetch_optional(&self.db.pool).await {
-            Ok(Some(latest)) if latest == event.agent_run_id => {}
+            "SELECT s.last_run_attempt_id FROM agent_runs r
+             JOIN agent_run_state s ON s.agent_run_id = r.id
+             WHERE r.session_id = ? ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1",
+        )
+        .bind(event.session_id)
+        .fetch_optional(&self.db.pool)
+        .await
+        {
+            Ok(Some(latest)) if latest == event.attempt_id => {}
             Ok(_) => return,
             Err(error) => {
                 self.queued_message_service.pause(event.session_id);
@@ -465,13 +491,12 @@ impl LocalContainerService {
             }
         }
         if event.status == AgentRunStatus::Succeeded
-            && let Err(error) = self
-                .complete_repository_memory(event.session_id, event.agent_run_id)
-                .await
+            && let Some((start, workspace, root)) = source
+            && let Err(error) = self.complete_source(&event, start, workspace, root).await
         {
             self.queued_message_service.pause(event.session_id);
             // Leave uncommitted work available for an explicit follow-up.
-            tracing::error!(agent_run_id = %event.agent_run_id, %error, "Repository memory completion failed; source retained, queued follow-up not consumed");
+            tracing::error!(agent_run_id = %event.agent_run_id, %error, "Source completion failed; source retained, queued follow-up not consumed");
             return;
         }
         if event.status != AgentRunStatus::Succeeded {
@@ -508,59 +533,69 @@ impl LocalContainerService {
         }
     }
 
-    async fn complete_repository_memory(
+    async fn complete_source(
         &self,
-        session_id: Uuid,
-        run_id: Uuid,
+        event: &AgentRunTerminalEvent,
+        start: utils::change_manifest::SourceStart,
+        workspace: Uuid,
+        root: String,
     ) -> anyhow::Result<()> {
-        let Some(session) = Session::find_by_id(&self.db.pool, session_id).await? else {
-            return Ok(());
-        };
-        if Workspace::find_by_id(&self.db.pool, session.workspace_id)
-            .await?
-            .is_some_and(|w| w.is_direct_folder())
-        {
+        use utils::{change_manifest::SourceWarning, git_record_paths::GitRecordPaths};
+        let pool = &self.db.pool;
+        let run_id = event.agent_run_id;
+        if should_disable_default_commit_for_workspace(pool, workspace).await? {
             return Ok(());
         }
-        if should_disable_default_commit_for_workspace(&self.db.pool, session.workspace_id).await? {
-            // Execution-owned workspaces have their own completion lifecycle.
-            return Ok(());
-        }
-        let repos =
-            WorkspaceRepo::find_repos_for_workspace(&self.db.pool, session.workspace_id).await?;
+        let root = PathBuf::from(root);
+        let repos = WorkspaceRepo::find_repos_for_workspace(pool, workspace).await?;
+        let include = self.config.read().await.config.manifest_in_commit_body;
         let mut warnings = Vec::new();
-        for repo in repos {
-            let Some(store) =
-                db::models::repository_state::RepositoryMemoryStore::existing_for_repository(
-                    &self.db.pool,
-                    &repo.name,
-                    repo.id,
+        for (id, base) in start.repos {
+            let repo = repos
+                .iter()
+                .find(|r| r.id == id)
+                .ok_or_else(|| anyhow!("Missing source repository"))?;
+            let path = repo.worktree_dir(&root);
+            let mut paths = GitRecordPaths::default();
+            paths.add_workspace(&root);
+            for r in &repos {
+                paths.add_repository(&r.path, r.id, id);
+                paths.add_repository(&r.worktree_dir(&root), r.id, id);
+            }
+            let dir = utils::change_manifest::draft_dir(event.attempt_id);
+            match tokio::task::spawn_blocking(move || {
+                execution_host::source::checkpoint(
+                    run_id,
+                    workspace,
+                    start.issue,
+                    id,
+                    &base,
+                    &path,
+                    &dir,
+                    include,
+                    &base.target_branch,
+                    &paths,
                 )
-                .await?
-            else {
-                continue;
-            };
-            if let Some(run) = store.run(run_id).await? {
-                let (owned_store, owned_run) = (store.clone(), run.clone());
-                let include_manifest = self.config.read().await.config.manifest_in_commit_body;
-                if let Err(warning) = tokio::task::spawn_blocking(move || {
-                    tokio::runtime::Handle::current().block_on(
-                        services::services::repository_memory::complete_coding_run(
-                            &owned_store,
-                            &owned_run,
-                            include_manifest,
-                        ),
-                    )
-                })
-                .await?
-                {
-                    warnings.push((repo.id, warning));
+            })
+            .await?
+            {
+                Ok(Some(cm)) => {
+                    if let Err(error) = db::models::change_manifest::publish_event(pool, &cm).await
+                    {
+                        tracing::warn!(%error,%run_id,"Cannot store Change Manifest");
+                        warnings.push((
+                            id,
+                            SourceWarning::Manifest("DB への保存に失敗しました".into()),
+                        ));
+                    }
                 }
+                Ok(None) => {}
+                Err(warning) => warnings.push((id, warning)),
             }
         }
         let failed = warnings
             .iter()
-            .any(|(_, w)| matches!(w, utils::repository_memory::SourceWarning::Commit(_)));
+            .any(|(_, w)| matches!(w, utils::change_manifest::SourceWarning::Commit(_)));
         self.agent_run_port.source_warnings(run_id, warnings).await;
         if failed {
             anyhow::bail!("Automatic commit failed")
@@ -936,9 +971,7 @@ impl LocalContainerService {
         // Copy project files and images to workspace
         self.copy_workspace_project_files(root, workspace).await?;
 
-        let project = self
-            .prepare_shared_resources(root, repositories, workspace)
-            .await?;
+        let project = self.prepare_shared_resources(root, workspace).await?;
         if workspace.is_managed_container() {
             Self::create_workspace_config_files(
                 root,
@@ -983,7 +1016,6 @@ impl LocalContainerService {
     async fn prepare_shared_resources(
         &self,
         workspace_dir: &Path,
-        repos: &[Repo],
         workspace: &Workspace,
     ) -> Result<Option<Uuid>, ContainerError> {
         if !workspace.is_managed_container() || workspace.is_direct_folder() {
@@ -991,24 +1023,8 @@ impl LocalContainerService {
         }
         let project = workspace.shared_project_id(&self.db.pool).await?;
         let root = workspace_dir.to_path_buf();
-        let maintenance = workspace
-            .execution_owner
-            .as_ref()
-            .is_some_and(|owner| owner.kind == db::models::workspace_usage::OPENWIKI_SYNC);
-        let repos: Vec<_> = repos
-            .iter()
-            .map(|repo| repo.worktree_dir(workspace_dir))
-            .collect();
         tokio::task::spawn_blocking(move || {
             workspace_manager::shared_resources::ensure_for_workspace(&root, project)?;
-            for repo in repos {
-                workspace_manager::shared_resources::retire_repository_links(&repo)?;
-                if maintenance {
-                    workspace_manager::shared_resources::ensure_maintenance_runtime_excludes(
-                        &repo,
-                    )?;
-                }
-            }
             Ok::<_, std::io::Error>(())
         })
         .await
@@ -1718,9 +1734,6 @@ impl ContainerService for LocalContainerService {
         let shared_roots: Vec<_> = project
             .into_iter()
             .flat_map(workspace_manager::shared_resources::writable_roots)
-            .chain(repos.iter().flat_map(|repo| {
-                utils::repository_memory::RepositoryMemoryStore::writable_artifact_roots(repo.id)
-            }))
             .collect();
         env.insert(
             "LVK_SHARED_RESOURCE_ROOTS",
@@ -2635,24 +2648,9 @@ mod tests {
             std::fs::write(child.join("CLAUDE.md"), "User Claude rules").unwrap();
             repos.push(Repo::find_or_create(&pool, &child, name).await.unwrap());
         }
-        // Even legacy direct-Git workspaces never initialize repository memory.
         let direct = runtime_workspace(WorkspaceKind::DirectFolder);
         assert!(
-            services::services::repository_memory::begin_coding_run(
-                &pool,
-                &repos[0],
-                &direct,
-                Uuid::new_v4(),
-                tmp.path(),
-                "main",
-                true
-            )
-            .await
-            .unwrap()
-            .is_none()
-        );
-        assert!(
-            services::services::repository_memory::check_workspace_source(&pool, &direct)
+            services::services::repo::check_workspace_source(&pool, &direct)
                 .await
                 .is_err()
         );

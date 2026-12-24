@@ -87,7 +87,7 @@ mod tests {
             let mut env = ExecutionEnv::new(RepoContext::new(fixture.path().to_owned(), vec![]));
             env.insert("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1");
             env.insert(
-                "LVK_REPOSITORY_MEMORY_INSTRUCTIONS",
+                "LVK_RUN_INSTRUCTIONS",
                 format!("{fixed}\nRUN={run} DRAFT=fixture/{run}.json"),
             );
             if auto {

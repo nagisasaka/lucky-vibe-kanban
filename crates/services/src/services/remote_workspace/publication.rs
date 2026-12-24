@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, ensure};
 use db::models::{
-    repository_state::RepositoryMemoryStore,
     workspace::Workspace,
     workspace_assignment::{Assignment, Collection, Intent},
     workspace_repo::{RepoWithTargetBranch, WorkspaceRepo},
@@ -13,7 +12,7 @@ use git::{
 };
 use serde_json::{from_value, json};
 use sqlx::SqlitePool;
-use utils::repository_memory::{ChangeManifest, SourceWarning};
+use utils::change_manifest::{ChangeManifest, SourceWarning};
 use uuid::Uuid;
 
 use super::{
@@ -210,8 +209,8 @@ pub(super) async fn collect(
     let heads: Heads = from_value(result["heads"].clone())?;
     if t.run_id.is_none() {
         ensure!(
-            result["manifests"] == json!([]),
-            "Unexpected Manifest on move"
+            result == json!({"heads": heads}),
+            "Expected only Repository HEADs on move"
         );
     }
     ensure!(
@@ -326,11 +325,7 @@ pub(super) async fn collect(
                 ));
                 continue;
             }
-            let saved = async {
-                let store = RepositoryMemoryStore::for_repository(pool, &entry.repo.name, id)?;
-                store.publish_event(&event).await
-            }
-            .await;
+            let saved = db::models::change_manifest::publish_event(pool, &event).await;
             if let Err(error) = saved {
                 tracing::warn!(%error,%run,%id,"Cannot store Worker Change Manifest");
                 warnings.push((

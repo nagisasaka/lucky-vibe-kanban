@@ -158,7 +158,7 @@ impl GitService {
         Ok(std::fs::canonicalize(self.get_common_dir(root)?)?)
     }
 
-    /// Storage-scoped, independent of registered repo ID or Memory enablement.
+    /// Storage-scoped, independent of the registered repository ID.
     /// Do not hold across model execution. This does not lock external Git users.
     pub fn try_publication_guard(
         &self,

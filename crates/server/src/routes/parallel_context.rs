@@ -176,10 +176,10 @@ mod auth_tests {
     use std::{path::PathBuf, time::Duration};
 
     use anyhow::ensure;
-    use db::models::{repo::Repo, repository_state::RepositoryMemoryStore};
+    use db::models::repo::Repo;
     use deployment::Deployment;
     use tower::ServiceExt;
-    use utils::repository_memory::{ChangeManifest, SemanticChanges};
+    use utils::change_manifest::{ChangeManifest, SemanticChanges};
     use uuid::Uuid;
 
     #[tokio::test]
@@ -203,13 +203,8 @@ mod auth_tests {
             let root = instance.join("repo");
             std::fs::create_dir(&root)?;
             let repo = Repo::find_or_create(&deployment.db().pool, &root, "fixture").await?;
-            workspace_manager::shared_resources::ensure_repository_memory(
-                &deployment.db().pool,
-                &repo,
-            )
-            .await?;
-            let store =
-                RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, repo.id)?;
+            services::services::repo::initialize_documentation(&deployment.db().pool, &repo)
+                .await?;
             let event = ChangeManifest {
                 version: 1,
                 event_id: Uuid::new_v4(),
@@ -230,7 +225,7 @@ mod auth_tests {
                 .bind(event.workspace_id)
                 .execute(&deployment.db().pool)
                 .await?;
-            store.publish_event(&event).await?;
+            db::models::change_manifest::publish_event(&deployment.db().pool, &event).await?;
             let access = server_access::Access::from_env(
                 deployment.db().pool.clone(),
                 utils::assets::asset_dir(),

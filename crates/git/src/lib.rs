@@ -864,7 +864,7 @@ impl GitService {
         commit_message: &str,
     ) -> Result<String, GitServiceError> {
         // Manual merge and Wiki publication participate in the same short
-        // storage-scoped guard as exact-R Integration, even with Memory disabled.
+        // storage-scoped guard as exact-R Integration.
         let guard = self.try_publication_guard(base_worktree_path)?;
         self.merge_changes_guarded(
             &guard,

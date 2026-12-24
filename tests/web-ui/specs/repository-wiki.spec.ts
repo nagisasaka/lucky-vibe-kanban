@@ -77,7 +77,7 @@ async function fixture(page: Page) {
       file.content = body.content;
       file.exists = true;
       files.source = "b".repeat(40);
-    } else if (path.endsWith("/memory")) {
+    } else if (path.endsWith("/documentation")) {
       state.documentation_mode = body.documentation_mode;
       state.status =
         body.documentation_mode === "openwiki" ? "available" : "disabled";

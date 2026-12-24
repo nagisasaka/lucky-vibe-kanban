@@ -7,8 +7,8 @@ use std::{
 
 use anyhow::Context;
 use tokio::process::Command;
-use utils::repository_memory::{
-    RepositoryMemoryState, RepositoryMemoryStore, RepositoryWikiOperation, RepositoryWikiSyncScope,
+use utils::repository_wiki::{
+    DocumentationState, RepositoryWikiOperation, RepositoryWikiSyncScope,
 };
 
 pub mod completion;
@@ -123,18 +123,17 @@ impl OpenWikiAdapter {
 
     pub fn maintenance_instructions(
         root: &Path,
-        store: &RepositoryMemoryStore,
         repository_id: uuid::Uuid,
-        state: &RepositoryMemoryState,
+        state: &DocumentationState,
     ) -> anyhow::Result<String> {
-        let paths = sync_input::validated_paths(store, repository_id, state)?;
+        let paths = sync_input::validated_paths(repository_id, state)?;
         Self::compose_maintenance(root, &Self::packaged_skill_path()?, state, &paths)
     }
 
     fn compose_maintenance(
         root: &Path,
         skill: &Path,
-        state: &RepositoryMemoryState,
+        state: &DocumentationState,
         paths: &[PathBuf],
     ) -> anyhow::Result<String> {
         let source = state
@@ -292,17 +291,19 @@ async fn publication_guard(
 /// checkpoint is only inspected, so an interrupted result cannot republish.
 pub async fn publish_validated_wiki(
     git: &git::GitService,
-    store: &db::models::repository_state::RepositoryMemoryStore,
+    pool: &sqlx::SqlitePool,
+    repo: uuid::Uuid,
     request: &WikiPublicationRequest<'_>,
 ) -> anyhow::Result<(Option<String>, bool)> {
-    publish_repository_files(git, store, request, None).await
+    publish_repository_files(git, pool, repo, request, None).await
 }
 
 /// Administrative writes use a host-frozen allowlist; model output never
 /// selects this mode. Checkpoint and source-drift recovery are shared.
 pub async fn publish_repository_files(
     git: &git::GitService,
-    store: &db::models::repository_state::RepositoryMemoryStore,
+    pool: &sqlx::SqlitePool,
+    repo: uuid::Uuid,
     request: &WikiPublicationRequest<'_>,
     allowed_paths: Option<&[String]>,
 ) -> anyhow::Result<(Option<String>, bool)> {
@@ -318,11 +319,13 @@ pub async fn publish_repository_files(
             "chore(openwiki): save repository configuration"
         }
         Some(_) => "docs(openwiki): delete generated Wiki",
-        None => "docs(openwiki): reconcile repository memory",
+        None => "docs(openwiki): reconcile repository documentation",
     };
     let message = format!("{subject}\n\nSource: {source}\n{marker}");
     let guard = publication_guard(git, request.repository_root).await?;
-    if let Some(publication) = store.publication(request.run_id).await? {
+    if let Some(publication) =
+        db::models::repository_wiki::publication(pool, repo, request.run_id).await?
+    {
         return inspect_recorded_wiki_publication(
             git,
             &guard,
@@ -352,7 +355,7 @@ pub async fn publish_repository_files(
         let maintenance_commit = if let Some(allowed) = allowed_paths {
             let paths = git.get_diff_file_paths(request.maintenance_root, &source.parse()?)?;
             for path in &paths {
-                utils::repository_memory::reject_symlinks(&request.maintenance_root.join(path))?;
+                utils::path::reject_symlinks(&request.maintenance_root.join(path))?;
                 anyhow::ensure!(
                     allowed.contains(path),
                     "Unexpected repository maintenance change: {path}"
@@ -385,7 +388,7 @@ pub async fn publish_repository_files(
             }
             (candidate != source).then_some(candidate)
         };
-        utils::repository_memory::WikiPublication {
+        utils::repository_wiki::WikiPublication {
             run_id: request.run_id,
             source_commit: source.into(),
             target_branch: target.into(),
@@ -395,12 +398,12 @@ pub async fn publish_repository_files(
         }
     };
     let Some(candidate) = publication.maintenance_commit.clone() else {
-        store.save_publication(&publication).await?;
+        db::models::repository_wiki::save_publication(pool, repo, &publication).await?;
         return Ok((Some(source.into()), true));
     };
     let checkout = git.find_checkout_path_for_branch(request.repository_root, target)?;
     let git = git.clone();
-    let store = store.clone();
+    let pool = pool.clone();
     let runtime = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
         let target_ref = format!("refs/heads/{}", publication.target_branch);
@@ -411,7 +414,15 @@ pub async fn publish_repository_files(
             &candidate,
             checkout.as_slice(),
             &publication.run_id.to_string(),
-            || Ok(runtime.block_on(store.save_publication(&publication))?),
+            || {
+                Ok(
+                    runtime.block_on(db::models::repository_wiki::save_publication(
+                        &pool,
+                        repo,
+                        &publication,
+                    ))?,
+                )
+            },
         )?;
         Ok((Some(candidate), false))
     })
@@ -422,7 +433,8 @@ pub async fn publish_repository_files(
 /// Absence at the unchanged source permits a fresh explicit operation.
 pub async fn inspect_wiki_publication(
     git: &git::GitService,
-    store: &db::models::repository_state::RepositoryMemoryStore,
+    pool: &sqlx::SqlitePool,
+    repo: uuid::Uuid,
     root: &Path,
     target: &str,
     source: &str,
@@ -430,7 +442,7 @@ pub async fn inspect_wiki_publication(
 ) -> anyhow::Result<Option<(Option<String>, bool)>> {
     // A detached publisher holds this guard even before its checkpoint is visible.
     let guard = publication_guard(git, root).await?;
-    let Some(publication) = store.publication(id).await? else {
+    let Some(publication) = db::models::repository_wiki::publication(pool, repo, id).await? else {
         return Ok(None);
     };
     inspect_recorded_wiki_publication(git, &guard, root, target, source, &publication)
@@ -442,7 +454,7 @@ fn inspect_recorded_wiki_publication(
     root: &Path,
     target: &str,
     source: &str,
-    publication: &utils::repository_memory::WikiPublication,
+    publication: &utils::repository_wiki::WikiPublication,
 ) -> anyhow::Result<Option<(Option<String>, bool)>> {
     anyhow::ensure!(
         publication.source_commit == source && publication.target_branch == target,
@@ -482,7 +494,7 @@ mod tests {
         use RepositoryWikiOperation::{Initialize, Rebuild, Sync};
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("repo");
-        let (_, source, writer) = publication_fixture(&root);
+        let (_, source, writer) = publication_fixture(&root).await;
         let skill = Path::new("/installed package/integrations/openwiki/SKILL.md");
         let archive = writer.join("docs/changes");
         std::fs::create_dir_all(&archive).unwrap();
@@ -492,7 +504,7 @@ mod tests {
             (Rebuild, "Rebuild OpenWiki.", "mode=update"),
             (Sync, "Update OpenWiki.", "mode=update"),
         ] {
-            let state = RepositoryMemoryState {
+            let state = DocumentationState {
                 active_source_commit: Some(source.clone()),
                 target_branch: Some("main".into()),
                 output_language: "ja".into(),
@@ -532,7 +544,7 @@ mod tests {
         }
         command(&writer, &["add", "docs/changes"]);
         command(&writer, &["commit", "-m", "archive"]);
-        let state = RepositoryMemoryState {
+        let state = DocumentationState {
             active_source_commit: Some(command(&writer, &["rev-parse", "HEAD"])),
             target_branch: Some("main".into()),
             ..Default::default()
@@ -550,13 +562,7 @@ mod tests {
         git_text(root, args).unwrap()
     }
 
-    fn publication_fixture(
-        root: &Path,
-    ) -> (
-        db::models::repository_state::RepositoryMemoryStore,
-        String,
-        PathBuf,
-    ) {
+    async fn publication_fixture(root: &Path) -> (sqlx::SqlitePool, String, PathBuf) {
         std::fs::create_dir_all(root.join("openwiki")).unwrap();
         command(root, &["init", "-b", "main"]);
         command(root, &["config", "commit.gpgSign", "false"]);
@@ -584,20 +590,21 @@ mod tests {
                 maintenance.to_str().unwrap(),
             ],
         );
-        let persistent = root.parent().unwrap().join("persistent");
-        std::fs::create_dir(&persistent).unwrap();
-        (
-            db::models::repository_state::RepositoryMemoryStore::at_artifacts(&persistent).unwrap(),
-            source,
-            maintenance,
-        )
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../../db/migrations/20261106140000_repository_operational_state.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
+        (pool, source, maintenance)
     }
 
     #[tokio::test]
     async fn settings_publication_changes_only_saved_file_and_rejects_unexpected_paths() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("repo");
-        let (store, source, maintenance) = publication_fixture(&root);
+        let (pool, source, maintenance) = publication_fixture(&root).await;
         let git = git::GitService::new();
         let request = WikiPublicationRequest {
             repository_root: &root,
@@ -612,13 +619,13 @@ mod tests {
         std::fs::write(maintenance.join(management::IGNORE), "new ignore rule").unwrap();
         std::fs::write(maintenance.join("source.txt"), "unexpected").unwrap();
         assert!(
-            publish_repository_files(&git, &store, &request, Some(&allowed))
+            publish_repository_files(&git, &pool, uuid::Uuid::nil(), &request, Some(&allowed))
                 .await
                 .is_err()
         );
         assert_eq!(command(&root, &["rev-parse", "HEAD"]), source);
         std::fs::write(maintenance.join("source.txt"), "integrated source").unwrap();
-        publish_repository_files(&git, &store, &request, Some(&allowed))
+        publish_repository_files(&git, &pool, uuid::Uuid::nil(), &request, Some(&allowed))
             .await
             .unwrap();
         assert_eq!(
@@ -637,7 +644,7 @@ mod tests {
         for delete in [false, true] {
             let temp = tempfile::tempdir().unwrap();
             let root = temp.path().join("repo");
-            let (store, _, maintenance) = publication_fixture(&root);
+            let (pool, _, maintenance) = publication_fixture(&root).await;
             std::fs::write(root.join(".openwikiignore"), "# saved policy\n").unwrap();
             std::fs::create_dir(root.join("openwiki/integrations")).unwrap();
             std::fs::write(
@@ -710,7 +717,8 @@ mod tests {
             }
             let first = publish_repository_files(
                 &git,
-                &store,
+                &pool,
+                uuid::Uuid::nil(),
                 &request,
                 if delete { Some(&paths) } else { None },
             )
@@ -718,7 +726,8 @@ mod tests {
             .unwrap();
             let replay = publish_repository_files(
                 &git,
-                &store,
+                &pool,
+                uuid::Uuid::nil(),
                 &request,
                 if delete { Some(&paths) } else { None },
             )
@@ -765,7 +774,7 @@ mod tests {
     async fn publication_recovers_after_git_commit_before_receipts_and_is_idempotent() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("repo");
-        let (store, source, maintenance) = publication_fixture(&root);
+        let (pool, source, maintenance) = publication_fixture(&root).await;
         std::fs::write(
             maintenance.join("openwiki/index.md"),
             "validated integrated knowledge",
@@ -797,7 +806,7 @@ mod tests {
             require_quickstart: false,
         };
         let git = git::GitService::new();
-        let first = publish_validated_wiki(&git, &store, &request)
+        let first = publish_validated_wiki(&git, &pool, uuid::Uuid::nil(), &request)
             .await
             .unwrap();
         assert_eq!(
@@ -823,7 +832,7 @@ mod tests {
         command(&root, &["commit", "-m", "later source"]);
         let later = command(&root, &["rev-parse", "HEAD"]);
         assert_eq!(
-            publish_validated_wiki(&git, &store, &request)
+            publish_validated_wiki(&git, &pool, uuid::Uuid::nil(), &request)
                 .await
                 .unwrap(),
             first
@@ -839,7 +848,7 @@ mod tests {
     async fn unfinished_wiki_publication_is_inspected_without_moving_refs() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("repo");
-        let (store, source, maintenance) = publication_fixture(&root);
+        let (pool, source, maintenance) = publication_fixture(&root).await;
         std::fs::write(maintenance.join("openwiki/index.md"), "retained candidate").unwrap();
         let id = uuid::Uuid::new_v4();
         let git = git::GitService::new();
@@ -856,33 +865,36 @@ mod tests {
         let candidate = git
             .project_wiki_commit(&maintenance, &source, None, "wiki")
             .unwrap();
-        store
-            .save_publication(&utils::repository_memory::WikiPublication {
+        db::models::repository_wiki::save_publication(
+            &pool,
+            uuid::Uuid::nil(),
+            &utils::repository_wiki::WikiPublication {
                 run_id: id,
                 source_commit: source.clone(),
                 target_branch: "main".into(),
                 no_op: false,
                 quality_warnings: Vec::new(),
                 maintenance_commit: Some(candidate.clone()),
-            })
-            .await
-            .unwrap();
+            },
+        )
+        .await
+        .unwrap();
         std::fs::write(root.join("source.txt"), "later user edit").unwrap();
         command(&root, &["add", "source.txt"]);
         assert!(
-            inspect_wiki_publication(&git, &store, &root, "main", &source, id)
+            inspect_wiki_publication(&git, &pool, uuid::Uuid::nil(), &root, "main", &source, id)
                 .await
                 .is_err()
         );
         command(&root, &["restore", "--staged", "--worktree", "source.txt"]);
         assert!(
-            inspect_wiki_publication(&git, &store, &root, "main", &source, id)
+            inspect_wiki_publication(&git, &pool, uuid::Uuid::nil(), &root, "main", &source, id)
                 .await
                 .unwrap()
                 .is_none()
         );
         assert!(
-            publish_validated_wiki(&git, &store, &request)
+            publish_validated_wiki(&git, &pool, uuid::Uuid::nil(), &request)
                 .await
                 .unwrap_err()
                 .to_string()
@@ -900,7 +912,7 @@ mod tests {
     async fn existing_wiki_detection_distinguishes_configuration_only_and_ignores_dirty_files() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("repo");
-        let (_, source, _) = publication_fixture(&root);
+        let (_, source, _) = publication_fixture(&root).await;
         assert!(has_canonical_wiki(&root, &source).unwrap());
         command(&root, &["rm", "openwiki/index.md"]);
         command(&root, &["commit", "-m", "partial imported wiki"]);
@@ -924,7 +936,7 @@ mod tests {
     async fn noop_is_durable_and_source_drift_blocks_new_publication() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("repo");
-        let (store, source, maintenance) = publication_fixture(&root);
+        let (pool, source, maintenance) = publication_fixture(&root).await;
         let mut request = WikiPublicationRequest {
             repository_root: &root,
             maintenance_root: &maintenance,
@@ -936,7 +948,7 @@ mod tests {
         };
         let git = git::GitService::new();
         assert_eq!(
-            publish_validated_wiki(&git, &store, &request)
+            publish_validated_wiki(&git, &pool, uuid::Uuid::nil(), &request)
                 .await
                 .unwrap(),
             (Some(source.clone()), true)
@@ -944,7 +956,7 @@ mod tests {
         std::fs::write(root.join("source.txt"), "advanced source").unwrap();
         command(&root, &["commit", "-am", "advance"]);
         assert!(
-            publish_validated_wiki(&git, &store, &request)
+            publish_validated_wiki(&git, &pool, uuid::Uuid::nil(), &request)
                 .await
                 .unwrap()
                 .1
@@ -952,11 +964,16 @@ mod tests {
         request.run_id = uuid::Uuid::new_v4();
         std::fs::write(maintenance.join("openwiki/index.md"), "obsolete draft").unwrap();
         assert!(
-            publish_validated_wiki(&git, &store, &request)
+            publish_validated_wiki(&git, &pool, uuid::Uuid::nil(), &request)
                 .await
                 .is_err()
         );
-        assert!(store.publication(request.run_id).await.unwrap().is_none());
+        assert!(
+            db::models::repository_wiki::publication(&pool, uuid::Uuid::nil(), request.run_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(
             std::fs::read_to_string(root.join("openwiki/index.md")).unwrap(),
             "initial wiki"
@@ -967,7 +984,7 @@ mod tests {
     async fn dirty_target_is_rejected_before_publication_intent() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("repo");
-        let (store, source, maintenance) = publication_fixture(&root);
+        let (pool, source, maintenance) = publication_fixture(&root).await;
         let git = git::GitService::new();
         let request = WikiPublicationRequest {
             repository_root: &root,
@@ -980,14 +997,19 @@ mod tests {
         };
         std::fs::write(maintenance.join("openwiki/index.md"), "updated").unwrap();
         std::fs::write(root.join("untracked"), "user data").unwrap();
-        let error = publish_validated_wiki(&git, &store, &request)
+        let error = publish_validated_wiki(&git, &pool, uuid::Uuid::nil(), &request)
             .await
             .unwrap_err();
         assert!(matches!(
             error.downcast_ref::<git::GitServiceError>(),
             Some(git::GitServiceError::WorktreeDirty(..))
         ));
-        assert!(store.publication(request.run_id).await.unwrap().is_none());
+        assert!(
+            db::models::repository_wiki::publication(&pool, uuid::Uuid::nil(), request.run_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(command(&root, &["rev-parse", "HEAD"]), source);
         assert_eq!(std::fs::read(root.join("untracked")).unwrap(), b"user data");
         assert_eq!(
@@ -1000,7 +1022,7 @@ mod tests {
     async fn publication_keeps_configuration_and_manifest_boundary_checks() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("repo");
-        let (store, source, maintenance) = publication_fixture(&root);
+        let (pool, source, maintenance) = publication_fixture(&root).await;
         let git = git::GitService::new();
         let request = WikiPublicationRequest {
             repository_root: &root,
@@ -1020,7 +1042,7 @@ mod tests {
         ] {
             std::fs::write(&manifest, value.to_string()).unwrap();
             assert!(
-                publish_validated_wiki(&git, &store, &request)
+                publish_validated_wiki(&git, &pool, uuid::Uuid::nil(), &request)
                     .await
                     .is_err()
             );
@@ -1031,13 +1053,13 @@ mod tests {
             let link = maintenance.join("openwiki/escape.md");
             std::os::unix::fs::symlink(root.join("source.txt"), &link).unwrap();
             assert!(
-                publish_validated_wiki(&git, &store, &request)
+                publish_validated_wiki(&git, &pool, uuid::Uuid::nil(), &request)
                     .await
                     .is_err()
             );
             std::fs::write(maintenance.join(".gitignore"), "openwiki/escape.md\n").unwrap();
             assert_eq!(
-                publish_validated_wiki(&git, &store, &request)
+                publish_validated_wiki(&git, &pool, uuid::Uuid::nil(), &request)
                     .await
                     .unwrap(),
                 (Some(source.clone()), true)

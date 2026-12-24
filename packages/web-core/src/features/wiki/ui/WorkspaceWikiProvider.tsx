@@ -112,7 +112,7 @@ function WorkspaceWikiScope({
       if (
         event.type === 'updated' &&
         event.action.type === 'success' &&
-        event.query.queryKey.at(-2) === 'repository-memory' &&
+        event.query.queryKey.at(-2) === 'repository-documentation' &&
         event.query.queryKey.at(-1) === controller.getSnapshot().repoId
       )
         void controller.reload();

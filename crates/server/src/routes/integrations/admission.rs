@@ -7,7 +7,6 @@ use db::models::{
         IntegrationSource,
     },
     repo::Repo,
-    repository_state::RepositoryMemoryStore,
     workspace::Workspace,
     workspace_repo::WorkspaceRepo,
 };
@@ -48,26 +47,22 @@ pub(super) async fn freeze_documentation(
     repo: &Repo,
     payload: &mut IntegrationPayload,
 ) -> anyhow::Result<()> {
-    payload.wiki_enabled =
-        match RepositoryMemoryStore::read_only_configured_for_repository(pool, &repo.name, repo.id)
-            .await?
-        {
-            Some(store) => {
-                let state = store.state().await?;
-                ensure!(
-                    state.file_operation.is_none()
-                        && state.active_source_commit.is_none()
-                        && state.active_run_id.is_none(),
-                    "Repository Wiki maintenance is active"
-                );
-                payload.documentation_mode = state.documentation_mode;
-                state.openwiki_enabled() && !state.generation_suppressed
-            }
-            None => {
-                payload.documentation_mode = Default::default();
-                false
-            }
-        };
+    payload.wiki_enabled = match db::models::repository_wiki::find(pool, repo.id).await? {
+        Some(state) => {
+            ensure!(
+                state.file_operation.is_none()
+                    && state.active_source_commit.is_none()
+                    && state.active_run_id.is_none(),
+                "Repository Wiki maintenance is active"
+            );
+            payload.documentation_mode = state.documentation_mode;
+            state.openwiki_enabled() && !state.generation_suppressed
+        }
+        None => {
+            payload.documentation_mode = Default::default();
+            false
+        }
+    };
     Ok(())
 }
 
@@ -89,7 +84,7 @@ pub(super) async fn idle(deployment: &DeploymentImpl, workspace: Uuid) -> anyhow
 /// Freeze only this Workspace's semantic records already contained in the
 /// selected source commit. Later commits cannot enter a retry's event set.
 pub(super) async fn selected_manifest_ids(
-    store: &RepositoryMemoryStore,
+    pool: &SqlitePool,
     git: &git::GitService,
     repo: &Repo,
     workspace_id: Uuid,
@@ -98,10 +93,17 @@ pub(super) async fn selected_manifest_ids(
     let mut event_ids = Vec::new();
     let mut after = None;
     loop {
-        let page = match store.discover_events(repo.id, after.as_deref(), 100).await {
+        let page = match db::models::change_manifest::discover_events(
+            pool,
+            repo.id,
+            after.as_deref(),
+            100,
+        )
+        .await
+        {
             Ok(page) => page,
             Err(error) => {
-                tracing::warn!(%error, "Auto-merge memory discovery unavailable");
+                tracing::warn!(%error, "Auto-merge manifest discovery unavailable");
                 break;
             }
         };
@@ -199,14 +201,7 @@ pub(super) async fn source_from_main(
     }
     // Only this immutable commit is selected. Uncommitted work, Goals, other
     // Workspaces and other repositories are not part of this operation.
-    let event_ids = if let Some(store) =
-        RepositoryMemoryStore::read_only_configured_for_repository(pool, &repo.name, repo.id)
-            .await?
-    {
-        selected_manifest_ids(&store, git, &repo, workspace.id, &commit).await
-    } else {
-        Vec::new()
-    };
+    let event_ids = selected_manifest_ids(pool, git, &repo, workspace.id, &commit).await;
     Ok(IntegrationSource {
         selection: selected.clone(),
         branch: workspace.branch,

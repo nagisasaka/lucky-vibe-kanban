@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 api-types = { path = "../api-types" }
 db = { path = "../db" }
+execution-host = { path = "../execution-host" }
 executors = { path="../executors" }
 deployment = { path = "../deployment" }
 client-info = { path = "../client-info" }

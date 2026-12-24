@@ -32,8 +32,11 @@ lifecycles. A Project’s backing directories are under
 `runtime/project-shared/<project-id>/{persistent,cache}`; managed Workspace links
 are provisioned under `.lvk/shared/`. Preserve Project `persistent/` and any
 needed Workspace `.lvk/local/`. Only the Project `cache/` is intended to be
-reproducible. Repository Memory, execution history and recovery records can also
-live under runtime; inventory them before deciding what to retain. Provider
+reproducible. The instance DB contains finalized Change Manifests and Wiki
+settings. Drain active Runs, outstanding Worker collections and Wiki operations
+before upgrading Main and Workers together. Do not migrate temporary Attempt
+drafts or sync inputs. Inventory execution history and recovery records before
+deciding what to retain. Provider
 session files, credentials and repository storage remain separate.
 
 Select the existing instance and Compose project when updating. When switching
@@ -87,13 +90,12 @@ approved cutover; regular start, update and install do not run it.
    ownership. Include DB/sidecars, configuration, encryption keys, access state,
    conversation and execution logs, and attachments/Pets already stored under
    `data/attachments` and `data/pets`. The old attachment layout has its own
-   lifecycle. Check Project persistent and required Repository Memory,
+   lifecycle. Check Project persistent storage,
    transaction/audit/recovery records and any path-bearing metadata separately;
    copy supported retained content at the matching relative path under
    `runtime/`. Document any path references that must stay available at their
    old locations. Skip released worktrees, build outputs, caches, temp files,
-   obsolete process state and port discovery. Inventory old Repository shared
-   directories and other caches and leave them in place.
+   obsolete process state and port discovery. Leave user-owned data and old storage in place.
 5. Install the new Compose files or set the new absolute root, keeping the old
    configuration for rollback. For source development set the watcher override
    separately. In Compose confirm `/lvk`, the original repo/home mounts, and

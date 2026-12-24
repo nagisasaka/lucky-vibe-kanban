@@ -705,9 +705,9 @@ impl ClaudeCode {
         self.check_subscription_login(current_dir, env).await?;
         let (program_path, mut args) = command_parts.into_resolved().await?;
         let mut instructions = crate::instruction_delivery::mode_instructions(self.run_mode());
-        if let Some(memory) = env.repository_memory_instructions() {
+        if let Some(run) = env.run_instructions() {
             instructions.push_str("\n\n");
-            instructions.push_str(&memory);
+            instructions.push_str(&run);
         }
         if env.contains_key("LVK_PARENT_AGENTS")
             && env.repo_context.workspace_root.join("CLAUDE.md").is_file()

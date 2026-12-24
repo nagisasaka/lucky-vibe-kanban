@@ -43,7 +43,7 @@ export type ManifestKey = { repository_id: string, event_id: string, };
 
 export type ManifestFields = { repository_id: string, event_id: string, workspace_id: string, issue_id: string, simple_id: string, created_at: string, base_commit: string, source_commit: string, changed_path_count: number, };
 
-export type ManifestItem = { summary: string, repository_id: string, event_id: string, workspace_id: string, issue_id: string, simple_id: string, created_at: string, base_commit: string, source_commit: string, changed_path_count: number, } | { target_branch: string | null, changed_paths: Array<string>, repository_id: string, event_id: string, workspace_id: string, issue_id: string, simple_id: string, created_at: string, base_commit: string, source_commit: string, changed_path_count: number, goal: string, summary: string, behavioral_changes: Array<string>, architectural_changes: Array<string>, invariants_affected: Array<string>, decisions: Array<MemoryDecision>, rejected_alternatives: Array<RejectedAlternative>, unresolved_questions: Array<string>, tests: Array<MemoryTest>, };
+export type ManifestItem = { summary: string, repository_id: string, event_id: string, workspace_id: string, issue_id: string, simple_id: string, created_at: string, base_commit: string, source_commit: string, changed_path_count: number, } | { target_branch: string | null, changed_paths: Array<string>, repository_id: string, event_id: string, workspace_id: string, issue_id: string, simple_id: string, created_at: string, base_commit: string, source_commit: string, changed_path_count: number, goal: string, summary: string, behavioral_changes: Array<string>, architectural_changes: Array<string>, invariants_affected: Array<string>, decisions: Array<ManifestDecision>, rejected_alternatives: Array<RejectedAlternative>, unresolved_questions: Array<string>, tests: Array<ManifestTest>, };
 
 export type ManifestPage = { project_id: string, items: Array<ManifestItem>, has_more: boolean, next_cursor: string | null, observed_at: string, issue_ids?: Array<string>, run_session_id?: string, };
 
@@ -139,11 +139,7 @@ worktree_name?: string, setup_script: string | null, archive_script: string | nu
 
 export type DocumentationMode = "disabled" | "openwiki" | "general";
 
-export type RepositoryMemoryState = { version: number, documentation_mode: DocumentationMode, status: RepositoryWikiStatus, target_branch: string | null, active_run_id: string | null, active_operation: RepositoryWikiOperation, maintenance_workspace_id: string | null, maintenance_session_id: string | null, error: string | null, quality_warnings: Array<WikiQualityWarning>, output_language: string, active_source_commit: string | null, active_sync_input_digest: string | null,
-/**
- * Read-side detection on the saved target branch, independent of receipts.
- */
-wiki_exists: boolean, active_sync_scope: RepositoryWikiSyncScope,
+export type RepositoryDocumentation = { status: RepositoryWikiStatus, wiki_exists: boolean, version: number, documentation_mode: DocumentationMode, target_branch: string | null, active_run_id: string | null, active_operation: RepositoryWikiOperation, maintenance_workspace_id: string | null, maintenance_session_id: string | null, error: string | null, quality_warnings: Array<WikiQualityWarning>, output_language: string, active_source_commit: string | null, active_sync_input_digest: string | null, active_sync_scope: RepositoryWikiSyncScope,
 /**
  * A scoped adoption did not verify older Wiki content. Automatic updates
  * do not erase that limitation; a full reconciliation can clear it.
@@ -180,27 +176,27 @@ export type WikiQualityFinding = { title: string, description: string, evidence_
 
 export type RepositoryWikiStatus = "disabled" | "uninitialized" | "initializing" | "available" | "unconfirmed" | "reconciling" | "error";
 
-export type SemanticChanges = { goal: string, summary: string, behavioral_changes: Array<string>, architectural_changes: Array<string>, invariants_affected: Array<string>, decisions: Array<MemoryDecision>, rejected_alternatives: Array<RejectedAlternative>, unresolved_questions: Array<string>, tests: Array<MemoryTest>, };
+export type SemanticChanges = { goal: string, summary: string, behavioral_changes: Array<string>, architectural_changes: Array<string>, invariants_affected: Array<string>, decisions: Array<ManifestDecision>, rejected_alternatives: Array<RejectedAlternative>, unresolved_questions: Array<string>, tests: Array<ManifestTest>, };
 
-export type MemoryDecision = { decision: string, rationale: string | null, };
+export type ManifestDecision = { decision: string, rationale: string | null, };
 
 export type RejectedAlternative = { alternative: string, reason: string | null, };
 
-export type MemoryTest = { command: string | null, result: MemoryTestResult, summary: string | null, };
+export type ManifestTest = { command: string | null, result: ManifestTestResult, summary: string | null, };
 
-export type MemoryTestResult = "passed" | "failed" | "not-run";
+export type ManifestTestResult = "passed" | "failed" | "not-run";
 
-export type ChangeManifest = { version: number, event_id: string, repository_id: string, workspace_id: string, task_id: string | null, created_at: string, base_commit: string, source_commit: string, target_branch: string | null, changed_paths: Array<string>, goal: string, summary: string, behavioral_changes: Array<string>, architectural_changes: Array<string>, invariants_affected: Array<string>, decisions: Array<MemoryDecision>, rejected_alternatives: Array<RejectedAlternative>, unresolved_questions: Array<string>, tests: Array<MemoryTest>, };
+export type ChangeManifest = { version: number, event_id: string, repository_id: string, workspace_id: string, task_id: string | null, created_at: string, base_commit: string, source_commit: string, target_branch: string | null, changed_paths: Array<string>, goal: string, summary: string, behavioral_changes: Array<string>, architectural_changes: Array<string>, invariants_affected: Array<string>, decisions: Array<ManifestDecision>, rejected_alternatives: Array<RejectedAlternative>, unresolved_questions: Array<string>, tests: Array<ManifestTest>, };
 
 export type ManifestReference = { event_id: string, repository_id: string, workspace_id: string, base_commit: string, source_commit: string, target_branch: string | null, created_at: string, url: string, };
 
-export type ManifestDiscoveryError = { filename: string, error: string, };
+export type ManifestDiscoveryError = { event_id: string, error: string, };
 
 export type ManifestDiscoveryPage = { records: Array<ManifestReference>, errors: Array<ManifestDiscoveryError>, next_after: string | null, };
 
 export type WorkspaceActivity = { workspace_id: string, branch: string, target_branch: string, name: string | null, archived: boolean, worktree_deleted: boolean, current_issue_id: string | null, current_issue_title: string | null, current_issue_status: string | null, latest_session_id: string | null, latest_agent_run_id: string | null, latest_agent_status: string | null, active_agent_runs: bigint, active_scripts: bigint, observed_head_oid: string | null, integration_code_commit?: string | null, observation_error: string | null, };
 
-export type ParallelContextPage = { repository_id: string, observed_at: string, activities: Array<WorkspaceActivity>, next_workspace: string | null, manifests: ManifestDiscoveryPage, memory_available: boolean, memory_error: string | null, wiki_target: string | null, };
+export type ParallelContextPage = { repository_id: string, observed_at: string, activities: Array<WorkspaceActivity>, next_workspace: string | null, manifests: ManifestDiscoveryPage, openwiki_enabled: boolean, documentation_error: string | null, wiki_target: string | null, };
 
 export type PinnedFile = { path: string, object_id: string, mode: number, content: string | null, unavailable_reason: string | null, };
 
@@ -262,9 +258,9 @@ export type PendingAgentQuestion = { id: string, session_id: string, agent_run_i
 
 export type AnswerAgentQuestion = { request_id: string, question_id: string, answer: string, retry_of: string | null, };
 
-export type ConfigureRepositoryMemory = { documentation_mode: DocumentationMode, target_branch?: string, output_language?: string, };
+export type ConfigureDocumentation = { documentation_mode: DocumentationMode, target_branch?: string, output_language?: string, };
 
-export type SyncRepositoryMemory = {
+export type SyncRepositoryWiki = {
 /**
  * Optional originating Project; omitted by repository-only and older clients.
  */

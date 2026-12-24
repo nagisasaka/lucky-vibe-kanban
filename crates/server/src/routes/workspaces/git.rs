@@ -189,7 +189,7 @@ pub async fn push_workspace_branch(
     let workspace_path = Path::new(&container_ref);
     let worktree_path = repo.worktree_dir(workspace_path);
 
-    services::services::repository_memory::check_workspace_source(pool, &workspace)
+    services::services::repo::check_workspace_source(pool, &workspace)
         .await
         .map_err(|error| ApiError::BadRequest(error.to_string()))?;
 
@@ -223,7 +223,7 @@ pub async fn force_push_workspace_branch(
     let workspace_path = Path::new(&container_ref);
     let worktree_path = repo.worktree_dir(workspace_path);
 
-    services::services::repository_memory::check_workspace_source(pool, &workspace)
+    services::services::repo::check_workspace_source(pool, &workspace)
         .await
         .map_err(|error| ApiError::BadRequest(error.to_string()))?;
 

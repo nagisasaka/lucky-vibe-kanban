@@ -1020,7 +1020,9 @@ try {
       /empty ident name/,
     );
     assert.equal(git(alpha, "rev-parse", "HEAD"), heads[repos[0].id]);
-    console.log("PASS cleared Main identity masks previous and Worker defaults");
+    console.log(
+      "PASS cleared Main identity masks previous and Worker defaults",
+    );
     const beforeCancel = (await location()).last_synced_at;
     await a.stop();
     await assert.rejects(cancel(second));
@@ -1284,7 +1286,12 @@ try {
           async () => (await location()).collecting_attempt_id === attempt_id,
         );
         assert.equal(
-          existsSync(join(workspace, "../result-" + attempt_id)),
+          Object.hasOwn(
+            JSON.parse(
+              await readFile(join(workspace, "../coding.json"), "utf8"),
+            ).state,
+            "final",
+          ),
           !before,
         );
         const interrupted = prior && assert.rejects(prior);
@@ -1302,7 +1309,12 @@ try {
         assert.equal(state.last_synced_at, last);
         assert.equal(receipts().length, count);
         assert.equal(
-          existsSync(join(workspace, "../result-" + attempt_id)),
+          Object.hasOwn(
+            JSON.parse(
+              await readFile(join(workspace, "../coding.json"), "utf8"),
+            ).state,
+            "final",
+          ),
           !before,
         );
         if (before) {

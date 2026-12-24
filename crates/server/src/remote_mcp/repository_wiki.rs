@@ -4,17 +4,13 @@ use anyhow::ensure;
 use db::models::{
     agent_runtime::AgentRunRecord,
     repo::Repo,
-    repository_state::RepositoryMemoryStore,
     workspace::Workspace,
     workspace_usage::{OPENWIKI_SYNC, WorkspaceExecutionTerminalStatus},
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use utils::{
-    mcp_error::Category,
-    repository_memory::{RepositoryMemoryState, RepositoryWikiStatus},
-};
+use utils::{mcp_error::Category, repository_wiki::RepositoryWikiStatus};
 use uuid::Uuid;
 
 use super::{
@@ -192,15 +188,20 @@ pub(super) async fn status(deployment: &DeploymentImpl, repository: Uuid) -> any
     Ok(status_value(repository, &state, head))
 }
 
-fn status_value(repository: Uuid, state: &RepositoryMemoryState, head: Option<String>) -> Value {
-    let mut value = json!({"repository_id":repository,"enabled":state.openwiki_enabled(),"status":state.status,
-        "target_branch":state.target_branch,"current_source_commit":head,"wiki_exists":state.wiki_exists,
+fn status_value(
+    repository: Uuid,
+    view: &openwiki::RepositoryDocumentation,
+    head: Option<String>,
+) -> Value {
+    let state = &view.state;
+    let mut value = json!({"repository_id":repository,"enabled":state.openwiki_enabled(),"status":view.status,
+        "target_branch":state.target_branch,"current_source_commit":head,"wiki_exists":view.wiki_exists,
         "active_run_id":state.active_run_id,"maintenance_workspace_id":state.maintenance_workspace_id,
         "maintenance_session_id":state.maintenance_session_id,"operation":state.active_source_commit.as_ref().map(|_| state.active_operation),
         "active_source_commit":state.active_source_commit,"active_sync_scope":state.active_sync_scope,
         "unverified_before":state.unverified_before,"error_code":state.error.as_deref().map(failure_code),
         "consistency":"live; admission rechecks branch and source under the existing writer lock"});
-    if state.status == RepositoryWikiStatus::Unconfirmed {
+    if view.status == RepositoryWikiStatus::Unconfirmed {
         value["next_action"] = json!(
             "Inspect the existing execution; the next explicit Wiki operation checks the previous result"
         );
@@ -212,7 +213,7 @@ pub(super) async fn sync(deployment: &DeploymentImpl, args: SyncArgs) -> anyhow:
     let state = openwiki::sync_checked(
         deployment,
         args.repository_id,
-        openwiki::SyncRepositoryMemory {
+        openwiki::SyncRepositoryWiki {
             initialize: None,
             project_id: Some(args.project_id),
             from_commit: args.from_commit,
@@ -280,26 +281,29 @@ pub(super) async fn execution_result(
     let repo = Repo::find_by_id(&remote.pool, repository)
         .await?
         .ok_or_else(|| super::errors::rejection(Category::NotFound))?;
-    let store = RepositoryMemoryStore::read_only_configured_for_repository(
+    let mut value = execution_evidence(
         &remote.pool,
-        &repo.name,
-        repository,
+        repo.id,
+        run_id,
+        run.status,
+        owner.result.as_ref(),
     )
-    .await?
-    .ok_or_else(|| super::errors::rejection(Category::Unavailable))?;
-    let mut value = execution_evidence(&store, run_id, run.status, owner.result.as_ref()).await?;
+    .await?;
     value["workspace_id"] = json!(workspace);
     Ok(value)
 }
 
 async fn execution_evidence(
-    store: &RepositoryMemoryStore,
+    pool: &sqlx::SqlitePool,
+    repository: Uuid,
     run_id: Uuid,
     agent_status: executors::runtime::AgentRunStatus,
     result: Option<&db::models::workspace_usage::WorkspaceExecutionResult>,
 ) -> anyhow::Result<Value> {
-    let state = store.state().await?;
-    let publication = store.publication(run_id).await?;
+    let state = db::models::repository_wiki::find(pool, repository)
+        .await?
+        .ok_or_else(|| super::errors::rejection(Category::Unavailable))?;
+    let publication = db::models::repository_wiki::publication(pool, repository, run_id).await?;
     let finalizing = state.active_run_id == Some(run_id);
     let complete = agent_status == executors::runtime::AgentRunStatus::Succeeded
         && !finalizing
@@ -326,7 +330,7 @@ async fn execution_evidence(
 mod tests {
     use db::models::workspace_usage::WorkspaceExecutionResult;
     use executors::runtime::AgentRunStatus;
-    use utils::repository_memory::{DocumentationMode, WikiPublication};
+    use utils::repository_wiki::{DocumentationMode, DocumentationState, WikiPublication};
 
     use super::*;
 
@@ -340,16 +344,18 @@ mod tests {
             Uninitialized,
             Available,
         ] {
-            let state = RepositoryMemoryState {
+            let state = openwiki::RepositoryDocumentation {
                 status,
-                documentation_mode: if status == Disabled {
-                    DocumentationMode::Disabled
-                } else {
-                    DocumentationMode::OpenWiki
-                },
-                active_run_id: (status == Initializing).then(Uuid::new_v4),
                 wiki_exists: status == Available,
-                ..RepositoryMemoryState::defaults_for_branch(Some("main".into()))
+                state: DocumentationState {
+                    documentation_mode: if status == Disabled {
+                        DocumentationMode::Disabled
+                    } else {
+                        DocumentationMode::OpenWiki
+                    },
+                    active_run_id: (status == Initializing).then(Uuid::new_v4),
+                    ..DocumentationState::defaults_for_branch(Some("main".into()))
+                },
             };
             let value = status_value(Uuid::new_v4(), &state, None);
             if status == Unconfirmed {
@@ -365,19 +371,22 @@ mod tests {
 
     #[tokio::test]
     async fn wiki_result_requires_publication_and_settled_reconciliation_not_agent_success() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        db::run_migrations(&pool).await.unwrap();
+        let repo = Uuid::new_v4();
         let run = Uuid::new_v4();
-        let mut state = RepositoryMemoryState {
+        let mut state = DocumentationState {
             active_run_id: Some(run),
             active_source_commit: Some("a".repeat(40)),
-            ..RepositoryMemoryState::defaults_for_branch(Some("main".into()))
+            ..DocumentationState::defaults_for_branch(Some("main".into()))
         };
-        store.save_state(&state).await.unwrap();
+        db::models::repository_wiki::save_state(&pool, repo, &state)
+            .await
+            .unwrap();
         let read = |result: Option<WorkspaceExecutionResult>| {
-            let store = store.clone();
+            let pool = pool.clone();
             async move {
-                execution_evidence(&store, run, AgentRunStatus::Succeeded, result.as_ref())
+                execution_evidence(&pool, repo, run, AgentRunStatus::Succeeded, result.as_ref())
                     .await
                     .unwrap()
             }
@@ -389,17 +398,20 @@ mod tests {
             "Inspect the existing execution. If its writer stopped, an explicit Sync checks its outcome before accepting a retry"
         );
         // A publication journal is intent, not proof that the target was committed.
-        store
-            .save_publication(&WikiPublication {
+        db::models::repository_wiki::save_publication(
+            &pool,
+            repo,
+            &WikiPublication {
                 quality_warnings: Vec::new(),
                 run_id: run,
                 source_commit: "a".repeat(40),
                 target_branch: "main".into(),
                 maintenance_commit: Some("b".repeat(40)),
                 no_op: false,
-            })
-            .await
-            .unwrap();
+            },
+        )
+        .await
+        .unwrap();
         let mut result = WorkspaceExecutionResult {
             status: WorkspaceExecutionTerminalStatus::Failed,
             completed_at: chrono::Utc::now(),
@@ -410,7 +422,8 @@ mod tests {
             no_op: false,
         };
         openwiki::record_reconciliation_result(
-            &store,
+            &pool,
+            repo,
             &mut state,
             Err(anyhow::anyhow!(
                 "Integrated source advanced before Wiki publication"
@@ -431,52 +444,60 @@ mod tests {
         let retry = Uuid::new_v4();
         state.active_run_id = Some(retry);
         state.active_source_commit = Some("c".repeat(40));
-        store.save_state(&state).await.unwrap();
-        store
-            .save_publication(&WikiPublication {
+        db::models::repository_wiki::save_state(&pool, repo, &state)
+            .await
+            .unwrap();
+        db::models::repository_wiki::save_publication(
+            &pool,
+            repo,
+            &WikiPublication {
                 quality_warnings: Vec::new(),
                 run_id: retry,
                 source_commit: "c".repeat(40),
                 target_branch: "main".into(),
                 maintenance_commit: None,
                 no_op: true,
-            })
-            .await
-            .unwrap();
+            },
+        )
+        .await
+        .unwrap();
         result.status = WorkspaceExecutionTerminalStatus::Succeeded;
         result.error = None;
         result.wiki_commit = Some("c".repeat(40));
         result.no_op = true;
         assert_eq!(
-            execution_evidence(&store, retry, AgentRunStatus::Succeeded, Some(&result))
+            execution_evidence(&pool, repo, retry, AgentRunStatus::Succeeded, Some(&result))
                 .await
                 .unwrap()["wiki_complete"],
             false
         );
         openwiki::record_reconciliation_result(
-            &store,
+            &pool,
+            repo,
             &mut state,
             Ok((Some("c".repeat(40)), true)),
         )
         .await
         .unwrap();
-        let complete = execution_evidence(&store, retry, AgentRunStatus::Succeeded, Some(&result))
-            .await
-            .unwrap();
+        let complete =
+            execution_evidence(&pool, repo, retry, AgentRunStatus::Succeeded, Some(&result))
+                .await
+                .unwrap();
         assert_eq!(complete["wiki_complete"], true);
         assert!(complete.get("next_action").is_none());
         let original = read(Some(failed_result)).await;
         assert_eq!(original["wiki_complete"], false);
         assert_eq!(original["reconciliation_status"], "failed");
         assert_eq!(
-            execution_evidence(&store, retry, AgentRunStatus::Failed, Some(&result))
+            execution_evidence(&pool, repo, retry, AgentRunStatus::Failed, Some(&result))
                 .await
                 .unwrap()["wiki_complete"],
             false
         );
         assert_eq!(
             execution_evidence(
-                &store,
+                &pool,
+                repo,
                 Uuid::new_v4(),
                 AgentRunStatus::Succeeded,
                 Some(&result)

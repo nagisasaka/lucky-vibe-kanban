@@ -144,7 +144,7 @@ pub async fn get_change_manifest(
 ) -> Result<
     (
         StatusCode,
-        ResponseJson<ApiResponse<utils::repository_memory::ChangeManifest>>,
+        ResponseJson<ApiResponse<utils::change_manifest::ChangeManifest>>,
     ),
     ApiError,
 > {
@@ -152,12 +152,8 @@ pub async fn get_change_manifest(
         .repo()
         .get_by_id(&deployment.db().pool, repo_id)
         .await?;
-    let event = db::models::repository_state::RepositoryMemoryStore::read_event(
-        &deployment.db().pool,
-        repo_id,
-        event_id,
-    )
-    .await?;
+    let event =
+        db::models::change_manifest::read_event(&deployment.db().pool, repo_id, event_id).await?;
     Ok(match event {
         Some(event) => (StatusCode::OK, ResponseJson(ApiResponse::success(event))),
         None => (
@@ -493,20 +489,23 @@ pub fn router() -> Router<DeploymentImpl> {
         .route("/repos/{repo_id}/search", get(search_repo))
         .route("/repos/{repo_id}/open-editor", post(open_repo_in_editor))
         .route(
-            "/repos/{repo_id}/memory",
+            "/repos/{repo_id}/documentation",
             get(super::openwiki::get_status).put(super::openwiki::configure),
         )
-        .route("/repos/{repo_id}/memory/sync", post(super::openwiki::sync))
         .route(
-            "/repos/{repo_id}/memory/files",
+            "/repos/{repo_id}/documentation/sync",
+            post(super::openwiki::sync),
+        )
+        .route(
+            "/repos/{repo_id}/documentation/files",
             get(super::openwiki::management::get_files).put(super::openwiki::management::save_file),
         )
         .route(
-            "/repos/{repo_id}/memory/delete",
+            "/repos/{repo_id}/documentation/delete",
             post(super::openwiki::management::delete_wiki),
         )
         .route(
-            "/repos/{repo_id}/memory/rebuild",
+            "/repos/{repo_id}/documentation/rebuild",
             post(super::openwiki::rebuild),
         )
 }

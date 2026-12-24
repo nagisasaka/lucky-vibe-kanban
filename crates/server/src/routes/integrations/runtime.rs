@@ -10,7 +10,6 @@ use db::models::{
     execution_process::{ExecutionProcess, ExecutionProcessStatus},
     integration::{IntegrationRun, resource_key},
     repo::Repo,
-    repository_state::RepositoryMemoryStore,
     session::Session,
     workspace::Workspace,
 };
@@ -61,25 +60,25 @@ pub(super) async fn request_recovery(deployment: &DeploymentImpl, id: Uuid) -> a
 }
 
 // Admission freezes event IDs after checking source ancestry. Resolve only those
-// immutable public records, never another Workspace's private memory or history.
-pub(super) async fn integration_memory(
+// immutable public records, never another Workspace's private history.
+pub(super) async fn integration_manifests(
     run: &IntegrationRun,
-    store: Option<&RepositoryMemoryStore>,
+    pool: &sqlx::SqlitePool,
 ) -> anyhow::Result<serde_json::Value> {
     let mut records = Vec::new();
     for source in &run.payload.sources {
         let mut events = Vec::new();
         let mut unavailable = Vec::new();
         for id in &source.event_ids {
-            let event = match store {
-                Some(store) => store.event(*id).await.ok().flatten(),
-                None => None,
-            };
+            let event = db::models::change_manifest::read_event(pool, run.repository_id, *id)
+                .await
+                .ok()
+                .flatten();
             if let Some(event) = event {
                 ensure!(
                     event.repository_id == run.repository_id
                         && event.workspace_id == source.selection.workspace_id,
-                    "Selected memory event does not belong to its frozen repository/Workspace"
+                    "Selected Manifest does not belong to its frozen repository/Workspace"
                 );
                 events.push(event);
             } else {

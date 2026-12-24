@@ -3,13 +3,13 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
-import type { Repo, RepositoryMemoryState } from 'shared/types';
+import type { Repo, RepositoryDocumentation } from 'shared/types';
 import type { MachineClient } from '@/shared/lib/machineClient';
-import { RepositoryMemorySettings } from './RepositoryMemorySettings';
+import { RepositoryDocumentationSettings } from './RepositoryDocumentationSettings';
 
-const { buttons, syncRepositoryMemory } = vi.hoisted(() => ({
+const { buttons, syncRepositoryWiki } = vi.hoisted(() => ({
   buttons: new Map<string, { disabled?: boolean; onClick: () => void }>(),
-  syncRepositoryMemory: vi.fn().mockResolvedValue({}),
+  syncRepositoryWiki: vi.fn().mockResolvedValue({}),
 }));
 vi.mock('@vibe/ui/components/PrimaryButton', async () => {
   const { createElement } = await import('react');
@@ -27,9 +27,9 @@ vi.mock('@vibe/ui/components/PrimaryButton', async () => {
 
 function render(
   repoId: string,
-  status: RepositoryMemoryState['status'],
+  status: RepositoryDocumentation['status'],
   active = false,
-  overrides: Partial<RepositoryMemoryState> = {},
+  overrides: Partial<RepositoryDocumentation> = {},
   projectId?: string
 ) {
   const query = new QueryClient({
@@ -38,29 +38,37 @@ function render(
   const client = {
     target: { id: 'local', kind: 'local', apiHostId: null, label: 'Local' },
     queryScopeKey: ['machine', 'local'],
-    getRepositoryMemory: vi
+    getRepositoryDocumentation: vi
       .fn()
       .mockImplementation(async () =>
-        query.getQueryData(['machine', 'local', 'repository-memory', repoId])
+        query.getQueryData([
+          'machine',
+          'local',
+          'repository-documentation',
+          repoId,
+        ])
       ),
-    syncRepositoryMemory,
+    syncRepositoryWiki,
   } as unknown as MachineClient;
-  query.setQueryData([...client.queryScopeKey, 'repository-memory', repoId], {
-    documentation_mode: 'openwiki',
-    wiki_exists: status !== 'uninitialized',
-    status,
-    output_language: 'ja',
-    target_branch: 'main',
-    active_run_id: active ? 'active-run' : null,
-    maintenance_workspace_id: `maintenance-${repoId}`,
-    error: status === 'error' ? 'OpenWiki finalisation failed' : null,
-    ...overrides,
-  });
+  query.setQueryData(
+    [...client.queryScopeKey, 'repository-documentation', repoId],
+    {
+      documentation_mode: 'openwiki',
+      wiki_exists: status !== 'uninitialized',
+      status,
+      output_language: 'ja',
+      target_branch: 'main',
+      active_run_id: active ? 'active-run' : null,
+      maintenance_workspace_id: `maintenance-${repoId}`,
+      error: status === 'error' ? 'OpenWiki finalisation failed' : null,
+      ...overrides,
+    }
+  );
   return renderToStaticMarkup(
     createElement(
       QueryClientProvider,
       { client: query },
-      createElement(RepositoryMemorySettings, {
+      createElement(RepositoryDocumentationSettings, {
         client,
         projectId,
         repo: { id: repoId, default_target_branch: 'main' } as Repo,
@@ -69,19 +77,19 @@ function render(
   );
 }
 
-describe('repository memory settings', () => {
+describe('repository documentation settings', () => {
   it.each(['uninitialized', 'available'] as const)(
     'carries the selected Project for %s and preserves repository-only requests',
     (status) => {
       const label =
         status === 'uninitialized' ? 'Initialize Wiki' : 'Sync Wiki';
       for (const projectId of ['selected-project', undefined]) {
-        syncRepositoryMemory.mockClear();
+        syncRepositoryWiki.mockClear();
         render('a', status, false, {}, projectId);
         const button = buttons.get(label)!;
         expect(button.disabled).toBe(false);
         button.onClick();
-        expect(syncRepositoryMemory).toHaveBeenCalledWith('a', {
+        expect(syncRepositoryWiki).toHaveBeenCalledWith('a', {
           from_commit: null,
           ...(status === 'uninitialized' ? { initialize: true } : {}),
           ...(projectId ? { project_id: projectId } : {}),

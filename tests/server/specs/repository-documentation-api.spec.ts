@@ -34,9 +34,9 @@ test("repository registration defaults off, preserves the selected mode, detects
     });
     expect(registration.ok()).toBe(true);
     repoId = (await registration.json()).data.id;
-    const memoryUrl = `/api/repos/${repoId}/memory`;
+    const documentationUrl = `/api/repos/${repoId}/documentation`;
     const state = async () =>
-      (await (await request.get(memoryUrl)).json()).data;
+      (await (await request.get(documentationUrl)).json()).data;
     expect(await state()).toMatchObject({
       documentation_mode: "disabled",
       wiki_exists: false,
@@ -44,7 +44,7 @@ test("repository registration defaults off, preserves the selected mode, detects
       target_branch: "main",
     });
     const configure = async (documentation_mode: string) => {
-      const response = await request.put(memoryUrl, {
+      const response = await request.put(documentationUrl, {
         data: {
           documentation_mode,
           target_branch: "main",
@@ -59,10 +59,8 @@ test("repository registration defaults off, preserves the selected mode, detects
       (await request.post("/api/repos", { data: { path: root } })).ok(),
     ).toBe(true);
     expect((await state()).documentation_mode).toBe("general");
-    // Compatibility: old clients send an empty JSON POST. It reaches the
-    // enablement guard rather than failing to parse the empty body.
-    const disabled = await request.post(`${memoryUrl}/sync`, {
-      headers: { "Content-Type": "application/json" },
+    const disabled = await request.post(`${documentationUrl}/sync`, {
+      data: { from_commit: null },
     });
     expect(disabled.status()).toBe(400);
     expect(await disabled.text()).toContain("Enable OpenWiki");
@@ -82,7 +80,7 @@ test("repository registration defaults off, preserves the selected mode, detects
     });
     const source = git("rev-parse", "HEAD");
     for (const from_commit of ["HEAD~1", "f".repeat(40)]) {
-      const invalid = await request.post(`${memoryUrl}/sync`, {
+      const invalid = await request.post(`${documentationUrl}/sync`, {
         data: { from_commit },
       });
       expect(invalid.status()).toBe(400);
