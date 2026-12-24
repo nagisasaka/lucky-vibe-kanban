@@ -60,7 +60,6 @@ fn fixture() -> anyhow::Result<(tempfile::TempDir, IntegrationRun)> {
                 requirements_revision: 1,
                 event_ids: vec![],
                 related_workspaces: vec![],
-                done_result: None,
             }],
             ..Default::default()
         }),

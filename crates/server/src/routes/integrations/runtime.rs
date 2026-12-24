@@ -568,54 +568,12 @@ async fn finish(deployment: &DeploymentImpl, mut run: IntegrationRun) -> anyhow:
         run.payload.published,
         "Post-processing requires confirmed Git publication"
     );
-    run = complete_cards(deployment, run).await?;
+    run = IntegrationRun::complete_generated_issue(pool, run.id).await?;
+    admission::release(pool, run.id).await?;
     run.status = "succeeded".into();
     run.save(pool).await?;
     if let Some(id) = run.workspace_id {
         crate::routes::local_remote::issue_archive::release_generated(deployment, id).await;
     }
     Ok(())
-}
-
-async fn complete_cards(
-    deployment: &DeploymentImpl,
-    run: IntegrationRun,
-) -> anyhow::Result<IntegrationRun> {
-    let mut heads = std::collections::HashMap::new();
-    for source in &run.payload.sources {
-        if source.done_result.is_some() {
-            continue;
-        }
-        let Some(repo) = db::models::workspace_repo::WorkspaceRepo::find_repo_for_workspace(
-            &deployment.db().pool,
-            source.selection.workspace_id,
-            run.repository_id,
-        )
-        .await?
-        else {
-            continue;
-        };
-        let Some(workspace) =
-            Workspace::find_by_id(&deployment.db().pool, source.selection.workspace_id).await?
-        else {
-            continue;
-        };
-        let Some(container) = workspace.container_ref.as_ref() else {
-            continue;
-        };
-        let root = super::repository_checkout(
-            Path::new(container),
-            workspace.is_direct_folder(),
-            &repo.path,
-            repo.worktree_name(),
-        );
-        // Missing/unreadable checkouts hold only their source. Database and
-        // receipt errors still propagate; an absent observation is never a match.
-        if let Ok(head) = super::support::git(&root, &["rev-parse", "HEAD"]) {
-            heads.insert(workspace.id, head);
-        }
-    }
-    let result = IntegrationRun::complete_cards(&deployment.db().pool, run.id, &heads).await?;
-    admission::release(&deployment.db().pool, run.id).await?;
-    Ok(result)
 }

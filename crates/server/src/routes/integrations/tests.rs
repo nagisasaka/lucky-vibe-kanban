@@ -243,7 +243,6 @@ async fn failed_admission_reconciles_durable_identity_without_replaying_or_leaki
             requirements_revision: 1,
             event_ids: vec![],
             related_workspaces: vec![],
-            done_result: None,
         }],
         ..Default::default()
     };

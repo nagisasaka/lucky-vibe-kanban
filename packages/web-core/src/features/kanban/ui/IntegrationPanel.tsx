@@ -31,7 +31,6 @@ import {
   integrationApi,
   integrationCanCancel,
   integrationCanRecover,
-  integrationDoneLabel,
   integrationStatusLabel,
   integrationWikiLabel,
   integrationSelectionCommit,
@@ -686,13 +685,7 @@ export function IntegrationPanel({
                   <ul>
                     {run.payload.sources.map((source) => (
                       <li key={source.selection.card_id}>
-                        {source.title}: {source.commit.slice(0, 10)} ·{' '}
-                        {integrationDoneLabel(
-                          run.status,
-                          run.payload.published,
-                          source.done_result,
-                          t
-                        )}
+                        {source.title}: {source.commit.slice(0, 10)}
                       </li>
                     ))}
                   </ul>

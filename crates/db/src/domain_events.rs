@@ -353,8 +353,8 @@ pub async fn for_issue(
     events
 }
 
-/// Compare the column of a source Issue moved to Done or a linked Issue
-/// released by unlinking. Management card projections are internal.
+/// Compare the column of a linked Issue after a lifecycle change or unlink.
+/// Management card projections are internal.
 pub async fn status_change(conn: &mut SqliteConnection, before: Option<Issue>) -> Vec<Event> {
     if let Some(old) = before
         && let Some(current) = capture(issue(conn, old.issue_id).await)

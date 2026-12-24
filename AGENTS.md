@@ -9,6 +9,7 @@
 - When delegating a responsibility to a library, use its public API. If the API cannot meet a requirement, first consider whether relaxing or changing the requirement would still serve the user's goal. Before relying on library internals or reimplementing delegated behaviour, explain the trade-offs and agree on the design with the user.
 - When a fix introduces a regression, revisit the original approach. Consider the original defect and all regressions uncovered during the fix together. Prefer a simpler design that addresses their shared cause over adding a special case for each symptom. Apply the same review to the cumulative diff before accepting the fix.
 - As soon as an issue passes acceptance evaluation and is eligible for auto-merge, move it to `Ready to Merge`.
+- After confirming that an auto-merge has been successfully published, the orchestrating AI must identify the source issues included in that publication from the confirmed publication result. Check each issue's current status immediately before moving it, and move it from `Ready to Merge` to `Done` only if it is still in `Ready to Merge`. Do not move issues excluded from the publication, issues in other columns, or issues whose publication has not been confirmed.
 - Preserve existing user data, necessary migration paths, security, and data integrity.
 - Do not commit secrets to Git.
 - Do not read or modify files in other Workspaces, or run commands in those Workspaces, unless explicitly instructed by the user.

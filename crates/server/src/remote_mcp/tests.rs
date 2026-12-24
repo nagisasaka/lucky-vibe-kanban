@@ -1373,6 +1373,7 @@ async fn integration_reads_preserve_history_and_separate_wiki_from_publication()
         "branch":"source","commit":commit,"title":"Title","status_id":Uuid::new_v4(),
         "requirements_revision":2,"event_ids":[],"related_workspaces":[]
     })));
+    saved["sources"][0]["done_result"] = json!("not changed: source HEAD changed");
     saved["result_commit"] = json!("PUBLISHED");
     saved["wiki_enabled"] = json!(true);
     saved["publication_intent"] = json!(true);
@@ -1408,6 +1409,12 @@ async fn integration_reads_preserve_history_and_separate_wiki_from_publication()
         .await
         .unwrap();
     assert_eq!(first["items"][0]["frozen_commit"], "A");
+    assert_eq!(
+        first["items"][0]["issue_id"],
+        saved["sources"][0]["selection"]["card_id"]
+    );
+    assert!(first["items"][0].get("done_result").is_none());
+    assert!(first["items"][0].get("done_result_truncated").is_none());
     assert_eq!(first["next_offset"], 1);
     page["offset"] = first["next_offset"].clone();
     page["expected_revision"] = json!("stale");
