@@ -28,12 +28,14 @@ async function configureFixture(request: APIRequestContext) {
   await api(
     "/api/config",
     {
-      ...info.config,
-      executor_profile: { executor: "CODEX", variant: null },
-      disclaimer_acknowledged: true,
-      onboarding_acknowledged: true,
-      language: "EN",
-      showcases: { seen_features: ["workspaces-guide"] },
+      expected_revision: info.revision,
+      config: {
+        ...info.config,
+        executor_profile: { executor: "CODEX", variant: null },
+        disclaimer_acknowledged: true,
+        onboarding_acknowledged: true,
+        language: "EN",
+      },
     },
     "PUT",
   );

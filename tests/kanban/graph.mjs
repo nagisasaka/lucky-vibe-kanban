@@ -231,10 +231,8 @@ run: try {
     theme: "DARK",
     disclaimer_acknowledged: true,
     onboarding_acknowledged: true,
-    remote_onboarding_acknowledged: true,
-    showcases: { seen_features: ["workspaces-guide"] },
   };
-  await api("/api/config", "PUT", config);
+  await api("/api/config", "PUT", { expected_revision: info.revision, config });
   const boardIssues = await api(
     `/api/local/v1/fallback/issues?project_id=${project}&scope=all`,
   );
@@ -921,10 +919,14 @@ run: try {
     await selectedPage.close();
   }
 
+  const latest = await api("/api/info");
   await api("/api/config", "PUT", {
-    ...config,
-    language: "JA",
-    theme: "LIGHT",
+    expected_revision: latest.revision,
+    config: {
+      ...latest.config,
+      language: "JA",
+      theme: "LIGHT",
+    },
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();

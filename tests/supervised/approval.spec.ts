@@ -55,9 +55,12 @@ test("real approval UI and backend wait, accept, deny, cancel, and preserve full
   await api(
     "/api/config",
     {
-      ...info.config,
-      disclaimer_acknowledged: true,
-      onboarding_acknowledged: true,
+      expected_revision: info.revision,
+      config: {
+        ...info.config,
+        disclaimer_acknowledged: true,
+        onboarding_acknowledged: true,
+      },
     },
     "PUT",
   );

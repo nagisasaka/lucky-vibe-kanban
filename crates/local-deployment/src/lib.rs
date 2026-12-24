@@ -8,7 +8,7 @@ use executors::profile::ExecutorConfigs;
 use git::GitService;
 use services::services::{
     approvals::Approvals,
-    config::{Config, load_config_from_file, save_config_to_file},
+    config::{Config, ConfigSnapshot, load_config_from_file, save_config_to_file},
     container::ContainerService,
     events::EventService,
     file::FileService,
@@ -42,7 +42,7 @@ mod workspace_diff_stats;
 
 #[derive(Clone)]
 pub struct LocalDeployment {
-    config: Arc<RwLock<Config>>,
+    config: Arc<RwLock<ConfigSnapshot>>,
     db: DBService,
     workspace_manager: WorkspaceManager,
     container: LocalContainerService,
@@ -70,24 +70,28 @@ impl LocalDeployment {
     where
         F: std::future::Future<Output = Result<T, DeploymentError>>,
     {
-        let mut raw_config = load_config_from_file(&config_path()).await;
-
-        let profiles = ExecutorConfigs::get_cached();
-        if !raw_config.onboarding_acknowledged
-            && let Ok(recommended_executor) = profiles.get_recommended_executor_profile().await
-        {
-            raw_config.executor_profile = recommended_executor;
-        }
-
-        // Always save config (it may have been migrated).
-        save_config_to_file(&raw_config, &config_path()).await?;
+        let path = config_path();
+        let raw_config = match load_config_from_file(&path)? {
+            Some(existing) => existing,
+            None => {
+                let mut initial = Config::default();
+                if let Ok(profile) = ExecutorConfigs::get_cached()
+                    .get_recommended_executor_profile()
+                    .await
+                {
+                    initial.executor_profile = profile;
+                }
+                save_config_to_file(&initial, &path, true)?;
+                initial
+            }
+        };
 
         if let Some(workspace_dir) = &raw_config.workspace_dir {
             let path = utils::path::expand_tilde(workspace_dir);
             WorktreeManager::set_workspace_dir_override(path);
         }
 
-        let config = Arc::new(RwLock::new(raw_config));
+        let config = Arc::new(RwLock::new(ConfigSnapshot::new(raw_config)));
         let git = GitService::new();
         let repo = RepoService::new();
         let msg_stores = Arc::new(RwLock::new(HashMap::new()));
@@ -200,7 +204,7 @@ impl Deployment for LocalDeployment {
             .map(|(deployment, ())| deployment)
     }
 
-    fn config(&self) -> &Arc<RwLock<Config>> {
+    fn config(&self) -> &Arc<RwLock<ConfigSnapshot>> {
         &self.config
     }
 

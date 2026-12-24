@@ -19,7 +19,7 @@ use executors::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use services::services::{
-    config::{Config, ConfigError, save_config_to_file},
+    config::{Config, ConfigError, ConfigSnapshot, save_config_to_file},
     container::ContainerService,
 };
 use sha2::{Digest, Sha256};
@@ -120,6 +120,7 @@ pub struct UserSystemInfo {
     #[ts(optional)]
     pub build_info: Option<BuildInfo>,
     pub config: Config,
+    pub revision: Uuid,
     pub login_status: LoginStatus,
     #[serde(flatten)]
     pub profiles: ExecutorConfigs,
@@ -133,7 +134,7 @@ pub struct UserSystemInfo {
 async fn get_user_system_info(
     State(deployment): State<DeploymentImpl>,
 ) -> ResponseJson<ApiResponse<UserSystemInfo>> {
-    let config = deployment.config().read().await.clone();
+    let ConfigSnapshot { config, revision } = deployment.config().read().await.clone();
     let login_status = LoginStatus::LoggedIn {
         profile: Some(api_types::ProfileResponse {
             user_id: Uuid::from_u128(1),
@@ -147,6 +148,7 @@ async fn get_user_system_info(
         version: env!("CARGO_PKG_VERSION").to_string(),
         build_info: BuildInfo::current(),
         config,
+        revision,
         login_status,
         profiles: ExecutorConfigs::get_cached().public_summary(),
         environment: Environment::new(),
@@ -165,32 +167,48 @@ async fn get_user_system_info(
     ResponseJson(ApiResponse::success(user_system_info))
 }
 
+#[derive(Deserialize, TS)]
+pub struct UpdateConfig {
+    pub expected_revision: Uuid,
+    pub config: Config,
+}
+
 async fn update_config(
     State(deployment): State<DeploymentImpl>,
-    Json(mut new_config): Json<Config>,
-) -> ResponseJson<ApiResponse<Config>> {
-    let config_path = config_path();
-
-    if let Err(error) = new_config.editor.validate() {
-        return ResponseJson(ApiResponse::error(&error.to_string()));
-    }
-
-    // Validate git branch prefix
-    if !git::is_valid_branch_prefix(&new_config.git_branch_prefix) {
-        return ResponseJson(ApiResponse::error(
-            "Invalid git branch prefix. Must be a valid git branch name component without slashes.",
+    Json(request): Json<UpdateConfig>,
+) -> Result<ResponseJson<ApiResponse<ConfigSnapshot>>, ApiError> {
+    let mut current = deployment.config().clone().write_owned().await;
+    if request.expected_revision != current.revision {
+        return Err(ApiError::Conflict(
+            "Settings changed. Reload before saving.".into(),
         ));
     }
-
-    new_config.config_version = Config::VERSION.into();
-    match save_config_to_file(&new_config, &config_path).await {
-        Ok(_) => {
-            *deployment.config().write().await = new_config.clone();
-
-            ResponseJson(ApiResponse::success(new_config))
-        }
-        Err(e) => ResponseJson(ApiResponse::error(&format!("Failed to save config: {}", e))),
+    let config = request.config;
+    if config.config_version != Config::VERSION {
+        return Err(ApiError::BadRequest(
+            "Unsupported configuration version".into(),
+        ));
     }
+    config
+        .editor
+        .validate()
+        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    if !git::is_valid_branch_prefix(&config.git_branch_prefix) {
+        return Err(ApiError::BadRequest(
+            "Invalid git branch prefix. Must be a valid git branch name component without slashes."
+                .into(),
+        ));
+    }
+    // Keep the owned guard through publication, even if the client disconnects
+    // while the blocking sync/rename is in progress.
+    let saved = tokio::task::spawn_blocking(move || {
+        save_config_to_file(&config, &config_path(), false)?;
+        *current = ConfigSnapshot::new(config);
+        Ok::<_, ConfigError>(current.clone())
+    })
+    .await
+    .map_err(|_| std::io::Error::other("Configuration task failed"))??;
+    Ok(ResponseJson(ApiResponse::success(saved)))
 }
 
 #[derive(TS, Debug, Deserialize)]

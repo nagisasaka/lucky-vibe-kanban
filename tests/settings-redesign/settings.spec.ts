@@ -228,7 +228,7 @@ test("save failure preserves the execution defaults draft and leave protection",
   await page.locator("#manifest-in-commit-body").click();
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(
-    page.getByText("Fixture save rejected", { exact: false }),
+    page.getByText("別の画面で設定が変更されました。", { exact: false }),
   ).toBeVisible();
   await expect(page.locator("#manifest-in-commit-body")).toBeChecked();
   await expect(

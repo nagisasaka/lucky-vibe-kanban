@@ -1,36 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import {
-  initializeExternalEditors,
-  editorFilePathFromDiff,
-} from './externalEditors';
+import { editorHref, editorFilePathFromDiff } from './externalEditors';
 
-describe('external editor initialization', () => {
-  it('fixes the initial browser hostname once in editable data', () => {
-    const initial = initializeExternalEditors({ entries: null }, 'lvk.example');
-    expect(initial.entries).toEqual([
-      {
-        name: 'VS Code',
-        uri_template:
-          'vscode://vscode-remote/ssh-remote+lvk.example<lvk_workspace_dir>',
-      },
-    ]);
-    expect(initializeExternalEditors(initial, 'different.example')).toBe(
-      initial
-    );
-    const edited = {
-      entries: [
-        {
-          name: 'My IDE',
-          uri_template: 'http://ide/?path=<lvk_workspace_dir>',
-        },
-      ],
-    };
-    expect(initializeExternalEditors(edited, 'new.example')).toBe(edited);
-  });
-  it('preserves intentionally empty lists', () => {
-    expect(initializeExternalEditors({ entries: [] }, 'lvk.example')).toEqual({
-      entries: [],
-    });
+describe('external editor links', () => {
+  it('uses the current browser host and leaves registered fixed hosts alone', () => {
+    const template = 'vscode://vscode-remote/ssh-remote+<lvk_hostname>/repo';
+    const fixed = editorHref(template, 'one.example');
+    expect(fixed).toBe('vscode://vscode-remote/ssh-remote+one.example/repo');
+    expect(editorHref(template, 'two.example')).toContain('+two.example/');
+    expect(editorHref(fixed, 'two.example')).toBe(fixed);
   });
   it('converts diff paths to the same repo-relative convention as previews', () => {
     expect(editorFilePathFromDiff('repo/src/日本 語.ts')).toBe(

@@ -70,24 +70,12 @@ export function IntegrationPanel({
   const [selected, setSelected] = useState<
     Record<string, IntegrationSelection>
   >({});
-  const [error, setError] = useState<'preference' | 'operation' | null>(null);
+  const [error, setError] = useState<'operation' | null>(null);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const pendingRequest = useRef<CreateIntegrationRequest | null>(null);
-  const { profiles, config, updateAndSaveConfig } = useUserSystem();
-  const validationMode = config?.integration_validation_mode;
-  const preference = useMutation({
-    mutationFn: async (value: IntegrationValidationMode) => {
-      if (
-        !(await updateAndSaveConfig({ integration_validation_mode: value }))
-      ) {
-        throw new Error(t('integrationPanel.saveError'));
-      }
-    },
-    onError: (error) => {
-      setErrorDetail(error instanceof Error ? error.message : String(error));
-      setError('preference');
-    },
-  });
+  const { profiles, config } = useUserSystem();
+  const [validationMode, setValidationMode] =
+    useState<IntegrationValidationMode>('auto');
   const agent = useExecutorConfig({
     profiles,
     lastUsedConfig: null,
@@ -186,6 +174,7 @@ export function IntegrationPanel({
     onSuccess: () => {
       pendingRequest.current = null;
       setSelected({});
+      setValidationMode('auto');
       setError(null);
       setErrorDetail(null);
       void refresh();
@@ -233,13 +222,11 @@ export function IntegrationPanel({
     target
   );
   const dataError =
-    error === 'preference'
-      ? t('integrationPanel.saveError')
-      : error === 'operation'
-        ? t('integrationPanel.operationUnconfirmed')
-        : repos.error || branches.error || activities.error || runs.error
-          ? t('integrationPanel.loadError')
-          : null;
+    error === 'operation'
+      ? t('integrationPanel.operationUnconfirmed')
+      : repos.error || branches.error || activities.error || runs.error
+        ? t('integrationPanel.loadError')
+        : null;
 
   return (
     <>
@@ -248,6 +235,8 @@ export function IntegrationPanel({
         onOpenChange={(value) => {
           setOpen(value);
           if (!value) {
+            setValidationMode('auto');
+            resetRequest();
             onClearFocus();
             setRequestedProject(null);
             clearWorkspaceSelection();
@@ -559,10 +548,10 @@ export function IntegrationPanel({
               {t('integrationPanel.validationPolicy')}
               <select
                 className="block w-full bg-secondary border p-half"
-                value={validationMode ?? 'auto'}
-                disabled={create.isPending || preference.isPending || !config}
+                value={validationMode}
+                disabled={create.isPending}
                 onChange={(e) => {
-                  preference.mutate(
+                  setValidationMode(
                     e.target.value as IntegrationValidationMode
                   );
                   resetRequest();
@@ -589,8 +578,6 @@ export function IntegrationPanel({
                 !target ||
                 !validSelection ||
                 !agentReady ||
-                preference.isPending ||
-                preference.isError ||
                 create.isPending
               }
             >
@@ -715,6 +702,8 @@ export function IntegrationPanel({
                         size="sm"
                         variant="outline"
                         onClick={() => {
+                          setValidationMode('auto');
+                          resetRequest();
                           setOpen(false);
                           navigation.goToWorkspace(run.workspace_id!);
                         }}

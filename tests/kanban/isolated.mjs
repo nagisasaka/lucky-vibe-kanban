@@ -133,13 +133,14 @@ try {
     await writeFile(path.join(output, 'tested-source-hashes.json'), JSON.stringify(hashes, null, 2));
   }
   await api('/api/config', 'PUT', {
-    ...info.config,
-    language: 'EN',
-    theme: 'DARK',
-    disclaimer_acknowledged: true,
-    onboarding_acknowledged: true,
-    remote_onboarding_acknowledged: true,
-    showcases: { seen_features: ['workspaces-guide'] },
+    expected_revision: info.revision,
+    config: {
+      ...info.config,
+      language: 'EN',
+      theme: 'DARK',
+      disclaimer_acknowledged: true,
+      onboarding_acknowledged: true,
+    },
   });
   const project = (
     await api('/api/local/v1/projects', 'POST', {
@@ -577,10 +578,14 @@ try {
   });
   await page.setViewportSize({ width: 2560, height: 1440 });
   await page.emulateMedia({ colorScheme: 'light' });
+  const latest = (await api('/api/info')).data;
   await api('/api/config', 'PUT', {
-    ...(await api('/api/info')).data.config,
-    theme: 'LIGHT',
-    language: 'JA',
+    expected_revision: latest.revision,
+    config: {
+      ...latest.config,
+      theme: 'LIGHT',
+      language: 'JA',
+    },
   });
   await page.reload();
   await expect(columns).toHaveCount(statuses.length);

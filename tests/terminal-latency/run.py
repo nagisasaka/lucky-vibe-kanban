@@ -68,8 +68,8 @@ try:
                 with urllib.request.urlopen(base + '/api/access/status') as response:
                     csrf = json.load(response)['csrf']
                 config = info['data']['config']
-                config.update(onboarding_acknowledged=True, disclaimer_acknowledged=True, showcases={"seen_features": ["workspaces-guide"]})
-                req = urllib.request.Request(base + '/api/config', method='PUT', data=json.dumps(config).encode(), headers={'Content-Type': 'application/json', 'Origin': base, 'X-LVK-CSRF': csrf})
+                config.update(onboarding_acknowledged=True, disclaimer_acknowledged=True)
+                req = urllib.request.Request(base + '/api/config', method='PUT', data=json.dumps({'config': config, 'expected_revision': info['data']['revision']}).encode(), headers={'Content-Type': 'application/json', 'Origin': base, 'X-LVK-CSRF': csrf})
                 with urllib.request.urlopen(req) as response:
                     assert json.load(response)['success']
                 break

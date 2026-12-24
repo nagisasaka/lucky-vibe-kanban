@@ -9,7 +9,8 @@ import {
   type BoardMembersResponse,
   ApprovalStatus,
   ApiResponse,
-  Config,
+  ConfigSnapshot,
+  UpdateConfig,
   CreateFollowUpAttempt,
   AgentRunPortSnapshot,
   CreatePrApiRequest,
@@ -1165,14 +1166,14 @@ export const configApi = {
     return handleApiResponse<UserSystemInfo>(response);
   },
   saveConfig: async (
-    config: Config,
+    config: UpdateConfig,
     hostId?: string | null
-  ): Promise<Config> => {
+  ): Promise<ConfigSnapshot> => {
     const response = await makeHostAwareRequest('/api/config', hostId, {
       method: 'PUT',
       body: JSON.stringify(config),
     });
-    return handleApiResponse<Config>(response);
+    return handleApiResponse<ConfigSnapshot>(response);
   },
   checkAgentAvailability: async (
     agent: BaseCodingAgent

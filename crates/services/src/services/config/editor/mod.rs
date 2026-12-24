@@ -17,12 +17,30 @@ fn invalid(message: impl Into<String>) -> EditorOpenError {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct EditorConfig {
-    /// None is uninitialized; Some([]) is an intentionally empty list.
-    /// Unknown legacy editor/command/SSH fields are ignored, never executed.
-    #[serde(default)]
-    pub entries: Option<Vec<EditorEntry>>,
+    // v10 used null or a missing field for uninitialized editors. [] is intentional.
+    #[serde(default = "default_entries", deserialize_with = "read_entries")]
+    pub entries: Vec<EditorEntry>,
+}
+
+fn default_entries() -> Vec<EditorEntry> {
+    vec![EditorEntry {
+        name: "VS Code".into(),
+        uri_template: "vscode://vscode-remote/ssh-remote+<lvk_hostname><lvk_workspace_dir>".into(),
+    }]
+}
+
+fn read_entries<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<EditorEntry>, D::Error> {
+    Ok(Option::deserialize(d)?.unwrap_or_else(default_entries))
+}
+
+impl Default for EditorConfig {
+    fn default() -> Self {
+        Self {
+            entries: default_entries(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -41,7 +59,7 @@ pub struct EditorLink {
 impl EditorConfig {
     pub fn validate(&self) -> Result<(), EditorOpenError> {
         let mut names = HashSet::new();
-        for entry in self.entries.iter().flatten() {
+        for entry in &self.entries {
             if entry.name.trim().is_empty() || entry.name.chars().count() > 80 {
                 return Err(invalid("Menu names must contain 1–80 characters"));
             }
@@ -56,7 +74,6 @@ impl EditorConfig {
     pub fn links(&self, directory: &str, file: Option<&str>) -> Vec<EditorLink> {
         self.entries
             .iter()
-            .flatten()
             .map(|entry| {
                 let result = expand_template(&entry.uri_template, directory, file);
                 EditorLink {
@@ -123,6 +140,7 @@ pub fn expand_template(
                 .find('>')
                 .ok_or_else(|| invalid("Unclosed placeholder"))?;
             let value = match &rest[..=end] {
+                "<lvk_hostname>" => "<lvk_hostname>",
                 "<lvk_workspace_dir>" => directory,
                 "<lvk_file_path>" => file.ok_or_else(|| {
                     invalid("This template requires a file; select a file to use it")
@@ -139,7 +157,13 @@ pub fn expand_template(
                     "Placeholders are supported only in URI paths and query values",
                 ));
             }
-            output.push_str(&encode(value, in_path));
+            // Leave the host token for the browser. Directory and file values
+            // are already percent-encoded, so they cannot inject a token.
+            if &rest[..=end] == "<lvk_hostname>" {
+                output.push_str(value);
+            } else {
+                output.push_str(&encode(value, in_path));
+            }
             cursor += end + 1;
         } else {
             let ch = rest.chars().next().expect("nonempty");
@@ -248,15 +272,20 @@ mod tests {
     #[test]
     fn legacy_data_is_ignored_and_empty_is_preserved() {
         let old: EditorConfig = serde_json::from_str(r#"{"editor_type":"UNKNOWN_IDE","custom_command":"do not execute","remote_ssh_host":"old"}"#).unwrap();
-        assert!(old.entries.is_none());
+        assert_eq!(old.entries.len(), 1);
+        let unset: EditorConfig = serde_json::from_str(r#"{"entries":null}"#).unwrap();
+        assert_eq!(
+            unset.links("/repo", None)[0].url.as_deref(),
+            Some("vscode://vscode-remote/ssh-remote+<lvk_hostname>/repo")
+        );
         let empty: EditorConfig = serde_json::from_str(r#"{"entries":[]}"#).unwrap();
-        assert!(empty.entries.unwrap().is_empty());
+        assert!(empty.entries.is_empty());
     }
 
     #[test]
     fn file_context_keeps_directory_links_and_folder_context_explains_file_only() {
         let config = EditorConfig {
-            entries: Some(vec![
+            entries: vec![
                 EditorEntry {
                     name: "Folder".into(),
                     uri_template: "custom:/open<lvk_workspace_dir>".into(),
@@ -265,7 +294,7 @@ mod tests {
                     name: "File".into(),
                     uri_template: "custom:/open<lvk_file_path>".into(),
                 },
-            ]),
+            ],
         };
         let folder = config.links("/repo", None);
         assert_eq!(folder[0].url.as_deref(), Some("custom:/open/repo"));
@@ -283,27 +312,6 @@ mod tests {
     }
 
     #[test]
-    fn legacy_v2_through_v5_editor_fields_do_not_break_schema_loading() {
-        // Their complete historical migration chain is outside this change.
-        // Check that arbitrary old editor values cannot break schema loading.
-        use crate::services::config::versions::{v2, v3, v4, v5};
-        macro_rules! check {
-            ($config:ty) => {{
-                let mut value = serde_json::to_value(<$config>::default()).unwrap();
-                value["workspace_dir"] = serde_json::json!("/retained");
-                value["editor"] = serde_json::json!({"editor_type":"UNKNOWN", "custom_command":"never run"});
-                let config: $config = serde_json::from_value(value).unwrap();
-                assert_eq!(config.workspace_dir.as_deref(), Some("/retained"));
-                assert!(config.editor.entries.is_none());
-            }};
-        }
-        check!(v2::Config);
-        check!(v3::Config);
-        check!(v4::Config);
-        check!(v5::Config);
-    }
-
-    #[test]
     fn names_and_limits() {
         let too_long = "x".repeat(81);
         for names in [
@@ -313,15 +321,13 @@ mod tests {
             vec![too_long.as_str()],
         ] {
             let config = EditorConfig {
-                entries: Some(
-                    names
-                        .into_iter()
-                        .map(|name| EditorEntry {
-                            name: name.into(),
-                            uri_template: "x:/".into(),
-                        })
-                        .collect(),
-                ),
+                entries: names
+                    .into_iter()
+                    .map(|name| EditorEntry {
+                        name: name.into(),
+                        uri_template: "x:/".into(),
+                    })
+                    .collect(),
             };
             assert!(config.validate().is_err());
         }

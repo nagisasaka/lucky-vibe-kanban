@@ -81,13 +81,14 @@ try {
     )
   );
   await api('/api/config', 'PUT', {
-    ...info.config,
-    language: 'EN',
-    theme: 'DARK',
-    disclaimer_acknowledged: true,
-    onboarding_acknowledged: true,
-    remote_onboarding_acknowledged: true,
-    showcases: { seen_features: ['workspaces-guide'] },
+    expected_revision: info.revision,
+    config: {
+      ...info.config,
+      language: 'EN',
+      theme: 'DARK',
+      disclaimer_acknowledged: true,
+      onboarding_acknowledged: true,
+    },
   });
   const project = (
     await api('/api/local/v1/projects', 'POST', {

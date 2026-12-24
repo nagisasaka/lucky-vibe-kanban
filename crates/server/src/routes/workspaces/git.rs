@@ -193,7 +193,12 @@ pub async fn push_workspace_branch(
         pool,
         &repo,
         &workspace,
-        deployment.config().read().await.manifest_in_commit_body,
+        deployment
+            .config()
+            .read()
+            .await
+            .config
+            .manifest_in_commit_body,
     )
     .await
     .map_err(|error| ApiError::BadRequest(error.to_string()))?;
@@ -232,7 +237,12 @@ pub async fn force_push_workspace_branch(
         pool,
         &repo,
         &workspace,
-        deployment.config().read().await.manifest_in_commit_body,
+        deployment
+            .config()
+            .read()
+            .await
+            .config
+            .manifest_in_commit_body,
     )
     .await
     .map_err(|error| ApiError::BadRequest(error.to_string()))?;

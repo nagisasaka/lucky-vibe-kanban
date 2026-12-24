@@ -167,6 +167,7 @@ async fn trigger_pr_description_follow_up(
             .config()
             .read()
             .await
+            .config
             .pr_auto_description_prompt
             .as_deref(),
         pr_number,
@@ -286,7 +287,12 @@ pub async fn create_pr(
         pool,
         &repo,
         &workspace,
-        deployment.config().read().await.manifest_in_commit_body,
+        deployment
+            .config()
+            .read()
+            .await
+            .config
+            .manifest_in_commit_body,
     )
     .await
     .map_err(|error| ApiError::BadRequest(error.to_string()))?;

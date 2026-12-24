@@ -1,21 +1,20 @@
 import { expect, test } from "@playwright/test";
 
-test("validation choice survives retries and reloads on desktop and mobile", async ({
+test("validation choice survives retries only within a single submission", async ({
   page,
 }) => {
   const requests: any[] = [];
   const runs: any[] = [];
   let fail = true;
-  let config = { integration_validation_mode: "auto" };
+  let configWrites = 0;
   await page.route("**/api/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const reply = (data: unknown) =>
       route.fulfill({ json: { success: true, data } });
-    if (path === "/api/info") return reply({ config });
     if (path === "/api/config") {
-      config = req.postDataJSON();
-      return reply(config);
+      configWrites++;
+      return route.abort();
     }
     if (path.endsWith("/repositories"))
       return reply([{ id: "repo", display_name: "Example repo" }]);
@@ -72,7 +71,7 @@ test("validation choice survives retries and reloads on desktop and mobile", asy
     await page.setViewportSize(
       mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 },
     );
-    await page.goto("/");
+    await page.goto(mobile ? "/?project=other" : "/");
     await page.evaluate(
       (dark) => document.documentElement.classList.toggle("dark", dark),
       mobile,
@@ -91,6 +90,10 @@ test("validation choice survives retries and reloads on desktop and mobile", asy
   };
   await open(false);
   const mode = page.getByRole("combobox", { name: "Validation policy" });
+  await expect(mode).toHaveValue("auto");
+  await mode.selectOption("full");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Integrate / Auto Merge" }).click();
   await expect(mode).toHaveValue("auto");
   await select();
   const start = page.getByRole("button", {
@@ -111,15 +114,14 @@ test("validation choice survives retries and reloads on desktop and mobile", asy
   await start.click();
   await expect(page.getByText("Succeeded", { exact: true })).toBeVisible();
   expect(requests[2]).toEqual(requests[1]);
-  await expect(mode).toHaveValue("skip");
+  await expect(mode).toHaveValue("auto");
   const conversation = page.getByRole("button", {
     name: "Open agent conversation and questions",
   });
   for (const mobile of [false, true]) {
-    // A fresh page reads the persisted choice from server configuration, not local form state.
     await open(mobile);
     await expect(page.getByText("Succeeded", { exact: true })).toBeVisible();
-    await expect(mode).toHaveValue("skip");
+    await expect(mode).toHaveValue("auto");
     await expect(page.getByText("Legacy dedicated report")).toHaveCount(0);
     await expect(conversation).toBeVisible();
     await page.screenshot({
@@ -139,6 +141,8 @@ test("validation choice survives retries and reloads on desktop and mobile", asy
   await expect.poll(() => requests.length).toBe(4);
   expect(requests[3].validation_mode).toBe("full");
   await expect(conversation).toHaveCount(2);
+  await expect(mode).toHaveValue("auto");
+  expect(configWrites).toBe(0);
   await conversation.first().click();
   await expect(page).toHaveURL(/#agent-workspace$/);
 });

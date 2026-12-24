@@ -158,13 +158,14 @@ try {
   });
   results.actualBuildInfo = info.data.build_info;
   await api("/api/config", "PUT", {
-    ...info.data.config,
-    language: "JA",
-    theme: "DARK",
-    disclaimer_acknowledged: true,
-    onboarding_acknowledged: true,
-    remote_onboarding_acknowledged: true,
-    showcases: { seen_features: ["workspaces-guide"] },
+    expected_revision: info.data.revision,
+    config: {
+      ...info.data.config,
+      language: "JA",
+      theme: "DARK",
+      disclaimer_acknowledged: true,
+      onboarding_acknowledged: true,
+    },
   });
   browser = await chromium.launch({ headless: true });
   page = await browser.newPage({
@@ -369,8 +370,13 @@ try {
     [expectedSha, "開発版"],
     false,
   );
-  const latestConfig = (await api("/api/info")).data.config;
-  await api("/api/config", "PUT", { ...latestConfig, theme: "LIGHT" });
+  const { config: latestConfig, revision: latestConfigRevision } = (
+    await api("/api/info")
+  ).data;
+  await api("/api/config", "PUT", {
+    expected_revision: latestConfigRevision,
+    config: { ...latestConfig, theme: "LIGHT" },
+  });
   await check(
     "actual-light-sidebar",
     info.data.build_info,

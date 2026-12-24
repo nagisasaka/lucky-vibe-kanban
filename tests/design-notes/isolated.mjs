@@ -95,15 +95,15 @@ try {
   const dirtySource = execFileSync('git',['status','--porcelain'],{encoding:'utf8'}).trim().length > 0;
   assert.equal(info.build_info?.revision, testedCommit, 'server must be built from the tested commit');
   if (!dirtySource) assert.equal(info.build_info?.dirty, false, 'final server must be built from clean source');
-  const config = info.config;
   await api("/api/config", "PUT", {
-    ...config,
-    language: "JA",
-    theme: "DARK",
-    disclaimer_acknowledged: true,
-    onboarding_acknowledged: true,
-    remote_onboarding_acknowledged: true,
-    showcases: { seen_features: ["workspaces-guide"] },
+    expected_revision: info.revision,
+    config: {
+      ...info.config,
+      language: 'JA',
+      theme: 'DARK',
+      disclaimer_acknowledged: true,
+      onboarding_acknowledged: true,
+    },
   });
   const project = (
     await api("/api/local/v1/projects", "POST", {
@@ -362,7 +362,11 @@ try {
     await expect(panel.getByTestId('note-body')).toBeVisible();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`overflow at ${width}`);
   }
-  await api('/api/config','PUT',{...(await api('/api/info')).data.config,theme:'LIGHT'});
+  const latest = (await api('/api/info')).data;
+  await api('/api/config', 'PUT', {
+    expected_revision: latest.revision,
+    config: { ...latest.config, theme: 'LIGHT' },
+  });
   await page.reload();
   await page.getByRole('button',{name:'ノート',exact:true}).click();
   await panel.getByRole('button',{name:/最初の理想/}).click();

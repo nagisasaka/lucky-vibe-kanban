@@ -41,8 +41,6 @@ import { WorkspaceWikiProvider } from '@/features/wiki/ui/WorkspaceWikiProvider'
 import { ChangesPanelContainer } from './ChangesPanelContainer';
 import { CreateChatBoxContainer } from '@/shared/components/CreateChatBoxContainer';
 import { WorkspaceFilesSurfaceContainer } from './WorkspaceFilesSurfaceContainer';
-import { WorkspacesGuideDialog } from '@/shared/dialogs/shared/WorkspacesGuideDialog';
-import { useUserSystem } from '@/shared/hooks/useUserSystem';
 import {
   WorkspaceFilePreviewActionsProvider,
   WorkspaceFilesSelectionProvider,
@@ -59,7 +57,6 @@ import {
 } from '@/shared/stores/useUiPreferencesStore';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 
-const WORKSPACES_GUIDE_ID = 'workspaces-guide';
 const MAIN_PANEL_MIN_SIZE = '12%';
 
 export function WorkspacesLayout() {
@@ -167,29 +164,6 @@ export function WorkspacesLayout() {
     },
     [appNavigation]
   );
-
-  const {
-    config,
-    updateAndSaveConfig,
-    loading: configLoading,
-  } = useUserSystem();
-  const hasAutoShownWorkspacesGuide = useRef(false);
-
-  // Auto-show Workspaces Guide on first visit
-  useEffect(() => {
-    if (hasAutoShownWorkspacesGuide.current) return;
-    if (configLoading || !config) return;
-
-    const seenFeatures = config.showcases?.seen_features ?? [];
-    if (seenFeatures.includes(WORKSPACES_GUIDE_ID)) return;
-
-    hasAutoShownWorkspacesGuide.current = true;
-
-    void updateAndSaveConfig({
-      showcases: { seen_features: [...seenFeatures, WORKSPACES_GUIDE_ID] },
-    });
-    WorkspacesGuideDialog.show().finally(() => WorkspacesGuideDialog.hide());
-  }, [configLoading, config, updateAndSaveConfig]);
 
   // Ensure left panels visible when right main panel hidden
   useEffect(() => {

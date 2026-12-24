@@ -75,7 +75,7 @@ pub async fn open_workspace_in_editor(
     let (directory, file) =
         resolve_workspace_editor_path(&deployment, &workspace, &payload).await?;
     let config = deployment.config().read().await;
-    let entries = config.editor.links(
+    let entries = config.config.editor.links(
         &directory.to_string_lossy(),
         file.as_ref().map(|p| p.to_string_lossy()).as_deref(),
     );

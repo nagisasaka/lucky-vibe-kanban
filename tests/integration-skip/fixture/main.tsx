@@ -9,6 +9,8 @@ import { IntegrationPanel } from "../../../packages/web-core/src/features/kanban
 import "../../../packages/web-core/src/app/styles/new/index.css";
 import enCatalog from "../../../packages/web-core/src/i18n/locales/en.json";
 
+const projectId =
+  new URLSearchParams(location.search).get("project") ?? "project";
 const { common, settings } = enCatalog.translations;
 i18n.use(initReactI18next).init({
   lng: "en",
@@ -26,7 +28,7 @@ createRoot(document.getElementById("root")!).render(
         <>
           <button
             onClick={() =>
-              useProjectViewStore.getState().setIntegrationProject("project")
+              useProjectViewStore.getState().setIntegrationProject(projectId)
             }
           >
             Integrate / Auto Merge
@@ -34,7 +36,7 @@ createRoot(document.getElementById("root")!).render(
           <button
             onClick={() =>
               useProjectViewStore.getState().openWorkspaceIntegration({
-                projectId: "project",
+                projectId,
                 repositoryId: "repo",
                 workspaceId: "stopped",
               })
@@ -42,7 +44,11 @@ createRoot(document.getElementById("root")!).render(
           >
             Open stopped Workspace
           </button>
-          <IntegrationPanel focusedRunId={null} onClearFocus={() => {}} />
+          <IntegrationPanel
+            key={projectId}
+            focusedRunId={null}
+            onClearFocus={() => {}}
+          />
         </>
       )}
     </HotkeysProvider>

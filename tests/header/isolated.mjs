@@ -98,15 +98,16 @@ try {
     await new Promise((r) => setTimeout(r, 500));
   }
   assert.ok(base, "server did not start");
-  const config = (await api("/api/info")).data.config;
+  const { config, revision: configRevision } = (await api("/api/info")).data;
   await api("/api/config", "PUT", {
-    ...config,
-    language: "EN",
-    theme: "DARK",
-    disclaimer_acknowledged: true,
-    onboarding_acknowledged: true,
-    remote_onboarding_acknowledged: true,
-    showcases: { seen_features: ["workspaces-guide"] },
+    expected_revision: configRevision,
+    config: {
+      ...config,
+      language: "EN",
+      theme: "DARK",
+      disclaimer_acknowledged: true,
+      onboarding_acknowledged: true,
+    },
   });
   const project = (
     await api("/api/local/v1/projects", "POST", {
@@ -145,8 +146,13 @@ try {
 
   assert.equal((await fetch(base + "/api/releases")).status, 404);
   for (const theme of ["DARK", "LIGHT"]) {
-    const current = (await api("/api/info")).data.config;
-    await api("/api/config", "PUT", { ...current, theme });
+    const { config: current, revision: currentRevision } = (
+      await api("/api/info")
+    ).data;
+    await api("/api/config", "PUT", {
+      expected_revision: currentRevision,
+      config: { ...current, theme },
+    });
     const context = await isolatedContext({
       viewport: { width: 1440, height: 900 },
     });
@@ -253,10 +259,15 @@ try {
     viewport: "390x844",
     navigation: "passed",
   });
-  const currentConfig = (await api("/api/info")).data.config;
+  const { config: currentConfig, revision: currentConfigRevision } = (
+    await api("/api/info")
+  ).data;
   await api("/api/config", "PUT", {
-    ...currentConfig,
-    onboarding_acknowledged: false,
+    expected_revision: currentConfigRevision,
+    config: {
+      ...currentConfig,
+      onboarding_acknowledged: false,
+    },
   });
   const onboardingContext = await isolatedContext();
   page = await onboardingContext.newPage();

@@ -128,11 +128,13 @@ try {
   csrf = access.csrf;
   const info = await api('/info');
   await api('/config', 'PUT', {
-    ...info.config,
-    onboarding_acknowledged: true,
-    disclaimer_acknowledged: true,
-    showcases: { seen_features: ['workspaces-guide'] },
-    language: 'EN',
+    expected_revision: info.revision,
+    config: {
+      ...info.config,
+      onboarding_acknowledged: true,
+      disclaimer_acknowledged: true,
+      language: 'EN',
+    },
   });
   const repoPath = join(root, 'fixture-repo');
   await mkdir(join(repoPath, 'openwiki'), { recursive: true });
@@ -822,7 +824,10 @@ try {
   await expect(editor).toContainText(draft);
   check('Workspace narrow/mobile Wiki and chat navigation preserves draft');
   const currentInfo = await api('/info');
-  await api('/config', 'PUT', { ...currentInfo.config, language: 'JA' });
+  await api('/config', 'PUT', {
+    expected_revision: currentInfo.revision,
+    config: { ...currentInfo.config, language: 'JA' },
+  });
   await page.goto(`${base}/projects/${project.id}`);
   const showJapaneseSidebar = page.getByRole('button', {
     name: /右サイドバーを表示/,
@@ -842,7 +847,11 @@ try {
       .locator('dd')
   ).toHaveText('不明');
   await page.unroute('**/api/resource-observation');
-  await api('/config', 'PUT', { ...currentInfo.config, language: 'EN' });
+  const latestInfo = await api('/info');
+  await api('/config', 'PUT', {
+    expected_revision: latestInfo.revision,
+    config: { ...latestInfo.config, language: 'EN' },
+  });
   check(
     'Japanese panel and resource failure show unknown instead of cached current values'
   );

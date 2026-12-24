@@ -505,8 +505,12 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         };
         if mode.contains("archive") {
             // Changes after admission do not replace the frozen input or its ON/OFF choice.
-            deployment.config().write().await.issue_archive_enabled =
-                !run.payload.issue_archive_enabled;
+            deployment
+                .config()
+                .write()
+                .await
+                .config
+                .issue_archive_enabled = !run.payload.issue_archive_enabled;
             let selected = run.payload.sources[0].selection.card_id;
             sqlx::query("UPDATE issue_versions SET description='later edited body',revision=revision+1 WHERE id=(SELECT current_version_id FROM local_issues WHERE id=?)")
                 .bind(selected).execute(pool).await?;

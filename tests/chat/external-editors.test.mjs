@@ -45,7 +45,7 @@ test("named editor settings persist and prepared links require a user click", as
                   : path.endsWith("FolderPickerDialog")
                     ? "export const FolderPickerDialog = { show: async () => null };"
                     : path.endsWith("useTheme")
-                      ? "export const useTheme = () => ({ theme: 'light', setTheme: () => {} });"
+                      ? "export const useTheme = () => ({ theme: 'light', setTheme: () => {}, setColorThemes: () => {} });"
                       : path.endsWith("useIsMobile")
                         ? "export const useIsMobile = () => false;"
                         : "export const useMobileFontScale = () => [1, () => {}];",
@@ -109,6 +109,14 @@ test("named editor settings persist and prepared links require a user click", as
     await page.goto("https://lvk.example/");
     await page.addStyleTag({ content: css.css });
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    const alternate = await context.newPage();
+    await alternate.goto("https://second.example/");
+    await alternate.addScriptTag({ content: bundle.outputFiles[0].text });
+    await alternate.getByText("Workspace menu", { exact: true }).click();
+    await expect(
+      alternate.getByRole("link", { name: "VS Code" }),
+    ).toHaveAttribute("href", /ssh-remote\+second\.example\/workspace\/repo$/);
+    await alternate.close();
     const names = page.getByLabel("メニュー表示名");
     const templates = page.getByLabel("URIテンプレート");
     await names.first().waitFor();
@@ -116,9 +124,9 @@ test("named editor settings persist and prepared links require a user click", as
     assert.equal(await names.first().inputValue(), "VS Code");
     assert.equal(
       await templates.first().inputValue(),
-      "vscode://vscode-remote/ssh-remote+lvk.example<lvk_workspace_dir>",
+      "vscode://vscode-remote/ssh-remote+<lvk_hostname><lvk_workspace_dir>",
     );
-    assert.equal(await page.evaluate(() => window.saveCount), 1);
+    assert.equal(await page.evaluate(() => window.saveCount), 0);
     assert.equal(
       await page.evaluate(() => window.saved.git_branch_prefix),
       "keep",
@@ -128,7 +136,7 @@ test("named editor settings persist and prepared links require a user click", as
     assert.equal(await page.getByRole("link").count(), 1);
     assert.match(
       await page.getByRole("link", { name: "VS Code" }).getAttribute("href"),
-      /\/workspace\/repo$/,
+      /ssh-remote\+lvk\.example\/workspace\/repo$/,
     );
     assert.deepEqual(
       await page.evaluate(() => window.requests.at(-1).request),
@@ -198,17 +206,14 @@ test("named editor settings persist and prepared links require a user click", as
     }
     await page.getByText("Missing menu", { exact: true }).click();
     await expect(page.getByRole("alert")).toHaveText(
-      "エディターのリンクを読み込めませんでした。再試行する前に連携設定とアクセス権を確認してください。",
-    );
-    await expect(page.locator("body")).not.toContainText(
-      "Editor directory is unavailable",
+      "エディターのリンクを読み込めませんでした。再試行する前に連携設定とアクセス権を確認してください。 Editor directory is unavailable; no worktree will be created",
     );
     assert.equal(await page.getByRole("link").count(), 0);
-    // Locale changes must not refetch or expose the failed target's diagnostic.
+    // Changing locale preserves the original diagnostic without refetching.
     const beforeLocale = await page.evaluate(() => window.requests.length);
     await page.evaluate(() => window.__setUiLanguage("en"));
     await expect(page.getByRole("alert")).toHaveText(
-      "Editor links could not be loaded. Check the integration settings and access before trying again.",
+      "Editor links could not be loaded. Check the integration settings and access before trying again. Editor directory is unavailable; no worktree will be created",
     );
     assert.equal(
       await page.evaluate(() => window.requests.length),
@@ -299,7 +304,7 @@ test("named editor settings persist and prepared links require a user click", as
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await page
       .getByText(
-        "設定の保存結果を確認できませんでした。再試行する前に現在の設定を確認してください。",
+        "設定の保存結果を確認できませんでした。再試行する前に現在の設定を確認してください。 Invalid URI template (fixture)",
         { exact: true },
       )
       .waitFor();

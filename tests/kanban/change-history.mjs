@@ -65,20 +65,23 @@ try {
     } catch {}
     await delay(200);
   }
-  const configure = async (language, theme) =>
-    api(
+  const configure = async (language, theme) => {
+    const info = await api("info");
+    return api(
       "config",
       {
-        ...(await api("info")).config,
-        language,
-        theme,
-        disclaimer_acknowledged: true,
-        onboarding_acknowledged: true,
-        remote_onboarding_acknowledged: true,
-        showcases: { seen_features: ["workspaces-guide"] },
+        expected_revision: info.revision,
+        config: {
+          ...info.config,
+          language,
+          theme,
+          disclaimer_acknowledged: true,
+          onboarding_acknowledged: true,
+        },
       },
       "PUT",
     );
+  };
   await configure("EN", "LIGHT");
   const project = async (key) =>
     (await api("local/v1/projects", { name: key, key, color: "#6366f1" })).id;

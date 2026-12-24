@@ -163,7 +163,7 @@ impl<T> Drop for RunEventReceiver<T> {
 #[derive(Clone)]
 pub struct LocalAgentRunPort {
     db: DBService,
-    config: Arc<RwLock<services::services::config::Config>>,
+    config: Arc<RwLock<services::services::config::ConfigSnapshot>>,
     client_info: Arc<ClientInfo>,
     process_registry: AgentProcessRegistry,
     observers: Arc<SyncMutex<HashMap<Uuid, Arc<AttemptObserver>>>>,
@@ -329,14 +329,16 @@ impl LocalAgentRunPort {
     fn new(db: DBService) -> Self {
         Self::with_config(
             db,
-            Arc::new(RwLock::new(services::services::config::Config::default())),
+            Arc::new(RwLock::new(
+                services::services::config::ConfigSnapshot::new(Default::default()),
+            )),
             Arc::new(ClientInfo::new()),
         )
     }
 
     pub(crate) fn with_config(
         db: DBService,
-        config: Arc<RwLock<services::services::config::Config>>,
+        config: Arc<RwLock<services::services::config::ConfigSnapshot>>,
         client_info: Arc<ClientInfo>,
     ) -> Self {
         let (terminal_event_sender, _) = broadcast::channel(TERMINAL_EVENT_CHANNEL_CAPACITY);
@@ -968,7 +970,7 @@ impl LocalAgentRunPort {
                         &store,
                         workspace.id,
                         Some(request.agent_run_id),
-                        self.config.read().await.manifest_in_commit_body,
+                        self.config.read().await.config.manifest_in_commit_body,
                     )
                     .await
                     .map_err(|error| {
@@ -1125,7 +1127,7 @@ impl LocalAgentRunPort {
             );
         }
         if remote {
-            if self.config.read().await.manifest_in_commit_body {
+            if self.config.read().await.config.manifest_in_commit_body {
                 env.insert("LVK_MANIFEST_IN_COMMIT_BODY", "1");
             }
             let mut spec = FrozenDirectProviderLaunchSpec::new(

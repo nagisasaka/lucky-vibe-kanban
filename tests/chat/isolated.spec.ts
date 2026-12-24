@@ -31,13 +31,14 @@ async function configure(request: APIRequestContext) {
     request,
     "/api/config",
     {
-      ...info.config,
-      disclaimer_acknowledged: true,
-      onboarding_acknowledged: true,
-      remote_onboarding_acknowledged: true,
-      showcases: { seen_features: ["workspaces-guide"] },
-      language: "EN",
-      send_message_shortcut: "Enter",
+      expected_revision: info.revision,
+      config: {
+        ...info.config,
+        disclaimer_acknowledged: true,
+        onboarding_acknowledged: true,
+        language: "EN",
+        send_message_shortcut: "Enter",
+      },
     },
     "PUT",
   );
@@ -359,7 +360,10 @@ test("built application: newline send, failure, later input, Enter/Ctrl+Enter an
   await api(
     request,
     "/api/config",
-    { ...info.config, send_message_shortcut: "ModifierEnter" },
+    {
+      expected_revision: info.revision,
+      config: { ...info.config, send_message_shortcut: "ModifierEnter" },
+    },
     "PUT",
   );
   await page.reload();

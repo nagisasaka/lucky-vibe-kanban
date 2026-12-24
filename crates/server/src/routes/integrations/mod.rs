@@ -58,11 +58,8 @@ pub struct CreateIntegrationRequest {
 }
 
 impl CreateIntegrationRequest {
-    pub(crate) fn resolved_validation_mode(
-        &self,
-        server_default: IntegrationValidationMode,
-    ) -> IntegrationValidationMode {
-        self.validation_mode.unwrap_or(server_default)
+    pub(crate) fn resolved_validation_mode(&self) -> IntegrationValidationMode {
+        self.validation_mode.unwrap_or_default()
     }
 }
 

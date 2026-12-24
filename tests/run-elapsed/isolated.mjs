@@ -63,15 +63,16 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   assert.ok(base, "no isolated server port");
-  const config = (await api("/api/info")).data.config;
+  const { config, revision: configRevision } = (await api("/api/info")).data;
   await api("/api/config", "PUT", {
-    ...config,
-    language: "EN",
-    theme: "DARK",
-    disclaimer_acknowledged: true,
-    onboarding_acknowledged: true,
-    remote_onboarding_acknowledged: true,
-    showcases: { seen_features: ["workspaces-guide"] },
+    expected_revision: configRevision,
+    config: {
+      ...config,
+      language: "EN",
+      theme: "DARK",
+      disclaimer_acknowledged: true,
+      onboarding_acknowledged: true,
+    },
   });
   const project = (
     await api("/api/local/v1/projects", "POST", {

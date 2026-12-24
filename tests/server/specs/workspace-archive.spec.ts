@@ -57,11 +57,13 @@ with sqlite3.connect(root/'data/db.v2.sqlite') as db: db.execute(sys.argv[2],arg
   await api(
     "/api/config",
     {
-      ...info.config,
-      onboarding_acknowledged: true,
-      disclaimer_acknowledged: true,
-      language: "EN",
-      showcases: { seen_features: ["workspaces-guide"] },
+      expected_revision: info.revision,
+      config: {
+        ...info.config,
+        onboarding_acknowledged: true,
+        disclaimer_acknowledged: true,
+        language: "EN",
+      },
     },
     "PUT",
   );

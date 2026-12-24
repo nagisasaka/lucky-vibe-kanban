@@ -11,7 +11,7 @@ import { ExternalEditorSettings } from "../../packages/web-core/src/shared/compo
 import { EditorSelectionDialog } from "../../packages/web-core/src/shared/dialogs/command-bar/EditorSelectionDialog";
 import { UserSystemContext } from "../../packages/web-core/src/shared/hooks/useUserSystem";
 import { useUserSystemController } from "../../packages/web-core/src/shared/hooks/useUserSystemController";
-import type { Config, UserSystemInfo } from "../../shared/types";
+import type { UpdateConfig, UserSystemInfo } from "../../shared/types";
 import enCatalog from "../../packages/web-core/src/i18n/locales/en.json";
 import jaCatalog from "../../packages/web-core/src/i18n/locales/ja.json";
 
@@ -22,7 +22,15 @@ const settings = jaCatalog.translations.settings;
 
 const api = window as any;
 api.saved = {
-  editor: { entries: null },
+  editor: {
+    entries: [
+      {
+        name: "VS Code",
+        uri_template:
+          "vscode://vscode-remote/ssh-remote+<lvk_hostname><lvk_workspace_dir>",
+      },
+    ],
+  },
   git_branch_prefix: "keep",
   theme: "SYSTEM",
   language: "ja",
@@ -65,18 +73,23 @@ void i18n.use(initReactI18next).init({
 });
 api.__setUiLanguage = (locale: string) => i18n.changeLanguage(locale);
 const load = async () =>
-  ({ config: structuredClone(api.saved) }) as UserSystemInfo;
-const save = async (config: Config) => {
+  ({
+    config: structuredClone(api.saved),
+    revision: String(api.saveCount),
+  }) as UserSystemInfo;
+const save = async ({ config, expected_revision }: UpdateConfig) => {
+  if (expected_revision !== String(api.saveCount)) throw new Error("Stale");
   if (api.rejectSave) throw new Error("Invalid URI template (fixture)");
   api.saved = structuredClone(config);
   api.saveCount++;
-  return config;
+  return { config, revision: String(api.saveCount) };
 };
 const queryKey = ["user-system", "fixture"];
 
 function Fixture() {
   const { value } = useUserSystemController({ queryKey, load, save });
   const [message, setMessage] = useState("");
+  const [draft, setDraft] = useState(api.saved.editor);
   const [general, setGeneral] = useState(false);
   if (!value.config) return <p>Loading</p>;
   return (
@@ -90,14 +103,14 @@ function Fixture() {
             </SettingsDirtyProvider>
           ) : (
             <ExternalEditorSettings
-              value={value.config.editor}
-              onChange={(editor) => value.updateConfig({ editor })}
+              value={draft}
+              onChange={setDraft}
             />
           )}
           <button onClick={() => setGeneral(!general)}>General settings</button>
           <button
             onClick={async () => {
-              await value.updateAndSaveConfig(value.config!);
+              await value.updateAndSaveConfig({ editor: draft });
               setMessage("Saved");
             }}
           >
