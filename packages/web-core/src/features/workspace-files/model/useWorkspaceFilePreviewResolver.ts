@@ -58,8 +58,7 @@ function createTarget({
 }): WorkspaceFilePreviewTarget {
   return {
     workspaceId,
-    repoId: repo.id,
-    path: normalizeWorkspaceFilePath(path),
+    path: `${repo.worktree_name ?? repo.name}/${normalizeWorkspaceFilePath(path)}`,
     source,
     ...(sessionId ? { sessionId } : {}),
   };
@@ -105,19 +104,6 @@ export function resolveWorkspaceFilePreviewTarget({
     };
   }
 
-  if (repos.length === 1) {
-    return {
-      status: 'resolved',
-      target: createTarget({
-        workspaceId,
-        repo: repos[0],
-        path: normalizedPath,
-        source,
-        sessionId,
-      }),
-    };
-  }
-
   const [firstSegment, ...restSegments] = normalizedPath.split('/');
   if (firstSegment && restSegments.length > 0) {
     const normalizedFirstSegment = normalizeRepoNameSegment(firstSegment);
@@ -126,13 +112,14 @@ export function resolveWorkspaceFilePreviewTarget({
         normalizeRepoNameSegment(repo.worktree_name ?? repo.name) ===
         normalizedFirstSegment
     );
-    const candidates = physical.length
-      ? physical
-      : repos.filter(
-          (repo) =>
-            normalizeRepoNameSegment(repo.display_name) ===
-            normalizedFirstSegment
-        );
+    const candidates =
+      physical.length || repos.length === 1
+        ? physical
+        : repos.filter(
+            (repo) =>
+              normalizeRepoNameSegment(repo.display_name) ===
+              normalizedFirstSegment
+          );
     const matchingRepo = candidates.length === 1 ? candidates[0] : undefined;
 
     if (matchingRepo) {
@@ -147,6 +134,19 @@ export function resolveWorkspaceFilePreviewTarget({
         }),
       };
     }
+  }
+
+  if (repos.length === 1) {
+    return {
+      status: 'resolved',
+      target: createTarget({
+        workspaceId,
+        repo: repos[0],
+        path: normalizedPath,
+        source,
+        sessionId,
+      }),
+    };
   }
 
   return {

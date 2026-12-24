@@ -207,8 +207,6 @@ fn generate_types_content() -> String {
         server::routes::attachments::AttachmentMetadata::decl(),
         server::routes::workspaces::files::WorkspaceFileKind::decl(),
         server::routes::workspaces::files::WorkspaceFileEntry::decl(),
-        server::routes::workspaces::files::WorkspaceFileRepoNode::decl(),
-        server::routes::workspaces::files::WorkspaceFileTreeResponse::decl(),
         server::routes::workspaces::files::WorkspaceFileDirectoryResponse::decl(),
         server::routes::workspaces::files::WorkspaceFileContentKind::decl(),
         server::routes::workspaces::files::WorkspaceFileContent::decl(),

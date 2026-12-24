@@ -85,7 +85,7 @@ async fn public_workspace_and_session_routes_reject_before_handler_side_effects(
     ];
     let mut workspace_routes = Router::new();
     for suffix in workspace_paths.into_iter().chain([
-        "/files/tree",
+        "/files/directory",
         "/seen",
         "/execution/stop",
         "/archive/prepare",
@@ -144,7 +144,7 @@ async fn public_workspace_and_session_routes_reject_before_handler_side_effects(
     for (method, path) in [
         (
             reqwest::Method::GET,
-            format!("workspaces/{}/files/tree", internal.id),
+            format!("workspaces/{}/files/directory", internal.id),
         ),
         (reqwest::Method::GET, format!("sessions/{}", session.id)),
         (

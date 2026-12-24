@@ -2,10 +2,10 @@ import { getHostRequestScopeQueryKey } from '@/shared/lib/hostRequestScope';
 
 export const workspaceFileKeys = {
   all: ['workspaceFiles'] as const,
-  tree: (workspaceId: string | undefined, hostId?: string | null) =>
+  tree: (workspaceId: string, hostId: string | null, project: boolean) =>
     [
       ...workspaceFileKeys.all,
-      'tree',
+      project ? 'project-tree' : 'tree',
       getHostRequestScopeQueryKey(hostId),
       workspaceId,
     ] as const,
@@ -20,7 +20,7 @@ export const workspaceFileKeys = {
       'directory',
       getHostRequestScopeQueryKey(hostId),
       workspaceId,
-      repoId,
+      ...(repoId ? [repoId] : []),
       path ?? '',
     ] as const,
   content: (
@@ -34,7 +34,7 @@ export const workspaceFileKeys = {
       'content',
       getHostRequestScopeQueryKey(hostId),
       workspaceId,
-      repoId,
+      ...(repoId ? [repoId] : []),
       path,
     ] as const,
 };

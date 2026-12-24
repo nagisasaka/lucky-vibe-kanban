@@ -1,11 +1,12 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import { workspacesApi } from '@/shared/lib/api';
-const Context = createContext(workspacesApi.files);
+import type { projectUtilitiesApi } from '@/shared/lib/projectUtilitiesApi';
+type ProjectFiles = ReturnType<typeof projectUtilitiesApi>;
+const Context = createContext<ProjectFiles | null>(null);
 export function FileApiProvider({
   api,
   children,
 }: {
-  api: typeof workspacesApi.files;
+  api: ProjectFiles;
   children: ReactNode;
 }) {
   return <Context.Provider value={api}>{children}</Context.Provider>;

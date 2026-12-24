@@ -9,7 +9,7 @@ export function getWorkspaceFileTargetKey(
 ): string {
   return [
     target.workspaceId,
-    target.repoId,
+    ...(target.repoId ? [target.repoId] : []),
     normalizeWorkspaceFilePath(target.path),
   ].join(':');
 }

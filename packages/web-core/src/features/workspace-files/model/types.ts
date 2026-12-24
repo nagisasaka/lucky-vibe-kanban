@@ -2,16 +2,12 @@ import type {
   WorkspaceFileContent,
   WorkspaceFileDirectoryResponse,
   WorkspaceFileEntry,
-  WorkspaceFileRepoNode,
-  WorkspaceFileTreeResponse,
 } from 'shared/types';
 
 export type {
   WorkspaceFileContent,
   WorkspaceFileDirectoryResponse,
   WorkspaceFileEntry,
-  WorkspaceFileRepoNode,
-  WorkspaceFileTreeResponse,
 };
 
 export type WorkspaceFilePreviewSource =
@@ -22,7 +18,7 @@ export type WorkspaceFilePreviewSource =
 
 export interface WorkspaceFilePreviewTarget {
   workspaceId: string;
-  repoId: string;
+  repoId?: string;
   path: string;
   source: WorkspaceFilePreviewSource;
   sessionId?: string;
@@ -45,8 +41,7 @@ export interface WorkspaceFileDisplayInfo {
 
 export interface WorkspaceFileTreeNode {
   id: string;
-  repoId: string;
-  repoName: string;
+  repoId?: string;
   name: string;
   path: string;
   type: 'file' | 'folder';
@@ -60,7 +55,6 @@ export interface WorkspaceFileRepoTree {
   repoId: string;
   repoName: string;
   repoDisplayName: string;
-  workspaceId: string;
   children: WorkspaceFileTreeNode[];
   truncated: boolean;
 }

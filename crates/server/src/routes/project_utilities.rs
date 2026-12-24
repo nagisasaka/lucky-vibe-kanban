@@ -55,6 +55,14 @@ pub(super) async fn project_repo(
         .ok_or_else(|| ApiError::BadRequest("Repository does not belong to Project".into()))
 }
 
+// Only Project utilities identify individual files by their main repository.
+fn project_file(repo: &Repo, file: impl serde::Serialize) -> Value {
+    let mut value = json!(file);
+    value["repo_id"] = json!(repo.id);
+    value["repo_name"] = json!(repo.name);
+    value
+}
+
 async fn read(
     State(d): State<DeploymentImpl>,
     Path((project_id, kind)): Path<(Uuid, String)>,
@@ -77,7 +85,11 @@ async fn read(
         for repo in repos {
             let root = tokio::fs::canonicalize(&repo.path).await?;
             let (entries, truncated) =
-                files::list_directory_entries(project_id, &repo, &root, &root, "").await?;
+                files::list_directory_entries(project_id, None, &root, &root, "").await?;
+            let entries: Vec<_> = entries
+                .into_iter()
+                .map(|entry| project_file(&repo, entry))
+                .collect();
             nodes.push(json!({"workspace_id":project_id,"repo_id":repo.id,"repo_name":repo.name,"repo_display_name":repo.display_name,"entries":entries,"truncated":truncated}));
         }
         json!({"repos":nodes})
@@ -98,19 +110,21 @@ async fn read(
                 "directory" if metadata.is_dir() => {
                     let (entries, truncated) = files::list_directory_entries(
                         project_id,
-                        &repo,
+                        None,
                         &root,
                         &path,
                         &target.display_path,
                     )
                     .await?;
+                    let entries: Vec<_> = entries
+                        .into_iter()
+                        .map(|entry| project_file(&repo, entry))
+                        .collect();
                     json!({"workspace_id":project_id,"repo_id":repo.id,"repo_name":repo.name,"path":target.display_path,"entries":entries,"truncated":truncated})
                 }
                 "content" if metadata.is_file() => {
                     let mut content = files::workspace_file_content_from_path(
                         project_id,
-                        repo.id,
-                        &repo.name,
                         &target.display_path,
                         &path,
                         &metadata,
@@ -122,8 +136,7 @@ async fn read(
                         .finish();
                     content.raw_url =
                         Some(format!("/api/projects/{project_id}/utilities/raw?{query}"));
-                    serde_json::to_value(content)
-                        .map_err(|e| ApiError::BadRequest(e.to_string()))?
+                    project_file(&repo, content)
                 }
                 "raw" if metadata.is_file() => {
                     return files::workspace_file_raw_response(

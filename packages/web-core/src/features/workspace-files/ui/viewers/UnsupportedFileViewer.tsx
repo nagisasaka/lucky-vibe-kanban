@@ -21,7 +21,9 @@ export function UnsupportedFileViewer({
 }: UnsupportedFileViewerProps) {
   const { t, i18n } = useTranslation('common');
   const openInEditor = useOpenInEditor(target.workspaceId);
-  const { data: workspace } = useWorkspaceRecord(target.workspaceId);
+  const { data: workspace } = useWorkspaceRecord(
+    target.repoId ? undefined : target.workspaceId
+  );
 
   return (
     <WorkspaceFileEmptyState
@@ -66,7 +68,6 @@ export function UnsupportedFileViewer({
                 onClick={() =>
                   void openInEditor({
                     filePath: target.path,
-                    repoId: target.repoId,
                   })
                 }
                 className="gap-half"

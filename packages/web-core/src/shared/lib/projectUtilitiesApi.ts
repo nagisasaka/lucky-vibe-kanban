@@ -1,5 +1,9 @@
 import { makeLocalApiRequest } from './localApiTransport';
-import type { workspacesApi } from './api';
+import type {
+  WorkspaceFileContent,
+  WorkspaceFileDirectoryResponse,
+  WorkspaceFileEntry,
+} from 'shared/types';
 export async function readUtility<T>(url: string): Promise<T> {
   const response = await makeLocalApiRequest(url, {
     cache: 'no-store',
@@ -16,25 +20,29 @@ export interface MainRepo {
   path: string;
   wiki_enabled: boolean | null;
 }
-// Adapt the existing viewers to Project scope; never send this ID to Workspace routes.
-export function projectUtilitiesApi(
-  projectId: string
-): typeof workspacesApi.files {
-  const url = (
-    kind: string,
-    params?: { repoId: string; path?: string | null }
-  ) => {
-    const query = new URLSearchParams();
-    if (params) {
-      query.set('repo_id', params.repoId);
-      if (params.path) query.set('path', params.path);
-    }
-    return `/api/projects/${projectId}/utilities/${kind}?${query}`;
-  };
+export interface ProjectFileRepo {
+  repo_id: string;
+  repo_name: string;
+  repo_display_name: string;
+  entries: WorkspaceFileEntry[];
+  truncated: boolean;
+}
+
+export function projectUtilitiesApi(projectId: string) {
+  const url = (kind: string, repoId: string, path: string) =>
+    `/api/projects/${projectId}/utilities/${kind}?${new URLSearchParams({ repo_id: repoId, path })}`;
   return {
-    tree: () => readUtility(url('tree')),
-    directory: (_, params) => readUtility(url('directory', params)),
-    content: (_, params) => readUtility(url('content', params)),
-    rawUrl: (_, params) => url('raw', params),
+    tree: () =>
+      readUtility<{ repos: ProjectFileRepo[] }>(
+        `/api/projects/${projectId}/utilities/tree`
+      ),
+    directory: (repoId: string, path: string) =>
+      readUtility<WorkspaceFileDirectoryResponse>(
+        url('directory', repoId, path)
+      ),
+    content: (repoId: string, path: string) =>
+      readUtility<WorkspaceFileContent & { repo_name: string }>(
+        url('content', repoId, path)
+      ),
   };
 }

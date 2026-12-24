@@ -9,7 +9,6 @@ export async function verifyWorkspace({
   workspace,
   session,
   worker,
-  repo,
 }) {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -59,15 +58,19 @@ export async function verifyWorkspace({
       .poll(async () => (await api(location)).last_synced_at)
       .not.toBe(before.last_synced_at);
     await summary.click();
-    const entry = page
-      .locator('button[data-workspace-file-path="result.txt"]')
-      .first();
-    if (!(await entry.isVisible())) {
+    const row = (path) =>
+      page
+        .locator(`button[data-workspace-file-path="${path}"]`)
+        .filter({ visible: true });
+    const entry = row("alpha/result.txt");
+    if (!(await page.getByPlaceholder("Search files").isVisible())) {
       await page
         .getByRole("button", { name: /^(Show|Toggle) Files Panel$/i })
         .first()
         .click();
     }
+    await expect(row("alpha")).toHaveAttribute("aria-expanded", "false");
+    await page.getByPlaceholder("Search files").fill("result.txt");
     await expect(entry).toBeVisible({ timeout: 15_000 });
     await entry.click();
     const raw = page.getByRole("link", { name: "Open raw file" }).first();
@@ -81,11 +84,27 @@ export async function verifyWorkspace({
     const url = new URL(await raw.getAttribute("href"), base);
     assert.equal(url.origin, base);
     assert.equal(url.pathname, `/api/workspaces/${workspace}/files/raw`);
-    assert.equal(url.searchParams.get("repo_id"), repo.id);
-    assert.equal(url.searchParams.get("path"), "result.txt");
+    assert.equal(url.searchParams.has("repo_id"), false);
+    assert.equal(url.searchParams.get("path"), "alpha/result.txt");
     const bytes = await page.request.get(url.href);
     assert.equal(bytes.status(), 200);
     assert.equal((await bytes.text()).trim(), "from Worker");
+    await page.getByPlaceholder("Search files").fill("");
+    await row(".lvk").click();
+    await row(".lvk/local").click();
+    await row(".lvk/local/note").click();
+    await expect(
+      page.getByText("local content", { exact: true }).first(),
+    ).toBeVisible();
+    const noteUrl = new URL(await raw.getAttribute("href"), base);
+    assert.equal(noteUrl.searchParams.get("path"), ".lvk/local/note");
+    assert.equal(
+      await (await page.request.get(noteUrl.href)).text(),
+      "local content",
+    );
+    await expect(
+      page.getByRole("button", { name: /^Open (in )?(external )?editor$/i }),
+    ).toHaveCount(0);
     assert.deepEqual(errors, []);
     console.log(
       "Workspace browser passed: Worker assignment, manual sync, public tree, preview and download.",

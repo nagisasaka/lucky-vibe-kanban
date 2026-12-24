@@ -43,8 +43,7 @@ vi.mock('@/shared/hooks/useTheme', () => ({
 describe('passive file inspection controls', () => {
   const target: WorkspaceFilePreviewTarget = {
     workspaceId: 'workspace',
-    repoId: 'repo',
-    path: 'file.bin',
+    path: '.lvk/local/file.bin',
     source: 'file-tree',
   };
   it('shows original preview diagnostics with translated context', () => {

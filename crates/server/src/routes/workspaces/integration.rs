@@ -103,36 +103,43 @@ async fn resolve_editor_target(
     // link must never prepare, restore or touch a worktree.
     let root = services::services::workspace_usage::inspection_root(workspace)
         .map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    let repo = if let Some(id) = request.repo_id {
-        Some(repos.iter().find(|repo| repo.id == id).ok_or_else(|| {
+    let repo = match request.repo_id {
+        Some(id) => Some(repos.iter().find(|repo| repo.id == id).ok_or_else(|| {
             ApiError::BadRequest("Repository does not belong to this Workspace".into())
-        })?)
-    } else if repos.len() == 1 {
-        repos.first()
-    } else {
-        None
+        })?),
+        None => None,
     };
-    let directory = existing_editor_directory(&match repo {
-        Some(repo) => repo.worktree_dir(&root),
-        None => root,
-    })
-    .await?;
-    let file = if let Some(path) = request.file_path.as_deref() {
-        if request.repo_id.is_none() {
-            return Err(ApiError::BadRequest(
-                "File targets require a repository and a repo-relative path".into(),
-            ));
-        }
+    if let Some(path) = request.file_path.as_deref() {
         let relative = super::files::normalize_relative_path(Some(path))?;
-        let target = super::files::canonical_target_under_root(&directory, &relative).await?;
-        if !target.is_file() {
+        // Diffs still supply a repo-relative file. Validate it before prefixing
+        // the placement so absolute inputs cannot turn into relative ones.
+        let relative = match repo {
+            Some(repo) => super::files::normalize_relative_path(Some(&format!(
+                "{}/{}",
+                repo.worktree_name(),
+                relative.display_path
+            )))?,
+            None => relative,
+        };
+        let root = existing_editor_directory(&root).await?;
+        let local = super::files::LocalFiles::new(root.clone(), workspace, repos);
+        let (target, metadata) = local.resolve(&relative).await?;
+        if !metadata.is_file() {
             return Err(ApiError::BadRequest("Target file is unavailable".into()));
         }
-        Some(target)
-    } else {
-        None
+        let directory = repos
+            .iter()
+            .map(|r| r.worktree_dir(&root))
+            .find(|dir| target.starts_with(dir))
+            .unwrap_or(root);
+        return Ok((directory, Some(target)));
+    }
+    let directory = match repo {
+        Some(repo) => repo.worktree_dir(&root),
+        None if repos.len() == 1 => repos[0].worktree_dir(&root),
+        None => root,
     };
-    Ok((directory, file))
+    Ok((existing_editor_directory(&directory).await?, None))
 }
 
 pub(crate) async fn existing_editor_directory(path: &std::path::Path) -> Result<PathBuf, ApiError> {
@@ -246,6 +253,29 @@ mod editor_tests {
         let (directory, path) = resolve_editor_target(&ws, &repos, &file).await.unwrap();
         assert_eq!(directory, root.join("one"));
         assert_eq!(path.unwrap(), root.join("one/日本 % file.txt"));
+        std::fs::create_dir_all(root.join(".lvk/local")).unwrap();
+        std::fs::create_dir_all(root.join(".lvk/shared")).unwrap();
+        std::fs::write(root.join(".lvk/shared/secret"), "private").unwrap();
+        for (path, folder) in [
+            ("AGENTS.md", ""),
+            (".lvk/local/日本 % file.md", ""),
+            ("one/AGENTS.md", "one"),
+            ("two/AGENTS.md", "two"),
+        ] {
+            std::fs::write(root.join(path), path).unwrap();
+            let request = OpenEditorRequest {
+                repo_id: None,
+                file_path: Some(path.into()),
+            };
+            let (directory, file) = resolve_editor_target(&ws, &repos, &request).await.unwrap();
+            assert_eq!(directory, root.join(folder));
+            assert_eq!(file.unwrap(), root.join(path));
+        }
+        let request = OpenEditorRequest {
+            repo_id: None,
+            file_path: Some(".lvk/shared/secret".into()),
+        };
+        assert!(resolve_editor_target(&ws, &repos, &request).await.is_err());
         let foreign = OpenEditorRequest {
             repo_id: Some(Uuid::new_v4()),
             file_path: None,

@@ -1,11 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -29,9 +23,9 @@ import type {
 import {
   filterWorkspaceFileRepos,
   getExpandedWorkspaceFileFolderKeysForSearch,
-  getWorkspaceFileSelectedKey,
+  getWorkspaceFileNodeId,
+  filterWorkspaceFileNodes,
 } from '../model/workspaceFileTree';
-import { normalizeWorkspaceFilePath } from '../model/previewTarget';
 import { WorkspaceFileEmptyState } from './WorkspaceFileEmptyState';
 
 interface WorkspaceFileBrowserPanelProps {
@@ -58,6 +52,9 @@ export function WorkspaceFileBrowserPanel({
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const {
     repos,
+    nodes,
+    grouped,
+    truncated,
     isLoading,
     isFetching,
     error,
@@ -67,42 +64,34 @@ export function WorkspaceFileBrowserPanel({
     directoryErrors,
   } = useWorkspaceFileTree(workspaceId);
 
-  const filteredRepos = useMemo(
-    () => filterWorkspaceFileRepos(repos, searchQuery),
-    [repos, searchQuery]
-  );
-
+  const query = searchQuery.trim().toLowerCase();
+  const filteredRepos = filterWorkspaceFileRepos(repos, query);
+  const filteredNodes = query ? filterWorkspaceFileNodes(nodes, query) : nodes;
   useEffect(() => {
-    if (!searchQuery) return;
+    if (!query) return;
     const keys = getExpandedWorkspaceFileFolderKeysForSearch(
-      repos,
-      searchQuery
+      grouped ? repos.flatMap((repo) => repo.children) : nodes,
+      query
     );
-    setExpandedKeys((prev) => new Set([...prev, ...keys]));
-  }, [repos, searchQuery]);
+    setExpandedKeys((prev) => {
+      if ([...keys].every((key) => prev.has(key))) return prev;
+      return new Set([...prev, ...keys]);
+    });
+  }, [grouped, nodes, repos, query]);
 
   const selectedKey = selectedTarget
-    ? getWorkspaceFileSelectedKey(
-        selectedTarget.repoId,
-        normalizeWorkspaceFilePath(selectedTarget.path)
-      )
+    ? getWorkspaceFileNodeId(selectedTarget.repoId, selectedTarget.path)
     : null;
 
-  const handleToggleFolder = useCallback(
-    (node: WorkspaceFileTreeNode) => {
-      setExpandedKeys((prev) => {
-        const next = new Set(prev);
-        if (next.has(node.id)) {
-          next.delete(node.id);
-        } else {
-          next.add(node.id);
-          void loadDirectory(node.repoId, node.path);
-        }
-        return next;
-      });
-    },
-    [loadDirectory]
-  );
+  function handleToggleFolder(node: WorkspaceFileTreeNode) {
+    const next = new Set(expandedKeys);
+    if (next.has(node.id)) next.delete(node.id);
+    else {
+      next.add(node.id);
+      loadDirectory(node.repoId, node.path);
+    }
+    setExpandedKeys(next);
+  }
 
   const handleSelectFile = useCallback(
     (node: WorkspaceFileTreeNode) => {
@@ -124,6 +113,16 @@ export function WorkspaceFileBrowserPanel({
     },
     [actualTheme]
   );
+
+  const rows = {
+    selectedKey,
+    expandedKeys,
+    loadingDirectoryKeys,
+    directoryErrors,
+    onToggleFolder: handleToggleFolder,
+    onSelectFile: handleSelectFile,
+    renderFileIcon,
+  };
 
   const handleRefresh = useCallback(() => {
     void refetch();
@@ -168,7 +167,11 @@ export function WorkspaceFileBrowserPanel({
           <WorkspaceFileEmptyState
             icon={<Loader2 className="size-5 animate-spin" />}
             title={t('workspaceFiles.loading_files')}
-            description={t('workspaceFiles.reading_the_workspace_repositories')}
+            description={
+              grouped
+                ? t('workspaceFiles.reading_the_workspace_repositories')
+                : undefined
+            }
           />
         ) : error ? (
           <WorkspaceFileEmptyState
@@ -184,14 +187,21 @@ export function WorkspaceFileBrowserPanel({
               </button>
             }
           />
-        ) : repos.length === 0 ? (
+        ) : grouped && repos.length === 0 ? (
           <WorkspaceFileEmptyState
             title={t('workspaceFiles.no_repositories')}
             description={t(
               'workspaceFiles.this_workspace_has_no_repository_files_to_inspect'
             )}
           />
-        ) : filteredRepos.length === 0 ? (
+        ) : !grouped && nodes.length === 0 ? (
+          <WorkspaceFileEmptyState title={t('workspaceFiles.no_files')} />
+        ) : query &&
+          isFetching &&
+          !filteredRepos.length &&
+          !filteredNodes.length ? (
+          <WorkspaceFileEmptyState title={t('workspaceFiles.loading_files')} />
+        ) : filteredRepos.length === 0 && filteredNodes.length === 0 ? (
           <WorkspaceFileEmptyState
             title={t('workspaceFiles.no_matches')}
             description={t('workspaceFiles.try_a_different_file_name_or_path')}
@@ -199,18 +209,25 @@ export function WorkspaceFileBrowserPanel({
         ) : (
           <div className="space-y-base">
             {filteredRepos.map((repo) => (
-              <RepoGroup
-                key={repo.repoId}
-                repo={repo}
-                selectedKey={selectedKey}
-                expandedKeys={expandedKeys}
-                loadingDirectoryKeys={loadingDirectoryKeys}
-                directoryErrors={directoryErrors}
-                onToggleFolder={handleToggleFolder}
-                onSelectFile={handleSelectFile}
-                renderFileIcon={renderFileIcon}
-              />
+              <RepoGroup key={repo.repoId} repo={repo} {...rows} />
             ))}
+            {!grouped && (
+              <div className="space-y-0.5">
+                {filteredNodes.map((node) => (
+                  <WorkspaceFileNodeRow
+                    key={node.id}
+                    node={node}
+                    depth={0}
+                    {...rows}
+                  />
+                ))}
+                {truncated && (
+                  <div className="text-xs text-low">
+                    {t('workspaceFiles.directory_truncated')}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -229,16 +246,7 @@ interface RepoGroupProps {
   renderFileIcon: (fileName: string) => ReactNode;
 }
 
-function RepoGroup({
-  repo,
-  selectedKey,
-  expandedKeys,
-  loadingDirectoryKeys,
-  directoryErrors,
-  onToggleFolder,
-  onSelectFile,
-  renderFileIcon,
-}: RepoGroupProps) {
+function RepoGroup({ repo, ...rows }: RepoGroupProps) {
   const { t } = useTranslation('common');
   return (
     <section className="min-w-0">
@@ -261,13 +269,7 @@ function RepoGroup({
               key={node.id}
               node={node}
               depth={0}
-              selectedKey={selectedKey}
-              expandedKeys={expandedKeys}
-              loadingDirectoryKeys={loadingDirectoryKeys}
-              directoryErrors={directoryErrors}
-              onToggleFolder={onToggleFolder}
-              onSelectFile={onSelectFile}
-              renderFileIcon={renderFileIcon}
+              {...rows}
             />
           ))
         )}
@@ -312,6 +314,8 @@ function WorkspaceFileNodeRow({
       <button
         type="button"
         data-workspace-file-path={node.path}
+        aria-expanded={isFolder ? isExpanded : undefined}
+        aria-current={isSelected ? 'true' : undefined}
         onClick={handleClick}
         className={cn(
           'flex h-[28px] w-full min-w-0 items-center gap-half rounded px-half text-left text-sm text-low transition-colors hover:bg-panel hover:text-normal focus:outline-none focus:ring-1 focus:ring-brand',

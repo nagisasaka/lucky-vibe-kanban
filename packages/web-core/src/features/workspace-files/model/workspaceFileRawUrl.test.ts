@@ -5,16 +5,16 @@ describe('workspace file raw urls', () => {
   it('leaves local raw urls unchanged without a host id', () => {
     expect(
       scopeWorkspaceFileRawUrl(
-        '/api/workspaces/workspace-1/files/raw?repo_id=repo-1',
+        '/api/workspaces/workspace-1/files/raw?path=assets%2Flogo.png',
         null
       )
-    ).toBe('/api/workspaces/workspace-1/files/raw?repo_id=repo-1');
+    ).toBe('/api/workspaces/workspace-1/files/raw?path=assets%2Flogo.png');
   });
 
   it('rejects raw URLs for retired remote hosts', () => {
     expect(
       scopeWorkspaceFileRawUrl(
-        '/api/workspaces/workspace-1/files/raw?repo_id=repo-1',
+        '/api/workspaces/workspace-1/files/raw?path=assets%2Flogo.png',
         'host-1'
       )
     ).toBeNull();

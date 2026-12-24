@@ -1,125 +1,94 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { workspacesApi } from '@/shared/lib/api';
 import { useFileApi } from './FileApiProvider';
 import { useHostId } from '@/shared/providers/HostIdProvider';
-import type { WorkspaceFileEntry } from 'shared/types';
+import type { WorkspaceFileDirectoryResponse } from 'shared/types';
 import { workspaceFileKeys } from './workspaceFileKeys';
 import {
   getWorkspaceFileNodeId,
+  mapWorkspaceFileEntries,
   mapWorkspaceFileRepos,
 } from './workspaceFileTree';
 
-export function useWorkspaceFileTree(workspaceId?: string) {
-  const hostId = useHostId();
-  const filesApi = useFileApi();
-  const queryClient = useQueryClient();
-  const [directoryEntries, setDirectoryEntries] = useState<
-    Map<string, WorkspaceFileEntry[]>
-  >(new Map());
-  const [truncatedDirectories, setTruncatedDirectories] = useState<Set<string>>(
-    new Set()
-  );
-  const [loadingDirectoryKeys, setLoadingDirectoryKeys] = useState<Set<string>>(
-    new Set()
-  );
-  const [directoryErrors, setDirectoryErrors] = useState<Map<string, Error>>(
-    new Map()
-  );
+type Folder = { repoId?: string; path: string };
 
-  const treeQuery = useQuery({
-    queryKey: workspaceFileKeys.tree(workspaceId, hostId),
-    queryFn: () => filesApi.tree(workspaceId!),
-    enabled: !!workspaceId,
+export function useWorkspaceFileTree(workspaceId: string) {
+  const hostId = useHostId();
+  const project = useFileApi();
+  const [opened, setOpened] = useState(new Map<string, Folder>());
+  const root = useQuery({
+    queryKey: workspaceFileKeys.tree(workspaceId, hostId, !!project),
+    queryFn: async () =>
+      project ? project.tree() : workspacesApi.files.directory(workspaceId),
   });
 
-  const repos = useMemo(
-    () =>
-      mapWorkspaceFileRepos(
-        treeQuery.data?.repos ?? [],
-        directoryEntries,
-        truncatedDirectories
-      ),
-    [directoryEntries, treeQuery.data?.repos, truncatedDirectories]
-  );
-
-  const loadDirectory = useCallback(
-    async (repoId: string, path: string) => {
-      if (!workspaceId) return;
-
-      const key = getWorkspaceFileNodeId(repoId, path);
-      if (directoryEntries.has(key) || loadingDirectoryKeys.has(key)) return;
-
-      setLoadingDirectoryKeys((prev) => new Set(prev).add(key));
-      setDirectoryErrors((prev) => {
-        const next = new Map(prev);
-        next.delete(key);
-        return next;
-      });
-
-      try {
-        const directory = await queryClient.fetchQuery({
-          queryKey: workspaceFileKeys.directory(
-            workspaceId,
-            repoId,
-            path,
-            hostId
-          ),
-          queryFn: () => filesApi.directory(workspaceId, { repoId, path }),
-        });
-
-        setDirectoryEntries((prev) => {
-          const next = new Map(prev);
-          next.set(key, directory.entries);
-          return next;
-        });
-        setTruncatedDirectories((prev) => {
-          const next = new Set(prev);
-          if (directory.truncated) {
-            next.add(key);
-          } else {
-            next.delete(key);
-          }
-          return next;
-        });
-      } catch (error) {
-        const normalizedError =
-          error instanceof Error
-            ? error
-            : new Error('Failed to load directory');
-        setDirectoryErrors((prev) => new Map(prev).set(key, normalizedError));
-      } finally {
-        setLoadingDirectoryKeys((prev) => {
-          const next = new Set(prev);
-          next.delete(key);
-          return next;
-        });
-      }
-    },
-    [
-      directoryEntries,
-      hostId,
+  // Keep the former initial search depth: load each worktree's immediate
+  // children even when collapsed. Deeper folders load only on first expansion.
+  const folders = new Map(opened);
+  const directory = root.data && 'entries' in root.data ? root.data : undefined;
+  for (const entry of directory?.entries ?? []) {
+    if (entry.kind === 'directory' && entry.path !== '.lvk') {
+      folders.set(entry.path, { path: entry.path });
+    }
+  }
+  const paths = [...folders];
+  const queries = useQueries({
+    queries: paths.map(([, { repoId, path }]) => ({
+      queryKey: workspaceFileKeys.directory(workspaceId, repoId, path, hostId),
+      queryFn: () =>
+        project
+          ? project.directory(repoId!, path)
+          : workspacesApi.files.directory(workspaceId, path),
+    })),
+    combine: (results) =>
+      results.map(({ data, isLoading, isFetching, error, refetch }, i) => ({
+        key: paths[i][0],
+        data,
+        isLoading,
+        isFetching,
+        error,
+        refetch,
+      })),
+  });
+  const tree = useMemo(() => {
+    const directories = new Map<string, WorkspaceFileDirectoryResponse>();
+    const loadingDirectoryKeys = new Set<string>();
+    const directoryErrors = new Map<string, Error>();
+    for (const { key, data, isLoading, error } of queries) {
+      if (data) directories.set(key, data);
+      if (isLoading) loadingDirectoryKeys.add(key);
+      if (error) directoryErrors.set(key, error);
+    }
+    return {
+      repos:
+        root.data && 'repos' in root.data
+          ? mapWorkspaceFileRepos(root.data.repos, directories)
+          : [],
+      nodes: mapWorkspaceFileEntries(directory?.entries ?? [], directories),
       loadingDirectoryKeys,
-      queryClient,
-      workspaceId,
-      filesApi,
-    ]
-  );
+      directoryErrors,
+    };
+  }, [queries, root.data, directory]);
 
-  const refreshTree = useCallback(async () => {
-    setDirectoryEntries(new Map());
-    setTruncatedDirectories(new Set());
-    setDirectoryErrors(new Map());
-    await treeQuery.refetch();
-  }, [treeQuery]);
+  function loadDirectory(repoId: string | undefined, path: string) {
+    const key = getWorkspaceFileNodeId(repoId, path);
+    if (!folders.has(key)) {
+      setOpened((prev) => new Map(prev).set(key, { repoId, path }));
+    } else if (tree.directoryErrors.has(key)) {
+      void queries.find((q) => q.key === key)?.refetch();
+    }
+  }
 
   return {
-    repos,
-    isLoading: treeQuery.isLoading,
-    isFetching: treeQuery.isFetching,
-    error: treeQuery.error,
-    refetch: refreshTree,
+    ...tree,
+    grouped: !!project,
+    truncated: directory?.truncated,
+    isLoading: root.isLoading,
+    isFetching: root.isFetching || queries.some((q) => q.isFetching),
+    error: root.error,
+    refetch: () =>
+      Promise.all([root.refetch(), ...queries.map((q) => q.refetch())]),
     loadDirectory,
-    loadingDirectoryKeys,
-    directoryErrors,
-  } as const;
+  };
 }

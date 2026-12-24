@@ -1,20 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import type { WorkspaceFileEntry, WorkspaceFileRepoNode } from 'shared/types';
+import type {
+  WorkspaceFileEntry,
+  WorkspaceFileDirectoryResponse,
+} from 'shared/types';
+import type { ProjectFileRepo } from '@/shared/lib/projectUtilitiesApi';
 import {
   filterWorkspaceFileRepos,
+  mapWorkspaceFileEntries,
+  filterWorkspaceFileNodes,
+  getExpandedWorkspaceFileFolderKeysForSearch,
   getWorkspaceFileNodeId,
   mapWorkspaceFileRepos,
 } from './workspaceFileTree';
 
 function entry(
-  repoId: string,
   path: string,
   kind: WorkspaceFileEntry['kind']
 ): WorkspaceFileEntry {
   return {
     workspace_id: 'workspace-1',
-    repo_id: repoId,
-    repo_name: repoId === 'repo-1' ? 'api' : 'web',
     path,
     name: path.split('/').pop() ?? path,
     kind,
@@ -25,12 +29,8 @@ function entry(
   };
 }
 
-function repo(
-  repoId: string,
-  entries: WorkspaceFileEntry[]
-): WorkspaceFileRepoNode {
+function repo(repoId: string, entries: WorkspaceFileEntry[]): ProjectFileRepo {
   return {
-    workspace_id: 'workspace-1',
     repo_id: repoId,
     repo_name: repoId === 'repo-1' ? 'api' : 'web',
     repo_display_name: repoId === 'repo-1' ? 'API' : 'Web',
@@ -40,10 +40,50 @@ function repo(
 }
 
 describe('workspace file tree mapping', () => {
+  it('distinguishes common files and matches in loaded folders by full path', () => {
+    const paths = ['.lvk', '.lvk/local', 'one', 'two'];
+    const roots = [
+      entry('note.md', 'file'),
+      ...paths
+        .filter((p) => !p.includes('/'))
+        .map((p) => entry(p, 'directory')),
+    ];
+    const loaded = new Map(
+      paths.map((path) => [
+        path,
+        {
+          workspace_id: 'workspace-1',
+          path,
+          truncated: false,
+          entries:
+            path === '.lvk'
+              ? [entry('.lvk/local', 'directory')]
+              : [entry(path + '/note.md', 'file')],
+        },
+      ])
+    );
+    const nodes = mapWorkspaceFileEntries(roots, loaded);
+    expect(filterWorkspaceFileNodes(nodes, 'note.md').map((n) => n.id)).toEqual(
+      ['.lvk', 'one', 'two', 'note.md']
+    );
+    expect(
+      filterWorkspaceFileNodes(nodes, 'two/note.md').map((n) => n.id)
+    ).toEqual(['two']);
+    expect(
+      getExpandedWorkspaceFileFolderKeysForSearch(nodes, 'note.md')
+    ).toEqual(new Set(paths));
+    expect(
+      getExpandedWorkspaceFileFolderKeysForSearch(nodes, 'one/note.md')
+    ).toEqual(new Set(['one']));
+    expect(
+      filterWorkspaceFileNodes(mapWorkspaceFileEntries(roots), 'one/note.md')
+    ).toEqual([]);
+  });
+
   it('preserves repo boundaries and selected node identities', () => {
     const repos = mapWorkspaceFileRepos([
-      repo('repo-1', [entry('repo-1', 'src', 'directory')]),
-      repo('repo-2', [entry('repo-2', 'src', 'directory')]),
+      repo('repo-1', [entry('src', 'directory')]),
+      repo('repo-2', [entry('src', 'directory')]),
     ]);
 
     expect(repos.map((item) => item.repoId)).toEqual(['repo-1', 'repo-2']);
@@ -57,15 +97,20 @@ describe('workspace file tree mapping', () => {
   });
 
   it('attaches lazy-loaded directory children by repo and path', () => {
-    const directoryEntries = new Map<string, WorkspaceFileEntry[]>([
+    const directoryEntries = new Map<string, WorkspaceFileDirectoryResponse>([
       [
         getWorkspaceFileNodeId('repo-1', 'src'),
-        [entry('repo-1', 'src/main.rs', 'file')],
+        {
+          workspace_id: 'workspace-1',
+          path: 'src',
+          truncated: false,
+          entries: [entry('src/main.rs', 'file')],
+        },
       ],
     ]);
 
     const repos = mapWorkspaceFileRepos(
-      [repo('repo-1', [entry('repo-1', 'src', 'directory')])],
+      [repo('repo-1', [entry('src', 'directory')])],
       directoryEntries
     );
 
@@ -79,8 +124,8 @@ describe('workspace file tree mapping', () => {
 
   it('filters files without mixing matches across repos', () => {
     const repos = mapWorkspaceFileRepos([
-      repo('repo-1', [entry('repo-1', 'server.rs', 'file')]),
-      repo('repo-2', [entry('repo-2', 'client.tsx', 'file')]),
+      repo('repo-1', [entry('server.rs', 'file')]),
+      repo('repo-2', [entry('client.tsx', 'file')]),
     ]);
 
     const filtered = filterWorkspaceFileRepos(repos, 'client');
