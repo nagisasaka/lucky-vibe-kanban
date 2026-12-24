@@ -3,10 +3,6 @@ name = "execution-host"
 version = "0.1.44"
 edition = "2024"
 
-[[bin]]
-name = "lvk-worker"
-path = "src/main.rs"
-
 [dependencies]
 tracing = { workspace = true }
 anyhow = { workspace = true }

@@ -4228,6 +4228,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "lvk-worker"
+version = "0.1.44"
+dependencies = [
+ "anyhow",
+ "ed25519-dalek",
+ "execution-host",
+ "futures-util",
+ "local-deployment",
+ "mcp",
+ "rcgen",
+ "rustls",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite 0.26.2",
+ "uuid",
+]
+
+[[package]]
 name = "macro_rules_attribute"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

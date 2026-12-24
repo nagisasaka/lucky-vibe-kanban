@@ -1956,10 +1956,7 @@ fn bind_native_mcp(
                 }
                 if entry.get("command") != native.get("command")
                     || entry.get("url").is_some_and(|v| !v.is_null())
-                    || entry
-                        .get("args")
-                        .and_then(Value::as_array)
-                        .is_some_and(|v| !v.is_empty())
+                    || !crate::env::native_args_match(entry, native)
                 {
                     return Err(std::io::Error::other(
                         "Reserved MCP name lvk conflicts with an existing configuration",
@@ -1978,6 +1975,12 @@ fn bind_native_mcp(
         config.insert("mcp_servers.lvk.required".into(), Value::Bool(true));
     }
     config.insert("mcp_servers.lvk.command".into(), native["command"].clone());
+    if native["args"]
+        .as_array()
+        .is_some_and(|args| !args.is_empty())
+    {
+        config.insert("mcp_servers.lvk.args".into(), native["args"].clone());
+    }
     for (key, value) in native["env"].as_object().expect("native stdio env").iter() {
         if effective
             .pointer("/mcp_servers/lvk/env")
@@ -1996,6 +1999,22 @@ fn bind_native_mcp(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn native_worker_binding_selects_stdio_and_checks_the_role() {
+        use serde_json::json;
+        let native = json!({"command":"/test path/lvk-worker","args":["__mcp"],"env":{}});
+        for existing in [json!({}), json!({"mcp_servers":{"lvk":native}})] {
+            let mut config = super::HashMap::new();
+            super::bind_native_mcp(&mut config, &existing, &native).unwrap();
+            assert_eq!(config["mcp_servers.lvk.command"], native["command"]);
+            assert_eq!(config["mcp_servers.lvk.args"], native["args"]);
+        }
+        for args in [json!([]), json!(["__aph"]), json!(["__mcp", "extra"])] {
+            let existing = json!({"mcp_servers":{"lvk":{"command":native["command"],"args":args}}});
+            assert!(super::bind_native_mcp(&mut Default::default(), &existing, &native).is_err());
+        }
+    }
+
     #[test]
     fn native_binding_respects_provider_settings_and_rejects_collisions() {
         use serde_json::json;

@@ -9,7 +9,6 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use execution_host::Target;
 use executors::actions::script::{ScriptRequest, WorkerScriptObservation as Observation};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -17,6 +16,8 @@ use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 use utils::{log_msg::LogMsg, process::OwnedProcessGroup};
 use uuid::Uuid;
+
+use crate::Target;
 
 static RUNNING: LazyLock<Mutex<HashMap<Uuid, CancellationToken>>> = LazyLock::new(Default::default);
 pub async fn shutdown() {

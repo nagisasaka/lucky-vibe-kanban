@@ -6,7 +6,6 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use execution_host::Target;
 use executors::{actions::script::ScriptRequest, env::ExecutionEnv};
 use git::{GitService, workspace_snapshot};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -20,7 +19,7 @@ use utils::{
 use uuid::Uuid;
 use worktree_manager::remote::{Placement, Worker};
 
-use crate::worker::Request;
+use crate::{Target, worker::Request};
 
 fn worker() -> Result<Worker> {
     Ok(Worker {
@@ -203,7 +202,7 @@ fn finalize(t: &Target, request: Uuid, initial: bool) -> Result<Value> {
             let outcome = store(t, run.repository_id)
                 .map_err(|_| SourceWarning::Commit("下書きの保存先を開けませんでした".into()))
                 .and_then(|store| {
-                    execution_host::source::checkpoint(
+                    crate::source::checkpoint(
                         &store,
                         &run,
                         coding.include_manifest,
@@ -280,7 +279,7 @@ async fn discover(t: &Target, input: Value) -> Result<Value> {
             .await
     };
     ensure!(
-        serde_json::to_vec(&patches)?.len() <= execution_host::MAX_CLI_REPLY_BYTES,
+        serde_json::to_vec(&patches)?.len() <= crate::MAX_CLI_REPLY_BYTES,
         "CLI response too large"
     );
     Ok(json!(patches))
@@ -329,7 +328,7 @@ pub async fn handle(ctx: Request, method: &str, input: Value) -> Result<Value> {
             .await
             .map_err(|e| anyhow::anyhow!(e.reason))?;
             ensure!(
-                serde_json::to_vec(&result)?.len() <= execution_host::MAX_CLI_REPLY_BYTES,
+                serde_json::to_vec(&result)?.len() <= crate::MAX_CLI_REPLY_BYTES,
                 "CLI response too large"
             );
             Ok(json!(result))

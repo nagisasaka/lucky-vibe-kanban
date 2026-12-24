@@ -475,8 +475,16 @@ impl HostBootstrap {
         })
     }
     pub async fn spawn(&self) -> Result<HostReady, AgentRunPortError> {
+        self.spawn_with_command(Command::new(resolve_process_host_executable()?))
+            .await
+    }
+
+    pub async fn spawn_with_command(
+        &self,
+        mut command: Command,
+    ) -> Result<HostReady, AgentRunPortError> {
         let host_instance_id = self.host_instance_id;
-        let mut child = Command::new(resolve_process_host_executable()?)
+        let mut child = command
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::inherit())

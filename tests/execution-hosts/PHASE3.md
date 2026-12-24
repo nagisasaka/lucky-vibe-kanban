@@ -20,7 +20,9 @@ LVK_TEST_WORKER="$PWD/target/debug/lvk-worker" node scripts/dev-cargo.mjs test -
 node scripts/dev-cargo.mjs test --workspace --no-fail-fast
 ```
 
-通常の phase3.mjs はMain、Worker 2台、APH、lvk-mcp、Git、シェル、SQLite、HTTPS、WSSを使う。CLIの代役は [Codexの応答を返すPythonプロセス](../supervised/codex_fixture.py)。プロンプトに応じて承認、質問、失敗等を再現する。ファイルの編集や手動コミット、故障の注入は試験側で行う。TLS終端は試験用の自己署名証明書を使うローカルプロキシ。接続先の選択と移設は Chromium と MCP の独立した経路で操作する。
+`phase3.mjs` は各 Worker の専用ディレクトリに `lvk-worker` だけをコピーする。既定は debug 版で、`LVK_TEST_WORKER` に [musl Release 成果物](../../deploy/developer/linux-worker.md) の絶対パスも指定できる。Main の補助バイナリは従来どおり用意する。
+
+通常の phase3.mjs はMain、Worker 2台、APH、stdio MCP、Git、シェル、SQLite、HTTPS、WSSを使う。CLIの代役は [Codexの応答を返すPythonプロセス](../supervised/codex_fixture.py)。プロンプトに応じて承認、質問、失敗等を再現する。ファイルの編集や手動コミット、故障の注入は試験側で行う。TLS終端は試験用の自己署名証明書を使うローカルプロキシ。接続先の選択と移設は Chromium と MCP の独立した経路で操作する。
 
 ## 受入項目と検査箇所
 
@@ -31,7 +33,7 @@ node scripts/dev-cargo.mjs test --workspace --no-fail-fast
 | ブラウザ切断 | `--lifecycle` で初回アップロードの応答とアーカイブ解除の checkout をそれぞれ保留し、Chromium を閉じる。成功時は Setup・Agent の起動回数とローカル復元を確認。別の試行で Worker 停止と checkout 失敗を起こして後始末と再試行を確認。 |
 | 制御・切断 | 承認待ちのWorker再起動、オフラインの読取と操作拒否、取消、Resume、拒否、追加指示と回答、切断中に終了したAPHのJournal復旧、実APHへのSIGKILLと停止確認。`--faults` ではSetup・DevServer・承認待ちの各段階でMainを再起動し、同じ実行のログと状態を確認。DevServer単体の失敗、実APH消滅時の子孫プロセス識別情報の欠損、Journal途中の破損も別々に注入する。 |
 | WSS | execution_hosts::tests は認証済み試験クライアントで8 MiB付近のイベントと16 MiB付近の応答、Heartbeat、制御、接続置換、1 MiB超CLI応答だけの拒否を検査。Workerのmanager試験はAPHのループバック通信を含む。 |
-| stdio MCP | 実APHの資格情報を使い試験から起動した lvk-mcp とWorkerのUnixソケットを経由。Run偽装、Issue外、パス逸脱の拒否、4 MiB付近の要求、16 MiB付近の応答、2 MiB超と20 MiB添付、上限超過、応答喪失・切断後の単一受付を確認。Webのmultipart添付もWorker側で照合。 |
+| stdio MCP | 実APHの資格情報を使い試験から起動した `lvk-worker __mcp` とWorkerのUnixソケットを経由。Run偽装、Issue外、パス逸脱の拒否、4 MiB付近の要求、16 MiB付近の応答、2 MiB超と20 MiB添付、上限超過、応答喪失・切断後の単一受付を確認。Webのmultipart添付もWorker側で照合。 |
 | 同期・閲覧 | Gitの workspace_snapshot と Workspaceのfiles、diff、集計試験でignoreの遷移、削除、実行ビット、リンク、共通領域、変更行を検査。Chromiumで公開ツリー、テキスト、ダウンロードと外部エディタの非表示を検査。負荷は[測定記録](SNAPSHOT_LOAD.md)を参照。 |
 | 復旧 | Main公開refを実際に削除して復旧。services の remote_workspace::tests は通信相手で切断・容量不足を注入し、実Gitの公開refをロックする。再構築回数、直前の公開内容と作業実体を検査する。git の workspace_snapshot 試験は過去のみに存在する破損と公開対象の破損を分け、特殊ファイル、読み取り権限と復旧を検査する。 |
 | RetryとManifest | 成功後の新しいRetryをMain・Workerで拒否。同一Sessionの新規Run、取消後のResumeと回収だけの再試行を別々に実行。RepositoryとRunごとの保存件数、Attempt数を照合する。 |

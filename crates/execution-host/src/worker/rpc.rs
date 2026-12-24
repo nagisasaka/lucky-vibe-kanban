@@ -1,7 +1,6 @@
 use std::{path::Path, time::Duration};
 
 use anyhow::{Context, Result, ensure};
-use execution_host::{TRANSFER, Target, WorkerFrame};
 use reqwest::{Body, Method, RequestBuilder};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -14,6 +13,7 @@ use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
 use super::client::Main;
+use crate::{TRANSFER, Target, WorkerFrame};
 
 #[derive(Clone)]
 pub(crate) struct Request {
@@ -163,12 +163,12 @@ pub(super) fn snapshot_upload(root: &Path, path: &str) -> Result<std::fs::File> 
         "Workspace uploads do not accept hard-linked files"
     );
     ensure!(
-        before.len() <= execution_host::MAX_ATTACHMENT_BYTES,
+        before.len() <= crate::MAX_ATTACHMENT_BYTES,
         "Workspace file exceeds 20 MiB"
     );
     let mut snapshot = tempfile::tempfile()?;
     let copied = std::io::copy(
-        &mut (&file).take(execution_host::MAX_ATTACHMENT_BYTES + 1),
+        &mut (&file).take(crate::MAX_ATTACHMENT_BYTES + 1),
         &mut snapshot,
     )?;
     let after = file.metadata()?;

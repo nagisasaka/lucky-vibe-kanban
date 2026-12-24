@@ -247,7 +247,6 @@ export async function verifyWorkerBridge({
   const { spawn } = await import("node:child_process");
   const { readdir } = await import("node:fs/promises");
   const { createInterface } = await import("node:readline");
-  const { resolve } = await import("node:path");
   const privateDir = join(worker.home, "data/worker");
   let attempt;
   for (const file of await readdir(privateDir)) {
@@ -260,10 +259,11 @@ export async function verifyWorkerBridge({
   }
   assert.ok(attempt);
   for (const selected of [run, randomUUID()]) {
-    const child = spawn(resolve("target/debug/lvk-mcp"), [], {
+    const child = spawn(worker.executable, ["__mcp"], {
       cwd: workspace,
       env: {
         PATH: "/usr/bin:/bin",
+        LVK_REQUIRE_ISOLATED_INSTANCE: "1",
         LVK_MCP_BACKEND_URL: "unix://localhost/",
         LVK_MCP_TOKEN_FILE: join(privateDir, "mcp-" + attempt + ".token"),
         VK_WORKSPACE_ID: ws,
@@ -315,7 +315,7 @@ export async function verifyWorkerBridge({
     }
   }
   console.log(
-    "PASS Worker lvk-mcp through Unix IPC, live APH binding and WSS, mismatched Run refused",
+    "PASS Worker __mcp through Unix IPC, live APH binding and WSS, mismatched Run refused",
   );
 }
 

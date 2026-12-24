@@ -10,7 +10,6 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use execution_host::{NativeRequest, NativeResponse, Target, WorkerFrame};
 use serde_json::Value;
 use tokio::{
     net::UnixListener,
@@ -18,6 +17,8 @@ use tokio::{
 };
 use utils::mcp_connection::{BACKEND_URL_ENV, TOKEN_FILE_ENV};
 use uuid::Uuid;
+
+use crate::{NativeRequest, NativeResponse, Target, WorkerFrame};
 
 type Admission = (Target, NativeRequest, oneshot::Sender<NativeResponse>);
 static ONLINE: Mutex<Option<mpsc::Sender<Admission>>> = Mutex::new(None);
@@ -90,7 +91,7 @@ pub(crate) fn mcp_env(target: &Target) -> Result<Vec<(String, String)>> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
     write!(tmp, "{}{}", Uuid::new_v4(), Uuid::new_v4())?;
     tmp.persist(&path)?;
-    let command = std::env::current_exe()?.with_file_name("lvk-mcp");
+    let command = std::env::current_exe()?;
     Ok(vec![
         (
             "LVK_NATIVE_MCP_COMMAND".into(),
