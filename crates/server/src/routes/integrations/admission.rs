@@ -219,7 +219,6 @@ pub(super) async fn source_from_main(
         requirements_revision: row.try_get("integration_revision")?,
         event_ids,
         related_workspaces: vec![selected.workspace_id],
-        done_result: None,
     })
 }
 

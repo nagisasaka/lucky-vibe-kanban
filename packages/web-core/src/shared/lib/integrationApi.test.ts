@@ -15,18 +15,9 @@ import {
   integrationCanRecover,
   integrationStatusLabel,
   integrationWikiLabel,
-  integrationDoneLabel,
   integrationSelectionCommit,
   integrationSelectionIsCurrent,
 } from './integrationApi';
-
-const doneLabel = (status: string, published: boolean, result: string | null) =>
-  integrationDoneLabel(
-    status,
-    published,
-    result,
-    i18n.getFixedT('en', 'common')
-  );
 
 const selection: IntegrationSelection = {
   card_id: 'card-a',
@@ -42,19 +33,6 @@ const activity = {
 } as unknown as WorkspaceActivity;
 
 describe('formal Integration selection and controls', () => {
-  it('does not promise a later Done update for cancelled or held unpublished work', () => {
-    for (const status of ['cancelled', 'blocked', 'failed'])
-      expect(doneLabel(status, false, null)).toBe('Done not applied');
-    expect(doneLabel('integrating', false, null)).toBe('Done pending');
-    expect(doneLabel('post_processing', true, null)).toBe('Done pending');
-    expect(doneLabel('recovery_required', false, null)).toBe(
-      'Done awaiting reconciliation'
-    );
-    expect(doneLabel('succeeded', true, 'applied')).toBe('applied');
-    expect(doneLabel('post_processing', true, 'conditions changed')).toBe(
-      'conditions changed'
-    );
-  });
   it('keeps adopted HEAD fixed when polling observes a newer commit or relink', () => {
     expect(integrationSelectionIsCurrent([selection], [activity])).toBe(true);
     for (const changed of [
@@ -146,17 +124,6 @@ describe('formal Integration selection and controls', () => {
     expect(integrationCanRecover('post_processing')).toBe(true);
     expect(integrationCanRecover('recovery_required')).toBe(true);
   });
-  it('describes published work and Done held for source changes separately', () => {
-    for (const reason of [
-      'source HEAD changed',
-      'source Run active',
-      'source HEAD changed and Run active',
-    ]) {
-      expect(doneLabel('succeeded', true, `not changed: ${reason}`)).toContain(
-        'Published; Done held'
-      );
-    }
-  });
   beforeEach(() => transport.mockReset());
   it('follows activity pagination without selecting or starting anything', async () => {
     transport
@@ -214,8 +181,8 @@ describe('formal Integration selection and controls', () => {
 it('localizes owned integration receipts and statuses without displaying arbitrary receipt bodies', () => {
   for (const language of ['en', 'ja']) {
     const t = i18n.getFixedT(language, 'common');
-    expect(integrationDoneLabel('succeeded', true, 'done', t)).toBe(
-      language === 'ja' ? 'Doneを反映済み' : 'Done applied'
+    expect(integrationStatusLabel('succeeded', t)).toBe(
+      language === 'ja' ? '完了' : 'Succeeded'
     );
     expect(integrationStatusLabel('queued', t)).toBe(
       language === 'ja' ? '待機中' : 'Queued'

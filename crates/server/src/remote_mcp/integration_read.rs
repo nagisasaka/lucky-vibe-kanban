@@ -206,17 +206,23 @@ impl Remote {
             )
         );
         let end = (args.offset as usize + limit as usize).min(total);
-        let items = run.payload.sources.iter().enumerate().take(end).skip(args.offset as usize)
-            .map(|(index, source)| json!({
-                "index": index,
-                "issue_id": source.selection.card_id,
-                "workspace_id": source.selection.workspace_id,
-                "expected_commit": source.selection.expected_commit,
-                "frozen_commit": source.commit,
-                "requirements_revision": source.requirements_revision,
-                "done_result_truncated": source.done_result.as_ref().is_some_and(|s| s.chars().count() > 500),
-                "done_result": source.done_result.as_deref().map(|s| s.chars().take(500).collect::<String>())
-            }))
+        let items = run
+            .payload
+            .sources
+            .iter()
+            .enumerate()
+            .take(end)
+            .skip(args.offset as usize)
+            .map(|(index, source)| {
+                json!({
+                    "index": index,
+                    "issue_id": source.selection.card_id,
+                    "workspace_id": source.selection.workspace_id,
+                    "expected_commit": source.selection.expected_commit,
+                    "frozen_commit": source.commit,
+                    "requirements_revision": source.requirements_revision
+                })
+            })
             .collect::<Vec<_>>();
         result["items"] = json!(items);
         result["offset"] = json!(args.offset);

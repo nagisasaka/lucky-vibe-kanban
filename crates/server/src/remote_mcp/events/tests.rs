@@ -1013,7 +1013,6 @@ async fn mock_work_reads_auto_merge_status_after_own_outcome_without_restarting(
         requirements_revision: 1,
         event_ids: vec![],
         related_workspaces: vec![],
-        done_result: None,
     };
     let actor = f.actor().await;
     for (status, published, event_name, reported) in [

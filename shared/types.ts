@@ -222,7 +222,7 @@ export type IntegrationSource = { selection: IntegrationSelection, branch: strin
 /**
  * Compatibility copy for older readers; archive generation uses issue_snapshot only.
  */
-description: string | null, issue_snapshot: IntegrationIssueSnapshot | null, status_id: string, requirements_revision: bigint, event_ids: Array<string>, related_workspaces: Array<string>, done_result: string | null, };
+description: string | null, issue_snapshot: IntegrationIssueSnapshot | null, status_id: string, requirements_revision: bigint, event_ids: Array<string>, related_workspaces: Array<string>, };
 
 export type IntegrationValidationSuggestion = { command: string, cwd: string, evidence: string, };
 

@@ -474,7 +474,6 @@ mod tests {
                 requirements_revision: 1,
                 event_ids: vec![],
                 related_workspaces: vec![target.workspace_id],
-                done_result: None,
             }],
             ..Default::default()
         };

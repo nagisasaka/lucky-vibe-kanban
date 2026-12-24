@@ -36,7 +36,6 @@ pub(in super::super) fn frozen_run() -> IntegrationRun {
                 requirements_revision: n,
                 event_ids: vec![],
                 related_workspaces: vec![],
-                done_result: None,
             }
         })
         .collect();

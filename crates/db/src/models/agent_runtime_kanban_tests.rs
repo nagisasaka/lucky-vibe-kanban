@@ -610,16 +610,13 @@ async fn kanban_missing_start_evidence_does_not_substitute_event_arrival_time() 
 }
 
 #[tokio::test]
-async fn kanban_done_followup_and_integration_receipts_use_shared_lifecycle() {
+async fn kanban_done_followup_is_independent_of_publication() {
     use crate::models::integration::{IntegrationRun, tests::fixture};
 
     for host in [false, true] {
         let (pool, mut integration, done) = fixture().await;
         let issue = integration.payload.sources[0].selection.card_id;
         let workspace = integration.payload.sources[0].selection.workspace_id;
-        let heads = [(workspace, integration.payload.sources[0].commit.clone())]
-            .into_iter()
-            .collect();
         let session = sqlx::query_scalar("SELECT id FROM sessions WHERE workspace_id=?")
             .bind(workspace)
             .fetch_one(&pool)
@@ -649,10 +646,11 @@ async fn kanban_done_followup_and_integration_receipts_use_shared_lifecycle() {
         .await;
         integration.payload.published = true;
         integration.save(&pool).await.unwrap();
-        IntegrationRun::complete_cards(&pool, integration.id, &heads)
+        IntegrationRun::complete_generated_issue(&pool, integration.id)
             .await
             .unwrap();
-        assert_eq!(board_status(&pool, issue).await, "Done");
+        assert_eq!(board_status(&pool, issue).await, "In Review");
+        manual_status(&pool, issue, "Done").await;
 
         let (failed, failed_attempt) = requests(session, workspace, "prestart-failure");
         AgentRunRecord::persist_identity_before_launch(&pool, &failed, &failed_attempt)
@@ -689,7 +687,7 @@ async fn kanban_done_followup_and_integration_receipts_use_shared_lifecycle() {
         .await;
         assert_eq!(board_status(&pool, issue).await, "In Progress");
         // A past publication's repeated completion must not undo the new run.
-        IntegrationRun::complete_cards(&pool, integration.id, &heads)
+        IntegrationRun::complete_generated_issue(&pool, integration.id)
             .await
             .unwrap();
         assert_eq!(board_status(&pool, issue).await, "In Progress");
@@ -703,25 +701,12 @@ async fn kanban_done_followup_and_integration_receipts_use_shared_lifecycle() {
         )
         .await;
         assert_eq!(board_status(&pool, issue).await, "In Review");
-        IntegrationRun::complete_cards(&pool, integration.id, &heads)
+        IntegrationRun::complete_generated_issue(&pool, integration.id)
             .await
             .unwrap();
         assert_eq!(board_status(&pool, issue).await, "In Review");
 
-        // A new confirmed publication has its own receipt and completes the card.
-        let next_id = Uuid::new_v4();
-        integration.payload.sources[0].done_result = None;
-        sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,payload) VALUES(?,?,?,?, '/git/common','refs/heads/test','queued',?)")
-            .bind(next_id).bind(next_id.to_string()).bind(integration.project_id)
-            .bind(integration.repository_id).bind(&integration.payload).execute(&pool).await.unwrap();
-        let completed = IntegrationRun::complete_cards(&pool, next_id, &heads)
-            .await
-            .unwrap();
-        assert_eq!(
-            completed.payload.sources[0].done_result.as_deref(),
-            Some("done")
-        );
-        assert_eq!(board_status(&pool, issue).await, "Done");
+        manual_status(&pool, issue, "Done").await;
         // Even fresh event IDs from the old terminal attempt cannot reopen Done.
         lifecycle(&pool, &request, &attempt, 4, AgentRunStatus::Running, host).await;
         lifecycle(

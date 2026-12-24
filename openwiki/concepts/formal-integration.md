@@ -119,7 +119,7 @@ Auto-merge は一つの Repository の local target に、採用した複数の 
 
 取消と publication intent は DB 上で排他するが、Git の ref・index・files と DB は一つの transaction ではない。中断後は保存済み intent と実 Git を照合する。適用済み候補を推測で再 merge せず、結果不明は回復対象として保持する。公開 intent 後の取消は Git undo ではない。[公開と回復](../../crates/server/src/routes/integrations/runtime.rs)
 
-公開後の Card Done は別の条件付き処理である。採用 Workspace の現在 HEAD が固定 source と異なる、観測不能、または同 Workspace に非終端 Run がある場合、その Card の自動 Done は保留される。公開自体は取り消さない。生成 Issue の Done と専用環境の archive・物理 cleanup は各々の結果を確認する。Wiki の公開証拠には code/Wiki SHA と既存の自動マージ公開記録を使う。[完了](../../crates/db/src/models/integration.rs)・[生成状態](../../crates/db/migrations/20261027090000_generated_issue_status.sql)
+正式公開が成功すると、自動マージ用の生成 Issue は Done になり、専用 Workspace は保持される。自動マージは採用元 Issue の列を変更しない。実行中の手動変更も維持される。採用元をいつ完了とするかは、各 Project の運用に従って人間または上位 AI が判断する。Wiki の公開証拠には code/Wiki SHA と既存の自動マージ公開記録を使う。[完了](../../crates/db/src/models/integration.rs)・[生成状態](../../crates/db/migrations/20261027090000_generated_issue_status.sql)
 
 初めて公開 receipt を保存したときは、通常公開と適用済み intent の復旧のどちらでも、採用した Workspace の差分統計を再計測する。画面で見る統計の扱いは [Workspace の調査](../operations/workspace-inspection.md)を参照する。[公開 receipt](../../crates/server/src/routes/integrations/runtime.rs)
 

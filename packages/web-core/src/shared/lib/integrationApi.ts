@@ -77,31 +77,6 @@ export function integrationCanCancel(
   );
 }
 
-export function integrationDoneLabel(
-  status: string,
-  published: boolean,
-  doneResult: string | null,
-  t: (key: string) => string
-): string {
-  if (doneResult === 'not changed: source HEAD changed')
-    return t('common:integrationPanel.doneHeadChanged');
-  if (doneResult === 'not changed: source Run active')
-    return t('common:integrationPanel.doneRunActive');
-  if (doneResult === 'not changed: source HEAD changed and Run active')
-    return t('common:integrationPanel.doneBoth');
-  if (doneResult === 'done') return t('common:integrationPanel.doneApplied');
-  if (doneResult === 'not changed: Card reserved by another Auto-merge')
-    return t('common:integrationPanel.doneReserved');
-  if (doneResult === 'not changed: Card or destination column is unavailable')
-    return t('common:integrationPanel.doneUnavailable');
-  if (doneResult) return doneResult;
-  if (!published && ['cancelled', 'blocked', 'failed'].includes(status))
-    return t('common:integrationPanel.doneNotApplied');
-  if (status === 'recovery_required')
-    return t('common:integrationPanel.doneReconciling');
-  return t('common:integrationPanel.donePending');
-}
-
 export function integrationStatusLabel(
   status: string,
   t: (key: string) => string

@@ -91,7 +91,7 @@ pub(crate) async fn inspection(
         "repository_path":root,"candidate_branch":format!("refs/heads/{}", workspace.branch),
         "observed_branch":observed.as_ref().ok(),"branch_error":observed.err().map(|e| e.to_string()),
         "observed_head":head.as_ref().ok(),"head_error":head.err().map(|e| e.to_string()),
-        "sources":run.payload.sources.iter().map(|source| serde_json::json!({"issue_id":source.selection.card_id,"workspace_id":source.selection.workspace_id,"commit":source.commit,"branch":source.branch,"title":source.title,"done_result":source.done_result})).collect::<Vec<_>>(),
+        "sources":run.payload.sources.iter().map(|source| serde_json::json!({"issue_id":source.selection.card_id,"workspace_id":source.selection.workspace_id,"commit":source.commit,"branch":source.branch,"title":source.title})).collect::<Vec<_>>(),
         "base_commit":run.payload.observed_target,
         "candidate_commit":run.payload.publication_request.as_ref().map(|p| &p.candidate_commit).or(run.payload.result_commit.as_ref()),
         "issue_archive_enabled":run.payload.issue_archive_enabled,"archive_publication":run.payload.archive_publication,

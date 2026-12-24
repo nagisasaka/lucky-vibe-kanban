@@ -256,7 +256,6 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                     requirements_revision: 1,
                     event_ids: vec![],
                     related_workspaces: vec![],
-                    done_result: None,
                 }],
                 executor_config: Some(serde_json::to_value(ExecutorConfig::new(
                     BaseCodingAgent::Codex,
@@ -768,6 +767,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             );
             ensure!(!IntegrationRun::find(pool, id).await?.payload.published);
         }
+        use executors::runtime::*;
         let cancellation = if cancel {
             let deployment = deployment.clone();
             let run = IntegrationRun::find(pool, id).await?;
@@ -775,8 +775,14 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 crate::remote_mcp::integration_write_tests::exercise_cancel(&deployment, &run).await
             });
             tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                // The fixture worker acts after the Integration accepts cancellation.
-                while !IntegrationRun::find(pool, id).await?.cancel_requested {
+                // Cancelling a reserved worker emits its terminal event without a launch.
+                while !IntegrationRun::find(pool, id).await?.cancel_requested
+                    || AgentRunRecord::find(pool, agent)
+                        .await?
+                        .context("Missing worker")?
+                        .status
+                        != AgentRunStatus::Cancelled
+                {
                     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                 }
                 anyhow::Ok(())
@@ -784,55 +790,51 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             .await??;
             ensure!(
                 !call.is_finished(),
-                "cancellation responded before the worker stopped"
+                "cancellation responded before reservation release"
             );
             Some(call)
         } else {
+            for (index, status) in [
+                AgentRunStatus::Starting,
+                AgentRunStatus::Running,
+                AgentRunStatus::Succeeded,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                db::models::agent_runtime::AgentEventRecord::append_and_project(
+                    pool,
+                    &AgentEventEnvelope {
+                        schema_version: AGENT_EVENT_SCHEMA_VERSION,
+                        payload_version: AGENT_EVENT_PAYLOAD_VERSION,
+                        event_id: Uuid::new_v4(),
+                        session_id: request.session_id,
+                        agent_run_id: agent,
+                        turn_id: request.turn_id,
+                        run_attempt_id: attempt.run_attempt_id,
+                        run_attempt_number: 1,
+                        sequence: index as u64 + 1,
+                        correlation_id: id,
+                        timestamp: chrono::Utc::now(),
+                        native_refs: vec![],
+                        payload: AgentEventPayload::LifecycleChanged { status },
+                    },
+                )
+                .await?
+                .publish(pool);
+            }
+            if mode == "wiki-unsettled" {
+                sqlx::query("UPDATE agent_process_registry SET registry_status='running',pid=999999997,process_started_at=datetime('now','subsec') WHERE run_attempt_id=?").bind(attempt.run_attempt_id).execute(pool).await?;
+                advance(deployment, IntegrationRun::find(pool, id).await?).await?;
+                ensure!(
+                    std::fs::read_to_string(checkout.join("AGENTS.md"))?
+                        == "temporary writer setup"
+                );
+                ensure!(!IntegrationRun::find(pool, id).await?.payload.published);
+            }
+            sqlx::query("UPDATE agent_process_registry SET registry_status='exited',pid=999999997,process_started_at=datetime('now','subsec'),observed_exited_at=datetime('now','subsec') WHERE run_attempt_id IN (SELECT id FROM agent_run_attempts WHERE agent_run_id=?)").bind(agent).execute(pool).await?;
             None
         };
-        use executors::runtime::*;
-        for (index, status) in [
-            AgentRunStatus::Starting,
-            AgentRunStatus::Running,
-            if cancel {
-                AgentRunStatus::Cancelled
-            } else {
-                AgentRunStatus::Succeeded
-            },
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            db::models::agent_runtime::AgentEventRecord::append_and_project(
-                pool,
-                &AgentEventEnvelope {
-                    schema_version: AGENT_EVENT_SCHEMA_VERSION,
-                    payload_version: AGENT_EVENT_PAYLOAD_VERSION,
-                    event_id: Uuid::new_v4(),
-                    session_id: request.session_id,
-                    agent_run_id: agent,
-                    turn_id: request.turn_id,
-                    run_attempt_id: attempt.run_attempt_id,
-                    run_attempt_number: 1,
-                    sequence: index as u64 + 1,
-                    correlation_id: id,
-                    timestamp: chrono::Utc::now(),
-                    native_refs: vec![],
-                    payload: AgentEventPayload::LifecycleChanged { status },
-                },
-            )
-            .await?
-            .publish(pool);
-        }
-        if mode == "wiki-unsettled" {
-            sqlx::query("UPDATE agent_process_registry SET registry_status='running',pid=999999997,process_started_at=datetime('now','subsec') WHERE run_attempt_id=?").bind(attempt.run_attempt_id).execute(pool).await?;
-            advance(deployment, IntegrationRun::find(pool, id).await?).await?;
-            ensure!(
-                std::fs::read_to_string(checkout.join("AGENTS.md"))? == "temporary writer setup"
-            );
-            ensure!(!IntegrationRun::find(pool, id).await?.payload.published);
-        }
-        sqlx::query("UPDATE agent_process_registry SET registry_status='exited',pid=999999997,process_started_at=datetime('now','subsec'),observed_exited_at=datetime('now','subsec') WHERE run_attempt_id IN (SELECT id FROM agent_run_attempts WHERE agent_run_id=?)").bind(agent).execute(pool).await?;
         let mut failed_id = None;
         if wiki_resume || target_busy {
             let wiki_id = Uuid::new_v4();
@@ -1409,18 +1411,13 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                     && git(&["rev-parse", "main"])? == published
             );
             if mode == "source-head-unavailable" {
-                ensure!(
-                    end.payload.sources[0].done_result.as_deref()
-                        == Some("not changed: source HEAD unavailable")
-                );
-                ensure!(end.payload.sources[1].done_result.as_deref() == Some("done"));
-                for (i, selected) in end.payload.sources.iter().enumerate() {
+                for selected in &end.payload.sources {
                     let actual: Uuid =
                         sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
                             .bind(selected.selection.card_id)
                             .fetch_one(pool)
                             .await?;
-                    ensure!(actual == if i == 0 { selected.status_id } else { status });
+                    ensure!(actual == selected.status_id);
                 }
                 let reservations: i64 = sqlx::query_scalar(
                     "SELECT COUNT(*) FROM integration_reservations WHERE run_id=?",
@@ -1429,29 +1426,6 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 .fetch_one(pool)
                 .await?;
                 ensure!(reservations == 0);
-                // A receipt replay must preserve both the held source and a
-                // successfully completed source that a human later reopens.
-                sqlx::query("UPDATE local_issues SET status_id=? WHERE id=?")
-                    .bind(end.payload.sources[1].status_id)
-                    .bind(end.payload.sources[1].selection.card_id)
-                    .execute(pool)
-                    .await?;
-                let heads = end
-                    .payload
-                    .sources
-                    .iter()
-                    .map(|source| (source.selection.workspace_id, source.commit.clone()))
-                    .collect();
-                let replay = IntegrationRun::complete_cards(pool, id, &heads).await?;
-                ensure!(
-                    replay.payload.sources[0].done_result == end.payload.sources[0].done_result
-                );
-                let actual: Uuid =
-                    sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
-                        .bind(end.payload.sources[1].selection.card_id)
-                        .fetch_one(pool)
-                        .await?;
-                ensure!(actual == end.payload.sources[1].status_id);
             }
             let diagnostic = action(deployment, status_call()).await?;
             ensure!(diagnostic["published"] == true);
@@ -1469,6 +1443,12 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 let read: serde_json::Value = serde_json::from_slice(&body)?;
                 ensure!(read["data"]["candidate_branch"] == format!("refs/heads/{}", ws.branch));
                 ensure!(read["data"]["published"] == true);
+                let selected = &read["data"]["sources"][0];
+                ensure!(
+                    selected["issue_id"] == end.payload.sources[0].selection.card_id.to_string()
+                );
+                ensure!(selected["commit"] == end.payload.sources[0].commit);
+                ensure!(selected.get("done_result").is_none());
             }
             ensure!(action(deployment, publication("late")).await.is_err());
             let ws = Workspace::find_by_id(pool, workspace).await?.unwrap();

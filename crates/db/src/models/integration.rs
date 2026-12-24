@@ -67,7 +67,6 @@ pub struct IntegrationSource {
     pub event_ids: Vec<Uuid>,
     // Historical attribution; source Workspaces are not reserved by new runs.
     pub related_workspaces: Vec<Uuid>,
-    pub done_result: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -581,12 +580,11 @@ impl IntegrationRun {
         }
         Ok(())
     }
-    /// Card effect and its durable receipt commit together. Reload under the
-    /// SQLite writer lock, so concurrent recovery cannot re-Done a reopened Card.
-    pub async fn complete_cards(
+    /// Record completion only for the Auto-merge Issue. Reload under the writer
+    /// lock so recovery cannot complete a reopened Issue twice.
+    pub async fn complete_generated_issue(
         pool: &SqlitePool,
         id: Uuid,
-        source_heads: &std::collections::HashMap<Uuid, String>,
     ) -> Result<Self, sqlx::Error> {
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let mut run: Self = sqlx::query_as("SELECT * FROM integration_runs WHERE id=?")
@@ -604,62 +602,6 @@ impl IntegrationRun {
         .bind(run.project_id)
         .fetch_optional(&mut *tx)
         .await?;
-        let mut changes = Vec::new();
-        for source in &mut run.payload.sources {
-            if source.done_result.is_some() {
-                continue;
-            }
-            let owner: Option<Uuid> = sqlx::query_scalar("SELECT run_id FROM integration_reservations WHERE resource_kind='card' AND resource_key=?")
-                .bind(resource_key(source.selection.card_id)).fetch_optional(&mut *tx).await?;
-            if owner.is_some_and(|owner| owner != id) {
-                source.done_result =
-                    Some("not changed: Card reserved by another Auto-merge".into());
-                continue;
-            }
-            sqlx::query("DELETE FROM integration_reservations WHERE run_id=? AND resource_kind='card' AND resource_key=?")
-                .bind(id).bind(resource_key(source.selection.card_id)).execute(&mut *tx).await?;
-            let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_runs r WHERE workspace_id=? AND status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed') AND r.execution_mode!='review')")
-                .bind(source.selection.workspace_id).fetch_one(&mut *tx).await?;
-            let Some(head) = source_heads.get(&source.selection.workspace_id) else {
-                source.done_result = Some("not changed: source HEAD unavailable".into());
-                continue;
-            };
-            if head != &source.commit || active {
-                source.done_result = Some(
-                    match (head != &source.commit, active) {
-                        (true, true) => "not changed: source HEAD changed and Run active",
-                        (true, false) => "not changed: source HEAD changed",
-                        (false, true) => "not changed: source Run active",
-                        _ => unreachable!(),
-                    }
-                    .into(),
-                );
-                continue;
-            }
-            let count = if let Some(done) = done {
-                let before = if events::enabled(pool) {
-                    events::capture(events::issue(&mut tx, source.selection.card_id).await)
-                } else {
-                    None
-                };
-                let count = sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=? AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind IN ('ready','in_progress','in_review','done'))")
-                    .bind(done).bind(source.selection.card_id).bind(run.project_id).execute(&mut *tx).await?.rows_affected();
-                if count == 1 {
-                    changes.extend(events::status_change(&mut tx, before).await);
-                }
-                count
-            } else {
-                0
-            };
-            source.done_result = Some(
-                if count == 1 {
-                    "done"
-                } else {
-                    "not changed: Card or destination column is unavailable"
-                }
-                .into(),
-            );
-        }
         if let Some(card) = run.payload.card_id
             && run.payload.card_done_result.is_none()
         {
@@ -696,7 +638,6 @@ impl IntegrationRun {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        events::publish(pool, changes);
         Ok(run)
     }
 }
@@ -785,7 +726,6 @@ pub(crate) mod tests {
                 requirements_revision: 1,
                 event_ids: vec![],
                 related_workspaces: vec![ws.id],
-                done_result: None,
             }],
             ..Default::default()
         };
@@ -812,163 +752,51 @@ pub(crate) mod tests {
         )
     }
 
-    async fn complete_cards(pool: &SqlitePool, id: Uuid) -> Result<IntegrationRun, sqlx::Error> {
-        let run = IntegrationRun::find(pool, id).await?;
-        let heads = run
-            .payload
-            .sources
-            .iter()
-            .map(|s| (s.selection.workspace_id, s.commit.clone()))
-            .collect();
-        IntegrationRun::complete_cards(pool, id, &heads).await
-    }
-
     #[tokio::test]
-    async fn done_is_held_only_for_adopted_head_or_active_run() {
-        for (changed, running, mode) in [
-            (true, false, None),
-            (false, true, Some("code")),
-            (true, true, Some("code")),
-            (false, false, None),
-            (false, true, Some("review")),
-            (false, true, None),
-        ] {
-            let active = running && mode == Some("code");
-            let (pool, mut run, done) = fixture().await;
-            let source = run.payload.sources[0].clone();
-            run.payload.published = true;
-            run.save(&pool).await.unwrap();
-            // Source reservations are historical fixture data; normal admission has none.
-            sqlx::query("DELETE FROM integration_reservations")
-                .execute(&pool)
-                .await
-                .unwrap();
-            if running {
-                let session = Session::create(
-                    &pool,
-                    &CreateSession {
-                        executor: None,
-                        name: None,
-                    },
-                    Uuid::new_v4(),
-                    source.selection.workspace_id,
-                )
-                .await
-                .unwrap();
-                let agent = Uuid::new_v4();
-                sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope,execution_mode) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','running','{}',?)")
-                    .bind(agent).bind(session.id).bind(source.selection.workspace_id).bind(Uuid::new_v4()).bind(agent.to_string()).bind(Uuid::new_v4()).bind(mode).execute(&pool).await.unwrap();
-            }
-            // Text/revision changes are irrelevant, including alongside both negative checks.
-            sqlx::query("UPDATE local_issues SET title='recorded decision',description='new text' WHERE id=?").bind(source.selection.card_id).execute(&pool).await.unwrap();
-            let heads = [(
-                source.selection.workspace_id,
-                if changed {
-                    "b".repeat(40)
-                } else {
-                    source.commit.clone()
-                },
-            )]
-            .into_iter()
-            .collect();
-            let completed = IntegrationRun::complete_cards(&pool, run.id, &heads)
-                .await
-                .unwrap();
-            assert!(completed.payload.published);
-            let status: Uuid = sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
-                .bind(source.selection.card_id)
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-            assert_eq!(
-                status,
-                if changed || active {
-                    source.status_id
-                } else {
-                    done
-                }
-            );
-            assert_eq!(
-                completed.payload.sources[0].done_result.as_deref() == Some("done"),
-                !changed && !active
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn active_run_in_another_workspace_of_same_issue_does_not_hold_done() {
-        let (pool, mut run, _) = fixture().await;
-        sqlx::query("DELETE FROM integration_reservations")
+    async fn publication_preserves_source_columns_and_manual_changes() {
+        let (pool, mut run, done) = fixture().await;
+        let issue = run.payload.sources[0].selection.card_id;
+        sqlx::query("DELETE FROM integration_reservations WHERE run_id=?")
+            .bind(run.id)
             .execute(&pool)
             .await
             .unwrap();
-        let peer = Workspace::create(
-            &pool,
-            &CreateWorkspace {
-                branch: "other".into(),
-                name: None,
-            },
-            Uuid::new_v4(),
-        )
-        .await
-        .unwrap();
-        let session = Session::create(
-            &pool,
-            &CreateSession {
-                executor: None,
-                name: None,
-            },
-            Uuid::new_v4(),
-            peer.id,
-        )
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO local_workspace_links(workspace_id,issue_id,project_id) VALUES(?,?,?)",
-        )
-        .bind(peer.id)
-        .bind(run.payload.sources[0].selection.card_id)
-        .bind(run.project_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-        let agent = Uuid::new_v4();
-        sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope,execution_mode) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','running','{}','code')")
-            .bind(agent).bind(session.id).bind(peer.id).bind(Uuid::new_v4()).bind(agent.to_string()).bind(Uuid::new_v4()).execute(&pool).await.unwrap();
-        run.workspace_id = Some(peer.id); // Even the Auto-merge Workspace is outside Done eligibility.
-        run.payload.published = true;
-        run.save(&pool).await.unwrap();
-        let completed = complete_cards(&pool, run.id).await.unwrap();
-        assert_eq!(
-            completed.payload.sources[0].done_result.as_deref(),
-            Some("done")
-        );
-    }
-
-    #[tokio::test]
-    async fn missing_head_observation_does_not_mean_unchanged() {
-        let (pool, mut run, _) = fixture().await;
-        run.payload.published = true;
-        run.save(&pool).await.unwrap();
-        let original = run.payload.sources[0].status_id;
-        let result = IntegrationRun::complete_cards(&pool, run.id, &Default::default())
-            .await
-            .unwrap();
-        assert_eq!(
-            result.payload.sources[0].done_result.as_deref(),
-            Some("not changed: source HEAD unavailable")
-        );
-        let status: Uuid = sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
-            .bind(run.payload.sources[0].selection.card_id)
+        let mut columns = vec![run.payload.sources[0].status_id, done];
+        for (name, kind) in [
+            ("TODO", Some("todo")),
+            ("Ready", Some("ready")),
+            ("In Review", Some("in_review")),
+            ("Cancelled", Some("cancelled")),
+            ("Ready to Merge", None),
+            ("QA 待ち", None),
+        ] {
+            let id = Uuid::new_v4();
+            sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,kind) VALUES(?,?,?,'blue',0,?)")
+                .bind(id).bind(run.project_id).bind(name).bind(kind).execute(&pool).await.unwrap();
+            columns.push(id);
+        }
+        let read = || {
+            sqlx::query_as::<_, (Uuid, Option<String>, String)>(
+                "SELECT status_id,completed_at,updated_at FROM local_issues WHERE id=?",
+            )
+            .bind(issue)
             .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(status, original);
-        let replay = complete_cards(&pool, run.id).await.unwrap();
-        assert_eq!(
-            replay.payload.sources[0].done_result,
-            result.payload.sources[0].done_result
-        );
+        };
+        for column in columns {
+            // The saved selection stays fixed while the operator moves the Issue.
+            sqlx::query("UPDATE local_issues SET status_id=?,completed_at=CASE WHEN ? THEN '2026-01-01' END WHERE id=?")
+                .bind(column).bind(column == done).bind(issue).execute(&pool).await.unwrap();
+            let before = read().await.unwrap();
+            assert_eq!(before.0, column);
+            run.payload.published = true;
+            run.save(&pool).await.unwrap();
+            let completed = IntegrationRun::complete_generated_issue(&pool, run.id)
+                .await
+                .unwrap();
+            assert_eq!(read().await.unwrap(), before);
+            let json = serde_json::to_value(completed).unwrap();
+            assert!(json["payload"]["sources"][0].get("done_result").is_none());
+        }
     }
 
     #[tokio::test]
@@ -1056,7 +884,11 @@ pub(crate) mod tests {
             .await
             .is_err()
         );
-        assert!(complete_cards(&pool, run.id).await.is_err());
+        assert!(
+            IntegrationRun::complete_generated_issue(&pool, run.id)
+                .await
+                .is_err()
+        );
         assert!(
             sqlx::query("INSERT INTO integration_reservations VALUES('workspace',?,?)")
                 .bind(resource_key(s.selection.workspace_id))
@@ -1277,14 +1109,16 @@ pub(crate) mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        let complete = complete_cards(&pool, run.id).await.unwrap();
-        assert!(
-            complete.payload.sources[0]
-                .done_result
-                .as_ref()
-                .unwrap()
-                .contains("another Auto-merge")
-        );
+        IntegrationRun::complete_generated_issue(&pool, run.id)
+            .await
+            .unwrap();
+        let owner: Uuid = sqlx::query_scalar(
+            "SELECT run_id FROM integration_reservations WHERE resource_kind='card'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(owner, next);
         let status: Uuid = sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
             .bind(run.payload.sources[0].selection.card_id)
             .fetch_one(&pool)
@@ -1317,32 +1151,32 @@ pub(crate) mod tests {
             &pool,
             std::sync::Arc::new(move |batch| send.send(batch).unwrap()),
         );
-        let completed = complete_cards(&pool, run.id).await.unwrap();
-        let batch = events.try_recv().unwrap();
-        assert_eq!(batch.len(), 1);
-        assert_eq!(batch[0].name(), "issue.status_changed");
-        assert!(batch[0].matches_issue(source_id));
+        let completed = IntegrationRun::complete_generated_issue(&pool, run.id)
+            .await
+            .unwrap();
+        assert!(events.try_recv().is_err());
         let source = &completed.payload.sources[0];
-        assert_eq!(source.done_result.as_deref(), Some("done"));
         assert_eq!(completed.payload.card_done_result.as_deref(), Some("done"));
-        for card in [source_id, dedicated_id] {
+        {
             let (status, revision, completed_before_revision): (Uuid, String, bool) =
                 sqlx::query_as("SELECT status_id,updated_at,completed_at < updated_at FROM local_issues WHERE id=?")
-                    .bind(card).fetch_one(&pool).await.unwrap();
+                    .bind(dedicated_id).fetch_one(&pool).await.unwrap();
             assert_eq!(status, done);
             assert_eq!(revision, "2100-01-01 00:00:00.001");
             assert!(completed_before_revision);
         }
         sqlx::query("UPDATE local_issues SET status_id=? WHERE id=?")
             .bind(source.status_id)
-            .bind(source.selection.card_id)
+            .bind(dedicated_id)
             .execute(&pool)
             .await
             .unwrap();
-        complete_cards(&pool, run.id).await.unwrap();
+        IntegrationRun::complete_generated_issue(&pool, run.id)
+            .await
+            .unwrap();
         assert!(events.try_recv().is_err());
         let status: Uuid = sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
-            .bind(source.selection.card_id)
+            .bind(dedicated_id)
             .fetch_one(&pool)
             .await
             .unwrap();
@@ -1414,99 +1248,6 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn changed_requirements_do_not_block_the_selected_cards_column_update() {
-        let (pool, mut run, _) = fixture().await;
-        run.payload.published = true;
-        run.save(&pool).await.unwrap();
-        sqlx::query("DELETE FROM integration_reservations WHERE resource_kind='card'")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("UPDATE local_issues SET description='new request' WHERE id=?")
-            .bind(run.payload.sources[0].selection.card_id)
-            .execute(&pool)
-            .await
-            .unwrap();
-        let completed = complete_cards(&pool, run.id).await.unwrap();
-        assert!(
-            completed.payload.sources[0]
-                .done_result
-                .as_deref()
-                .unwrap()
-                .eq("done")
-        );
-        let fk: Vec<sqlx::sqlite::SqliteRow> = sqlx::query("PRAGMA foreign_key_check")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
-        assert!(fk.is_empty());
-    }
-
-    #[tokio::test]
-    async fn relinking_does_not_change_which_selected_card_moves_to_done() {
-        for restore_original_link in [false, true] {
-            let (pool, mut run, done) = fixture().await;
-            run.payload.published = true;
-            run.save(&pool).await.unwrap();
-            let source = &run.payload.sources[0];
-            sqlx::query("DELETE FROM integration_reservations WHERE run_id=?")
-                .bind(run.id)
-                .execute(&pool)
-                .await
-                .unwrap();
-            let other_card = Uuid::new_v4();
-            sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,2,'TEST-2',?,'new task',1)")
-                .bind(other_card).bind(run.project_id).bind(source.status_id)
-                .execute(&pool).await.unwrap();
-            sqlx::query("UPDATE local_workspace_links SET issue_id=? WHERE workspace_id=?")
-                .bind(other_card)
-                .bind(source.selection.workspace_id)
-                .execute(&pool)
-                .await
-                .unwrap();
-            if restore_original_link {
-                sqlx::query("UPDATE local_workspace_links SET issue_id=? WHERE workspace_id=?")
-                    .bind(source.selection.card_id)
-                    .bind(source.selection.workspace_id)
-                    .execute(&pool)
-                    .await
-                    .unwrap();
-            }
-            let completed = complete_cards(&pool, run.id).await.unwrap();
-            assert!(
-                completed.payload.sources[0]
-                    .done_result
-                    .as_deref()
-                    .unwrap()
-                    .eq("done")
-            );
-            for card in [source.selection.card_id, other_card] {
-                let status: Uuid =
-                    sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
-                        .bind(card)
-                        .fetch_one(&pool)
-                        .await
-                        .unwrap();
-                assert_eq!(
-                    status,
-                    if card == source.selection.card_id {
-                        done
-                    } else {
-                        source.status_id
-                    }
-                );
-            }
-            assert!(
-                IntegrationRun::find(&pool, run.id)
-                    .await
-                    .unwrap()
-                    .payload
-                    .published
-            );
-        }
-    }
-
-    #[tokio::test]
     async fn cancel_and_publication_have_one_durable_winner() {
         let (pool, mut run, _) = fixture().await;
         run.status = "integrating".into();
@@ -1552,42 +1293,22 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn requirements_revisions_are_not_done_eligibility_checks() {
-        let (pool, mut run, _) = fixture().await;
-        run.payload.published = true;
-        run.save(&pool).await.unwrap();
-        sqlx::query("DELETE FROM integration_reservations WHERE resource_kind='card'")
-            .execute(&pool)
-            .await
-            .unwrap();
-        let card = run.payload.sources[0].selection.card_id;
-        for title in ["new requirement", "request"] {
-            sqlx::query("UPDATE local_issues SET title=? WHERE id=?")
-                .bind(title)
-                .bind(card)
-                .execute(&pool)
-                .await
-                .unwrap();
-        }
-        let result = complete_cards(&pool, run.id).await.unwrap();
-        assert!(
-            result.payload.sources[0]
-                .done_result
-                .as_deref()
-                .unwrap()
-                .eq("done")
-        );
-    }
-
-    #[tokio::test]
     async fn done_and_receipt_roll_back_together_on_database_failure() {
         let (pool, mut run, _) = fixture().await;
+        let dedicated = Uuid::new_v4();
+        sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,2,'TEST-2',?,'integration',0)")
+            .bind(dedicated).bind(run.project_id).bind(run.payload.sources[0].status_id).execute(&pool).await.unwrap();
+        run.payload.card_id = Some(dedicated);
         run.payload.published = true;
         run.save(&pool).await.unwrap();
         sqlx::query("CREATE TRIGGER fail_integration_receipt BEFORE UPDATE OF payload ON integration_runs BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END;").execute(&pool).await.unwrap();
-        assert!(complete_cards(&pool, run.id).await.is_err());
+        assert!(
+            IntegrationRun::complete_generated_issue(&pool, run.id)
+                .await
+                .is_err()
+        );
         let status: Uuid = sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
-            .bind(run.payload.sources[0].selection.card_id)
+            .bind(dedicated)
             .fetch_one(&pool)
             .await
             .unwrap();
@@ -1597,8 +1318,7 @@ pub(crate) mod tests {
                 .await
                 .unwrap()
                 .payload
-                .sources[0]
-                .done_result
+                .card_done_result
                 .is_none()
         );
         sqlx::query("DROP TRIGGER fail_integration_receipt")
@@ -1606,8 +1326,11 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert_eq!(
-            complete_cards(&pool, run.id).await.unwrap().payload.sources[0]
-                .done_result
+            IntegrationRun::complete_generated_issue(&pool, run.id)
+                .await
+                .unwrap()
+                .payload
+                .card_done_result
                 .as_deref(),
             Some("done")
         );
@@ -1747,16 +1470,24 @@ pub(crate) mod tests {
         );
         run.payload.published = true;
         run.save(&pool).await.unwrap();
-        let completed = complete_cards(&pool, run.id).await.unwrap();
+        let completed = IntegrationRun::complete_generated_issue(&pool, run.id)
+            .await
+            .unwrap();
         assert_eq!(completed.payload.card_done_result.as_deref(), Some("done"));
-        for card in [linked, original.payload.sources[0].selection.card_id] {
+        for (card, expected) in [
+            (linked, done),
+            (
+                original.payload.sources[0].selection.card_id,
+                original.payload.sources[0].status_id,
+            ),
+        ] {
             assert_eq!(
                 sqlx::query_scalar::<_, Uuid>("SELECT status_id FROM local_issues WHERE id=?")
                     .bind(card)
                     .fetch_one(&pool)
                     .await
                     .unwrap(),
-                done
+                expected
             );
         }
         let mut failed = run.clone();
