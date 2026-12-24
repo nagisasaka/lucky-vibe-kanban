@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:76c57af73db630865ad5c71c425f17ce2275cc8a59d0a0ae9399ae05682e0065",
+  "pageVersion": "sha256:bfdec6dae0b0936ed0c0b0278ffd55ca97ff9d27e38d6f0cda41cdeed441a0f3",
   "claims": [
     {
       "id": "claim_59470348278745c0bcfb2f33ceafce29",
       "statement": "変更のない Run は Manifest を作らず、欠落または不正な semantic draft は意図や検証を不明とする Git-only checkpoint に縮退する。",
       "evidence": [
         {
-          "resource": "repo://crates/services/src/services/repository_memory.rs#L219-L261",
-          "version": "repo-lines-v1:sha256:d51fb2af3f7da453aafd0f45856ddfb352c0149a413fc7302adb231dc1d3b7cc:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2M2Q5OWQ1ZTBjZTYyZmQzZjViZDNhNjg0NDUwZGM5MGJjN2FmMTJlNWVkZWMwMzc1NWY2MmQ1NzBlZmIwZjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0MDlmOGUwY2VkYjEzMTZlMTgyMGZjYWU2ODE4OWYwMTYxOWY0M2YwOGRlMWZiYjIyMjg3ZjI1MjkyMTBkMDYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhlNzY3NjUzNTc4MjU1MjRmYWYyNTliNDAyZGU2ODBhYmM0MzllYTg2YTA4YzBmNjYxNmEyYWRmYzkxZGY3YTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBmMjJkMWJjMWYxZjUxMDI1NzVkZGQ2YzMzODBhZmExYWU3YzdiOGE4ZDUwYzg1NTJlODVkZTE1NzM1ZWFkY2QifQ"
+          "resource": "repo://crates/execution-host/src/source.rs#L18-L105",
+          "version": "repo-lines-v1:sha256:152aa2eb0c5fad0b83ff746b4a82c2497a2c33431b83f584a182bf10b58fc640:eyJzZWxlY3RlZExpbmVDb3VudCI6ODgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJmY2FiMjk0ZGExOTE5OGM0ZjFmYTUwNWZiNzFjMzEzMzUxODliMDgyYWZmN2E0NjNmMDdhYzEzMTU0YjJjODYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc2NWJkYjVlNTMxMjdhOGY5YzkyYTk5YTUzZmE3N2YxMmUyMmFjMDI4MzQwODRmYzRiNDkwMjBmMDhmMDg0OGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU3OGJhNWFmMTViMzZiMmU1MjgyZTU4ZDBhM2MzZTVjY2FkMDI3NDc0NmRjOTU4N2RiNzMwZDBmODcwODlmNDUifQ"
         }
       ]
     },
@@ -17,8 +17,8 @@
       "statement": "確定 Manifest は同じ内容の再送を許すが、同じ identity の異なる内容を拒否する。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/models/repository_state/manifests.rs#L90-L115",
-          "version": "repo-lines-v1:sha256:6298cf99b8f4da0b0a0f726274d4360ab45e415086b61244ceeaf96c5bd204cf:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmNDE5NmZmNzUwODA1MzY0ODcxMTlmNWJkZmVmNTI4YzcyYTQxMGExYTcwNWJkM2IyMTRiNGM2NTE0YzJmMmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwNzFjNmU5MjJkNjRlM2MyZDEyZDFiNDAwODRjMzFjYzRlNzgwN2ZiNDJlN2Y3MjI5Y2M4ODYwNWU3ZmM4YjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE3N2RiOGU5ZDNmNjZjY2Y2YjMxZGJmYjBmMWNlN2I5OTgzMjU5Yzk0YzJmMjJjYzdiMzZlYzhjZjUxOTNhNDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNhYTY3NmFiMTBiMmEzZmRiYzdjMWRjNDdjZTk3YTI4ZWExODdlMjQyOGQ3YWQ2NmM3MzJhMGNkMjJmOTU0NGQifQ"
+          "resource": "repo://crates/db/src/models/repository_state/manifests.rs#L107-L132",
+          "version": "repo-lines-v1:sha256:5e7cc6e1d11eeecad4d4c4d4c06a1ae1f56e5142386cf5a8e61727b6c5462ceb:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjMWVhNjgxZjEzZjgwYmMxM2RiOWQ2MmMyZjQxZWIyNTY5MzU3YjBjYmM2NTU4M2ZhNDg1ZWM5MDhmOWQ2MGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYzZGE0OGIzNjhiYjEyZjc0MzFkYTUzYTMxZWE4M2U2ZWEzMTQxNWIyODEzNTE3ZWQ0YzNhODVjMDQ2ZDRjMDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhiOTU5ZjY4OTYwM2RlNjBlOGYyNDBkNTVjMmY2ZGQzZjI1MmY0M2QzMzUwMzU3Njc3MGM1NzQwNjcxYjFkZmIifQ"
         }
       ]
     },
@@ -28,7 +28,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/routes/integrations/admission.rs",
-          "version": "repo-file-v1:sha256:cf733fcdb3c36065fe77e25115bc946ca3db57d9adee98ceb0a1d2103ab52313"
+          "version": "repo-file-v1:sha256:14af98cd7f9073cf8cc35888435acbaacab6ab14fba3a6dffe1222c32ed9ba36"
         },
         {
           "resource": "repo://crates/services/src/services/openwiki/sync_input.rs#L31-L110",
@@ -50,11 +50,11 @@
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/repository_wiki.rs",
-          "version": "repo-file-v1:sha256:812e9d049457c4396dadaa29ae20d2068a9910e1d59c2979da31bae0b5574b11"
+          "version": "repo-file-v1:sha256:f447df76796995faeddbd9f01b30328bd813e9dee8ce94324a35855c4507760d"
         },
         {
           "resource": "repo://crates/server/src/routes/openwiki.rs",
-          "version": "repo-file-v1:sha256:1fef5087bede1e408065073f061bb42b902ab88a3d8a7a3ab407e355be5220b6"
+          "version": "repo-file-v1:sha256:761458ed8586cac5bd70c7756e30cc749fca6d571ba43cc832f024b9f8d33f4a"
         }
       ]
     },
@@ -67,8 +67,8 @@
           "version": "repo-lines-v1:sha256:f16690773850e9cb62a6dd1b4811c4bd67cf8db0c6852819a346e8937411f55c:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3ZDEwODZiMzNhZWFkZWE5MDJhNDA2YzhkMzJiNzM3YmEzZmNkYjFjOTI0YTQ3Mjk3YjE3NzZlOGE0MGQ2MDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYwN2ZhNTFkODE1ZTYzMTczODQ3NDA5NGJkYWJmMGMyZjMyYmM0NTJlMzA3N2QxMWU5NWYyY2I0OTRjM2EwY2YiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAwNjg1ZGNmNGMyZDRiYmM3ZGViYzQyMGUwMzA3OWMxNWQ5MTU3OTM2MGVkYjg4YWJkYWI4YWVmZWI2MjliMmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkwNmY4NzI0MGE3MjE2ZjQyZTdlYzcxMGJiZDlmMDdjY2M2ODRhZGZhYzMxMmRkOTliNWJmNWYzNzM3ZGYyNTIifQ"
         },
         {
-          "resource": "repo://crates/services/src/services/repository_memory.rs#L183-L229",
-          "version": "repo-lines-v1:sha256:48326f405dc9048563ad8d41a059edcbe32f33b903f30f5b22203099dd52f330:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwZWI3NjY4MmFhNGVhZTA5YTBlZWQ3MWUyN2VkZDc4ZjZkYzU2Nzk5MTAyOGEzZWU2NDlkYTIwNzk3MDkxNzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjExZjViOGM1OGExNDU3ODk4Mzk4NjU0NDEyYzRmMTNmMDM1YTYzOWJiYTM5ZWIyZjk1MmFhYmNkMTZhZjFlMTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEwM2QzZmEzMmQ0MDA1YjYzOThkOTU4YTllYTJjNmQyMjM2NDBhZTQ5MzgwZjI3MTczNDRiNzQ0NTNmYzdmNTUifQ"
+          "resource": "repo://crates/services/src/services/repository_memory.rs#L471-L500",
+          "version": "repo-lines-v1:sha256:db4c43c142dd552297b69590e95084f28dcf3d5fba048b3c4f7180932d261136:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0NDZlOThjNzQ2MDAyNmVjYmZiNWNjYTA3ODJhMzhiYzZjZjEzYmM1MGQ2MzQwY2MzNmVkOTNkNzJmYzQ0NTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkOTg5NTZlMTU5NjJiMjUyZWM2YmQ2OTNmNTVkYjhjOGNiMWE0NzNkNDUyYTFmZmRjN2M4YTM2ZGJkNTMzNmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE3YTU4MDA3MGY1NTVjNGE5NWI4M2E2ZTA0NTk1NzVkODg1NGQ1YzEzODQ1MGJkNDMwZjE5NmM2NzcwNTcyYTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgzM2ZjMTMyYTA1ZWVkZGY1YjVlOGFhZjkyNzgyMGI1ZDU5Nzc0MjIyZjU4MzYyNzAxZmU2YThjZDAxOTVhMzAifQ"
         }
       ]
     },
@@ -85,10 +85,28 @@
           "version": "repo-file-v1:sha256:403d886b99fabf0e3ac8db990e3110a2683317372c15c0774734ee476d9af414"
         }
       ]
+    },
+    {
+      "id": "claim_1ae353aa4fa74438994a14c2e18199c1",
+      "statement": "Push・Force Push・PR 作成前には活動中 Run を確認し、過去の自動コミットや Manifest 作成を再試行しない。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/workspaces/git.rs#L185-L236",
+          "version": "repo-lines-v1:sha256:e7304c2a89925028d226a144a1787fc21b1e497ae63e32f99a1f62a49499ea69:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgwOTgwYWY1MWE2MWFiNmQxNmNhNzc5ZmVhN2RmZjM1MWE3NzZlNWI2OTk0ZGUwMDJiODIxM2I4NmM0ZWMyZjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlmOWQ4NGM0MzFhMDhkZmZlYmIzMWJlZTI1N2Y5MDIwMjcyYzdiODgxYTYzYzkyYzBmMjYwNTI3MWQyYjUzNmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJjMTkyZmFhNDZmN2YyM2VjNTczOWY3NGIwOTZmNDk0ODliYjUyMmY0MWEyZWZhMjg4ZjljNGE1MmRlM2VhY2QifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/workspaces/pr.rs#L280-L294",
+          "version": "repo-lines-v1:sha256:c73293341348a5fe37d401dedab784074ae497b97c4982b192d1d00681ebb882:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFlZmJmNGY4Yjk3MzdmMTdkNDgyNzgxYWY2NzBkMjE1YTk0OThkZjU2YjRmZDk5OTNhOWQ2MDQzZGI1NTAzMTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkzNTE0YmI1MDA5NjBiODA4NTI0MmE1YjcxMjIzYWY3OWNhM2ZkZTk2YmMyMTJjZmM3Mjg3NjE4NDNhOGIwZjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk4OTIyMGRkYjFjMDU4MDgzMTk2M2E2MWI1ZjdjYjNlNWYyODBkNzcxNzM0NjI3ZWI3OWI2NzVlYmI1ODFkMjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ2N2M2NjRlOTllMThjYjBjODRhZDU2Mzk1YTI1NWE2ZjBlOGFmNGNjYzZlN2QwMmNhZmIwMDM5YmM1OTRlMGMifQ"
+        },
+        {
+          "resource": "repo://crates/services/src/services/repository_memory.rs#L93-L106",
+          "version": "repo-lines-v1:sha256:b43c91a1b2a75f2aa0342fc9272d5c10e5d0f8ec6d368b75f6e6934577f4b44c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY2YWUwZDA1N2EyOWMxMjc2ZGY5ZTMxYTE5MmZjNjdjOTE1MWMwOWVlMjk1MjNkYTFiOTgxYTM2NGFlYzRkZDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMwZmM3YTYxNjk4NWY4M2ZiNDg1Njc3NGM0ZmY1MjYzYzNkNzVmZmQ5N2Q0MTU2YmQ1NjI4NTcwMjhiOGJmMjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYzk4ZDZiMGRjNDkyYzUwMTZkZjEwODA1YTNhNTRlYjljMTg0YTVhNjEzN2U3ZjRiZWNmYTBjMjIwNTUwZDAifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-13T20:09:47.865Z"
+    "at": "2026-12-24T17:11:28.787Z"
   }
 }

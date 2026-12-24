@@ -5,7 +5,7 @@ description: Web、Board snapshot と Agent Run stream の同期境界。
 tags: [frontend, synchronization, transport, persistence]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T22:03:40.894Z
+    at: 2026-12-24T17:11:28.787Z
 sources:
   - id: openwiki-source-651d1fb6c9e49916a916ab51
     resource: repo://Cargo.toml
@@ -13,6 +13,8 @@ sources:
     resource: repo://crates/db/src/ui_changes.rs
   - id: openwiki-source-c3430d011f6b81d20e070d7f
     resource: repo://crates/deployment/src/lib.rs
+  - id: openwiki-source-190ea4aff3773f72dcf4935b
+    resource: repo://crates/local-deployment/src/lib.rs
   - id: openwiki-source-162bcfe1ee47c1047ccf7d52
     resource: repo://crates/server/src/routes/agent_runs.rs
   - id: openwiki-source-a9b6d4be264787a78357c9d6
@@ -29,8 +31,10 @@ sources:
     resource: repo://crates/server/src/routes/workspaces/streams.rs
   - id: openwiki-source-42c7cffe07ec2d2c0ed4cc9d
     resource: repo://crates/server/src/routes/workspaces/workspace_summary.rs
-  - id: openwiki-source-68786e4ae3141d3d011de2cd
-    resource: repo://crates/services/src/services/config/versions/v10.rs
+  - id: openwiki-source-f784e0a3f2e0991d602d1bbb
+    resource: repo://crates/services/src/services/config/mod.rs
+  - id: openwiki-source-db4c22ce97a6cbe3960a88aa
+    resource: repo://crates/services/src/services/config/schema.rs
   - id: openwiki-source-b04f793d57fd8b570d4984e3
     resource: repo://crates/services/src/services/diff_stream.rs
   - id: openwiki-source-aefdcbd63774b51cc0942dda
@@ -79,6 +83,8 @@ sources:
     resource: repo://packages/web-core/src/shared/components/MermaidDiagram.tsx
   - id: openwiki-source-10caf2340da819f813f5ea62
     resource: repo://packages/web-core/src/shared/components/WYSIWYGEditor.tsx
+  - id: openwiki-source-7e0da77c31130e66a4b635a5
+    resource: repo://packages/web-core/src/shared/dialogs/command-bar/EditorSelectionDialog.tsx
   - id: openwiki-source-38ac4aed2e999e223dc98b99
     resource: repo://packages/web-core/src/shared/hooks/useIssueDetail.ts
   - id: openwiki-source-068e77f9ba869ebe312eff93
@@ -99,7 +105,7 @@ sources:
     resource: repo://tests/markdown/README.md
   - id: openwiki-source-83f6dac5589f86d65b4628c7
     resource: repo://tests/markdown/roundtrip.test.mjs
-generated: { by: "codex", at: "2026-12-09T20:16:49.431Z" }
+generated: { by: "codex", at: "2026-12-24T17:11:28.787Z" }
 ---
 
 # Web の実行環境と同期
@@ -122,17 +128,29 @@ Bootstrap は fetch 補助を登録し、製品 App を `ServerAccessGate` の�
 
 Bootstrap の `AppErrorBoundary` は配下の描画例外をブラウザーの console に記録し、`CrashScreen` にエラーとコンポーネントスタックを渡す。Vite はローカルの調査に使えるソースマップを生成する。障害報告の扱いは[システム構成](system.md#責任と保存先)を参照する。[エラー境界](../../packages/local-web/src/app/entry/AppErrorBoundary.tsx)・[Vite 設定](../../packages/local-web/vite.config.ts)
 
-`GET /api/info` の現行レスポンスには設定とビルド情報が含まれる。旧テレメトリ用の端末識別子と設定スイッチは削除された。設定は引き続き `PUT /api/config` で保存する。[設定 API](../../crates/server/src/routes/config.rs)・[現行の設定型](../../crates/services/src/services/config/versions/v10.rs)
+`GET /api/info` の現行レスポンスには設定とビルド情報が含まれる。旧テレメトリ用の端末識別子と設定スイッチは削除された。設定は引き続き `PUT /api/config` で保存する。[設定 API](../../crates/server/src/routes/config.rs)・[現行の設定型](../../crates/services/src/services/config/schema.rs)
 
 `remoteApi` は歴史的な名前だが、現在は `/api/local/` を使う。local transport は古い remote host 指定を HTTP と WebSocket の送信前に拒否する。未知の `/api` は SPA の HTML 成功応答にせず 404 とし、通常画面の fallback と区別する。[API](../../packages/web-core/src/shared/lib/remoteApi.ts)・[transport](../../packages/web-core/src/shared/lib/localApiTransport.ts)・[fallback](../../crates/server/src/routes/frontend.rs)
 
 ルーターの HTTP 応答圧縮は、クライアントが gzip を受け入れ、応答が圧縮条件を満たすときに gzip を使う。Brotli はエンコーダーによるメモリ保持を減らすために廃止した。回帰試験は gzip、deflate、br、zstd を同時に提示したときの JSON 応答が gzip になることを検査する。[圧縮レイヤーと試験](../../crates/server/src/routes/mod.rs)・[依存設定](../../Cargo.toml)
 
+## 設定の取得と保存
+
+設定の上書きを防ぐため、Server は設定全体と更新用 UUID を `ConfigSnapshot` として管理する。起動時と保存成功時に版を発行する。ファイル形式の `config_version` やビルドの SHA とは別に扱う。
+
+1. `GET /api/info` の `config` と `revision` を一緒に保持する。
+2. `PUT /api/config` に編集後の `config` 全体と編集開始時の `expected_revision` を渡す。Server は書込ロック内で照合と検証を行い、同じディレクトリの一時ファイルを同期して原子的に置換する。成功後にメモリを更新し、確定値と新版を返す。
+3. 別項目の保存や再起動でも旧版は 409 になる。下書きを控え、最新設定を取得し直して変更をやり直す。古い下書きに新版だけを付けて再送すると別の変更を失う。
+
+起動時は `config.json` がない場合にだけ初期設定を作る。既存の v10 は読み込んだまま使う。読取不能、形式不正、非対応版で起動が止まったら原本を保全し、権限やエラー位置を確認して有効な v10 を復元してから再起動する。
+
+外部エディターの `<lvk_hostname>` は開くたびにブラウザーの現在のホスト名に展開する。初回アクセスでホスト名を固定しない。Workspace ガイドはコマンドバーから手動で開く。
+
 ## UI の表示言語と通知
 
 翻訳辞書は言語タグごとに `locale`、言語名 `name`、5 つの namespace を持つ `translations` を 1 JSON にまとめる。Vite がビルド時にすべての辞書を収集し、同じ集合から i18next の翻訳と設定の言語選択肢を作る。通常の Web dist として配信するため、追加言語もアプリの再ビルドで反映する。[カタログ](../../packages/web-core/src/i18n/catalogs.ts)・[翻訳の追加手順](../../CONTRIBUTORS.md#adding-a-ui-language)
 
-保存設定 v10 は旧列挙値を文字列へ移行する。異常な言語値はその項目を `BROWSER` に戻す。構造検査を通った未対応タグは保存し、設定画面では現在値と実効言語を表示する。UI の照合は Intl で完全一致、文字体系が一致する互換候補、英語の順に解決する。ブラウザー優先順は `BROWSER` で使い、未翻訳や空文字は英語にフォールバックする。[設定型](../../crates/services/src/services/config/versions/v10.rs)・[言語の照合](../../packages/web-core/src/i18n/languages.ts)・[i18next 設定](../../packages/web-core/src/i18n/config.ts)
+保存設定 v10 は旧列挙値を文字列へ移行する。異常な言語値はその項目を `BROWSER` に戻す。構造検査を通った未対応タグは保存し、設定画面では現在値と実効言語を表示する。UI の照合は Intl で完全一致、文字体系が一致する互換候補、英語の順に解決する。ブラウザー優先順は `BROWSER` で使い、未翻訳や空文字は英語にフォールバックする。[設定型](../../crates/services/src/services/config/schema.rs)・[言語の照合](../../packages/web-core/src/i18n/languages.ts)・[i18next 設定](../../packages/web-core/src/i18n/config.ts)
 
 サーバーホストの OS 通知は廃止された。現在のブラウザー向け通知は購読ごとの言語タグで文面を選ぶ。[Web Push と通知](../integrations/web-push.md)
 

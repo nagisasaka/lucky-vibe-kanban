@@ -5,12 +5,14 @@ description: Run の意味記録、Git、Wiki と回復 artifact の境界。
 tags: [repository-memory, manifest, openwiki, reconciliation]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T20:09:47.865Z
+    at: 2026-12-24T17:11:28.787Z
 sources:
   - id: openwiki-source-cb3e4a3551187594e70b8e40
     resource: repo://assets/instructions/openwiki/maintenance.md
   - id: openwiki-source-21149aa9001849998cda42a2
     resource: repo://crates/db/src/models/repository_state/manifests.rs
+  - id: openwiki-source-625a31e6d7c4d3232d9fe66d
+    resource: repo://crates/execution-host/src/source.rs
   - id: openwiki-source-a63f928e1639ddcd68543253
     resource: repo://crates/git/src/wiki_projection.rs
   - id: openwiki-source-3ec71fa8cd8936e31e523736
@@ -21,13 +23,17 @@ sources:
     resource: repo://crates/server/src/routes/integrations/admission.rs
   - id: openwiki-source-231241ac3c842dcd67525890
     resource: repo://crates/server/src/routes/openwiki.rs
+  - id: openwiki-source-303d74f74def684d4690dea9
+    resource: repo://crates/server/src/routes/workspaces/git.rs
+  - id: openwiki-source-27c2433bab843f01a51418b1
+    resource: repo://crates/server/src/routes/workspaces/pr.rs
   - id: openwiki-source-110c99f4b05152335c067c71
     resource: repo://crates/services/src/services/openwiki/sync_input.rs
   - id: openwiki-source-8769f7f91e6dd954b9b6bf58
     resource: repo://crates/services/src/services/openwiki/sync_scope.rs
   - id: openwiki-source-6067be8d6f85caa8ac03638f
     resource: repo://crates/services/src/services/repository_memory.rs
-generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
+generated: { by: "codex", at: "2026-12-24T17:11:28.787Z" }
 ---
 
 # Change Manifest・Run 完了と Wiki
@@ -48,7 +54,9 @@ generated: { by: "codex", at: "2026-12-13T20:09:47.865Z" }
 
 確定 Manifest は instance DB の `(repository_id, Run ID)` をキーとする不変 record である。同一内容の再送は許し、同じ identity の異なる内容や Workspace 不一致は拒否する。旧 event ファイルを通常読取 fallback としない。[DB model](../../crates/db/src/models/repository_state/manifests.rs)
 
-Git 変更前には staged tree と Manifest を publication record に固定する。回復は marker、親 commit と tree を照合し、後続の編集や mutable draft を前の Run の成果へ混ぜない。任意の `manifest_in_commit_body` は既定 OFF で、ON なら通常 source commit に人が読める意味要約を併記する。DB 正本を commit 本文から再構築する機能ではない。[publication](../../crates/services/src/services/repository_memory.rs)・[整形](../../crates/utils/src/repository_memory.rs)
+通常 Run の未完了処理は後続 Run や Push・Force Push・PR 作成時に再実行しない。hook が拒否した変更を修正できるようにするため、Manifest の欠落も許容する。Git 操作前の活動中 Run の確認は残る。[通常 Run の警告](change-manifest.md#通常-run-の終了時に確認すること)を確認する。
+
+任意の `manifest_in_commit_body` は既定 OFF で、ON なら通常 source commit に人が読める意味要約を併記する。DB 正本を commit 本文から再構築する機能ではない。[完了処理](../../crates/services/src/services/repository_memory.rs)・[整形](../../crates/utils/src/repository_memory.rs)
 
 ## 統合と Wiki を分ける
 
@@ -64,12 +72,12 @@ Git 変更前には staged tree と Manifest を publication record に固定す
 
 Repository ごとに文書保守方式を設定する。OpenWiki 保守で使うリポジトリ固有の指示は Git 管理の `openwiki/INSTRUCTIONS.md` に置く。共通の執筆方針と操作別の指示は LVK の同梱資産から供給する。正規の公開では固定基点にあるユーザーの指示ファイルを保全する。設定と操作手順は [OpenWiki 保守](../operations/openwiki-maintenance.md) を参照する。[保守指示](../../assets/instructions/openwiki/maintenance.md)・[公開 tree](../../crates/git/src/wiki_projection.rs)
 
-確定 Manifest、Wiki の設定・所有者と公開 checkpoint、Run の結果と coding Run の永続診断は instance DB に置く。旧同期台帳は現行処理から外れ、既存行の物理削除はこの移行に含まれない。固定 Sync 入力と source publication の中間記録は復旧用の管理 tmp に置く。共有 persistent はユーザーが保持する成果物に使う。[path と cleanup](../../crates/utils/src/repository_memory.rs)・[DB state](../../crates/db/src/models/repository_state.rs)
+確定 Manifest、Wiki の設定・所有者と公開 checkpoint、Run の結果と記録済みの警告イベントは instance DB に置く。旧同期台帳は現行処理から外れ、既存行の物理削除はこの移行に含まれない。固定 Sync 入力は復旧用の管理 tmp に置く。共有 persistent はユーザーが保持する成果物に使う。[path と cleanup](../../crates/utils/src/repository_memory.rs)・[DB state](../../crates/db/src/models/repository_state.rs)
 
-Workspace 完了 lock、Repo の Wiki lock、短い publication lock は異なる寿命を持ち、モデルの実行中に publication lock を保持しない。公開・照合と後続読取の完了を確認してから管理 artifact を掃除する。中断や失敗では保存された入力と公開記録を照合する。[lock と cleanup](../../crates/utils/src/repository_memory.rs)・[保守の回復](../operations/openwiki-maintenance.md)
+Repo の Wiki lock、短い publication lock は異なる寿命を持ち、モデルの実行中に publication lock を保持しない。公開・照合と後続読取の完了を確認してから管理 artifact を掃除する。中断や失敗では保存された入力と公開記録を照合する。[lock と cleanup](../../crates/utils/src/repository_memory.rs)・[保守の回復](../operations/openwiki-maintenance.md)
 
 読取専用 observer は DB 設定がなければ未設定とし、閲覧だけで管理ディレクトリを作成しない。逆に必要な凍結入力の欠損や破損は成功へ補完しない。[reader](../../crates/db/src/models/repository_state.rs)
 
 通常の source event や backlog の発生は別 Wiki agent の自動起動を意味しない。保存済み owner の回復と、新規の明示保守受付を区別する。初期生成・全面再構成・Sync の受付と中断回復は [OpenWiki 保守](../operations/openwiki-maintenance.md) を参照する。[受付と回復](../../crates/server/src/routes/openwiki.rs)
 
-Git と DB の間の crash、固定入力の変更、lock と cleanup は個別の fixture で検査する。これらは live DB の移行や実 provider の受入を証明しない。[Sync tests](../../crates/services/src/services/openwiki/sync_input.rs)・[memory tests](../../crates/services/src/services/repository_memory.rs)
+コミット後の Manifest 保存失敗、固定入力の変更、lock と cleanup は個別の fixture で検査する。これらは live DB の移行や実 provider の受入を証明しない。[Sync tests](../../crates/services/src/services/openwiki/sync_input.rs)・[memory tests](../../crates/services/src/services/repository_memory.rs)

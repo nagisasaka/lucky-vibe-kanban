@@ -5,10 +5,12 @@ description: Linux の Worker を Main に登録し、Workspace を配置し、�
 tags: [execution-host, worker, linux, authentication]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-19T15:29:14.903Z
+    at: 2026-12-24T17:11:28.787Z
 sources:
   - id: openwiki-source-c5dbbfb26df4830631b907d3
     resource: repo://crates/db/migrations/20261217134006_execution_hosts.sql
+  - id: openwiki-source-55994467e1aae788622aa511
+    resource: repo://crates/db/tests/remove_cleanup_script.rs
   - id: openwiki-source-8fc6dd108055c8a7ebd69eb0
     resource: repo://crates/execution-host/src/lib.rs
   - id: openwiki-source-b284acf19fac16e2603b5efa
@@ -17,10 +19,16 @@ sources:
     resource: repo://crates/execution-host/src/worker/client.rs
   - id: openwiki-source-bf8736d76be337e8c9728c66
     resource: repo://crates/execution-host/src/worker/identity.rs
+  - id: openwiki-source-1599478406343f243bd5a0fe
+    resource: repo://crates/execution-host/src/workspace.rs
+  - id: openwiki-source-4fa39ed95087d550ff8dc4ed
+    resource: repo://crates/executors/src/actions/script.rs
   - id: openwiki-source-5476775cd1f92ede5ed30c42
     resource: repo://crates/git/src/workspace_snapshot/files.rs
   - id: openwiki-source-88b13776759d742334a9d6ec
     resource: repo://crates/git/src/workspace_snapshot/mod.rs
+  - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
+    resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-0ea8e6f66bb09597fd8f8766
     resource: repo://crates/local-deployment/src/agent_run_port/remote.rs
   - id: openwiki-source-14ce7a56fac890ae5043f690
@@ -57,7 +65,7 @@ sources:
     resource: repo://crates/worktree-manager/src/remote.rs
   - id: openwiki-source-c6af8c7626dd0e962b906110
     resource: repo://tests/execution-hosts/PHASE3.md
-generated: { by: "codex", at: "2026-12-19T15:29:14.903Z" }
+generated: { by: "codex", at: "2026-12-24T17:11:28.787Z" }
 ---
 
 # 実行ホストと Worker の登録・接続管理
@@ -75,6 +83,8 @@ generated: { by: "codex", at: "2026-12-19T15:29:14.903Z" }
 [登録処理](../../crates/server/src/execution_hosts/mod.rs) はトークンのハッシュだけを DB に保存し、消費と公開鍵の登録を同じ取引で行う。[Worker の保存先](../../crates/execution-host/src/worker/identity.rs) は専用ルート内の `data/worker`（0700）と `identity.json`（0600）。秘密鍵を含むため Workspace、同期対象、ログに入れない。同じ OS ユーザーのプロセスからは読める。
 
 ## 接続と観測を判断する
+
+Main と Worker の通信番号は `6` で揃える。Run 完了・回収時の警告と Repository 別の名義転送を両方扱う。片方だけを扱う `4` と `5` は接続できない。
 
 [認証](../../crates/server/src/execution_hosts/socket.rs) では毎回、用途・通信番号・Host ID・その接続専用の乱数 32 バイトに Worker が署名する。Main は署名と登録の有効性を確認してから現接続を置換する。失効と置換の競合はホストごとに直列化する。古い接続の切断通知や遅れた応答は新接続に作用しない。
 
@@ -97,15 +107,30 @@ Worker 専用 HTTPS の Bearer は接続ごとに発行し、新しい報告 100
 
 Worker は Repository の bare を共有し、作業ブランチ、起点 ref、worktree、同期用 Git は Workspace と[割当世代](../concepts/glossary.md)ごとに分ける。Main は DB と制御を担う。リモートの `workspace_root` は null で、Main のファイル操作から Worker の実体は開けない。回収したコードを `query_repository` で読むときは Main のコミットを指定する。
 
+### Git のコミット名義
+
+1. Main の Repository 設定で対象の名前とメールを確認する。変更する場合は本人が保存する。GitHub 認証とは独立し、ローカル Git 設定の変更はリンクした worktree にも及ぶ。
+2. 次の Agent 起動時に Main から対象 Repository の `user.name` と `user.email` が届く。Worker は共有 bare に反映する。どちらかが空なら両方に空値を書き、以前の値や Worker の既定値を使わせない。実行中の即時反映や Attempt ごとの固定は保証しない。
+3. 名義が不足しても閲覧・編集は続けられる。コミットを拒否されたら設定を直し、未コミットの変更を確認する。Agent の直接 Git でも `user.useConfigOnly=true` で推測を防ぐ。
+
 ### ファイル同期と正式回収
 
 | 目的 | 操作と確認 |
 | --- | --- |
-| 途中経過を見る | Run や Setup・Cleanup の稼働中は約 60 秒周期で同期する。「今すぐ同期」でも更新できる。最終同期時刻、警告、差分を確認する。 |
+| 途中経過を見る | 現世代で未終了の対象 Attempt または Setup Script の稼働中は約 60 秒周期で同期する。「今すぐ同期」でも更新できる。最終同期時刻、警告、差分を確認する。 |
 | 比較の起点を更新する | 「統合先を更新」で Worker の起点 ref を更新する。通常の同期では起点を動かさない。 |
 | コミットを受け取る | 正常終了時だけ最終同期と正式回収を試みる。Main が全 Repository の作業ブランチと SHA を確認し、Attempt ごとに回収を記録する。終了結果・同期警告・回収エラーを別々に確認する。 |
 
+周期同期は移設などの保留がなく、失効していない割当を対象にする。Attempt は起動中、実行中、入力待ち、承認待ち、取消中を含む。Archive Script と DevServer だけでは開始しない。廃止した Cleanup Script の過去の履歴やログは参照できるが、実行も同期の起動も行わない。
+
 閲覧用 Snapshot は追跡ファイル、ignore されていない未追跡ファイル、`.lvk/local/` を含む。特殊ファイルは除外する。公開に失敗すると直前の公開内容が残る。同期用 Git の基点喪失や履歴不整合などでは一度だけ再構築を試す。通信断や一時的なロックでは次の同期を待つ。
+
+Worker は毎回対象を列挙し、同期専用 Git の永続 index と作業木を libgit2 で比較する。無変更と判定したファイルは既存の OID を使う。同期の進捗は ref で管理し、開発用 index は変更しない。初回、index の欠損・破損、差分取得時の作業ファイル読取エラーでは全件を読み直す。個別に読めないパスはその回だけ警告して除外する。index 保存失敗は同期全体のエラーになる。
+
+**注意点**
+
+- 別マウントも同じ選択規則で読み取る。共有データや大容量ファイルの配置に注意する。通常ファイルは生バイトと実行属性を扱い、リンクはリンク自体を保存する。
+- [通常 Run の自動コミット](../concepts/change-manifest.md#通常-run-の終了時に確認すること)は初回の完了要求でのみ試みる。Worker は転送前に結果を保存する。手動回収は保存済みの結果があれば再利用し、自動コミットや最終同期を繰り返さない。Main は初めて正式回収を記録したときだけ付随する Manifest の保存を試みる。
 
 正常終了後に回収が失敗・中断しても Agent の成功は残る。再接続による自動再試行はない。次の Run を始める前に Worker を接続し、「回収を再試行」で同じ Attempt の不足分を回収する。最終同期の失敗だけでは[自動マージの採用](../concepts/formal-integration.md#採用するものと受付)を妨げない。
 

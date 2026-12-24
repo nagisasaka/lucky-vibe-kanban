@@ -5,7 +5,7 @@ description: 固定 source と target の統合、検証、Wiki と公開。
 tags: [integration, git, validation, lifecycle, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-19T15:29:14.903Z
+    at: 2026-12-24T17:15:12.149Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -51,8 +51,6 @@ sources:
     resource: repo://crates/server/src/routes/shared_storage_http_tests.rs
   - id: openwiki-source-f1f6d741731d4c0b4e9e6cac
     resource: repo://crates/server/src/routes/shared_storage.rs
-  - id: openwiki-source-68786e4ae3141d3d011de2cd
-    resource: repo://crates/services/src/services/config/versions/v10.rs
   - id: openwiki-source-a972b036f3d3bd2b8d8fc40a
     resource: repo://crates/services/src/services/integration_admission.rs
   - id: openwiki-source-1f6e14c9e5a29c21d57a2e73
@@ -67,7 +65,7 @@ sources:
     resource: repo://packages/web-core/src/i18n/locales/ja.json
   - id: openwiki-source-344aff2e68b53276f6be4e40
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx
-generated: { by: "codex", at: "2026-12-19T15:29:14.903Z" }
+generated: { by: "codex", at: "2026-12-24T17:15:12.149Z" }
 ---
 
 # Auto-merge の選択・検証・公開
@@ -97,7 +95,7 @@ Auto-merge は一つの Repository の local target に、採用した複数の 
 
 ## 検証の選択と証拠
 
-自動マージ画面の「検証方針」で追加検証の範囲を選ぶ。選択はサーバー設定 `integration_validation_mode` に保存される。API や MCP の `start_auto_merge` で `validation_mode` を指定すると、その受付では指定値が優先される。省略または `null` なら受付時のサーバー設定を使う。保存済み設定や Run にモード項目がなければ、旧フラグの値にかかわらず `auto` として読む。[画面](../../packages/web-core/src/features/kanban/ui/IntegrationPanel.tsx)・[設定](../../crates/services/src/services/config/versions/v10.rs)・[受付](../../crates/server/src/routes/integrations/admission.rs)
+自動マージ画面の「検証方針」で追加検証の範囲を選ぶ。新規の自動マージは毎回 `auto` で始まる。選択はその実行にだけ適用し、次回には引き継がない。HTTP API と MCP の `start_auto_merge` は `validation_mode` の明示値を使い、省略または `null` なら `auto` を採用する。受付時の値は Run に保存し、モード項目のない既存記録は `auto` として読む。[画面](../../packages/web-core/src/features/kanban/ui/IntegrationPanel.tsx)・[受付](../../crates/server/src/routes/integrations/admission.rs)
 
 | `validation_mode` | 担当エージェントが行う追加検証 |
 | --- | --- |
@@ -127,7 +125,7 @@ Auto-merge は一つの Repository の local target に、採用した複数の 
 
 ## 任意の Issue 本文アーカイブと回復
 
-`issue_archive_enabled` は既定 OFF で Wiki 設定と独立する。ON で受付した場合、受付時に採用 Issue の現在版から本文・受入条件・受入結果を固定し、Git 保存用に整形し、候補内の `docs/changes/` に保存する。コメント、会話、添付実体は対象外であり、保存資料は当時の意図であって現在の実装や実行許可の証明ではない。公開時にホストが Archive を組み立てる。OpenWiki を保守した場合は許可成果物の反映結果が Archive の親になる。[設定](../../crates/services/src/services/config/versions/v10.rs)・[準備と検証](../../crates/server/src/routes/integrations/issue_archive.rs)
+`issue_archive_enabled` は既定 OFF で Wiki 設定と独立する。ON で受付した場合、受付時に採用 Issue の現在版から本文・受入条件・受入結果を固定し、Git 保存用に整形し、候補内の `docs/changes/` に保存する。コメント、会話、添付実体は対象外であり、保存資料は当時の意図であって現在の実装や実行許可の証明ではない。公開時にホストが Archive を組み立てる。OpenWiki を保守した場合は許可成果物の反映結果が Archive の親になる。[設定](../../crates/services/src/services/config/schema.rs)・[準備と検証](../../crates/server/src/routes/integrations/issue_archive.rs)
 
 同じ Issue の控えが既にあっても再マージできる。控えは Git だけで各統合時点の人間の意図を辿るために残し、現在の知識をまとめる Wiki と役割を分ける。[採用仕様](../../docs/changes/2026-11-24-LOCAL-484-5541b8f3.md)
 

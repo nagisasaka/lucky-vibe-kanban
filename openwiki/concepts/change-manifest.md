@@ -5,7 +5,7 @@ description: Run の目的と判断を Git の実際の変更に結び付ける�
 tags: [manifest, repository-memory, agent-run]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-18T13:09:47.571Z
+    at: 2026-12-24T17:11:28.787Z
 sources:
   - id: openwiki-source-b3365a628bda5eb07022f8b4
     resource: repo://crates/db/migrations/20261217080804_manifest_search.sql
@@ -15,8 +15,18 @@ sources:
     resource: repo://crates/db/src/models/repository_state.rs
   - id: openwiki-source-21149aa9001849998cda42a2
     resource: repo://crates/db/src/models/repository_state/manifests.rs
+  - id: openwiki-source-625a31e6d7c4d3232d9fe66d
+    resource: repo://crates/execution-host/src/source.rs
+  - id: openwiki-source-bd15422ef1716eca23408f1f
+    resource: repo://crates/git/src/lib.rs
+  - id: openwiki-source-343f68138e6e2d3312d2774c
+    resource: repo://crates/local-deployment/src/container.rs
   - id: openwiki-source-dbe8e23a7fcb7bf62d21a097
     resource: repo://crates/server/src/change_manifests.rs
+  - id: openwiki-source-0987a696c656ec0d4f318f44
+    resource: repo://crates/server/src/remote_mcp/run_events.rs
+  - id: openwiki-source-3651b7ce4535b584634e8bc8
+    resource: repo://crates/server/src/remote_mcp/runtime_read.rs
   - id: openwiki-source-d83950a9a869ea7c9c41259c
     resource: repo://crates/server/src/routes/local_remote/issue_delete.rs
   - id: openwiki-source-6067be8d6f85caa8ac03638f
@@ -33,7 +43,7 @@ sources:
     resource: repo://packages/web-core/src/features/change-history/history.ts
   - id: openwiki-source-1e74fe18c679cf9314faa5d5
     resource: repo://packages/web-core/src/features/change-history/ManifestDiff.tsx
-generated: { by: "codex", at: "2026-12-18T13:09:47.571Z" }
+generated: { by: "codex", at: "2026-12-24T17:11:28.787Z" }
 ---
 
 # Change Manifest
@@ -45,6 +55,14 @@ Change Manifest は [Agent Run](agent-run.md) の目的、変更、判断と未�
 Host は semantic draft を Git から得た変更と source commit に結び付ける。変更がなければ空の Manifest を作らない。draft が欠落・不正な場合の Git-only checkpoint は、意図や検証が不明であることを明示する。[完了処理](../../crates/services/src/services/repository_memory.rs)
 
 統合時は確定した commit と照合できる記録を読む。確定記録は instance DB に保存され、同じ identity の異なる内容は拒否される。保存先、統合時の選択、Wiki receipt と回復の境界は [Repository Memory](repository-memory.md) を参照する。[DB model](../../crates/db/src/models/repository_state/manifests.rs)
+
+### 通常 Run の終了時に確認すること
+
+対象の Run が成功すると実行ホストで変更をステージする。差分が残るときだけ Git hook を通して自動コミットする。Agent 自身のコミットを amend しない。実際の HEAD と基準コミットを比較するので、hook が再ステージした変更も入り、作業木だけに残った変更は入らない。
+
+- 自動コミット失敗時も Run の成功は残る。当該 Repository の Manifest は作らず、ローカルでは Session のキューが一時停止する。Run のシステムメッセージで原因を確認し、作業木の変更を確認して名義や hook の問題を直す。
+- コミット後の Manifest 作成・保存だけが失敗した場合は、その Run に警告する。コミットは有効で、正式回収や統合を続けられる。後続操作で過去の処理を自動再試行しない。
+- MCP では `get_run` の `auto_commit_warning` が失敗または成否不明を示す。診断が終了後に届くため、欄がなくても成功とは限らない。Manifest 単独の警告は `list_run_events` で確認する。
 
 ## Project の変更履歴
 
@@ -66,6 +84,6 @@ Project の「変更履歴」には、確定した Manifest が未統合分も�
 
 semantic draft では Repository 内の参照に相対パスを使う。Host が作る Git コミットは、登録済み Repository と実行中の worktree、照合できた Workspace の既知ルートを変換する。現在の Repository 配下は相対パスになり、別 Repository や共通 Workspace は `[repo:<UUID>]` と `[workspace]` で識別する。曖昧な一致や URL は保持する。[ルートの解決](../../crates/db/src/models/repository_state.rs)・[パスの変換](../../crates/utils/src/git_record_paths.rs)
 
-件名の変換は200文字への切り詰め前に行い、Manifest 詳細を有効にした場合はコミット本文にも適用する。Git に渡すメッセージはコミット前に保存する。再試行はその記録を読み、DB の Manifest と semantic draft は原文を保持する。[件名と本文](../../crates/utils/src/repository_memory.rs)・[確定と再試行](../../crates/services/src/services/repository_memory.rs)
+件名の変換は200文字への切り詰め前に行い、Manifest 詳細を有効にした場合はコミット本文にも適用する。DB の Manifest と semantic draft は原文を保持する。[件名と本文](../../crates/utils/src/repository_memory.rs)・[確定処理](../../crates/services/src/services/repository_memory.rs)
 
-一時 Git と SQLite の試験は既知パスの変換と凍結メッセージの再試行を検査する。任意の絶対パスが変換される保証はない。[試験](../../crates/services/src/services/repository_memory.rs)
+[変換試験](../../crates/utils/src/repository_memory.rs) は既知ルートの変換を扱う。任意の絶対パスが変換される保証はない。
