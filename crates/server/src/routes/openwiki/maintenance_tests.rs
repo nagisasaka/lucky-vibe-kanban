@@ -276,7 +276,7 @@ async fn generation_publication_drives_generated_issue_status() -> anyhow::Resul
     };
     let instance = PathBuf::from(directory);
     anyhow::ensure!(
-        instance == PathBuf::from(std::env::var_os("LVK_INSTANCE_DIR").unwrap())
+        instance == std::env::var_os("LVK_INSTANCE_DIR").unwrap()
             && instance.is_absolute()
             && instance
                 .file_name()
