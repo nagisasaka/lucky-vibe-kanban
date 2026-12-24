@@ -7,7 +7,7 @@ use axum::{
 };
 use db::models::repo::{Repo, SearchResult, UpdateRepo};
 use deployment::Deployment;
-use git::{GitBranch, GitRemote};
+use git::{GitBranch, GitIdentity, GitRemote};
 use git_host::{GitHostError, GitHostProvider, GitHostService, ProviderKind, PullRequestDetail};
 use serde::{Deserialize, Serialize};
 use services::services::file_search::SearchQuery;
@@ -68,6 +68,39 @@ pub async fn init_repo(
         .await?;
 
     Ok(ResponseJson(ApiResponse::success(repo)))
+}
+
+async fn get_git_identity(
+    State(deployment): State<DeploymentImpl>,
+    Path(repo_id): Path<Uuid>,
+) -> Result<ResponseJson<ApiResponse<GitIdentity>>, ApiError> {
+    let repo = deployment
+        .repo()
+        .get_by_id(&deployment.db().pool, repo_id)
+        .await?;
+    Ok(ResponseJson(ApiResponse::success(GitIdentity::read(
+        &repo.path,
+    )?)))
+}
+
+async fn save_git_identity(
+    State(deployment): State<DeploymentImpl>,
+    Path(repo_id): Path<Uuid>,
+    ResponseJson(identity): ResponseJson<GitIdentity>,
+) -> Result<ResponseJson<ApiResponse<GitIdentity>>, ApiError> {
+    if identity.name.trim().is_empty() != identity.email.trim().is_empty() {
+        return Err(ApiError::BadRequest(
+            "Enter both Git name and email, or clear both.".into(),
+        ));
+    }
+    let repo = deployment
+        .repo()
+        .get_by_id(&deployment.db().pool, repo_id)
+        .await?;
+    identity.save_local(&repo.path)?;
+    Ok(ResponseJson(ApiResponse::success(GitIdentity::read(
+        &repo.path,
+    )?)))
 }
 
 pub async fn get_repo_branches(
@@ -419,6 +452,10 @@ pub fn router() -> Router<DeploymentImpl> {
         .route(
             "/repos/{repo_id}",
             get(get_repo).put(update_repo).delete(delete_repo),
+        )
+        .route(
+            "/repos/{repo_id}/git-identity",
+            get(get_git_identity).put(save_git_identity),
         )
         .route(
             "/repos/{repo_id}/github-credentials",

@@ -241,6 +241,7 @@ fn generate_types_content() -> String {
         git_host::ProviderKind::decl(),
         git_host::PullRequestDetail::decl(),
         git::GitRemote::decl(),
+        git::GitIdentity::decl(),
         server::routes::repo::ListPrsError::decl(),
         server::routes::local_remote::board_api::pull_requests::LinkPrToIssueRequest::decl(),
         server::routes::workspaces::pr::CreateWorkspaceFromPrBody::decl(),

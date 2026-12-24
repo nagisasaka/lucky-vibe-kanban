@@ -596,6 +596,15 @@
       "diffStreamError": "Error del flujo diff: {{message}}"
     },
     "settings": {
+      "gitIdentity": {
+        "title": "Identidad de los commits de Git",
+        "description": "El nombre y el correo se guardan localmente para este repositorio y sus árboles de trabajo vinculados. Los Workers los usarán en la próxima ejecución. La autenticación de GitHub es independiente.",
+        "name": "Nombre (user.name)",
+        "email": "Correo electrónico (user.email)",
+        "missing": "Los commits requieren ambos campos. Guarda los dos campos vacíos para borrar la identidad de este repositorio.",
+        "saved": "Identidad de Git guardada.",
+        "error": "No se pudo cargar o guardar la identidad de Git."
+      },
       "settings": {
         "common": {
           "unsavedChanges": "• Tienes cambios sin guardar",

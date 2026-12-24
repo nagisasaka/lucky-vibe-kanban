@@ -597,6 +597,15 @@
       "diffStreamError": "Diff 串流錯誤：{{message}}"
     },
     "settings": {
+      "gitIdentity": {
+        "title": "Git 提交身分",
+        "description": "儲存後，姓名和電子郵件地址會寫入此儲存庫的本機設定，並套用至連結的工作樹。Worker 從下次執行起使用此身分。此設定與 GitHub 驗證無關。",
+        "name": "姓名 (user.name)",
+        "email": "電子郵件地址 (user.email)",
+        "missing": "提交時必須填寫這兩個欄位。將兩個欄位留空並儲存即可清除此儲存庫的提交身分。",
+        "saved": "已儲存 Git 提交身分。",
+        "error": "無法載入或儲存 Git 提交身分。"
+      },
       "settings": {
         "common": {
           "unsavedChanges": "• 您有未儲存的變更",

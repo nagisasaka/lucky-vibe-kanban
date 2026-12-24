@@ -27,6 +27,7 @@ import type {
   EmbeddingStatus,
   GetMcpServerResponse,
   GitBranch,
+  GitIdentity,
   GitRemote,
   RepositoryPushPreview,
   RepositoryPushReceipt,
@@ -122,6 +123,8 @@ export interface MachineClient {
     projectId: string,
     kind: SharedStorageKind
   ) => Promise<SharedStorageUsage>;
+  getGitIdentity: (repoId: string) => Promise<GitIdentity>;
+  saveGitIdentity: (repoId: string, data: GitIdentity) => Promise<GitIdentity>;
   getGithubCredentials: (repoId: string) => Promise<GithubCredentialStatus[]>;
   saveGithubCredential: (
     repoId: string,
@@ -384,6 +387,23 @@ export function createMachineClient(
           target,
           `/api/projects/${projectId}/shared-storage/${kind}`,
           { method: 'DELETE' }
+        )
+      ),
+    getGitIdentity: async (repoId) =>
+      handleApiResponse<GitIdentity>(
+        await makeMachineRequest(
+          runtime,
+          target,
+          `/api/repos/${repoId}/git-identity`
+        )
+      ),
+    saveGitIdentity: async (repoId, data) =>
+      handleApiResponse<GitIdentity>(
+        await makeMachineRequest(
+          runtime,
+          target,
+          `/api/repos/${repoId}/git-identity`,
+          { method: 'PUT', body: JSON.stringify(data) }
         )
       ),
     getGithubCredentials: async (repoId) =>

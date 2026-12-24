@@ -150,6 +150,7 @@ impl LocalAgentRunPort {
         host.audited_launch_payload.clear();
         let operation = AgentOperation::Launch {
             launch: Box::new(host),
+            git_identities: launch.git_identities.clone(),
             source_completion: launch.source_completion,
             issue: launch.issue,
         };

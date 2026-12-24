@@ -1792,6 +1792,15 @@
       "diffStreamError": "Diff stream error: {{message}}"
     },
     "settings": {
+      "gitIdentity": {
+        "title": "Git commit identity",
+        "description": "Saving sets the name and email locally for this repository and its linked worktrees. Workers use them on the next run. GitHub authentication is separate.",
+        "name": "Name (user.name)",
+        "email": "Email (user.email)",
+        "missing": "Commits require both fields. Save both fields blank to clear the identity for this repository.",
+        "saved": "Git identity saved.",
+        "error": "Could not load or save the Git identity."
+      },
       "settings": {
         "integrationValidation": {
           "title": "Auto-merge validation",

@@ -596,6 +596,15 @@
       "diffStreamError": "Diff 스트림 오류: {{message}}"
     },
     "settings": {
+      "gitIdentity": {
+        "title": "Git 커밋 작성자 정보",
+        "description": "저장하면 이 저장소와 연결된 worktree에 로컬 설정이 적용됩니다. Worker는 다음 실행부터 이 정보를 사용합니다. GitHub 인증과는 별개입니다.",
+        "name": "이름 (user.name)",
+        "email": "이메일 (user.email)",
+        "missing": "커밋하려면 두 항목을 모두 입력하세요. 두 항목을 모두 비운 채 저장하면 이 저장소의 작성자 정보가 해제됩니다.",
+        "saved": "Git 커밋 작성자 정보를 저장했습니다.",
+        "error": "Git 커밋 작성자 정보를 불러오거나 저장하지 못했습니다."
+      },
       "settings": {
         "common": {
           "unsavedChanges": "• 저장되지 않은 변경 사항이 있습니다",

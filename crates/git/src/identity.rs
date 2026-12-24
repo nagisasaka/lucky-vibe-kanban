@@ -1,22 +1,59 @@
 //! Commit identity follows Git, never a service/login/OS identity.
-use std::{fs::OpenOptions, io::ErrorKind, path::Path};
+use std::path::Path;
 
 use git2::{Signature, Time};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::{GitCli, GitService, GitServiceError};
 
-const SETUP: &str = include_str!("../../../assets/instructions/workspace/git-identity-setup.md");
+/// Ordinary Git defaults. Role-specific overrides and original authors stay with Git.
+#[derive(Clone, Default, Deserialize, Serialize, TS, PartialEq, Eq, Debug)]
+pub struct GitIdentity {
+    pub name: String,
+    pub email: String,
+}
+
+impl GitIdentity {
+    pub fn read(root: &Path) -> Result<Self, GitServiceError> {
+        git2::Repository::open(root)?;
+        let get = |key| {
+            GitCli::new()
+                .git(root, ["config", "--get", "--default", "", key])
+                .map(|value| value.trim_end_matches('\n').to_owned())
+        };
+        Ok(Self {
+            name: get("user.name")?,
+            email: get("user.email")?,
+        })
+    }
+
+    pub fn save_local(&self, root: &Path) -> Result<(), GitServiceError> {
+        let repo = git2::Repository::open(root)?;
+        let local = repo.config()?.open_level(git2::ConfigLevel::Local)?;
+        for (key, value) in [("user.name", &self.name), ("user.email", &self.email)] {
+            if local.get_string(key).as_ref().ok() != Some(value) {
+                GitCli::new().git(root, ["config", "--local", key, value])?;
+            }
+        }
+        Ok(())
+    }
+}
 
 impl GitService {
     /// Only resume initial creation after our identity guard stopped the empty
     /// repository. Never treat an arbitrary existing directory as a new repo.
     pub fn pending_initial_identity_setup(&self, root: &Path) -> Result<bool, GitServiceError> {
         let repo = self.open_repo(root)?;
-        Ok(repo.is_empty()?
-            && repo
-                .workdir()
-                .is_some_and(|path| path.canonicalize().ok() == root.canonicalize().ok())
-            && repo.commondir().join("lvk-identity-guidance").is_file())
+        // LVK initializes main even when Git's default branch has another name.
+        Ok(
+            matches!(repo.head(), Err(e) if e.code() == git2::ErrorCode::UnbornBranch)
+                && repo.references()?.next().is_none()
+                && repo
+                    .workdir()
+                    .is_some_and(|path| path.canonicalize().ok() == root.canonicalize().ok())
+                && repo.commondir().join("lvk-identity-guidance").is_file(),
+        )
     }
 
     /// Resolve through Git itself, including author/committer config, explicit
@@ -48,63 +85,20 @@ impl GitService {
             }
             Ok(signature)
         };
-        let signatures = (|| {
-            let author = if preserve_author {
-                None
-            } else {
-                Some(read("GIT_AUTHOR_IDENT")?)
-            };
-            let committer = read("GIT_COMMITTER_IDENT")?;
-            Ok::<_, GitServiceError>((author, committer))
-        })();
-        let (author, committer) = match signatures {
-            Ok(pair) => pair,
-            Err(_) => {
-                return Err(self.identity_error(root, "Git commit identity is missing or invalid")?);
-            }
+        let required = |key| {
+            read(key).map_err(|_| {
+                GitServiceError::CommitIdentity(format!(
+                    "Missing or invalid Git identity ({}). Set name and email in Git or Repository settings, then retry.",
+                    root.display()
+                ))
+            })
         };
-        let legacy = |sig: &Signature<'_>| {
-            matches!(
-                (sig.name(), sig.email()),
-                (Some("Vibe Kanban"), Some("noreply@vibekanban.com"))
-                    | (Some("LVK Integration"), Some("integration@localhost"))
-            )
-        };
-        // Only a repository-local opt-in can acknowledge the old service
-        // identity. A global setting must not silently opt every repository in.
-        let repo = self.open_repo(root)?;
-        let local = repo.config()?.open_level(git2::ConfigLevel::Local)?;
-        let confirmed = local.get_bool("lvk.allowLegacyIdentity").unwrap_or(false);
-        if !confirmed && (legacy(&committer) || author.as_ref().is_some_and(legacy)) {
-            return Err(self.identity_error(root, "Git identity matches an old LVK automatic identity; choose your identity or explicitly confirm continued use")?);
-        }
-        Ok((author, committer))
-    }
-
-    /// A durable, atomic notice per common Git directory, shared by
-    /// linked worktrees and restarts. This is guidance state, not Git config.
-    fn identity_error(
-        &self,
-        root: &Path,
-        summary: &str,
-    ) -> Result<GitServiceError, GitServiceError> {
-        let repo = self.open_repo(root)?;
-        let notice = repo.commondir().join("lvk-identity-guidance");
-        let first = match OpenOptions::new().write(true).create_new(true).open(notice) {
-            Ok(_) => true,
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => false,
-            Err(error) => return Err(error.into()),
-        };
-        let detail = if first {
-            SETUP.trim_end()
+        let author = if preserve_author {
+            None
         } else {
-            include_str!("../../../assets/instructions/workspace/git-identity-reminder.md")
-                .trim_end()
+            Some(required("GIT_AUTHOR_IDENT")?)
         };
-        Ok(GitServiceError::CommitIdentity(format!(
-            "{summary} ({}). {detail}",
-            root.display()
-        )))
+        Ok((author, required("GIT_COMMITTER_IDENT")?))
     }
 
     pub fn commit_identity_instructions(

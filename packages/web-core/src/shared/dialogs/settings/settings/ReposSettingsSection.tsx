@@ -44,6 +44,7 @@ import {
 import { useSettingsMachineClient } from './SettingsHostContext';
 import { useSettingsDirty } from './SettingsDirtyContext';
 import { GithubCredentialsSettings } from './GithubCredentialsSettings';
+import { GitIdentitySettings } from './GitIdentitySettings';
 import { IntegrationValidationSettings } from './IntegrationValidationSettings';
 import { RepositoryMemorySettings } from './RepositoryMemorySettings';
 
@@ -555,6 +556,13 @@ export function ReposSettingsSection({
           >
             {t('externalEditors.open')}
           </PrimaryButton>
+          {machineClient && (
+            <GitIdentitySettings
+              key={`git-identity:${machineClient.target.id}:${selectedRepo.id}`}
+              repoId={selectedRepo.id}
+              client={machineClient}
+            />
+          )}
           {machineClient && (
             <GithubCredentialsSettings
               key={`github:${machineClient.target.id}:${selectedRepo.id}`}

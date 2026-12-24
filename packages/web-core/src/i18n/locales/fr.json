@@ -596,6 +596,15 @@
       "diffStreamError": "Erreur du flux de diff : {{message}}"
     },
     "settings": {
+      "gitIdentity": {
+        "title": "Identité des commits Git",
+        "description": "Le nom et l’adresse e-mail sont enregistrés localement pour ce dépôt et ses arbres de travail liés. Les Workers les utiliseront dès la prochaine exécution. L’authentification GitHub est indépendante.",
+        "name": "Nom (user.name)",
+        "email": "Adresse e-mail (user.email)",
+        "missing": "Les deux champs sont requis pour les commits. Enregistrez les deux champs vides pour effacer l’identité de ce dépôt.",
+        "saved": "Identité Git enregistrée.",
+        "error": "Impossible de charger ou d’enregistrer l’identité Git."
+      },
       "settings": {
         "common": {
           "unsavedChanges": "• Vous avez des modifications non enregistrées",

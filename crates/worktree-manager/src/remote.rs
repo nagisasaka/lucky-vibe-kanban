@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::{Result, ensure};
 use git::{
-    GitCli, bundle,
+    GitCli, GitIdentity, bundle,
     confined::{anchor, open_dir},
     workspace_snapshot::{self, Layout},
 };
@@ -280,6 +280,19 @@ impl Worker {
                     );
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// Linked worktrees share the Repository's local config. Empty values
+    /// mask Worker globals when Main no longer supplies a complete pair.
+    pub async fn apply_git_identity(&self, id: Uuid, identity: &GitIdentity) -> Result<()> {
+        let bare = self.bare(id);
+        let _lock = self.lock_directory(bare.clone(), false).await?;
+        if identity.name.trim().is_empty() || identity.email.trim().is_empty() {
+            GitIdentity::default().save_local(&bare)?;
+        } else {
+            identity.save_local(&bare)?;
         }
         Ok(())
     }
