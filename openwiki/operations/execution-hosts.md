@@ -5,7 +5,7 @@ description: Linux の Worker を Main に登録し、Workspace を配置し、�
 tags: [execution-host, worker, linux, authentication]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-24T17:11:28.787Z
+    at: 2026-12-24T18:36:22.890Z
 sources:
   - id: openwiki-source-c5dbbfb26df4830631b907d3
     resource: repo://crates/db/migrations/20261217134006_execution_hosts.sql
@@ -13,6 +13,8 @@ sources:
     resource: repo://crates/db/tests/remove_cleanup_script.rs
   - id: openwiki-source-8fc6dd108055c8a7ebd69eb0
     resource: repo://crates/execution-host/src/lib.rs
+  - id: openwiki-source-6ffff23a8d503c380522c641
+    resource: repo://crates/execution-host/src/manager.rs
   - id: openwiki-source-b284acf19fac16e2603b5efa
     resource: repo://crates/execution-host/src/worker.rs
   - id: openwiki-source-8068fd9f497a76fe81366b69
@@ -23,6 +25,8 @@ sources:
     resource: repo://crates/execution-host/src/workspace.rs
   - id: openwiki-source-4fa39ed95087d550ff8dc4ed
     resource: repo://crates/executors/src/actions/script.rs
+  - id: openwiki-source-a3956271cbf62ae0786e7fc7
+    resource: repo://crates/executors/src/env.rs
   - id: openwiki-source-5476775cd1f92ede5ed30c42
     resource: repo://crates/git/src/workspace_snapshot/files.rs
   - id: openwiki-source-88b13776759d742334a9d6ec
@@ -31,6 +35,10 @@ sources:
     resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-0ea8e6f66bb09597fd8f8766
     resource: repo://crates/local-deployment/src/agent_run_port/remote.rs
+  - id: openwiki-source-e52ff0f3a08be8a07f83986f
+    resource: repo://crates/lvk-worker/src/main.rs
+  - id: openwiki-source-4a6ca44a905c0b9c236b4846
+    resource: repo://crates/lvk-worker/tests/worker.rs
   - id: openwiki-source-14ce7a56fac890ae5043f690
     resource: repo://crates/server/src/execution_hosts/mod.rs
   - id: openwiki-source-a5728294b78017f4b025ddc7
@@ -63,9 +71,13 @@ sources:
     resource: repo://crates/services/src/services/remote_workspace/schedule.rs
   - id: openwiki-source-10421751699ed6a78737d7ea
     resource: repo://crates/worktree-manager/src/remote.rs
+  - id: openwiki-source-c3e6d625f57242368fc99a51
+    resource: repo://deploy/developer/linux-worker.md
+  - id: openwiki-source-3dcf7a8a21e2e57355fe1c3f
+    resource: repo://scripts/build-linux-worker.sh
   - id: openwiki-source-c6af8c7626dd0e962b906110
     resource: repo://tests/execution-hosts/PHASE3.md
-generated: { by: "codex", at: "2026-12-24T17:11:28.787Z" }
+generated: { by: "codex", at: "2026-12-24T18:36:22.890Z" }
 ---
 
 # 実行ホストと Worker の登録・接続管理
@@ -74,11 +86,15 @@ generated: { by: "codex", at: "2026-12-24T17:11:28.787Z" }
 
 ## 登録して接続する
 
-1. Linux の Worker から Main の HTTPS と WSS に接続できるようにする。プロキシでは `/api/worker/register` の POST と `/api/worker/connect` の WebSocket Upgrade、`/api/worker/transfer` の GET と POST を通す。Worker 側の待受ポートは不要。ソースから用意する場合は [開発環境](development.md) で `node scripts/dev-cargo.mjs build --bin lvk-worker --bin agent-process-host --bin lvk-mcp` を実行し、`target/debug/lvk-worker` を使う。
-2. Worker ごとに専用の絶対パスを用意し、実行ユーザーのシェルで例として `export LVK_INSTANCE_DIR="$HOME/lvk-worker-a"` を設定する。Main や他の Worker と共有しない。照会対象の CLI とログインはこのユーザーで準備する。
+Linux amd64（カーネル 5.6 以上）では、Workspace の保護に `openat2` を使う。[WSL2 Ubuntu 向けの準備手順](../../deploy/developer/linux-worker.md)に従い、ビルド側で `scripts/build-linux-worker.sh` を実行する。静的リンクの検査を通った `target/x86_64-unknown-linux-musl/release/lvk-worker` だけを実行先へコピーする。SHA-256 を照合して `chmod +x ./lvk-worker` を実行する。
+
+[Worker](../../crates/lvk-worker/src/main.rs) は Agent Process Host と stdio MCP を同じ実行ファイルからそれぞれ別プロセスとして起動する。これにより配布を一本化しつつ、Worker の再接続中も Agent Process Host は独立して動作できる。Main では引き続き専用の実行ファイルを使う。
+
+1. Linux の Worker から Main の HTTPS と WSS に接続できるようにする。プロキシでは `/api/worker/register` の POST と `/api/worker/connect` の WebSocket Upgrade、`/api/worker/transfer` の GET と POST を通す。Worker 側の待受ポートは不要。
+2. 一般ユーザーの環境に Git、ログイン済みの Agent CLI、開発ツール、信頼する CA を用意する。保存先の既定は `~/.local/share/lvk-worker/`。複数台や既存の保存先を使う場合は登録時と起動時に同じ専用の絶対パスを指定する（例 `export LVK_INSTANCE_DIR="$HOME/lvk-worker-a"`）。Main や他の Worker と共有しない。
 3. Web 管理者が「設定」→「ホストとペット」→「実行ホスト」で一覧を開き、「Worker を登録」から表示名を入力する。承認済みメンバーが既存権限の範囲で環境を共有する。実行ユーザーの OS 権限と CLI 利用枠を共有してよい環境だけに登録トークンを発行する。
-4. 10 分以内に Worker で `lvk-worker register https://main.example.org` を実行し、標準入力にトークンを一度だけ渡す。画面や端末の記録に注意する。私設 CA なら末尾に `--ca trusted.pem` を付ける。指定した PEM は OS の信頼ストアに代わり両経路で使われる。接続先名と証明書の検証は省略できない。
-5. 表示された Host ID と Ed25519 公開鍵の指紋を確認する。Web の指紋と任意で照合できる。同じユーザーと環境変数で `lvk-worker run` を実行し、`Worker connected` と一覧のオンライン表示を確認する。再起動時もこのコマンドを使う。
+4. 10 分以内に Worker で `./lvk-worker register https://main.example.org` を実行し、標準入力にトークンを一度だけ渡す。画面や端末の記録に注意する。私設 CA なら末尾に `--ca trusted.pem` を付ける。指定した PEM は OS の信頼ストアに代わり両経路で使われる。接続先名と証明書の検証は省略できない。
+5. 表示された Host ID と Ed25519 公開鍵の指紋を確認する。Web の指紋と任意で照合できる。同じユーザーと保存先で `./lvk-worker run` を実行し、`Worker connected` と一覧のオンライン表示を確認する。再起動時もこのコマンドを使う。バックグラウンドで動かす場合は `nohup ./lvk-worker run > worker.log 2>&1 &` を使う。
 
 [登録処理](../../crates/server/src/execution_hosts/mod.rs) はトークンのハッシュだけを DB に保存し、消費と公開鍵の登録を同じ取引で行う。[Worker の保存先](../../crates/execution-host/src/worker/identity.rs) は専用ルート内の `data/worker`（0700）と `identity.json`（0600）。秘密鍵を含むため Workspace、同期対象、ログに入れない。同じ OS ユーザーのプロセスからは読める。
 
@@ -100,7 +116,7 @@ Worker 専用 HTTPS の Bearer は接続ごとに発行し、新しい報告 100
 
 ## リモート Workspace の配置と実行
 
-1. Linux の Main と Worker に Git を用意する。Worker には上記の実行ファイルを同じディレクトリに置く。接続状態と利用する CLI のログインを確認する。
+1. Linux の Main と Worker に Git を用意する。接続状態と利用する CLI のログインを確認する。
 2. [Workspace](../concepts/workspace.md) 作成画面の「実行先」で接続中の Worker を選ぶ。Remote MCP では `list_execution_hosts` の UUID を `start_workspace` の `execution_host_id` に渡す。省略時は Main で実行する。
 3. Main が Repository ごとに必要な履歴を送り、Worker が checkout する。「ファイルをコピー」は既存の宛先を保護するが、ignore 対象も転送し得る。機密ファイルを指定しない。初回配置が中断したら再接続後に配置状態を確認し、開始を再試行する。
 4. `get_workspace` の `execution_host_id`、`generation`、`connected` を確認する。Session と Run は Workspace の割当に従う。質問への回答、承認、取消は Main 経由で行う。切断だけで停止したとは判断しない。
@@ -150,8 +166,14 @@ Worker は毎回対象を列挙し、同期専用 Git の永続 index と作業�
 
 ## 更新・失効・登録失敗
 
+1. 新規の実行を控え、Agent Run とスクリプトの終了を待つ。
+2. Ctrl+C または SIGTERM で Worker を停止し、終了を確認してから検査済みの新版に差し替える。
+3. 同じユーザーと保存先で `./lvk-worker run` を実行する。再登録は不要。Host ID と Workspace を確認する。
+
+### 注意点
+
 - 通信番号が違うと認証前に拒否される。`lvk-worker --version` と拒否理由を確認し、Worker を停止して番号の合うバイナリに交換する。専用ルートと実行ユーザーを維持して再起動する。製品版の一致は不要。
 - 鍵紛失や漏えい時は管理者が該当 ID の「登録を失効」を確定する。一覧を更新して失効済みを確認する。旧鍵で再接続はできない。必要なら別の専用ルートで新規登録する。
 - 登録結果が不明なら先に一覧とローカルの登録状態を確認する。登録済みで鍵を保存できなかった場合は使えない登録を失効させる。期限切れや消費済みのトークンは再発行する。既存の鍵は上書きできない。
 
-[リモート実行試験](../../tests/execution-hosts/PHASE3.md) は同一 Linux 上の別プロセスと代替 CLI、模擬 OAuth を使う。複数実機間の動作は未検証。[隔離試験の記録](../../tests/execution-hosts/VALIDATION.md) は模擬 CLI とテスト用認証を含み、実 NAT、実プロバイダー、異なるリリース間の更新を保証しない。
+[リモート実行試験](../../tests/execution-hosts/PHASE3.md) は同一 Linux 上の別プロセスと代替 CLI、模擬 OAuth を使う。WSL2 実機や複数実機間の動作は未検証。[隔離試験の記録](../../tests/execution-hosts/VALIDATION.md) は模擬 CLI とテスト用認証を含み、実 NAT、実プロバイダー、異なるリリース間の更新を保証しない。
