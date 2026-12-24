@@ -1,23 +1,27 @@
 //! Snapshot identity is the Git mode and hash of raw bytes (or readlink
 //! bytes). Worker membership determines the expected paths.
 use std::{
+    collections::HashMap,
     ffi::OsStr,
     fs::{self, File, Permissions},
     io::{self, Read, Write},
     os::unix::{
         ffi::OsStrExt,
-        fs::{PermissionsExt, symlink},
+        fs::{MetadataExt, OpenOptionsExt, PermissionsExt, symlink},
     },
     path::Path,
     process::Stdio,
 };
 
 use anyhow::{Context, Result, ensure};
-use git2::{Index, IndexEntry, IndexTime, ObjectType, Oid, Repository};
+use git2::{
+    Delta, DiffOptions, ErrorClass, Index, IndexEntry, IndexTime, ObjectType, Oid, Repository,
+};
+use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
 use tempfile::NamedTempFile;
 
 use super::Layout;
-use crate::confined::{anchor, open_dir, open_file};
+use crate::confined::{anchor, open_dir};
 
 const LOCAL: &str = ".lvk/local";
 const LINK: u32 = 0o120000;
@@ -69,9 +73,8 @@ fn blob(repo: &Repository, bytes: &[u8]) -> Result<Oid> {
     Ok(id)
 }
 
-fn regular(repo: &Repository, mut file: File) -> Result<Oid> {
+fn regular(repo: &Repository, mut file: File, size: u64) -> Result<Oid> {
     // A growing file must not keep a final scan alive indefinitely.
-    let size = file.metadata()?.len();
     if size <= INLINE {
         let mut data = Vec::with_capacity(size as usize);
         file.take(size).read_to_end(&mut data)?;
@@ -97,40 +100,66 @@ fn regular(repo: &Repository, mut file: File) -> Result<Oid> {
     Ok(Oid::from_str(std::str::from_utf8(&output.stdout)?.trim())?)
 }
 
-fn inspect(layout: &Layout, repo: &Repository, path: &Path) -> Result<Option<Entry>> {
+// Snapshot reads can cross mounts. Restore still uses confined::open_dir.
+fn snapshot_dir(layout: &Layout, path: &Path) -> io::Result<File> {
+    Ok(openat2(
+        CWD,
+        layout.root.join(path),
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+        ResolveFlags::NO_SYMLINKS,
+    )?
+    .into())
+}
+
+fn inspect(layout: &Layout, repo: &Repository, path: &Path) -> Result<Option<IndexEntry>> {
     #[cfg(test)]
     super::tests::READS.with(|reads| reads.set(reads.get() + 1));
-    let Some(parent) = optional(open_dir(&layout.root, path.parent().unwrap(), false))? else {
+    let Some(parent) = optional(snapshot_dir(layout, path.parent().unwrap()))? else {
         return Ok(None);
     };
     let target = anchor(&parent).join(path.file_name().unwrap());
     let Some(meta) = optional(fs::symlink_metadata(&target))? else {
         return Ok(None);
     };
-    if meta.is_symlink() {
+    let (meta, mode, id) = if meta.is_symlink() {
         let text = fs::read_link(target)?;
-        return Ok(Some(Entry {
-            mode: LINK,
-            id: blob(repo, text.as_os_str().as_bytes())?,
-        }));
-    }
-    if !meta.is_file() {
-        return Ok(None);
-    }
-    let file = open_file(&layout.root, path)?;
-    let mode = if file.metadata()?.permissions().mode() & 0o100 == 0 {
-        0o100644
+        (meta, LINK, blob(repo, text.as_os_str().as_bytes())?)
+    } else if meta.is_file() {
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(target)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() {
+            return Ok(None);
+        }
+        let mode = if meta.mode() & 0o100 == 0 {
+            0o100644
+        } else {
+            0o100755
+        };
+        let id = regular(repo, file, meta.len())?;
+        (meta, mode, id)
     } else {
-        0o100755
+        return Ok(None);
     };
-    Ok(Some(Entry {
+    Ok(Some(IndexEntry {
+        ctime: IndexTime::new(meta.ctime() as i32, meta.ctime_nsec() as u32),
+        mtime: IndexTime::new(meta.mtime() as i32, meta.mtime_nsec() as u32),
+        dev: meta.dev() as u32,
+        ino: meta.ino() as u32,
         mode,
-        id: regular(repo, file)?,
+        uid: meta.uid(),
+        gid: meta.gid(),
+        file_size: meta.len() as u32,
+        id,
+        flags: 0,
+        flags_extended: 0,
+        path: path.as_os_str().as_bytes().to_vec(),
     }))
 }
 
-/// Walk only supplied roots. In particular never recurse through .git or a
-/// link to any shared or host directory.
 fn warn(path: &Path, error: &io::Error, warnings: &mut Vec<String>) {
     if !matches!(
         error.kind(),
@@ -147,8 +176,7 @@ fn walk_local(
     warnings: &mut Vec<String>,
     visit: &mut impl FnMut(&Path, &mut Vec<String>) -> Result<()>,
 ) -> Result<()> {
-    let entries = match open_dir(&layout.root, dir, false).and_then(|fd| fs::read_dir(anchor(&fd)))
-    {
+    let entries = match snapshot_dir(layout, dir).and_then(|fd| fs::read_dir(anchor(&fd))) {
         Ok(entries) => entries,
         Err(e) => {
             warn(dir, &e, warnings);
@@ -184,13 +212,94 @@ fn walk_local(
     Ok(())
 }
 
+// Only the sync repository sees these overrides. The diff must hash exactly
+// the bytes that inspect() stores, even under development-tree attributes.
+fn prepare_diff(repo: &Repository, layout: &Layout) -> Result<()> {
+    const RAW: &[u8] = b"* -text -crlf -eol -ident -filter -working-tree-encoding\n";
+    let attributes = repo.path().join("info/attributes");
+    if optional(fs::read(&attributes))?.as_deref() != Some(RAW) {
+        fs::create_dir_all(repo.path().join("info"))?;
+        fs::write(attributes, RAW)?;
+    }
+    repo.set_workdir(&layout.root, false)?;
+    Ok(())
+}
+
+// libgit2 reports the worktree path on open failures, but a pathless
+// OS error on a short read while hashing. Index writes can also fail with
+// ErrorClass::Os and must still abort capture.
+fn worktree_read_error(repo: &Repository, error: &git2::Error) -> bool {
+    error.class() == ErrorClass::Os
+        && (error
+            .message()
+            .starts_with("error reading file for hashing")
+            || repo
+                .workdir()
+                .is_some_and(|root| error.message().contains(root.to_string_lossy().as_ref())))
+}
+
+fn reusable_entries(
+    layout: &Layout,
+    repo: &Repository,
+    previous: &Path,
+) -> Result<HashMap<Vec<u8>, IndexEntry>> {
+    let mut entries = HashMap::new();
+    let cache = repo.path().join("index");
+    let Some(meta) = optional(fs::symlink_metadata(&cache))? else {
+        return Ok(entries);
+    };
+    ensure!(meta.is_file(), "Invalid snapshot index");
+    // Keep libgit2's stat refresh and lock files private to this attempt.
+    // Rename preserves the timestamp used for racily clean entries.
+    fs::rename(cache, previous)?;
+    let mut index = match Index::open(previous) {
+        Ok(index) => index,
+        Err(e) if e.class() == ErrorClass::Index => return Ok(entries),
+        Err(e) => return Err(e.into()),
+    };
+    prepare_diff(repo, layout)?;
+    repo.set_index(&mut index)?;
+    let mut opts = DiffOptions::new();
+    opts.include_unmodified(true)
+        .include_unreadable(true)
+        .skip_binary_check(true)
+        .enable_fast_untracked_dirs(true)
+        .update_index(true);
+    let diff = match repo.diff_index_to_workdir(Some(&index), Some(&mut opts)) {
+        Ok(diff) => diff,
+        Err(e) if worktree_read_error(repo, &e) => {
+            #[cfg(test)]
+            super::tests::FALLBACKS.with(|count| count.set(count.get() + 1));
+            return Ok(entries);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    for delta in diff.deltas() {
+        if delta.status() == Delta::Unmodified
+            && let Some(path) = delta.old_file().path()
+            && let Some(entry) = index.get_path(path, 0)
+        {
+            entries.insert(entry.path.clone(), entry);
+        }
+    }
+    Ok(entries)
+}
+
 pub(super) fn snapshot(
     layout: &Layout,
     repo: &Repository,
     warnings: &mut Vec<String>,
 ) -> Result<Oid> {
-    let mut index = Index::new()?;
+    let scratch = tempfile::tempdir_in(repo.path())?;
+    let mut reusable = reusable_entries(layout, repo, &scratch.path().join("previous"))?;
+    // Rebuild membership from today's enumeration, even on an idle tick.
+    let next = scratch.path().join("next");
+    let mut index = Index::open(&next)?;
     let mut add = |path: &Path, warnings: &mut Vec<String>| -> Result<()> {
+        if let Some(entry) = reusable.remove(path.as_os_str().as_bytes()) {
+            index.add(&entry)?;
+            return Ok(());
+        }
         let entry = match inspect(layout, repo, path) {
             Ok(entry) => entry,
             Err(e) => match e.downcast_ref::<io::Error>() {
@@ -206,29 +315,20 @@ pub(super) fn snapshot(
                 _ => return Err(e),
             },
         };
-        if let Some(Entry { id, mode }) = entry {
-            let time = IndexTime::new(0, 0);
-            index.add(&IndexEntry {
-                ctime: time,
-                mtime: time,
-                dev: 0,
-                ino: 0,
-                mode,
-                uid: 0,
-                gid: 0,
-                file_size: 0,
-                id,
-                flags: 0,
-                flags_extended: 0,
-                path: path.as_os_str().as_bytes().to_vec(),
-            })?;
+        if let Some(entry) = entry {
+            index.add(&entry)?;
         }
         Ok(())
     };
     visit(layout, true, warnings, &mut add)?;
     warnings.sort();
     warnings.dedup();
-    Ok(index.write_tree_to(repo)?)
+    // A ref update or publication may still fail. Even then the next
+    // capture compares its complete tree against TIP, never against this cache.
+    let tree = index.write_tree_to(repo)?;
+    index.write()?;
+    fs::rename(next, repo.path().join("index"))?;
+    Ok(tree)
 }
 
 fn visit(
@@ -238,7 +338,11 @@ fn visit(
     add: &mut impl FnMut(&Path, &mut Vec<String>) -> Result<()>,
 ) -> Result<()> {
     for name in &layout.repos {
-        let dir = open_dir(&layout.root, Path::new(name), false)?;
+        let dir = if include_untracked {
+            snapshot_dir(layout, Path::new(name))?
+        } else {
+            open_dir(&layout.root, Path::new(name), false)?
+        };
         let pointer = fs::symlink_metadata(anchor(&dir).join(".git"))?;
         ensure!(
             pointer.is_file() || pointer.is_dir(),

@@ -9,6 +9,7 @@ use tempfile::TempDir;
 use super::*;
 
 thread_local! {
+    pub(super) static FALLBACKS: Cell<usize> = const { Cell::new(0) };
     pub(super) static READS: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -90,6 +91,9 @@ impl Pair {
     }
     fn sync(&self, rebuild: bool) -> Result<(String, bool, u64)> {
         let (tip, _) = capture(&self.worker, rebuild)?;
+        self.send(tip, rebuild)
+    }
+    fn send(&self, tip: String, rebuild: bool) -> Result<(String, bool, u64)> {
         let file = self.dir.path().join("sync.bundle");
         let base = if rebuild {
             None
@@ -237,33 +241,54 @@ fn unreadable_paths_are_retried_from_the_worktree() -> Result<()> {
         put(dir.join("child"), "nested");
         put(&path, "original");
         pair.sync(false)?;
+        put(&path, "modified");
         fs::set_permissions(&path, fs::Permissions::from_mode(0o000))?;
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o000))?;
         if fs::File::open(&path).is_ok() {
-            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
-            return Ok(());
+            return Ok(()); // Privileged process.
         }
-        put(pair.worker.root.join("beta/available"), "still readable");
-        let result = capture(&pair.worker, false);
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
-        let (tip, warnings) = result?;
-        let paths = git(&pair.worker.store, &["ls-tree", "-r", "--name-only", &tip]);
-        assert!(paths.contains("beta/available"));
-        for name in ["hidden", "private"] {
-            let relative = format!("{root}/{name}");
-            assert!(warnings.iter().any(
-                |warning| warning.contains(&relative) && warning.contains("Permission denied")
-            ));
-            assert!(!paths.contains(&relative));
-        }
-        let (tip, warnings) = capture(&pair.worker, false)?;
-        assert!(warnings.is_empty());
-        for (name, value) in [("hidden/child", "nested"), ("private", "original")] {
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o000))?;
+        for value in ["first", "second"] {
+            put(pair.worker.root.join("beta/available"), value);
+            FALLBACKS.set(0);
+            let (tip, warnings) = capture(&pair.worker, false)?;
+            println!(
+                "{root} {value}: {} fallbacks, {warnings:?}",
+                FALLBACKS.get()
+            );
+            if value == "first" {
+                assert_eq!(FALLBACKS.get(), 1);
+            }
+            pair.send(tip, false)?;
+            let paths = git(
+                &pair.main.store,
+                &["ls-tree", "-r", "--name-only", PUBLISHED],
+            );
             assert_eq!(
                 git(
-                    &pair.worker.store,
-                    &["show", &format!("{tip}:{root}/{name}")]
+                    &pair.main.store,
+                    &["show", "refs/lvk/published:beta/available"]
+                ),
+                value
+            );
+            for name in ["hidden", "private"] {
+                let relative = format!("{root}/{name}");
+                assert!(
+                    warnings.iter().any(|warning| warning.contains(&relative)
+                        && warning.contains("Permission denied"))
+                );
+                assert!(!paths.contains(&relative));
+            }
+        }
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+        let (tip, warnings) = capture(&pair.worker, false)?;
+        assert!(warnings.is_empty());
+        pair.send(tip, false)?;
+        for (name, value) in [("hidden/child", "nested"), ("private", "modified")] {
+            assert_eq!(
+                git(
+                    &pair.main.store,
+                    &["show", &format!("{PUBLISHED}:{root}/{name}")]
                 ),
                 value
             );
@@ -464,5 +489,334 @@ fn move_seeds_only_selected_tree_in_both_directions() -> Result<()> {
             assert!(!repo.odb()?.exists(parse(absent)?));
         }
     }
+    Ok(())
+}
+
+#[test]
+fn stable_worktree_files_are_not_opened_by_capture_or_git() -> Result<()> {
+    use std::{
+        mem::MaybeUninit,
+        time::{Duration, SystemTime},
+    };
+
+    use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
+
+    let dir = tempfile::tempdir()?;
+    let mut worker = side(dir.path(), "worker");
+    let linked = worker.root.join("linked");
+    git(
+        &worker.root.join("alpha"),
+        &["worktree", "add", "--detach", linked.to_str().unwrap()],
+    );
+    worker.repos.push("linked".into());
+    put(worker.root.join("alpha/large"), vec![7; 2 << 20]);
+    let watch = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)?;
+    let mut ids = vec![];
+    let small = worker.root.join("alpha/file");
+    for name in [
+        "alpha/large",
+        "alpha/untracked",
+        "linked/file",
+        ".lvk/local/note",
+        "alpha/file",
+    ] {
+        let path = worker.root.join(name);
+        fs::File::open(&path)?.set_modified(SystemTime::now() - Duration::from_secs(5))?;
+        ids.push(inotify::add_watch(
+            &watch,
+            &path,
+            WatchFlags::OPEN | WatchFlags::ACCESS,
+        )?);
+    }
+    let events = || -> Result<(Vec<i32>, Vec<i32>)> {
+        let mut buf = [MaybeUninit::uninit(); 1024];
+        let mut reader = inotify::Reader::new(&watch, &mut buf);
+        let mut opens = vec![];
+        let mut reads = vec![];
+        loop {
+            match reader.next() {
+                Ok(event) => {
+                    if event.events().contains(ReadFlags::OPEN) {
+                        opens.push(event.wd());
+                    } else {
+                        assert!(event.events().contains(ReadFlags::ACCESS));
+                        reads.push(event.wd());
+                    }
+                }
+                Err(rustix::io::Errno::WOULDBLOCK) => return Ok((opens, reads)),
+                Err(e) => return Err(e.into()),
+            }
+        }
+    };
+    READS.set(0);
+    let pair = Pair::initial(dir, worker)?;
+    let initial = events()?;
+    println!(
+        "initial (opens, accesses) {initial:?}, inspections {}",
+        READS.get()
+    );
+    assert!(
+        ids.iter()
+            .all(|id| initial.0.contains(id) && initial.1.contains(id))
+    );
+    READS.set(0);
+    assert!(!pair.sync(false)?.1);
+    assert_eq!(events()?, (vec![], vec![]));
+    assert_eq!(READS.get(), 0);
+    put(&small, "edit");
+    events()?; // Discard the writer's open.
+    assert!(pair.sync(false)?.1);
+    let changed = events()?;
+    println!(
+        "small change (opens, accesses) {changed:?}, inspections {}",
+        READS.get()
+    );
+    for events in [changed.0, changed.1] {
+        assert!(!events.is_empty() && events.iter().all(|id| Some(id) == ids.last()));
+    }
+    assert_eq!(READS.get(), 1);
+
+    // A rewrite with identical bytes should refresh the index after the
+    // content comparison, so even libgit2 need not reopen it next time.
+    fs::File::open(&small)?.set_modified(SystemTime::now() - Duration::from_secs(10))?;
+    events()?;
+    READS.set(0);
+    assert!(!pair.sync(false)?.1);
+    assert!(!events()?.1.is_empty());
+    assert_eq!(READS.get(), 0);
+    assert!(!pair.sync(false)?.1);
+    assert_eq!(events()?, (vec![], vec![]));
+    Ok(())
+}
+
+#[test]
+fn raw_changes_survive_attributes_and_rapid_same_size_edits() -> Result<()> {
+    let pair = Pair::new()?;
+    let dir = pair.worker.root.join("alpha");
+    put(
+        dir.join(".gitattributes"),
+        "*.raw text eol=lf ident filter=example\n",
+    );
+    git(&dir, &["config", "filter.example.clean", "false"]);
+    git(&dir, &["config", "filter.example.required", "true"]);
+    put(dir.join("test.raw"), b"a\nb\n");
+    symlink("old", dir.join("link"))?;
+    put(dir.join("file"), "staged");
+    git(&dir, &["add", "file"]);
+    let staged = fs::read(dir.join(".git/index"))?;
+    pair.sync(false)?;
+    // Git may zero the size of a racily clean entry. Force a content check
+    // where normalizing CRLF would incorrectly match the previous LF blob.
+    let mut cache = git2::Index::open(&pair.worker.store.join("index"))?;
+    let mut raw = cache.get_path(Path::new("alpha/test.raw"), 0).unwrap();
+    raw.file_size = 0;
+    cache.add(&raw)?;
+    cache.write()?;
+    put(dir.join("test.raw"), b"a\r\nb\r\n");
+    put(dir.join("file"), "edited");
+    fs::remove_file(dir.join("link"))?;
+    symlink("new", dir.join("link"))?;
+    fs::set_permissions(dir.join("untracked"), fs::Permissions::from_mode(0o755))?;
+    let tip = pair.sync(false)?.0;
+    let repo = open(&pair.main.store)?;
+    let tree = repo.find_commit(parse(&tip)?)?.tree()?;
+    for (name, data, mode) in [
+        ("test.raw", "a\r\nb\r\n", 0o100644),
+        ("file", "edited", 0o100644),
+        ("link", "new", 0o120000),
+        ("untracked", "placed", 0o100755),
+    ] {
+        let entry = tree.get_path(&Path::new("alpha").join(name))?;
+        assert_eq!(entry.filemode(), mode);
+        assert_eq!(repo.find_blob(entry.id())?.content(), data.as_bytes());
+    }
+    assert_eq!(fs::read(dir.join(".git/index"))?, staged);
+    assert!(!pair.worker.root.join(".git").exists());
+    Ok(())
+}
+
+#[test]
+fn cache_is_rebuildable_and_never_acknowledges_a_capture() -> Result<()> {
+    let pair = Pair::new()?;
+    let cache = pair.worker.store.join("index");
+    let old = pair.public();
+    fs::remove_file(&cache)?;
+    assert_eq!(pair.sync(false)?.0, old);
+    assert!(cache.is_file());
+    put(&cache, "corrupt");
+    assert_eq!(pair.sync(false)?.0, old);
+    let lock = pair.worker.store.join(format!("{TIP}.lock"));
+    put(&lock, "locked");
+    put(pair.worker.root.join("alpha/file"), "first");
+    assert!(capture(&pair.worker, false).is_err());
+    assert_eq!(git(&pair.worker.store, &["rev-parse", TIP]), old);
+    assert_eq!(git(&pair.worker.store, &["show", ":alpha/file"]), "first");
+    fs::remove_file(lock)?;
+    let pending = capture(&pair.worker, false)?.0;
+    assert_ne!(pending, old);
+    assert_eq!(pair.public(), old);
+    put(pair.worker.root.join("beta/file"), "second");
+    fs::remove_file(pair.worker.root.join(".lvk/local/note"))?;
+    let tip = pair.sync(false)?.0;
+    assert_eq!(
+        git(&pair.main.store, &["show", &format!("{tip}:alpha/file")]),
+        "first"
+    );
+    assert_eq!(
+        git(&pair.main.store, &["show", &format!("{tip}:beta/file")]),
+        "second"
+    );
+    assert!(
+        !git(&pair.main.store, &["ls-tree", "-r", "--name-only", &tip]).contains(".lvk/local/note")
+    );
+    fs::remove_file(&cache)?;
+    fs::create_dir(&cache)?;
+    put(pair.worker.root.join("beta/file"), "third");
+    assert!(pair.sync(false).is_err());
+    assert_eq!(git(&pair.worker.store, &["rev-parse", TIP]), tip);
+    assert_eq!(pair.public(), tip);
+    Ok(())
+}
+
+#[test]
+fn restore_cannot_write_or_delete_through_a_parent_symlink() -> Result<()> {
+    let pair = Pair::new()?;
+    put(pair.worker.root.join("alpha/nested/file"), "replacement");
+    let tip = pair.sync(false)?.0;
+    let mut dest = side(pair.dir.path(), "destination");
+    dest.store = pair.main.store.clone();
+    let repo = dest.root.join("alpha");
+    let nested = repo.join("nested");
+    put(nested.join("extra"), "keep");
+    git(&repo, &["add", "nested/extra"]);
+    let outside = pair.dir.path().join("outside");
+    fs::rename(&nested, &outside)?;
+    put(outside.join("file"), "original");
+    symlink(&outside, &nested)?;
+    assert!(restore(&dest, &tip).is_err());
+    assert_eq!(fs::read(outside.join("extra"))?, b"keep");
+    assert_eq!(fs::read(outside.join("file"))?, b"original");
+    Ok(())
+}
+
+struct Mount(PathBuf);
+impl Mount {
+    fn new(args: &[&str], source: &Path, target: PathBuf) -> Result<Self> {
+        fs::create_dir_all(&target)?;
+        ensure!(
+            Command::new("mount")
+                .args(args)
+                .arg(source)
+                .arg(&target)
+                .status()?
+                .success()
+        );
+        Ok(Self(target))
+    }
+    fn tmpfs(target: PathBuf) -> Result<Self> {
+        Self::new(
+            &["-t", "tmpfs", "-o", "size=1m"],
+            Path::new("tmpfs"),
+            target,
+        )
+    }
+    fn bind(source: &Path, target: PathBuf) -> Result<Self> {
+        fs::create_dir_all(source)?;
+        Self::new(&["--bind"], source, target)
+    }
+}
+impl Drop for Mount {
+    fn drop(&mut self) {
+        assert!(
+            Command::new("umount")
+                .arg(&self.0)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires mount privileges in a private Linux mount namespace"]
+fn mounted_full_store_fails_capture_and_keeps_refs() -> Result<()> {
+    let store = tempfile::tempdir()?;
+    let _mount = Mount::tmpfs(store.path().join("limited"))?;
+    let dir = tempfile::tempdir()?;
+    let mut worker = side(dir.path(), "worker");
+    worker.store = store.path().join("limited/sync.git");
+    let pair = Pair::initial(dir, worker)?;
+    let tip = pair.sync(false)?.0;
+    let fill = store.path().join("limited/fill");
+    assert_eq!(
+        fs::write(&fill, vec![1; 2 << 20]).unwrap_err().kind(),
+        std::io::ErrorKind::StorageFull
+    );
+    let error = capture(&pair.worker, false).unwrap_err();
+    println!("full store: {error:?}");
+    assert!(!rebuild_needed(&error));
+    assert_eq!(git(&pair.worker.store, &["rev-parse", TIP]), tip);
+    assert_eq!(pair.public(), tip);
+    fs::remove_file(fill)?;
+    assert_eq!(pair.sync(false)?.0, tip);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires mount privileges in a private Linux mount namespace"]
+fn mounted_sources_follow_selection_but_restore_cannot_cross_mounts() -> Result<()> {
+    let pair = Pair::new()?;
+    let repo = pair.worker.root.join("alpha");
+    let local = pair.worker.root.join(".lvk/local");
+    let _development = Mount::bind(&pair.dir.path().join("development"), repo.join("bound"))?;
+    let _local = Mount::bind(&pair.dir.path().join("local"), local.join("bound"))?;
+    let _repo_fs = Mount::tmpfs(repo.join("memory"))?;
+    let _local_fs = Mount::tmpfs(local.join("memory"))?;
+    for dir in ["bound", "memory", "ordinary"] {
+        put(repo.join(dir).join("tracked.env"), "tracked");
+        put(repo.join(dir).join("ignored.env"), "private");
+        put(repo.join(dir).join("new"), "untracked");
+        put(local.join(dir).join("file.env"), "local");
+        git(&repo, &["add", "-f", &format!("{dir}/tracked.env")]);
+    }
+    let tip = pair.sync(false)?.0;
+    assert!(!pair.sync(false)?.1);
+    let store = open(&pair.main.store)?;
+    let tree = store.find_commit(parse(&tip)?)?.tree()?;
+    for root in ["alpha", ".lvk/local"] {
+        let id = |dir| tree.get_path(&Path::new(root).join(dir)).unwrap().id();
+        assert_eq!(id("bound"), id("ordinary"));
+        assert_eq!(id("memory"), id("ordinary"));
+    }
+    assert!(tree.get_path(Path::new("alpha/bound/ignored.env")).is_err());
+    for name in [
+        "alpha/bound/new",
+        "alpha/bound/tracked.env",
+        ".lvk/local/bound/file.env",
+    ] {
+        tree.get_path(Path::new(name))?;
+    }
+
+    let mut dest = side(pair.dir.path(), "destination");
+    dest.store = pair.main.store.clone();
+    let outside = pair.dir.path().join("outside");
+    let _target = Mount::bind(&outside, dest.root.join("alpha/bound"))?;
+    put(outside.join("new"), "untouched");
+    let protected = || {
+        let error = restore(&dest, &tip).unwrap_err();
+        assert_eq!(
+            error
+                .downcast_ref::<std::io::Error>()
+                .unwrap()
+                .raw_os_error(),
+            Some(libc::EXDEV)
+        );
+    };
+    protected(); // replacement
+    assert_eq!(fs::read(outside.join("new"))?, b"untouched");
+    put(outside.join("extra"), "preserved");
+    git(&dest.root.join("alpha"), &["add", "bound/extra"]);
+    protected(); // deletion of a tracked destination-only file
+    assert_eq!(fs::read(outside.join("extra"))?, b"preserved");
     Ok(())
 }
