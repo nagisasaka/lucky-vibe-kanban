@@ -636,6 +636,54 @@ fn raw_changes_survive_attributes_and_rapid_same_size_edits() -> Result<()> {
 }
 
 #[test]
+fn snapshot_pins_change_detection_in_existing_stores() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let worker = side(dir.path(), "worker");
+    let dev = worker.root.join("alpha");
+    let config = worker.store.join("config");
+    let dev_config = fs::read(dev.join(".git/config"))?;
+    let file = dev.join("file");
+    let mtime = fs::metadata(&file)?.modified()?;
+    symlink("target", dev.join("link"))?;
+    capture(&worker, false)?;
+
+    // Simulate a store created before the overrides, with inherited settings.
+    put(&config, "[core]\nbare = true\nfilemode = false\n");
+    put(&file, "edit");
+    fs::File::open(&file)?.set_modified(mtime)?;
+    fs::set_permissions(dev.join("untracked"), fs::Permissions::from_mode(0o755))?;
+    fs::remove_file(dev.join("link"))?;
+    put(dev.join("link"), "target");
+    let (tip, _) = capture(&worker, false)?;
+    let repo = open(&worker.store)?;
+    let tree = repo.find_commit(parse(&tip)?)?.tree()?;
+    let entry = |path: &str| tree.get_path(Path::new(path));
+    assert_eq!(
+        repo.find_blob(entry("alpha/file")?.id())?.content(),
+        b"edit"
+    );
+    assert_eq!(entry("alpha/untracked")?.filemode(), 0o100755);
+    assert_eq!(entry("alpha/link")?.filemode(), 0o100644);
+
+    // Only permissions change. A second capture must leave config untouched.
+    fs::File::open(&config)?.set_modified(mtime)?;
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000))?;
+    let (tip, warnings) = capture(&worker, false)?;
+    if fs::File::open(&file).is_err() {
+        assert!(warnings.iter().any(|w| w.contains("alpha/file")));
+        let tree = repo.find_commit(parse(&tip)?)?.tree()?;
+        assert!(tree.get_path(Path::new("alpha/file")).is_err());
+    }
+    let local = git2::Config::open(&config)?;
+    for key in ["core.trustctime", "core.filemode", "core.symlinks"] {
+        assert!(local.get_bool(key)?);
+    }
+    assert_eq!(fs::metadata(config)?.modified()?, mtime);
+    assert_eq!(fs::read(dev.join(".git/config"))?, dev_config);
+    Ok(())
+}
+
+#[test]
 fn cache_is_rebuildable_and_never_acknowledges_a_capture() -> Result<()> {
     let pair = Pair::new()?;
     let cache = pair.worker.store.join("index");

@@ -290,6 +290,13 @@ pub(super) fn snapshot(
     repo: &Repository,
     warnings: &mut Vec<String>,
 ) -> Result<Oid> {
+    // Pin the sync store's diff semantics independently of host Git settings.
+    let mut local = repo.config()?.open_level(git2::ConfigLevel::Local)?;
+    for key in ["core.trustctime", "core.filemode", "core.symlinks"] {
+        if !matches!(local.get_bool(key), Ok(true)) {
+            local.set_bool(key, true)?;
+        }
+    }
     let scratch = tempfile::tempdir_in(repo.path())?;
     let mut reusable = reusable_entries(layout, repo, &scratch.path().join("previous"))?;
     // Rebuild membership from today's enumeration, even on an idle tick.
