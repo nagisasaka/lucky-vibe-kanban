@@ -36,6 +36,7 @@ import {
   ScriptFixerDialog,
   type ScriptType,
 } from '@/shared/dialogs/scripts/ScriptFixerDialog';
+import { SCRIPT_TOOL_NAMES } from '../model/conversation-row-model';
 import { ToolSummaryEntry } from './ToolSummaryEntry';
 import { ChatTodoList } from '@vibe/ui/components/ChatTodoList';
 import {
@@ -380,16 +381,9 @@ function renderToolUseEntry(
     );
   }
 
-  // Script entries (Setup Script, Cleanup Script, Archive Script, Tool Install Script)
-  const scriptToolNames = [
-    'Setup Script',
-    'Cleanup Script',
-    'Archive Script',
-    'Tool Install Script',
-  ];
   if (
     action_type.action === 'command_run' &&
-    scriptToolNames.includes(entryType.tool_name)
+    SCRIPT_TOOL_NAMES.has(entryType.tool_name)
   ) {
     const exitCode =
       action_type.result?.exit_status?.type === 'exit_code'
@@ -1307,19 +1301,17 @@ function ScriptEntryWithFix({
   const reposRef = useRef(repos);
   reposRef.current = repos;
 
+  // Only current repository scripts can be edited from a history row.
+  const scriptType: ScriptType | null =
+    title === 'Setup Script'
+      ? 'setup'
+      : title === 'Archive Script'
+        ? 'archive'
+        : null;
+
   const handleFix = useCallback(() => {
     const currentRepos = reposRef.current;
-    if (!workspaceId || currentRepos.length === 0) return;
-
-    // Determine script type based on title
-    const scriptType: ScriptType =
-      title === 'Setup Script'
-        ? 'setup'
-        : title === 'Cleanup Script'
-          ? 'cleanup'
-          : title === 'Archive Script'
-            ? 'archive'
-            : 'dev_server';
+    if (!scriptType || !workspaceId || currentRepos.length === 0) return;
 
     ScriptFixerDialog.show({
       scriptType,
@@ -1328,10 +1320,10 @@ function ScriptEntryWithFix({
       sessionId,
       initialRepoId: currentRepos.length === 1 ? currentRepos[0].id : undefined,
     });
-  }, [title, workspaceId, sessionId]);
+  }, [scriptType, workspaceId, sessionId]);
 
   // Only show fix button if we have the necessary context
-  const canFix = workspaceId && repos.length > 0;
+  const canFix = scriptType && workspaceId && repos.length > 0;
 
   return (
     <ChatScriptEntry

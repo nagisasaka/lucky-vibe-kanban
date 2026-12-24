@@ -962,7 +962,6 @@ mod tests {
             display_name: "Original".into(),
             worktree_name: Some("placed".into()),
             setup_script: None,
-            cleanup_script: None,
             archive_script: None,
             copy_files: None,
             parallel_setup_script: false,

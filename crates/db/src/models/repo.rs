@@ -45,7 +45,6 @@ pub struct Repo {
     #[sqlx(default)]
     pub worktree_name: Option<String>,
     pub setup_script: Option<String>,
-    pub cleanup_script: Option<String>,
     pub archive_script: Option<String>,
     pub copy_files: Option<String>,
     pub parallel_setup_script: bool,
@@ -59,6 +58,7 @@ pub struct Repo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema, TS)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateRepo {
     #[serde(
         default,
@@ -77,15 +77,6 @@ pub struct UpdateRepo {
     #[ts(optional, type = "string | null")]
     #[schemars(with = "Option<String>")]
     pub setup_script: Option<Option<String>>,
-
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        with = "double_option"
-    )]
-    #[ts(optional, type = "string | null")]
-    #[schemars(with = "Option<String>")]
-    pub cleanup_script: Option<Option<String>>,
 
     #[serde(
         default,
@@ -170,7 +161,6 @@ impl Repo {
                       display_name,
                       NULL as "worktree_name?: String",
                       setup_script,
-                      cleanup_script,
                       archive_script,
                       copy_files,
                       parallel_setup_script as "parallel_setup_script!: bool",
@@ -215,7 +205,6 @@ impl Repo {
                       display_name,
                       NULL as "worktree_name?: String",
                       setup_script,
-                      cleanup_script,
                       archive_script,
                       copy_files,
                       parallel_setup_script as "parallel_setup_script!: bool",
@@ -274,7 +263,6 @@ impl Repo {
                          display_name,
                       NULL as "worktree_name?: String",
                          setup_script,
-                         cleanup_script,
                          archive_script,
                          copy_files,
                          parallel_setup_script as "parallel_setup_script!: bool",
@@ -301,7 +289,6 @@ impl Repo {
                       display_name,
                       NULL as "worktree_name?: String",
                       setup_script,
-                      cleanup_script,
                       archive_script,
                       copy_files,
                       parallel_setup_script as "parallel_setup_script!: bool",
@@ -328,7 +315,6 @@ impl Repo {
                       r.display_name,
                       NULL as "worktree_name?: String",
                       r.setup_script,
-                      r.cleanup_script,
                       r.archive_script,
                       r.copy_files,
                       r.parallel_setup_script as "parallel_setup_script!: bool",
@@ -407,10 +393,6 @@ impl Repo {
             None => existing.setup_script,
             Some(v) => v.clone(),
         };
-        let cleanup_script = match &payload.cleanup_script {
-            None => existing.cleanup_script,
-            Some(v) => v.clone(),
-        };
         let archive_script = match &payload.archive_script {
             None => existing.archive_script,
             Some(v) => v.clone(),
@@ -441,22 +423,20 @@ impl Repo {
             r#"UPDATE repos
                SET display_name = $1,
                    setup_script = $2,
-                   cleanup_script = $3,
-                   archive_script = $4,
-                   copy_files = $5,
-                   parallel_setup_script = $6,
-                   dev_server_script = $7,
-                   default_target_branch = $8,
-                   default_working_dir = $9,
+                   archive_script = $3,
+                   copy_files = $4,
+                   parallel_setup_script = $5,
+                   dev_server_script = $6,
+                   default_target_branch = $7,
+                   default_working_dir = $8,
                    updated_at = datetime('now', 'subsec')
-               WHERE id = $10
+               WHERE id = $9
                RETURNING id as "id!: Uuid",
                          path,
                          name,
                          display_name,
                       NULL as "worktree_name?: String",
                          setup_script,
-                         cleanup_script,
                          archive_script,
                          copy_files,
                          parallel_setup_script as "parallel_setup_script!: bool",
@@ -467,7 +447,6 @@ impl Repo {
                          updated_at as "updated_at!: DateTime<Utc>""#,
             display_name,
             setup_script,
-            cleanup_script,
             archive_script,
             copy_files,
             parallel_setup_script,

@@ -322,7 +322,6 @@
           "toggle-dev-server": "切換開發伺服器",
           "toggle-wrap-lines": "切換自動換行",
           "run-setup-script": "執行設定腳本",
-          "run-cleanup-script": "執行清理腳本",
           "run-archive-script": "執行封存腳本"
         }
       },
@@ -998,16 +997,12 @@
           },
           "scripts": {
             "title": "腳本與設定",
-            "description": "設定此儲存庫的設定腳本、清理腳本與要複製的檔案。這些腳本在儲存庫用於任何工作區時執行。",
+            "description": "設定此儲存庫的開發伺服器、設定腳本、歸檔腳本與要複製的檔案。",
             "setup": {
               "label": "設定腳本",
               "helper": "此腳本在工作樹內執行，於建立後、編碼代理啟動前執行。用於安裝相依套件或準備環境等設定工作。",
               "parallelLabel": "與編碼代理平行執行設定腳本",
               "parallelHelper": "啟用後，設定腳本將與編碼代理同時執行，而不是等待設定完成後再啟動。"
-            },
-            "cleanup": {
-              "label": "清理腳本",
-              "helper": "此腳本在工作樹內執行，於編碼代理執行後（僅在有變更時）執行。用於品質保證工作，如執行 linter、格式化工具、測試或其他驗證步驟。"
             },
             "archive": {
               "label": "歸檔腳本",
@@ -1088,7 +1083,7 @@
               "current": "目前",
               "remove": "移除目前工作資料夾",
               "executionSettings": "本機執行設定",
-              "executionSettingsDescription": "工作子目錄、開發伺服器、Setup、Cleanup 和 Worktree 檔案。",
+              "executionSettingsDescription": "工作子目錄、開發伺服器、設定腳本、歸檔腳本與 Worktree 檔案。",
               "noBranches": "此儲存庫沒有分支",
               "fetchError": "無法載入儲存庫",
               "saveError": "儲存預設工作位置失敗"
@@ -1473,7 +1468,6 @@
           "andLaterProcesses_other": "及後續 {{count}} 個程序",
           "fromHistory": "從歷史紀錄中刪除。",
           "scriptProcesses_other": "{{count}} 個腳本程序",
-          "setupCleanupBreakdown": "({{setup}} 個設定，{{cleanup}} 個清理)",
           "permanentWarning": "此操作會永久變更歷史紀錄，無法復原。"
         },
         "uncommittedChanges": {
@@ -1547,8 +1541,6 @@
         "scriptPlaceholder": {
           "setupTitle": "設定腳本",
           "setupDescription": "未配置設定腳本。設定腳本在程式碼代理啟動前執行。",
-          "cleanupTitle": "清理腳本",
-          "cleanupDescription": "未配置清理腳本。清理腳本在程式碼代理完成後執行。",
           "configure": "設定"
         },
         "unableToRenderDiff": "無法顯示差異。",
@@ -1620,7 +1612,6 @@
       },
       "scriptFixer": {
         "setupScriptTitle": "修復設定腳本",
-        "cleanupScriptTitle": "修復清理腳本",
         "archiveScriptTitle": "修復封存腳本",
         "devServerTitle": "修復開發伺服器腳本",
         "scriptLabel": "腳本（編輯）",

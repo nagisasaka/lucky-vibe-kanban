@@ -1,5 +1,6 @@
 import { NormalizedEntry, PatchType } from 'shared/types';
 
+import { getRecordedScript } from '@/shared/lib/executionProcessRuntime';
 import { nextActionPatch } from '@/shared/hooks/useConversationHistory/constants';
 import type { PatchTypeWithKey } from '@/shared/hooks/useConversationHistory/types';
 import {
@@ -11,7 +12,6 @@ export interface DerivedConversationEntriesResult {
   readonly entries: PatchTypeWithKey[];
   readonly hasRunningProcess: boolean;
   readonly hasSetupScriptRun: boolean;
-  readonly hasCleanupScriptRun: boolean;
 }
 
 interface DeriveConversationEntriesParams {
@@ -50,8 +50,8 @@ function appendScriptTurnEntries(
       output,
     });
 
-    const scriptAction = process.process.executionProcess.executor_action.typ;
-    if (scriptAction.type !== 'ScriptRequest') {
+    const scriptAction = getRecordedScript(process.process.executionProcess);
+    if (!scriptAction) {
       continue;
     }
 
@@ -112,51 +112,27 @@ export function deriveConversationEntries({
 }: DeriveConversationEntriesParams): DerivedConversationEntriesResult {
   const conversationTurns = deriveConversationTurns(source);
 
-  let hasPendingApproval = false;
-  let hasRunningProcess = false;
-  let lastProcessFailedOrKilled = false;
-  let hasSetupScriptRun = false;
-  let hasCleanupScriptRun = false;
-
-  const scriptEntries = conversationTurns.turns.flatMap((turn, index) => {
-    const turnEntries: PatchTypeWithKey[] = [];
-
-    if (turn.kind === 'setup_script') {
-      hasSetupScriptRun = true;
-    } else if (turn.kind === 'cleanup_script') {
-      hasCleanupScriptRun = true;
-    }
-
-    if (turn.processes.some((process) => process.process.isRunning)) {
-      hasRunningProcess = true;
-    }
-
-    if (
-      turn.processes.some((process) => process.process.failedOrKilled) &&
-      index === conversationTurns.turns.length - 1
-    ) {
-      lastProcessFailedOrKilled = true;
-    }
-
-    appendScriptTurnEntries(turn, turnEntries, scriptOutputCache);
-    return turnEntries;
-  });
+  // A recorded Cleanup Script still has logs, but cannot affect current actions.
+  const currentTurns = conversationTurns.turns.filter(
+    (turn) => turn.kind !== 'legacy_cleanup'
+  );
+  const hasSetupScriptRun = currentTurns.some(
+    (turn) => turn.kind === 'setup_script'
+  );
+  const hasRunningProcess =
+    source.canonical.isRunning ||
+    currentTurns.some((turn) =>
+      turn.processes.some(({ process }) => process.isRunning)
+    );
 
   const setupEntries: PatchTypeWithKey[] = [];
   const trailingScriptEntries: PatchTypeWithKey[] = [];
-  for (const entry of scriptEntries) {
-    const process =
-      source.executionProcessState[entry.executionProcessId ?? ''];
-    const action = process?.executionProcess.executor_action.typ;
-    if (
-      action?.type === 'ScriptRequest' &&
-      (action.context === 'SetupScript' ||
-        action.context === 'ToolInstallScript')
-    ) {
-      setupEntries.push(entry);
-    } else {
-      trailingScriptEntries.push(entry);
-    }
+  for (const turn of conversationTurns.turns) {
+    const target =
+      turn.kind === 'setup_script' || turn.kind === 'tool_install_script'
+        ? setupEntries
+        : trailingScriptEntries;
+    appendScriptTurnEntries(turn, target, scriptOutputCache);
   }
 
   const entries = [
@@ -164,8 +140,7 @@ export function deriveConversationEntries({
     ...source.canonical.entries,
     ...trailingScriptEntries,
   ];
-  hasRunningProcess ||= source.canonical.isRunning;
-  hasPendingApproval ||= source.canonical.entries.some(
+  const hasPendingApproval = source.canonical.entries.some(
     (entry) =>
       entry.type === 'NORMALIZED_ENTRY' &&
       entry.content.entry_type.type === 'tool_use' &&
@@ -174,8 +149,10 @@ export function deriveConversationEntries({
   if (!hasRunningProcess && !hasPendingApproval) {
     entries.push(
       nextActionPatch(
-        lastProcessFailedOrKilled,
-        conversationTurns.turns.length,
+        currentTurns
+          .at(-1)
+          ?.processes.some(({ process }) => process.failedOrKilled) ?? false,
+        currentTurns.length,
         false,
         undefined
       )
@@ -186,6 +163,5 @@ export function deriveConversationEntries({
     entries,
     hasRunningProcess,
     hasSetupScriptRun,
-    hasCleanupScriptRun,
   };
 }

@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use anyhow::{Context, ensure};
 use db::models::{
+    execution_process::ExecutionProcessRunReason,
     repo::Repo,
     repository_state::RepositoryMemoryStore,
     workspace::Workspace,
@@ -223,14 +224,18 @@ pub fn inspection_worktree(
 pub async fn validate_script_owner(
     pool: &SqlitePool,
     workspace_id: Uuid,
-    _session_id: Uuid,
+    session_id: Uuid,
     _action: &executors::actions::ExecutorAction,
-    _reason: &db::models::execution_process::ExecutionProcessRunReason,
+    reason: &ExecutionProcessRunReason,
 ) -> anyhow::Result<()> {
+    ensure!(
+        *reason != ExecutionProcessRunReason::CleanupScript,
+        "Historical script records cannot be started"
+    );
     if Assignment::is_remote(pool, workspace_id).await? {
         let assigned = super::remote_workspace::active(pool, workspace_id).await?;
         let current:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions WHERE id=? AND workspace_id=? AND assignment_generation=?)")
-            .bind(_session_id).bind(workspace_id).bind(assigned.generation).fetch_one(pool).await?;
+            .bind(session_id).bind(workspace_id).bind(assigned.generation).fetch_one(pool).await?;
         ensure!(current, "Script Session belongs to a previous assignment");
     }
     let ws = Workspace::find_by_id(pool, workspace_id)
@@ -683,9 +688,6 @@ mod tests {
         let session = Uuid::new_v4();
         let req = request(&ws, session, Uuid::new_v4());
         validate_agent_owner(&pool, &ws, &req, true).await.unwrap();
-        let assignment = Assignment::assign(&pool, ws.id, Uuid::new_v4(), Uuid::new_v4())
-            .await
-            .unwrap();
         let action = ExecutorAction::new(
             ExecutorActionType::ScriptRequest(ScriptRequest {
                 script: "exit 1".into(),
@@ -695,6 +697,29 @@ mod tests {
             }),
             None,
         );
+        validate_script_owner(
+            &pool,
+            ws.id,
+            session,
+            &action,
+            &ExecutionProcessRunReason::SetupScript,
+        )
+        .await
+        .unwrap();
+        assert!(
+            validate_script_owner(
+                &pool,
+                ws.id,
+                session,
+                &action,
+                &ExecutionProcessRunReason::CleanupScript
+            )
+            .await
+            .is_err()
+        );
+        let assignment = Assignment::assign(&pool, ws.id, Uuid::new_v4(), Uuid::new_v4())
+            .await
+            .unwrap();
         for launching in [false, true] {
             assert!(
                 validate_agent_owner(&pool, &ws, &req, launching)
@@ -708,7 +733,7 @@ mod tests {
                 ws.id,
                 session,
                 &action,
-                &db::models::execution_process::ExecutionProcessRunReason::SetupScript
+                &ExecutionProcessRunReason::SetupScript
             )
             .await
             .is_err()
@@ -768,8 +793,7 @@ mod tests {
             }),
             None,
         );
-        let reason =
-            db::models::execution_process::ExecutionProcessRunReason::IntegrationValidation;
+        let reason = ExecutionProcessRunReason::IntegrationValidation;
         assert!(
             validate_script_owner(&pool, ws.id, session.id, &action, &reason)
                 .await

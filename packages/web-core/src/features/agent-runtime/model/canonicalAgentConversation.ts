@@ -1022,7 +1022,6 @@ export function projectCanonicalAgentConversation(
     return {
       entries: [],
       activeAgentRunIds: new Set(),
-      runCount: 0,
       isLoading,
       isRunning: false,
       projectionDegraded: false,
@@ -1042,7 +1041,6 @@ export function projectCanonicalAgentConversation(
         )
         .map((run) => run.summary.agent_run_id)
     ),
-    runCount: timeline.runs.length,
     isLoading,
     isRunning: timeline.isRunning,
     projectionDegraded: timeline.projectionDegraded,

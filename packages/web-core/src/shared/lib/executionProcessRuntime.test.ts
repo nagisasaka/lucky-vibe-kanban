@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ExecutionProcessStatus, type ExecutionProcess } from 'shared/types';
 import {
   getExecutionProcessLifecycle,
+  getRecordedScript,
   getExecutionProcessRuntimeDisplay,
   isChatBlockingScriptActive,
   isExecutionProcessActive,
@@ -46,9 +47,21 @@ describe('execution process runtime helpers', () => {
     expect(isChatBlockingScriptActive(process)).toBe(false);
   });
 
+  it('ignores untyped historical actions when checking scripts', () => {
+    const process = makeProcess({
+      executor_action: {} as ExecutionProcess['executor_action'],
+    });
+    expect(getRecordedScript(process)).toBeNull();
+    expect(isChatBlockingScriptActive(process)).toBe(false);
+  });
+
+  it('does not block chat for a legacy process still marked running', () => {
+    const process = makeProcess({ run_reason: 'cleanupscript' });
+    expect(isChatBlockingScriptActive(process)).toBe(false);
+  });
+
   it.each<ExecutionProcess['run_reason']>([
     'setupscript',
-    'cleanupscript',
     'archivescript',
     'integrationvalidation',
   ])('still blocks chat for an active %s', (run_reason) => {

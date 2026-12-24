@@ -25,7 +25,6 @@ pub enum RunScriptError {
 pub fn router() -> Router<DeploymentImpl> {
     Router::new()
         .route("/dev-server/start", post(start_dev_server))
-        .route("/cleanup", post(run_cleanup_script))
         .route("/archive", post(run_archive_script))
         .route("/stop", post(stop_workspace_execution))
 }
@@ -51,64 +50,6 @@ pub async fn stop_workspace_execution(
     deployment.container().try_stop(&workspace, false).await;
 
     Ok(ResponseJson(ApiResponse::success(())))
-}
-
-#[axum::debug_handler]
-pub async fn run_cleanup_script(
-    Extension(workspace): Extension<Workspace>,
-    State(deployment): State<DeploymentImpl>,
-) -> Result<ResponseJson<ApiResponse<ExecutionProcessView, RunScriptError>>, ApiError> {
-    let pool = &deployment.db().pool;
-
-    if ExecutionProcess::has_running_non_dev_server_processes_for_workspace(pool, workspace.id)
-        .await?
-    {
-        return Ok(ResponseJson(ApiResponse::error_with_data(
-            RunScriptError::ProcessAlreadyRunning,
-        )));
-    }
-
-    crate::routes::workspaces::remote::execution_path(&deployment, &workspace).await?;
-
-    let repos = WorkspaceRepo::find_repos_for_workspace(pool, workspace.id).await?;
-    let executor_action = match deployment.container().cleanup_actions_for_repos(&repos) {
-        Some(action) => action,
-        None => {
-            return Ok(ResponseJson(ApiResponse::error_with_data(
-                RunScriptError::NoScriptConfigured,
-            )));
-        }
-    };
-
-    let session = match Session::find_latest_by_workspace_id(pool, workspace.id).await? {
-        Some(s) => s,
-        None => {
-            Session::create(
-                pool,
-                &CreateSession {
-                    executor: None,
-                    name: None,
-                },
-                Uuid::new_v4(),
-                workspace.id,
-            )
-            .await?
-        }
-    };
-
-    let execution_process = deployment
-        .container()
-        .start_execution(
-            &workspace,
-            &session,
-            &executor_action,
-            &ExecutionProcessRunReason::CleanupScript,
-        )
-        .await?;
-
-    Ok(ResponseJson(ApiResponse::success(
-        ExecutionProcessView::from_process(execution_process),
-    )))
 }
 
 pub async fn run_archive_script(

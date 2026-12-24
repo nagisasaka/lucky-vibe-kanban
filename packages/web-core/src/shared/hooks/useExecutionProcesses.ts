@@ -73,7 +73,6 @@ export const useExecutionProcesses = (
   const isAttemptRunning = executionProcesses.some(
     (process) =>
       (process.run_reason === 'setupscript' ||
-        process.run_reason === 'cleanupscript' ||
         process.run_reason === 'archivescript') &&
       isExecutionProcessActive(process)
   );

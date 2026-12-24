@@ -860,20 +860,6 @@ export const workspacesApi = {
     return sessionsApi.runSetupScript(session.id);
   },
 
-  runCleanupScript: async (
-    workspaceId: string
-  ): Promise<Result<ExecutionProcess, RunScriptError>> => {
-    const response = await makeRequest(
-      `/api/workspaces/${workspaceId}/execution/cleanup`,
-      {
-        method: 'POST',
-      }
-    );
-    return handleApiResponseAsResult<ExecutionProcess, RunScriptError>(
-      response
-    );
-  },
-
   runArchiveScript: async (
     workspaceId: string
   ): Promise<Result<ExecutionProcess, RunScriptError>> => {

@@ -428,6 +428,7 @@ async fn rescue_after_cancelled_retry_releases_the_new_reservation_and_running_s
     for (reason, status) in [
         ("devserver", "running"),
         ("setupscript", "running"),
+        // Revoking a Worker must leave historical script results intact.
         ("cleanupscript", "completed"),
     ] {
         sqlx::query(

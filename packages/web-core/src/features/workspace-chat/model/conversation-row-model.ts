@@ -28,7 +28,7 @@ export type RowFamily =
   // Tool-use sub-variants (dispatched by action_type.action)
   | 'tool_summary' // file_read, search, web_fetch, command_run (non-script), generic tool
   | 'file_edit'
-  | 'script' // Setup Script, Cleanup Script, Archive Script, Tool Install Script
+  | 'script'
   | 'plan' // plan_presentation
   | 'todo' // todo_management
   | 'subagent' // task_create
@@ -95,7 +95,8 @@ export interface ConversationRow {
 // Row Family Detection
 // ---------------------------------------------------------------------------
 
-const SCRIPT_TOOL_NAMES = new Set([
+// Includes historical scripts for rendering, independently of the editor.
+export const SCRIPT_TOOL_NAMES: ReadonlySet<string> = new Set([
   'Setup Script',
   'Cleanup Script',
   'Archive Script',

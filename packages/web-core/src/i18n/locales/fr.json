@@ -321,7 +321,6 @@
           "toggle-dev-server": "Basculer le serveur de développement",
           "toggle-wrap-lines": "Basculer le retour à la ligne",
           "run-setup-script": "Exécuter le script de configuration",
-          "run-cleanup-script": "Exécuter le script de nettoyage",
           "run-archive-script": "Exécuter le script d'archivage"
         }
       },
@@ -994,16 +993,12 @@
           },
           "scripts": {
             "title": "Scripts et configuration",
-            "description": "Configurez le serveur de développement, la configuration, le nettoyage et les fichiers à copier pour ce dépôt. Ces scripts s'exécutent chaque fois que le dépôt est utilisé dans un espace de travail.",
+            "description": "Configurez le serveur de développement, les scripts de configuration et d’archivage et les fichiers à copier pour ce dépôt.",
             "setup": {
               "label": "Script de configuration",
               "helper": "Ce script s'exécute depuis le worktree après sa création et avant le démarrage de l'agent de codage. Utilisez-le pour les tâches de configuration comme l'installation des dépendances ou la préparation de l'environnement.",
               "parallelLabel": "Exécuter le script de configuration en parallèle avec l'agent de codage",
               "parallelHelper": "Lorsque activé, le script de configuration s'exécute simultanément avec l'agent de codage au lieu d'attendre la fin de la configuration."
-            },
-            "cleanup": {
-              "label": "Script de nettoyage",
-              "helper": "Ce script s'exécute depuis le worktree après l'exécution de l'agent de codage, uniquement si des modifications ont été effectuées. Utilisez-le pour les tâches d'assurance qualité comme l'exécution de linters, formateurs, tests ou autres étapes de validation."
             },
             "archive": {
               "label": "Script d'archivage",
@@ -1082,7 +1077,7 @@
               "branchLabel": "Branch",
               "remove": "Remove the current working folder",
               "executionSettings": "Local execution configuration",
-              "executionSettingsDescription": "Working subdirectory, dev server, setup, cleanup, and Worktree files.",
+              "executionSettingsDescription": "Sous-répertoire de travail, serveur de développement, scripts de configuration et d’archivage et fichiers du Worktree.",
               "noBranches": "No branches found for this repository",
               "fetchError": "Could not load repositories",
               "saveError": "Failed to save the default working location",
@@ -1383,8 +1378,6 @@
         "scriptPlaceholder": {
           "setupTitle": "Script de configuration",
           "setupDescription": "Aucun script de configuration. Les scripts de configuration s'exécutent avant le démarrage de l'agent de codage.",
-          "cleanupTitle": "Script de nettoyage",
-          "cleanupDescription": "Aucun script de nettoyage. Les scripts de nettoyage s'exécutent après la fin de l'agent de codage.",
           "configure": "Configurer"
         },
         "updatedTodos": "À faire mis à jour",
@@ -1610,7 +1603,6 @@
           "fromHistory": "de l'historique.",
           "scriptProcesses_one": "{{count}} processus de script",
           "scriptProcesses_other": "{{count}} processus de scripts",
-          "setupCleanupBreakdown": "({{setup}} configuration, {{cleanup}} nettoyage)",
           "permanentWarning": "Cela modifie définitivement l'historique et ne peut pas être annulé."
         },
         "uncommittedChanges": {
@@ -1642,7 +1634,6 @@
       },
       "scriptFixer": {
         "setupScriptTitle": "Corriger le script de configuration",
-        "cleanupScriptTitle": "Corriger le script de nettoyage",
         "archiveScriptTitle": "Corriger le script d'archivage",
         "devServerTitle": "Corriger le script du serveur de développement",
         "scriptLabel": "Script (modifier)",

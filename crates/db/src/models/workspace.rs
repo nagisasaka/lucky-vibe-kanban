@@ -626,7 +626,7 @@ impl Workspace {
                        'script' AS runtime_kind
                 FROM execution_processes ep
                 JOIN sessions session ON session.id = ep.session_id
-                WHERE ep.run_reason IN ('setupscript', 'cleanupscript', 'archivescript')
+                WHERE ep.run_reason IN ('setupscript', 'archivescript')
                   AND ep.dropped = FALSE
             ),
             ranked_statuses AS (

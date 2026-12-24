@@ -14,7 +14,7 @@ api.sockets = [];
 api.updates = [];
 api.controllers = [];
 api.canonical = {
-  conversation: { entries: [], runCount: 1 },
+  conversation: { entries: [] },
   isLoading: false,
 };
 api.processes = {

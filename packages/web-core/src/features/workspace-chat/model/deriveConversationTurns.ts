@@ -1,12 +1,13 @@
 import { type CommandExitStatus, type ToolStatus } from 'shared/types';
 
+import { getRecordedScript } from '@/shared/lib/executionProcessRuntime';
 import type { ConversationSemanticProcessItem } from './deriveConversationSemanticTimeline';
 import { deriveConversationSemanticTimeline } from './deriveConversationSemanticTimeline';
 import type { ConversationTimelineSource } from '@/shared/hooks/useConversationHistory/types';
 
 type ScriptTurnKind =
   | 'setup_script'
-  | 'cleanup_script'
+  | 'legacy_cleanup'
   | 'archive_script'
   | 'tool_install_script';
 
@@ -40,14 +41,11 @@ export interface ConversationTurns {
 function toScriptTurnKind(
   process: ConversationSemanticProcessItem
 ): ScriptTurnKind | null {
-  const action = process.executionProcess.executor_action.typ;
-  if (action.type !== 'ScriptRequest') return null;
-
-  switch (action.context) {
+  switch (getRecordedScript(process.executionProcess)?.context) {
     case 'SetupScript':
       return 'setup_script';
     case 'CleanupScript':
-      return 'cleanup_script';
+      return 'legacy_cleanup';
     case 'ArchiveScript':
       return 'archive_script';
     case 'ToolInstallScript':
@@ -61,7 +59,7 @@ function toScriptToolName(kind: ScriptTurnKind): string {
   switch (kind) {
     case 'setup_script':
       return 'Setup Script';
-    case 'cleanup_script':
+    case 'legacy_cleanup':
       return 'Cleanup Script';
     case 'archive_script':
       return 'Archive Script';

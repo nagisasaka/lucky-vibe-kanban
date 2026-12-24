@@ -21,7 +21,6 @@ pub enum ScriptRequestLanguage {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
 pub enum ScriptContext {
     SetupScript,
-    CleanupScript,
     ArchiveScript,
     DevServer,
     ToolInstallScript,
@@ -32,6 +31,8 @@ pub enum ScriptContext {
 pub struct ScriptRequest {
     pub script: String,
     pub language: ScriptRequestLanguage,
+    // The UI reads historical process JSON too. Rust only accepts executable contexts.
+    #[ts(type = "ScriptContext | \"CleanupScript\"")]
     pub context: ScriptContext,
     /// Optional relative path to execute the script in (relative to container_ref).
     /// If None, uses the container_ref directory directly.
@@ -69,10 +70,7 @@ impl ScriptRequest {
     ) -> Result<SpawnedChild, ExecutorError> {
         if !matches!(
             self.context,
-            ScriptContext::SetupScript
-                | ScriptContext::CleanupScript
-                | ScriptContext::ArchiveScript
-                | ScriptContext::DevServer
+            ScriptContext::SetupScript | ScriptContext::ArchiveScript | ScriptContext::DevServer
         ) {
             return Err(ExecutorError::InvalidInput("Not a Workspace script".into()));
         }
@@ -157,4 +155,22 @@ pub async fn run_placement_scripts(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn worker_script_batches_reject_historical_contexts_before_launch() {
+    let request = |context| {
+        serde_json::json!({
+            "script": "true", "language": "Bash", "context": context, "working_dir": "repo"
+        })
+    };
+    let mut batch = vec![
+        request("SetupScript"),
+        request("ArchiveScript"),
+        request("DevServer"),
+    ];
+    assert!(serde_json::from_value::<Vec<ScriptRequest>>(serde_json::json!(batch)).is_ok());
+    batch.push(request("CleanupScript"));
+    assert!(serde_json::from_value::<Vec<ScriptRequest>>(serde_json::json!(batch)).is_err());
 }

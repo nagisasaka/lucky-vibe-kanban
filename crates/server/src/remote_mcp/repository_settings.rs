@@ -65,7 +65,7 @@ pub(super) fn tool() -> rmcp::model::Tool {
     serde_json::from_value(t).unwrap()
 }
 fn basic(repo: &Repo) -> Value {
-    json!({"display_name":repo.display_name,"default_target_branch":repo.default_target_branch,"default_working_dir":repo.default_working_dir,"setup_script":repo.setup_script,"cleanup_script":repo.cleanup_script,"archive_script":repo.archive_script,"copy_files":repo.copy_files,"parallel_setup_script":repo.parallel_setup_script,"dev_server_script":repo.dev_server_script})
+    json!({"display_name":repo.display_name,"default_target_branch":repo.default_target_branch,"default_working_dir":repo.default_working_dir,"setup_script":repo.setup_script,"archive_script":repo.archive_script,"copy_files":repo.copy_files,"parallel_setup_script":repo.parallel_setup_script,"dev_server_script":repo.dev_server_script})
 }
 fn basic_token(data: &Value) -> String {
     format!("{:x}", Sha256::digest(data.to_string()))
@@ -433,6 +433,14 @@ mod tests {
         let before = read(&remote, project, repo, Section::Basic, 0, 400, None)
             .await
             .unwrap();
+        assert!(before["settings"].get("cleanup_script").is_none());
+        assert!(
+            !serde_json::to_string(&tool())
+                .unwrap()
+                .contains("cleanup_script")
+        );
+        let obsolete = json!({"scope":"repository","section":"basic","project_id":project,"repository_id":repo,"edit_token":before["edit_token"],"request_id":Uuid::new_v4(),"patch":{"cleanup_script":"obsolete"}});
+        assert!(arguments::<Edit>(obsolete).is_err());
         let actor = Principal {
             subject: "member".into(),
             scopes: ["lvk:read".into(), "lvk:write".into()].into(),

@@ -42,8 +42,6 @@ const labels = {
     t('common:shortcuts.actions.toggle-wrap-lines'),
   'run-setup-script': (t: TFunction<'common'>) =>
     t('common:shortcuts.actions.run-setup-script'),
-  'run-cleanup-script': (t: TFunction<'common'>) =>
-    t('common:shortcuts.actions.run-cleanup-script'),
   'run-archive-script': (t: TFunction<'common'>) =>
     t('common:shortcuts.actions.run-archive-script'),
   'create-issue': (t: TFunction<'common'>) =>

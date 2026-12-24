@@ -409,7 +409,6 @@
           "toggle-dev-server": "Toggle dev server",
           "toggle-wrap-lines": "Toggle line wrapping",
           "run-setup-script": "Run setup script",
-          "run-cleanup-script": "Run cleanup script",
           "run-archive-script": "Run archive script"
         }
       },
@@ -2264,16 +2263,12 @@
           },
           "scripts": {
             "title": "Scripts & Configuration",
-            "description": "Configure dev server, setup, cleanup, and copy files for this repository. These scripts run whenever the repository is used in any workspace.",
+            "description": "Configure the development server, setup and archive scripts, and files to copy for this repository.",
             "setup": {
               "label": "Setup Script",
               "helper": "This script runs from within the worktree after it's created and before the coding agent starts. Use it for setup tasks like installing dependencies or preparing the environment.",
               "parallelLabel": "Run setup script in parallel with coding agent",
               "parallelHelper": "When enabled, the setup script runs simultaneously with the coding agent instead of waiting for setup to complete first."
-            },
-            "cleanup": {
-              "label": "Cleanup Script",
-              "helper": "This script runs from within the worktree after coding agent execution, only if changes were made. Use it for quality assurance tasks like running linters, formatters, tests, or other validation steps."
             },
             "archive": {
               "label": "Archive Script",
@@ -2360,7 +2355,7 @@
               "current": "current",
               "remove": "Remove from preset",
               "executionSettings": "Local execution configuration",
-              "executionSettingsDescription": "Working subdirectory, dev server, setup, cleanup, and Worktree files.",
+              "executionSettingsDescription": "Working subdirectory, development server, setup and archive scripts, and Worktree files.",
               "noBranches": "No branches found for this repository",
               "fetchError": "Could not load repositories",
               "saveError": "Failed to save the default working location"
@@ -3693,8 +3688,6 @@
         "scriptPlaceholder": {
           "setupTitle": "Setup Script",
           "setupDescription": "No setup script configured. Setup scripts run before the coding agent starts.",
-          "cleanupTitle": "Cleanup Script",
-          "cleanupDescription": "No cleanup script configured. Cleanup scripts run after the coding agent finishes.",
           "configure": "Configure"
         },
         "updatedTodos": "Updated Todos",
@@ -3922,7 +3915,6 @@
           "fromHistory": "from history.",
           "scriptProcesses_one": "{{count}} script process",
           "scriptProcesses_other": "{{count}} script processes",
-          "setupCleanupBreakdown": "({{setup}} setup, {{cleanup}} cleanup)",
           "permanentWarning": "This permanently alters history and cannot be undone."
         },
         "uncommittedChanges": {
@@ -3955,7 +3947,6 @@
       },
       "scriptFixer": {
         "setupScriptTitle": "Fix Setup Script",
-        "cleanupScriptTitle": "Fix Cleanup Script",
         "archiveScriptTitle": "Fix Archive Script",
         "devServerTitle": "Fix Dev Server Script",
         "scriptLabel": "Script (edit)",
@@ -4213,7 +4204,6 @@
         "open_repo_in_external_editor": "Open repo in external editor",
         "repository_settings": "Repository Settings",
         "run_setup_script": "Run Setup Script",
-        "run_cleanup_script": "Run Cleanup Script",
         "run_archive_script": "Run Archive Script",
         "create_issue": "Create Issue",
         "change_status": "Change Status",
@@ -4256,7 +4246,6 @@
         "forcePushRequired": "The remote branch has diverged. Review it before deciding whether to force push.",
         "copyPath": "The repository path could not be copied. Check clipboard access and try again.",
         "noSetupScript": "No setup script is configured for this project.",
-        "noCleanupScript": "No cleanup script is configured for this project.",
         "noArchiveScript": "No archive script is configured for this project.",
         "processRunning": "A process is already running. Wait for it to finish before running the script.",
         "singleDuplicate": "Select one issue to duplicate.",

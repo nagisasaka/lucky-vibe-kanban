@@ -14,10 +14,8 @@ import { defineModal } from '@/shared/lib/modals';
 import { useKeySubmitTask } from '@/shared/keyboard/hooks';
 import { Scope } from '@/shared/keyboard/registry';
 import { executionProcessesApi } from '@/shared/lib/api';
-import {
-  PROCESS_RUN_REASONS,
-  shouldShowInLogs,
-} from '@/shared/constants/processes';
+import { getRecordedScript } from '@/shared/lib/executionProcessRuntime';
+import { shouldShowInLogs } from '@/shared/constants/processes';
 import type {
   ExecutionProcess,
   ExecutionProcessRepoState,
@@ -87,7 +85,7 @@ const RestoreLogsDialogImpl = create<RestoreLogsDialogProps>(
     // Compute processes to be deleted
     // For retry mode: only processes AFTER target (target itself will be retried)
     // For reset mode: target process AND all processes after it
-    const { deletedCount, deletedSetup, deletedCleanup } = useMemo(() => {
+    const { deletedCount, deletedScripts } = useMemo(() => {
       const procs = (processes || []).filter(
         (p) => !p.dropped && shouldShowInLogs(p.run_reason)
       );
@@ -97,12 +95,8 @@ const RestoreLogsDialogImpl = create<RestoreLogsDialogProps>(
       const toDelete = idx >= 0 ? procs.slice(startIdx) : [];
       return {
         deletedCount: toDelete.length,
-        deletedSetup: toDelete.filter(
-          (p) => p.run_reason === PROCESS_RUN_REASONS.SETUP_SCRIPT
-        ).length,
-        deletedCleanup: toDelete.filter(
-          (p) => p.run_reason === PROCESS_RUN_REASONS.CLEANUP_SCRIPT
-        ).length,
+        deletedScripts: toDelete.filter((p) => getRecordedScript(p) !== null)
+          .length,
       };
     }, [processes, executionProcessId, mode]);
 
@@ -238,23 +232,11 @@ const RestoreLogsDialogImpl = create<RestoreLogsDialogProps>(
                             {t('restoreLogsDialog.historyChange.fromHistory')}
                           </p>
                           <ul className="mt-1 text-xs text-muted-foreground list-disc pl-5">
-                            {deletedSetup + deletedCleanup > 0 && (
+                            {deletedScripts > 0 && (
                               <li>
                                 {t(
                                   'restoreLogsDialog.historyChange.scriptProcesses',
-                                  { count: deletedSetup + deletedCleanup }
-                                )}
-                                {deletedSetup > 0 && deletedCleanup > 0 && (
-                                  <>
-                                    {' '}
-                                    {t(
-                                      'restoreLogsDialog.historyChange.setupCleanupBreakdown',
-                                      {
-                                        setup: deletedSetup,
-                                        cleanup: deletedCleanup,
-                                      }
-                                    )}
-                                  </>
+                                  { count: deletedScripts }
                                 )}
                               </li>
                             )}

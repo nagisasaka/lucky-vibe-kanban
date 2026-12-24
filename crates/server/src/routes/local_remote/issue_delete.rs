@@ -165,7 +165,6 @@ async fn repos(conn: &mut SqliteConnection, id: Uuid) -> Result<Vec<Repo>, ApiEr
             display_name: row.try_get("display_name")?,
             worktree_name: row.try_get("worktree_name")?,
             setup_script: row.try_get("setup_script")?,
-            cleanup_script: row.try_get("cleanup_script")?,
             archive_script: row.try_get("archive_script")?,
             copy_files: row.try_get("copy_files")?,
             parallel_setup_script: row.try_get("parallel_setup_script")?,

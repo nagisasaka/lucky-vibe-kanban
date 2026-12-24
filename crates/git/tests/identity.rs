@@ -208,7 +208,7 @@ fn identity_fixture() {
     };
     check(initial.trim());
     fs::write(root.join("source"), "source").unwrap();
-    service.commit(&root, "normal / cleanup").unwrap();
+    service.commit(&root, "normal commit").unwrap();
     check("HEAD");
     let before = service.get_head_info(&root).unwrap().oid;
     fs::write(root.join("source"), "frozen source").unwrap();

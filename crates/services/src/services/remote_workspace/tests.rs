@@ -38,6 +38,30 @@ async fn fixture() -> Result<(SqlitePool, Assignment)> {
 }
 
 #[tokio::test]
+async fn only_setup_scripts_schedule_progress_sync() -> Result<()> {
+    let (pool, a) = fixture().await?;
+    a.synced(&pool).await?;
+    let session = Uuid::new_v4();
+    sqlx::query("INSERT INTO sessions(id,workspace_id,assignment_generation) VALUES(?,?,?)")
+        .bind(session)
+        .bind(a.workspace_id)
+        .bind(a.generation)
+        .execute(&pool)
+        .await?;
+    for reason in ["cleanupscript", "archivescript", "devserver", "setupscript"] {
+        sqlx::query("INSERT INTO execution_processes(id,session_id,run_reason,status) VALUES(?,?,?,'running')")
+            .bind(Uuid::new_v4()).bind(session).bind(reason).execute(&pool).await?;
+        let active = schedule::sync_candidates(&pool, a.worker_id).await?;
+        assert_eq!(
+            active.len(),
+            usize::from(reason == "setupscript"),
+            "{reason}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn transfer_authorization_is_bound_to_source_destination_and_attempt() -> Result<()> {
     let (pool, a) = fixture().await?;
     let source = target(&a);

@@ -164,7 +164,6 @@ export interface ConversationTimelineSource {
 export interface CanonicalConversationProjection {
   readonly entries: PatchTypeWithKey[];
   readonly activeAgentRunIds: ReadonlySet<string>;
-  readonly runCount: number;
   readonly isLoading: boolean;
   readonly isRunning: boolean;
   readonly projectionDegraded: boolean;

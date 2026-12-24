@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { streamJsonPatchEntries } from '@/shared/lib/streamJsonPatchEntries';
 import {
   getExecutionProcessLifecycle,
+  getRecordedScript,
   isExecutionProcessActive,
 } from '@/shared/lib/executionProcessRuntime';
 import type {
@@ -17,8 +18,6 @@ import { useCanonicalAgentSession } from '../contexts/EntriesContext';
 
 // Result type for the new UI's conversation history hook
 export interface UseConversationHistoryResult {
-  /** Whether the conversation only has a single coding agent turn (no follow-ups) */
-  isFirstTurn: boolean;
   /** Whether background batches are still loading older history entries */
   isLoadingHistory: boolean;
   /** Completion of legacy script history, independent of canonical history. */
@@ -59,11 +58,6 @@ export const useConversationHistory = ({
   const generationRef = useRef(0);
   const controllersRef = useRef(new Set<{ close: () => void }>());
 
-  // Derive whether this is the first turn (no follow-up processes exist)
-  const isFirstTurn = useMemo(() => {
-    return canonicalSession.conversation.runCount <= 1;
-  }, [canonicalSession.conversation.runCount]);
-
   const mergeIntoDisplayed = (
     mutator: (state: ExecutionProcessStateStore) => void
   ) => {
@@ -96,7 +90,7 @@ export const useConversationHistory = ({
   // Keep executionProcesses up to date
   useEffect(() => {
     executionProcesses.current = executionProcessesRaw.filter(
-      (ep) => ep.executor_action.typ.type === 'ScriptRequest'
+      (ep) => getRecordedScript(ep) !== null
     );
   }, [executionProcessesRaw]);
 
@@ -142,9 +136,7 @@ export const useConversationHistory = ({
     executionProcessState: ExecutionProcessStateStore
   ): PatchTypeWithKey[] => {
     return Object.values(executionProcessState)
-      .filter(
-        (p) => p.executionProcess.executor_action.typ.type === 'ScriptRequest'
-      )
+      .filter((p) => getRecordedScript(p.executionProcess) !== null)
       .sort(
         (a, b) =>
           new Date(
@@ -586,7 +578,6 @@ export const useConversationHistory = ({
   }, [scopeKey, idListKey, executionProcessesRaw]);
 
   return {
-    isFirstTurn,
     isLoadingHistory:
       isLoadingHistoryState || canonicalSession.isLoadingHistory,
     legacyHistoryStatus:

@@ -17,8 +17,6 @@ export function useScriptPlaceholders(): ScriptPlaceholders {
   return {
     setup: '#!/bin/bash\nnpm install\n# Add any setup commands here...',
     dev: '#!/bin/bash\nnpm run dev\n# Add dev server start command here...',
-    cleanup:
-      '#!/bin/bash\n# Add cleanup commands here...\n# This runs after coding agent execution',
     archive:
       '#!/bin/bash\n# Add archive commands here...\n# This runs when the workspace is archived',
   };
