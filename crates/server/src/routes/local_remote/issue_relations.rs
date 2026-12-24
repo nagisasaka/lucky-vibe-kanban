@@ -121,9 +121,9 @@ pub(crate) async fn delete(
     expected: Option<Guard>,
 ) -> Result<(), IssueMutationError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let result = delete_on(&mut tx, id, expected).await?;
+    delete_on(&mut tx, id, expected).await?;
     tx.commit().await.map_err(issue_commit_failure)?;
-    Ok(result)
+    Ok(())
 }
 
 pub(crate) async fn delete_on(

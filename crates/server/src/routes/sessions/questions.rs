@@ -212,24 +212,24 @@ where
     .await?;
     // A later retry may have filled the shared answer receipt. A replay of
     // an earlier failed command must still report that command's own outcome.
-    let prior: Option<(String, Option<String>, Option<Uuid>, Option<Uuid>)> =
-        sqlx::query_as(concat!(
+    type PriorCommand = (String, Option<String>, Option<Uuid>, Option<Uuid>);
+    let prior: Option<PriorCommand> = sqlx::query_as(concat!(
         include_str!("../../../../db/src/models/question_commands.sql"),
         "SELECT c.delivery_status,c.failure_kind,q.session_id,c.retry_of FROM agent_run_commands c
          LEFT JOIN question_commands q ON q.command_id=c.command_id AND q.question_id=?
          WHERE c.command_id=?"
     ))
-        .bind(&request.question_id)
-        .bind(request.request_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+    .bind(&request.question_id)
+    .bind(request.request_id)
+    .fetch_optional(&mut *tx)
+    .await?;
     tx.commit().await?;
     if let Some((status, failure, owner, retry_of)) = &prior {
         if *owner != Some(session_id)
             || request.retry_of != *retry_of
-            || !existing
+            || existing
                 .as_ref()
-                .is_some_and(|(_, _, answer, _)| answer.trim() == request.answer.trim())
+                .is_none_or(|(_, _, answer, _)| answer.trim() != request.answer.trim())
         {
             return Err(ApiError::Conflict(
                 "Request ID already used for a different target or answer".into(),

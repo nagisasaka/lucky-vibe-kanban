@@ -397,7 +397,7 @@ pub(super) fn resolve(records: Records, eligible: &BTreeSet<Uuid>) -> Inputs {
                         if repo
                             .ref_head(&row.target)
                             .is_ok_and(|target| target == source)
-                            && formal.get(&key).is_none() =>
+                            && !formal.contains_key(&key) =>
                     {
                         input.insert(row.issue, row.repository_id, base, source, None);
                     }

@@ -20,10 +20,10 @@ pub async fn allows_wiki_control(
         _ => return Ok(false),
     };
     if !workspace.is_execution_only()
-        || !workspace
+        || workspace
             .execution_owner
             .as_ref()
-            .is_some_and(|owner| owner.kind == OPENWIKI_SYNC)
+            .is_none_or(|owner| owner.kind != OPENWIKI_SYNC)
     {
         return Ok(false);
     }

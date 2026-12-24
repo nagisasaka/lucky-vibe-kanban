@@ -248,7 +248,7 @@ impl CodeHistory {
                 Ok(Generation::Superseded) => continue,
                 Ok(Generation::Updated(inputs, snapshot)) => {
                     entry.inputs = Some(inputs);
-                    entry.published = snapshot;
+                    entry.published = *snapshot;
                 }
                 Ok(Generation::Unchanged) => {}
                 Err(error) => {
@@ -290,14 +290,14 @@ impl CodeHistory {
         }
         snapshot.coverage.elapsed_ms = elapsed_ms(started);
         tracing::debug!(%project_id, coverage = ?snapshot.coverage, "Kanban code history updated");
-        Ok(Generation::Updated(inputs, snapshot))
+        Ok(Generation::Updated(inputs, Box::new(snapshot)))
     }
 }
 
 enum Generation {
     Unchanged,
     Superseded,
-    Updated(source::Inputs, CodeHistorySnapshot),
+    Updated(source::Inputs, Box<CodeHistorySnapshot>),
 }
 
 async fn resolve(

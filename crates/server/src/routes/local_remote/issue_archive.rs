@@ -288,9 +288,11 @@ where
         pool,
         request.project_id,
         issue,
-        confirmation.archive_workspaces,
-        confirmation.snapshot,
-        Some(confirmation.risks),
+        ArchivePlan {
+            archive_workspaces: confirmation.archive_workspaces,
+            before: confirmation.snapshot,
+            expected: Some(confirmation.risks),
+        },
         operation,
         deployment,
         settled,
@@ -323,9 +325,11 @@ where
         pool,
         project,
         issue,
-        archive_workspaces,
-        before,
-        None,
+        ArchivePlan {
+            archive_workspaces,
+            before,
+            expected: None,
+        },
         Some(operation),
         deployment,
         settled,
@@ -333,13 +337,21 @@ where
     .await
 }
 
+struct ArchivePlan {
+    archive_workspaces: bool,
+    before: Snapshot,
+    expected: Option<Risks>,
+}
+
 async fn apply_archive<F, Fut>(
     pool: &SqlitePool,
     project: Uuid,
     issue: Uuid,
-    archive_workspaces: bool,
-    before: Snapshot,
-    expected: Option<Risks>,
+    ArchivePlan {
+        archive_workspaces,
+        before,
+        expected,
+    }: ArchivePlan,
     operation: Option<(&Operations, Uuid)>,
     deployment: Option<&DeploymentImpl>,
     settled: F,
@@ -636,10 +648,10 @@ where
 
     // Historical Auto-merge reservations become interactive again. Never
     // claim their generated archive record or touch the Issue or worktree.
-    if !released
+    if released
         .execution_owner
         .as_ref()
-        .is_some_and(|owner| owner.kind == OPENWIKI_SYNC)
+        .is_none_or(|owner| owner.kind != OPENWIKI_SYNC)
     {
         return Ok(());
     }

@@ -468,7 +468,7 @@ mod tests {
             .open(&path)
             .await
             .unwrap();
-        writer.write_all(next_log[10..].as_bytes()).await.unwrap();
+        writer.write_all(&next_log.as_bytes()[10..]).await.unwrap();
         writer
             .write_all(b"broken record\n{\"Stdout\":\"\"}\n")
             .await

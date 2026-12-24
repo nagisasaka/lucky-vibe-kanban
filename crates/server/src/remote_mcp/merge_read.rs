@@ -83,12 +83,11 @@ impl Remote {
             result["reason"] = json!(
                 "Wiki writer HEAD is not reusable. Select the recorded pre-maintenance Code commit explicitly."
             );
-            if let (Some(code), Some(head)) = (code, head) {
-                if let Ok(included) =
+            if let (Some(code), Some(head)) = (code, head)
+                && let Ok(included) =
                     git::GitService::new().is_ancestor(&source.repo.path, &code, &head)
-                {
-                    result["status"] = json!(if included { "included" } else { "unmerged" });
-                }
+            {
+                result["status"] = json!(if included { "included" } else { "unmerged" });
             }
         } else if let (Some(observation), Some(root)) = (observation, root) {
             let rows=sqlx::query("SELECT DISTINCT r.id,json_extract(r.payload,'$.result_commit') AS result_commit FROM integration_runs r,json_each(r.payload,'$.sources') s WHERE r.project_id=? AND r.repository_id=? AND r.target_ref=? AND json_extract(r.payload,'$.published')=1 AND json_extract(s.value,'$.selection.workspace_id')=? AND json_extract(s.value,'$.selection.card_id')=? AND json_extract(s.value,'$.commit')=? ORDER BY r.updated_at DESC,r.id DESC LIMIT 51")

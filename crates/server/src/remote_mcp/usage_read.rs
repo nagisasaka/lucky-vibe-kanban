@@ -164,19 +164,19 @@ fn observe_at(s: &mut Stream, v: &Value, at: Option<chrono::DateTime<chrono::Utc
         if let Some(m) = safe_id(&thread["model"]) {
             t.models.insert(m.to_owned());
         }
-        if method.is_empty() {
-            if let Some(m) = safe_id(&v["result"]["model"]) {
-                t.models.insert(m.to_owned());
-            }
+        if method.is_empty()
+            && let Some(m) = safe_id(&v["result"]["model"])
+        {
+            t.models.insert(m.to_owned());
         }
     }
-    if method == "thread/settings/updated" {
-        if let Some(id) = safe_id(&v["params"]["threadId"]) {
-            let settings = &v["params"]["threadSettings"];
-            let t = s.threads.entry(id.to_owned()).or_default();
-            if let Some(m) = safe_id(&settings["model"]) {
-                t.models.insert(m.to_owned());
-            }
+    if method == "thread/settings/updated"
+        && let Some(id) = safe_id(&v["params"]["threadId"])
+    {
+        let settings = &v["params"]["threadSettings"];
+        let t = s.threads.entry(id.to_owned()).or_default();
+        if let Some(m) = safe_id(&settings["model"]) {
+            t.models.insert(m.to_owned());
         }
     }
     let params = &v["params"];
@@ -260,9 +260,7 @@ fn observe_at(s: &mut Stream, v: &Value, at: Option<chrono::DateTime<chrono::Utc
             t.invalid = true;
             return;
         }
-        if next != prev {
-            t.latest_reasoning = reasoning;
-        } else if reasoning.is_some() {
+        if next != prev || reasoning.is_some() {
             t.latest_reasoning = reasoning;
         }
     } else {
@@ -447,10 +445,11 @@ fn apply_boundary(t: &mut Thread, prior: Option<&Thread>) -> &'static str {
     if first == last {
         return "prior_verified";
     }
-    if let (Some(delta), Some(reported_last)) = (first.delta(last), t.first_last) {
-        if delta == reported_last && t.known.add(delta).is_some() {
-            return "prior_verified_increment";
-        }
+    if let (Some(delta), Some(reported_last)) = (first.delta(last), t.first_last)
+        && delta == reported_last
+        && t.known.add(delta).is_some()
+    {
+        return "prior_verified_increment";
     }
     "baseline_discontinuous"
 }
@@ -543,12 +542,14 @@ mod tests {
 
     #[test]
     fn missing_baseline_and_model_changes_remain_unknown() {
-        let mut t = Thread::default();
-        t.first = Some(Tokens {
-            input: 100,
-            cached: 50,
-            output: 1,
-        });
+        let mut t = Thread {
+            first: Some(Tokens {
+                input: 100,
+                cached: 50,
+                output: 1,
+            }),
+            ..Thread::default()
+        };
         assert_eq!(apply_boundary(&mut t, None), "unknown_baseline");
         assert_eq!(t.known, Tokens::default());
         let models = BTreeSet::from(["gpt-6-astra".to_string(), "gpt-6.1-terra".to_string()]);
@@ -578,23 +579,27 @@ mod tests {
 
     #[test]
     fn boundary_first_increment_and_reset() {
-        let mut prior = Thread::default();
-        prior.previous = Some(Tokens {
-            input: 100,
-            cached: 50,
-            output: 5,
-        });
-        let mut next = Thread::default();
-        next.first = Some(Tokens {
-            input: 120,
-            cached: 60,
-            output: 6,
-        });
-        next.first_last = Some(Tokens {
-            input: 20,
-            cached: 10,
-            output: 1,
-        });
+        let prior = Thread {
+            previous: Some(Tokens {
+                input: 100,
+                cached: 50,
+                output: 5,
+            }),
+            ..Thread::default()
+        };
+        let mut next = Thread {
+            first: Some(Tokens {
+                input: 120,
+                cached: 60,
+                output: 6,
+            }),
+            first_last: Some(Tokens {
+                input: 20,
+                cached: 10,
+                output: 1,
+            }),
+            ..Thread::default()
+        };
         assert_eq!(
             apply_boundary(&mut next, Some(&prior)),
             "prior_verified_increment"
@@ -607,21 +612,27 @@ mod tests {
                 output: 1
             }
         );
-        let mut resent = Thread::default();
-        resent.first = prior.previous;
+        let mut resent = Thread {
+            first: prior.previous,
+            ..Thread::default()
+        };
         assert_eq!(apply_boundary(&mut resent, Some(&prior)), "prior_verified");
-        let mut reset = Thread::default();
-        reset.first = Some(Tokens {
-            input: 5,
-            cached: 0,
-            output: 1,
-        });
+        let mut reset = Thread {
+            first: Some(Tokens {
+                input: 5,
+                cached: 0,
+                output: 1,
+            }),
+            ..Thread::default()
+        };
         assert_eq!(
             apply_boundary(&mut reset, Some(&prior)),
             "baseline_discontinuous"
         );
-        let mut fresh = Thread::default();
-        fresh.fresh = true;
+        let mut fresh = Thread {
+            fresh: true,
+            ..Thread::default()
+        };
         assert_eq!(
             apply_boundary(&mut fresh, Some(&prior)),
             "new_thread_conflict"
