@@ -69,7 +69,6 @@ export const Pages: Record<StaticPageId, CommandBarPage> = {
         label: (t) => t('tasks:commandPages.scripts'),
         items: [
           { type: 'action', action: Actions.RunSetupScript },
-          { type: 'action', action: Actions.RunCleanupScript },
           { type: 'action', action: Actions.RunArchiveScript },
         ],
       },

@@ -34,7 +34,7 @@ import {
 } from '@/shared/lib/executionProcessRuntime';
 import type { RepoWithTargetBranch, PatchType, UpdateRepo } from 'shared/types';
 
-export type ScriptType = 'setup' | 'cleanup' | 'dev_server' | 'archive';
+export type ScriptType = 'setup' | 'dev_server' | 'archive';
 
 export interface ScriptFixerDialogProps {
   scriptType: ScriptType;
@@ -82,11 +82,9 @@ const ScriptFixerDialogImpl = create<ScriptFixerDialogProps>(
       const runReason =
         scriptType === 'setup'
           ? 'setupscript'
-          : scriptType === 'cleanup'
-            ? 'cleanupscript'
-            : scriptType === 'archive'
-              ? 'archivescript'
-              : 'devserver';
+          : scriptType === 'archive'
+            ? 'archivescript'
+            : 'devserver';
       const filtered = executionProcesses.filter(
         (p) => p.run_reason === runReason && !p.dropped
       );
@@ -148,11 +146,9 @@ const ScriptFixerDialogImpl = create<ScriptFixerDialogProps>(
           const scriptContent =
             scriptType === 'setup'
               ? (repo.setup_script ?? '')
-              : scriptType === 'cleanup'
-                ? (repo.cleanup_script ?? '')
-                : scriptType === 'archive'
-                  ? (repo.archive_script ?? '')
-                  : (repo.dev_server_script ?? '');
+              : scriptType === 'archive'
+                ? (repo.archive_script ?? '')
+                : (repo.dev_server_script ?? '');
 
           setScript(scriptContent);
           setOriginalScript(scriptContent);
@@ -196,11 +192,9 @@ const ScriptFixerDialogImpl = create<ScriptFixerDialogProps>(
         const updateData: Partial<UpdateRepo> =
           scriptType === 'setup'
             ? { setup_script: scriptValue }
-            : scriptType === 'cleanup'
-              ? { cleanup_script: scriptValue }
-              : scriptType === 'archive'
-                ? { archive_script: scriptValue }
-                : { dev_server_script: scriptValue };
+            : scriptType === 'archive'
+              ? { archive_script: scriptValue }
+              : { dev_server_script: scriptValue };
 
         await repoApi.update(selectedRepoId, updateData as UpdateRepo);
 
@@ -231,11 +225,9 @@ const ScriptFixerDialogImpl = create<ScriptFixerDialogProps>(
         const updateData: Partial<UpdateRepo> =
           scriptType === 'setup'
             ? { setup_script: scriptValue }
-            : scriptType === 'cleanup'
-              ? { cleanup_script: scriptValue }
-              : scriptType === 'archive'
-                ? { archive_script: scriptValue }
-                : { dev_server_script: scriptValue };
+            : scriptType === 'archive'
+              ? { archive_script: scriptValue }
+              : { dev_server_script: scriptValue };
 
         await repoApi.update(selectedRepoId, updateData as UpdateRepo);
 
@@ -247,11 +239,6 @@ const ScriptFixerDialogImpl = create<ScriptFixerDialogProps>(
         // Then run the script and capture the session ID from the returned process
         if (scriptType === 'setup') {
           const result = await workspacesApi.runSetupScript(workspaceId);
-          if (result.success) {
-            setActiveSessionId(result.data.session_id);
-          }
-        } else if (scriptType === 'cleanup') {
-          const result = await workspacesApi.runCleanupScript(workspaceId);
           if (result.success) {
             setActiveSessionId(result.data.session_id);
           }
@@ -281,11 +268,9 @@ const ScriptFixerDialogImpl = create<ScriptFixerDialogProps>(
     const dialogTitle =
       scriptType === 'setup'
         ? t('scriptFixer.setupScriptTitle')
-        : scriptType === 'cleanup'
-          ? t('scriptFixer.cleanupScriptTitle')
-          : scriptType === 'archive'
-            ? t('scriptFixer.archiveScriptTitle')
-            : t('scriptFixer.devServerTitle');
+        : scriptType === 'archive'
+          ? t('scriptFixer.archiveScriptTitle')
+          : t('scriptFixer.devServerTitle');
 
     return (
       <Dialog
@@ -337,11 +322,7 @@ const ScriptFixerDialogImpl = create<ScriptFixerDialogProps>(
                     onChange={(e) => setScript(e.target.value)}
                     className="font-mono text-sm p-3 border-0 min-h-full bg-panel"
                     placeholder={
-                      scriptType === 'setup'
-                        ? 'npm install'
-                        : scriptType === 'cleanup'
-                          ? 'npm run lint'
-                          : 'npm run dev'
+                      scriptType === 'setup' ? 'npm install' : 'npm run dev'
                     }
                     disableInternalScroll
                   />

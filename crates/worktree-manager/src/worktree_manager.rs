@@ -134,7 +134,7 @@ async fn detached_preview_preserves_source_refs_and_survives_outside_workspace_r
 }
 
 impl WorktreeManager {
-    /// Retained detached trial, never a source/target branch. No setup, cleanup
+    /// Retained detached trial, never a source/target branch. No Workspace
     /// scripts or normal Workspace finalizer run here. The caller owns the
     /// returned trial and can use the existing explicit worktree cleanup later.
     pub async fn create_detached_preview(

@@ -135,7 +135,7 @@ export type Repo = { id: string, path: string, name: string, display_name: strin
 /**
  * Workspace-local placement; absent for global repository records.
  */
-worktree_name?: string, setup_script: string | null, cleanup_script: string | null, archive_script: string | null, copy_files: string | null, parallel_setup_script: boolean, dev_server_script: string | null, default_target_branch: string | null, default_working_dir: string | null, created_at: Date, updated_at: Date, };
+worktree_name?: string, setup_script: string | null, archive_script: string | null, copy_files: string | null, parallel_setup_script: boolean, dev_server_script: string | null, default_target_branch: string | null, default_working_dir: string | null, created_at: Date, updated_at: Date, };
 
 export type DocumentationMode = "disabled" | "openwiki" | "general";
 
@@ -281,7 +281,7 @@ initialize?: boolean, };
 
 export type Project = { id: string, name: string, key: string, default_agent_working_dir: string | null, created_at: Date, updated_at: Date, };
 
-export type UpdateRepo = { display_name?: string | null, setup_script?: string | null, cleanup_script?: string | null, archive_script?: string | null, copy_files?: string | null, parallel_setup_script?: boolean | null, dev_server_script?: string | null, default_target_branch?: string | null, default_working_dir?: string | null, };
+export type UpdateRepo = { display_name?: string | null, setup_script?: string | null, archive_script?: string | null, copy_files?: string | null, parallel_setup_script?: boolean | null, dev_server_script?: string | null, default_target_branch?: string | null, default_working_dir?: string | null, };
 
 export type SearchResult = { path: string, is_file: boolean, match_type: SearchMatchType,
 /**
@@ -299,7 +299,7 @@ export type RepoWithTargetBranch = { target_branch: string, id: string, path: st
 /**
  * Workspace-local placement; absent for global repository records.
  */
-worktree_name?: string, setup_script: string | null, cleanup_script: string | null, archive_script: string | null, copy_files: string | null, parallel_setup_script: boolean, dev_server_script: string | null, default_target_branch: string | null, default_working_dir: string | null, created_at: Date, updated_at: Date, };
+worktree_name?: string, setup_script: string | null, archive_script: string | null, copy_files: string | null, parallel_setup_script: boolean, dev_server_script: string | null, default_target_branch: string | null, default_working_dir: string | null, created_at: Date, updated_at: Date, };
 
 export type Tag = { id: string, tag_name: string, content: string, created_at: string, updated_at: string, };
 
@@ -1083,9 +1083,9 @@ goal_max_concurrent_agents?: number | null, };
 
 export enum ExecutionMode { code = "code", review = "review", plan = "plan", goal = "goal" }
 
-export type ScriptContext = "SetupScript" | "CleanupScript" | "ArchiveScript" | "DevServer" | "ToolInstallScript" | "IntegrationValidation";
+export type ScriptContext = "SetupScript" | "ArchiveScript" | "DevServer" | "ToolInstallScript" | "IntegrationValidation";
 
-export type ScriptRequest = { script: string, language: ScriptRequestLanguage, context: ScriptContext,
+export type ScriptRequest = { script: string, language: ScriptRequestLanguage, context: ScriptContext | "CleanupScript",
 /**
  * Optional relative path to execute the script in (relative to container_ref).
  * If None, uses the container_ref directory directly.

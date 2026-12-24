@@ -198,12 +198,6 @@ export const sequentialBindings: SequentialBinding[] = [
     actionId: 'run-setup-script',
   },
   {
-    id: 'seq-run-cleanup',
-    keys: ['r', 'c'],
-    scopes: [Scope.WORKSPACE],
-    actionId: 'run-cleanup-script',
-  },
-  {
     id: 'seq-run-archive',
     keys: ['r', 'a'],
     scopes: [Scope.WORKSPACE],

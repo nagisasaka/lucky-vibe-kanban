@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT r.id as \"id!: Uuid\",\n                      r.path,\n                      r.name,\n                      r.display_name,\n                      wr.worktree_name,\n                      r.setup_script,\n                      r.cleanup_script,\n                      r.archive_script,\n                      r.copy_files,\n                      r.parallel_setup_script as \"parallel_setup_script!: bool\",\n                      r.dev_server_script,\n                      r.default_target_branch,\n                      r.default_working_dir,\n                      r.created_at as \"created_at!: DateTime<Utc>\",\n                      r.updated_at as \"updated_at!: DateTime<Utc>\",\n                      wr.target_branch\n               FROM repos r\n               JOIN workspace_repos wr ON r.id = wr.repo_id\n               WHERE wr.workspace_id = $1\n               ORDER BY r.display_name ASC",
+  "query": "SELECT id as \"id!: Uuid\",\n                      path,\n                      name,\n                      display_name,\n                      NULL as \"worktree_name?: String\",\n                      setup_script,\n                      archive_script,\n                      copy_files,\n                      parallel_setup_script as \"parallel_setup_script!: bool\",\n                      dev_server_script,\n                      default_target_branch,\n                      default_working_dir,\n                      created_at as \"created_at!: DateTime<Utc>\",\n                      updated_at as \"updated_at!: DateTime<Utc>\"\n               FROM repos\n               ORDER BY display_name ASC",
   "describe": {
     "columns": [
       {
@@ -48,15 +48,10 @@
         }
       },
       {
-        "name": "worktree_name",
+        "name": "worktree_name?: String",
         "ordinal": 4,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "workspace_repos",
-            "name": "worktree_name"
-          }
-        }
+        "type_info": "Null",
+        "origin": "Expression"
       },
       {
         "name": "setup_script",
@@ -70,19 +65,8 @@
         }
       },
       {
-        "name": "cleanup_script",
-        "ordinal": 6,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "repos",
-            "name": "cleanup_script"
-          }
-        }
-      },
-      {
         "name": "archive_script",
-        "ordinal": 7,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -93,7 +77,7 @@
       },
       {
         "name": "copy_files",
-        "ordinal": 8,
+        "ordinal": 7,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +88,7 @@
       },
       {
         "name": "parallel_setup_script!: bool",
-        "ordinal": 9,
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -115,7 +99,7 @@
       },
       {
         "name": "dev_server_script",
-        "ordinal": 10,
+        "ordinal": 9,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -126,7 +110,7 @@
       },
       {
         "name": "default_target_branch",
-        "ordinal": 11,
+        "ordinal": 10,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -137,7 +121,7 @@
       },
       {
         "name": "default_working_dir",
-        "ordinal": 12,
+        "ordinal": 11,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -148,7 +132,7 @@
       },
       {
         "name": "created_at!: DateTime<Utc>",
-        "ordinal": 13,
+        "ordinal": 12,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -159,7 +143,7 @@
       },
       {
         "name": "updated_at!: DateTime<Utc>",
-        "ordinal": 14,
+        "ordinal": 13,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -167,21 +151,10 @@
             "name": "updated_at"
           }
         }
-      },
-      {
-        "name": "target_branch",
-        "ordinal": 15,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "workspace_repos",
-            "name": "target_branch"
-          }
-        }
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 0
     },
     "nullable": [
       true,
@@ -192,15 +165,13 @@
       true,
       true,
       true,
-      true,
       false,
       true,
       true,
       true,
-      false,
       false,
       false
     ]
   },
-  "hash": "860bfde18620eb85fd27ea320daa76bce8ed9ea3262d6a99c007c9b1f2358887"
+  "hash": "fb09a4284eb01b199c366c942c50e3575eb6f6678867a8ab9dfc7129e849b21e"
 }

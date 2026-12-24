@@ -61,6 +61,7 @@ pub enum ExecutionProcessStatus {
 #[serde(rename_all = "lowercase")]
 pub enum ExecutionProcessRunReason {
     SetupScript,
+    // Historical process rows only. No new execution may use this reason.
     CleanupScript,
     ArchiveScript,
     DevServer,
@@ -159,6 +160,7 @@ pub struct LatestProcessInfo {
 #[serde(untagged)]
 pub enum ExecutorActionField {
     ExecutorAction(ExecutorAction),
+    // Preserve historical actions verbatim without admitting them as executable requests.
     Other(Value),
 }
 
@@ -556,7 +558,7 @@ impl ExecutionProcess {
 
     /// Fetch latest execution process info for all workspaces with the given archived status.
     /// Returns a map of workspace_id -> LatestProcessInfo for the most recent
-    /// non-dropped execution process (excluding dev servers).
+    /// non-dropped Setup or Archive script.
     pub async fn find_latest_for_workspaces(
         pool: &SqlitePool,
         archived: bool,
@@ -584,7 +586,7 @@ impl ExecutionProcess {
                 JOIN sessions s ON ep.session_id = s.id
                 JOIN workspaces w ON s.workspace_id = w.id
                 WHERE w.archived = $1
-                  AND ep.run_reason IN ('setupscript', 'cleanupscript', 'archivescript')
+                  AND ep.run_reason IN ('setupscript', 'archivescript')
                   AND ep.dropped = FALSE
             )
             WHERE rn = 1

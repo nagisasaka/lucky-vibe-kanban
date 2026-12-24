@@ -321,7 +321,6 @@
           "toggle-dev-server": "개발 서버 전환",
           "toggle-wrap-lines": "줄 바꿈 전환",
           "run-setup-script": "설정 스크립트 실행",
-          "run-cleanup-script": "정리 스크립트 실행",
           "run-archive-script": "보관 스크립트 실행"
         }
       },
@@ -993,16 +992,12 @@
           },
           "scripts": {
             "title": "스크립트 및 구성",
-            "description": "이 저장소의 설정, 정리 스크립트 및 복사할 파일을 구성합니다. 이러한 스크립트는 저장소가 모든 워크스페이스에서 사용될 때마다 실행됩니다.",
+            "description": "이 저장소의 개발 서버, 설정 및 아카이브 스크립트, 복사할 파일을 구성합니다.",
             "setup": {
               "label": "설정 스크립트",
               "helper": "이 스크립트는 워크트리 내부에서 생성 후 코딩 에이전트가 시작되기 전에 실행됩니다. 종속성 설치 또는 환경 준비와 같은 설정 작업에 사용하세요.",
               "parallelLabel": "설정 스크립트를 코딩 에이전트와 병렬로 실행",
               "parallelHelper": "활성화되면 설정 스크립트가 설정 완료를 기다리지 않고 코딩 에이전트와 동시에 실행됩니다."
-            },
-            "cleanup": {
-              "label": "정리 스크립트",
-              "helper": "이 스크립트는 워크트리 내부에서 코딩 에이전트 실행 후에 실행됩니다(변경 사항이 있는 경우에만). 린터, 포맷터, 테스트 또는 기타 검증 단계 실행과 같은 품질 보증 작업에 사용하세요."
             },
             "archive": {
               "label": "아카이브 스크립트",
@@ -1081,7 +1076,7 @@
               "branchLabel": "Branch",
               "remove": "Remove the current working folder",
               "executionSettings": "Local execution configuration",
-              "executionSettingsDescription": "Working subdirectory, dev server, setup, cleanup, and Worktree files.",
+              "executionSettingsDescription": "작업 하위 디렉터리, 개발 서버, 설정 및 아카이브 스크립트, Worktree 파일을 구성합니다.",
               "noBranches": "No branches found for this repository",
               "fetchError": "Could not load repositories",
               "saveError": "Failed to save the default working location",
@@ -1467,7 +1462,6 @@
           "andLaterProcesses_other": "및 이후 {{count}}개 프로세스",
           "fromHistory": "를 히스토리에서 삭제합니다.",
           "scriptProcesses_other": "{{count}}개 스크립트 프로세스",
-          "setupCleanupBreakdown": "(설정 {{setup}}개, 정리 {{cleanup}}개)",
           "permanentWarning": "이 작업은 히스토리를 영구적으로 변경하며 되돌릴 수 없습니다."
         },
         "uncommittedChanges": {
@@ -1541,8 +1535,6 @@
         "scriptPlaceholder": {
           "setupTitle": "설정 스크립트",
           "setupDescription": "설정 스크립트가 구성되지 않았습니다. 설정 스크립트는 코딩 에이전트가 시작되기 전에 실행됩니다.",
-          "cleanupTitle": "정리 스크립트",
-          "cleanupDescription": "정리 스크립트가 구성되지 않았습니다. 정리 스크립트는 코딩 에이전트가 완료된 후에 실행됩니다.",
           "configure": "구성"
         },
         "unableToRenderDiff": "차이를 표시할 수 없습니다.",
@@ -1614,7 +1606,6 @@
       },
       "scriptFixer": {
         "setupScriptTitle": "설정 스크립트 수정",
-        "cleanupScriptTitle": "정리 스크립트 수정",
         "archiveScriptTitle": "아카이브 스크립트 수정",
         "devServerTitle": "개발 서버 스크립트 수정",
         "scriptLabel": "스크립트 (편집)",

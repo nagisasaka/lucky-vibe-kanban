@@ -77,5 +77,4 @@ export function useWorkspaceShortcuts() {
   useHotkeys('t>w', () => execute(Actions.ToggleWrapLines), OPTIONS);
 
   useHotkeys('r>s', () => execute(Actions.RunSetupScript), OPTIONS);
-  useHotkeys('r>c', () => execute(Actions.RunCleanupScript), OPTIONS);
 }

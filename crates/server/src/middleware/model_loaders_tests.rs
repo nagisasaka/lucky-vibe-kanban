@@ -75,7 +75,7 @@ async fn public_workspace_and_session_routes_reject_before_handler_side_effects(
         "/managed-dev-server/start",
         "/managed-dev-server/stop",
         "/execution/setup",
-        "/execution/cleanup",
+        "/execution/archive",
         "/integration/editor/open",
         "/attachments",
         "/links",

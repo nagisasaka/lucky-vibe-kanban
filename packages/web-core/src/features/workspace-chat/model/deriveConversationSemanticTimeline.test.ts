@@ -50,7 +50,6 @@ function makeSource(liveProcess: ExecutionProcess): ConversationTimelineSource {
     canonical: {
       entries: [],
       activeAgentRunIds: new Set(),
-      runCount: 0,
       isLoading: false,
       isRunning: false,
       projectionDegraded: false,
@@ -299,6 +298,63 @@ describe('deriveConversationSemanticTimeline', () => {
       )
     ).toEqual(['old question']);
   });
+
+  it.each([ExecutionProcessStatus.failed, ExecutionProcessStatus.running])(
+    'preserves %s legacy script history without affecting the current turn',
+    (status) => {
+      const process: ExecutionProcess = {
+        ...liveProcessBase,
+        run_reason: 'cleanupscript',
+        executor_action: {
+          typ: {
+            type: 'ScriptRequest',
+            script: 'echo old',
+            language: 'Bash',
+            context: 'CleanupScript',
+            working_dir: null,
+          },
+          next_action: null,
+        },
+        status,
+        exit_code: status === ExecutionProcessStatus.failed ? 1n : null,
+      };
+      const source = makeSource(process);
+      source.executionProcessState[process.id] = {
+        executionProcess: process,
+        entries: [{ type: 'STDERR', content: 'old log', patchKey: 'log' }],
+      };
+
+      const derived = deriveConversationEntries({
+        source,
+        scriptOutputCache: new Map(),
+      });
+
+      expect(derived.hasRunningProcess).toBe(false);
+      expect(derived.entries).toMatchObject([
+        {
+          executionProcessId: process.id,
+          content: {
+            entry_type: {
+              tool_name: 'Cleanup Script',
+              action_type: {
+                command: 'echo old',
+                result: { output: 'old log' },
+              },
+            },
+          },
+        },
+        {
+          content: {
+            entry_type: {
+              type: 'next_action',
+              failed: false,
+              execution_processes: 0,
+            },
+          },
+        },
+      ]);
+    }
+  );
 
   it('does not infer an agent prompt from a legacy process action', () => {
     const source = makeSource(liveProcessBase);

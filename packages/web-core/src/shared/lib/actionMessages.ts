@@ -10,7 +10,6 @@ export type ActionErrorCode =
   | 'forcePushRequired'
   | 'copyPath'
   | 'noSetupScript'
-  | 'noCleanupScript'
   | 'noArchiveScript'
   | 'processRunning'
   | 'singleDuplicate';
@@ -52,8 +51,6 @@ export function actionErrorMessage(error: unknown): string {
         return i18n.t('tasks:actionErrors.copyPath');
       case 'noSetupScript':
         return i18n.t('tasks:actionErrors.noSetupScript');
-      case 'noCleanupScript':
-        return i18n.t('tasks:actionErrors.noCleanupScript');
       case 'noArchiveScript':
         return i18n.t('tasks:actionErrors.noArchiveScript');
       case 'processRunning':

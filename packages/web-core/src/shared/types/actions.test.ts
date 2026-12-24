@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import i18n from '@/i18n/config';
 import { Actions } from '@/shared/actions';
+import { sequentialBindings } from '@/shared/keyboard/registry';
 import type { Workspace } from 'shared/types';
 import {
   ActionTargetType,
@@ -40,7 +41,6 @@ describe('execution-only action policy', () => {
     'delete-workspace',
     'spin-off-workspace',
     'run-setup-script',
-    'run-cleanup-script',
     'run-archive-script',
     'future-write-operation',
   ])('blocks %s independently of the owner feature', (id) => {
@@ -89,6 +89,22 @@ describe('execution-only action policy', () => {
 
 // Catalog resolution is independent of DOM layout; browser tests retain search and mutation boundaries.
 describe('localized action catalog', () => {
+  it('offers only setup and archive script actions and shortcuts', () => {
+    const expected = ['run-archive-script', 'run-setup-script'];
+    expect(
+      Object.values(Actions)
+        .map(({ id }) => id)
+        .filter((id) => /^run-.*-script$/.test(id))
+        .sort()
+    ).toEqual(expected);
+    expect(
+      sequentialBindings
+        .filter(({ keys }) => keys[0] === 'r')
+        .map(({ actionId }) => actionId)
+        .sort()
+    ).toEqual(expected);
+  });
+
   it('resolves all labels/tooltips without changing identity or policy', ({
     onTestFinished,
   }) => {

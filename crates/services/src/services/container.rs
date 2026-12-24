@@ -56,7 +56,6 @@ pub fn workspace_scripts(repos: &[Repo], context: ScriptContext) -> Vec<ScriptRe
         .iter()
         .filter_map(|repo| {
             let script = match context {
-                ScriptContext::CleanupScript => &repo.cleanup_script,
                 ScriptContext::SetupScript => &repo.setup_script,
                 ScriptContext::ArchiveScript => &repo.archive_script,
                 _ => return None,
@@ -490,10 +489,6 @@ pub trait ContainerService {
         Ok(())
     }
 
-    fn cleanup_actions_for_repos(&self, repos: &[Repo]) -> Option<ExecutorAction> {
-        script_chain(repos, ScriptContext::CleanupScript)
-    }
-
     fn archive_actions_for_repos(&self, repos: &[Repo]) -> Option<ExecutorAction> {
         script_chain(repos, ScriptContext::ArchiveScript)
     }
@@ -755,8 +750,6 @@ pub trait ContainerService {
         execution_process: &ExecutionProcess,
         status: ExecutionProcessStatus,
     ) -> Result<(), ContainerError>;
-
-    async fn try_commit_changes(&self, ctx: &ExecutionContext) -> Result<bool, ContainerError>;
 
     async fn copy_project_files(
         &self,

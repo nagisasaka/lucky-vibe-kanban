@@ -12,9 +12,7 @@ use command_group::AsyncGroupChild;
 use db::{
     DBService,
     models::{
-        execution_process::{
-            ExecutionContext, ExecutionProcess, ExecutionProcessRunReason, ExecutionProcessStatus,
-        },
+        execution_process::{ExecutionProcess, ExecutionProcessRunReason, ExecutionProcessStatus},
         execution_process_repo_state::ExecutionProcessRepoState,
         repo::Repo,
         scratch::DraftFollowUpData,
@@ -722,79 +720,6 @@ impl LocalContainerService {
         }
     }
 
-    /// Get the commit message based on the execution run reason.
-    async fn get_commit_message(&self, ctx: &ExecutionContext) -> String {
-        match ctx.execution_process.run_reason {
-            ExecutionProcessRunReason::CleanupScript => {
-                format!("Cleanup script changes for workspace {}", ctx.workspace.id)
-            }
-            _ => format!(
-                "Changes from execution process {}",
-                ctx.execution_process.id
-            ),
-        }
-    }
-
-    /// Check which repos have uncommitted changes. Fails if any repo is inaccessible.
-    fn check_repos_for_changes(
-        &self,
-        workspace_root: &Path,
-        repos: &[Repo],
-    ) -> Result<Vec<(Repo, PathBuf)>, ContainerError> {
-        let git = GitService::new();
-        let mut repos_with_changes = Vec::new();
-
-        for repo in repos {
-            let worktree_path = repo.worktree_dir(workspace_root);
-
-            match git.get_worktree_status(&worktree_path) {
-                Ok(ws) if !ws.entries.is_empty() => {
-                    repos_with_changes.push((repo.clone(), worktree_path));
-                }
-                Ok(_) => {
-                    tracing::debug!("No changes in repo '{}'", repo.name);
-                }
-                Err(e) => {
-                    return Err(ContainerError::Other(anyhow!(
-                        "Pre-flight check failed for repo '{}': {}",
-                        repo.name,
-                        e
-                    )));
-                }
-            }
-        }
-
-        Ok(repos_with_changes)
-    }
-
-    /// Commit changes to each repo. Logs failures but continues with other repos.
-    fn commit_repos(&self, repos_with_changes: Vec<(Repo, PathBuf)>, message: &str) -> bool {
-        let mut any_committed = false;
-
-        for (repo, worktree_path) in repos_with_changes {
-            tracing::debug!(
-                "Committing changes for repo '{}' at {:?}",
-                repo.name,
-                &worktree_path
-            );
-
-            match self.git().commit(&worktree_path, message) {
-                Ok(true) => {
-                    any_committed = true;
-                    tracing::info!("Committed changes in repo '{}'", repo.name);
-                }
-                Ok(false) => {
-                    tracing::warn!("No changes committed in repo '{}' (unexpected)", repo.name);
-                }
-                Err(e) => {
-                    tracing::warn!("Failed to commit in repo '{}': {}", repo.name, e);
-                }
-            }
-        }
-
-        any_committed
-    }
-
     /// Spawn a background task that polls the child process for completion and
     /// cleans up the execution entry when it exits.
     fn spawn_exit_monitor(
@@ -881,35 +806,11 @@ impl LocalContainerService {
                     ExecutionProcessStatus::Completed
                 ) && exit_code == Some(0);
 
-                let cleanup_done = matches!(
-                    ctx.execution_process.run_reason,
-                    ExecutionProcessRunReason::CleanupScript
-                ) && !matches!(
-                    ctx.execution_process.status,
-                    ExecutionProcessStatus::Running
-                );
-
-                if success || cleanup_done {
-                    // Commit changes (if any) and get feedback about whether changes were made
-                    match container.try_commit_changes(&ctx).await {
-                        Ok(_) => {}
-                        Err(e) => {
-                            tracing::error!("Failed to commit changes after execution: {}", e);
-                            // Treat commit failures as if changes were made to be safe
-                        }
-                    };
-
-                    // Script actions are the only ExecutionProcess actions. Any
-                    // canonical AgentRun is finalized by AgentRunPort and never
-                    // enters this legacy process monitor.
-                    if let Err(e) = container.try_start_next_action(&ctx).await {
-                        tracing::error!("Failed to start next action after completion: {}", e);
-                    }
+                if success && let Err(e) = container.try_start_next_action(&ctx).await {
+                    tracing::error!("Failed to start next action after completion: {}", e);
                 }
             }
 
-            // Now that commit and next-action steps for this process are complete,
-            // capture the HEAD OID as the definitive "after" state (best-effort).
             container.update_after_head_commits(exec_id).await;
 
             // Wait for DB persistence to complete before cleaning up MsgStore
@@ -2111,43 +2012,6 @@ impl ContainerService for LocalContainerService {
         Ok(Box::pin(stream.chain(futures::stream::once(async {
             Ok(LogMsg::Finished)
         }))))
-    }
-
-    async fn try_commit_changes(&self, ctx: &ExecutionContext) -> Result<bool, ContainerError> {
-        if ctx.workspace.is_direct_folder() {
-            return Ok(false);
-        }
-        if !matches!(
-            ctx.execution_process.run_reason,
-            ExecutionProcessRunReason::CleanupScript,
-        ) {
-            return Ok(false);
-        }
-
-        if should_disable_default_commit_for_workspace(&self.db.pool, ctx.workspace.id).await? {
-            tracing::info!(
-                workspace_id = %ctx.workspace.id,
-                "Skipping automatic commit for reserved workspace"
-            );
-            return Ok(false);
-        }
-
-        let message = self.get_commit_message(ctx).await;
-
-        let container_ref = ctx
-            .workspace
-            .container_ref
-            .as_ref()
-            .ok_or_else(|| ContainerError::Other(anyhow!("Container reference not found")))?;
-        let workspace_root = PathBuf::from(container_ref);
-
-        let repos_with_changes = self.check_repos_for_changes(&workspace_root, &ctx.repos)?;
-        if repos_with_changes.is_empty() {
-            tracing::debug!("No changes to commit in any repository");
-            return Ok(false);
-        }
-
-        Ok(self.commit_repos(repos_with_changes, &message))
     }
 
     /// Copy files from the original project directory to the worktree.

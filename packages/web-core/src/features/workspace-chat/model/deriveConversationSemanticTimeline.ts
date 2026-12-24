@@ -1,5 +1,6 @@
 import type { ExecutionProcess } from 'shared/types';
 import {
+  getRecordedScript,
   isExecutionProcessActive,
   isExecutionProcessFailedLike,
 } from '@/shared/lib/executionProcessRuntime';
@@ -35,18 +36,6 @@ export interface ConversationSemanticTimeline {
 
 // This is the first semantic reshape after the raw source model.
 // It keeps process-level information but removes direct store traversal from later stages.
-
-function toConversationSemanticProcessKind(
-  executionProcess: ExecutionProcessState['executionProcess']
-): ConversationSemanticProcessKind {
-  const actionType = executionProcess.executor_action.typ.type;
-
-  if (actionType === 'ScriptRequest') {
-    return 'script';
-  }
-
-  return 'unknown';
-}
 
 function isInternalSystemEntry(entry: PatchTypeWithKey): boolean {
   if (entry.type !== 'NORMALIZED_ENTRY') return false;
@@ -132,7 +121,9 @@ export function deriveConversationSemanticTimeline(
       return {
         executionProcessId,
         executionProcess: processState.executionProcess,
-        kind: toConversationSemanticProcessKind(processState.executionProcess),
+        kind: getRecordedScript(processState.executionProcess)
+          ? 'script'
+          : 'unknown',
         liveExecutionProcess,
         rawEntries: processState.entries,
         visibleEntries,
@@ -146,8 +137,7 @@ export function deriveConversationSemanticTimeline(
     processes,
     hasSetupScriptProcess: processes.some(
       (process) =>
-        process.executionProcess.executor_action.typ.type === 'ScriptRequest' &&
-        process.executionProcess.executor_action.typ.context === 'SetupScript'
+        getRecordedScript(process.executionProcess)?.context === 'SetupScript'
     ),
     // The initial prompt is now a canonical AgentRun message. Never infer it
     // from an ExecutionProcess action chain.

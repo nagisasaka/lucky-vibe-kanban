@@ -321,7 +321,6 @@
           "toggle-dev-server": "Alternar servidor de desarrollo",
           "toggle-wrap-lines": "Alternar ajuste de línea",
           "run-setup-script": "Ejecutar script de configuración",
-          "run-cleanup-script": "Ejecutar script de limpieza",
           "run-archive-script": "Ejecutar script de archivado"
         }
       },
@@ -994,16 +993,12 @@
           },
           "scripts": {
             "title": "Scripts y Configuración",
-            "description": "Configura los scripts de instalación, limpieza y archivos a copiar para este repositorio. Estos scripts se ejecutan cada vez que el repositorio se usa en cualquier workspace.",
+            "description": "Configura el servidor de desarrollo, los scripts de instalación y archivo y los archivos que se copiarán para este repositorio.",
             "setup": {
               "label": "Script de Instalación",
               "helper": "Este script se ejecuta desde dentro del worktree después de crearse y antes de que comience el agente de codificación. Úsalo para tareas de configuración como instalar dependencias o preparar el entorno.",
               "parallelLabel": "Ejecutar script de instalación en paralelo con el agente de codificación",
               "parallelHelper": "Cuando está habilitado, el script de instalación se ejecuta simultáneamente con el agente de codificación en lugar de esperar a que se complete la configuración primero."
-            },
-            "cleanup": {
-              "label": "Script de Limpieza",
-              "helper": "Este script se ejecuta desde dentro del worktree después de la ejecución del agente de codificación, solo si se realizaron cambios. Úsalo para tareas de garantía de calidad como ejecutar linters, formateadores, pruebas u otros pasos de validación."
             },
             "archive": {
               "label": "Script de Archivo",
@@ -1082,7 +1077,7 @@
               "branchLabel": "Branch",
               "remove": "Remove the current working folder",
               "executionSettings": "Local execution configuration",
-              "executionSettingsDescription": "Working subdirectory, dev server, setup, cleanup, and Worktree files.",
+              "executionSettingsDescription": "Subdirectorio de trabajo, servidor de desarrollo, scripts de instalación y archivo y archivos del Worktree.",
               "noBranches": "No branches found for this repository",
               "fetchError": "Could not load repositories",
               "saveError": "Failed to save the default working location",
@@ -1474,7 +1469,6 @@
           "fromHistory": "del historial.",
           "scriptProcesses_one": "{{count}} proceso de script",
           "scriptProcesses_other": "{{count}} procesos de script",
-          "setupCleanupBreakdown": "({{setup}} configuración, {{cleanup}} limpieza)",
           "permanentWarning": "Esto altera permanentemente el historial y no se puede deshacer."
         },
         "uncommittedChanges": {
@@ -1553,8 +1547,6 @@
         "scriptPlaceholder": {
           "setupTitle": "Script de Configuración",
           "setupDescription": "No hay script de configuración. Los scripts de configuración se ejecutan antes de que el agente de codificación comience.",
-          "cleanupTitle": "Script de Limpieza",
-          "cleanupDescription": "No hay script de limpieza. Los scripts de limpieza se ejecutan después de que el agente de codificación termine.",
           "configure": "Configurar"
         },
         "unableToRenderDiff": "No se puede mostrar la diferencia.",
@@ -1642,7 +1634,6 @@
       },
       "scriptFixer": {
         "setupScriptTitle": "Corregir Script de Configuración",
-        "cleanupScriptTitle": "Corregir Script de Limpieza",
         "archiveScriptTitle": "Corregir Script de Archivo",
         "devServerTitle": "Corregir Script del Servidor de Desarrollo",
         "scriptLabel": "Script (editar)",

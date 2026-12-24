@@ -376,7 +376,6 @@
           "toggle-dev-server": "開発サーバーの切り替え",
           "toggle-wrap-lines": "行折り返しの切り替え",
           "run-setup-script": "セットアップスクリプトを実行",
-          "run-cleanup-script": "クリーンアップスクリプトを実行",
           "run-archive-script": "アーカイブスクリプトを実行"
         }
       },
@@ -2234,16 +2233,12 @@
           },
           "scripts": {
             "title": "スクリプトと設定",
-            "description": "このリポジトリのセットアップ、クリーンアップスクリプト、およびコピーするファイルを設定します。これらのスクリプトは、リポジトリがどのワークスペースでも使用されるたびに実行されます。",
+            "description": "このリポジトリの開発サーバー、セットアップとアーカイブのスクリプト、コピーするファイルを設定します。",
             "setup": {
               "label": "セットアップスクリプト",
               "helper": "このスクリプトはワークツリー内から、作成後かつコーディングエージェントの開始前に実行されます。依存関係のインストールや環境の準備などのセットアップタスクに使用してください。",
               "parallelLabel": "セットアップスクリプトをコーディングエージェントと並行して実行",
               "parallelHelper": "有効にすると、セットアップスクリプトはセットアップの完了を待たずに、コーディングエージェントと同時に実行されます。"
-            },
-            "cleanup": {
-              "label": "クリーンアップスクリプト",
-              "helper": "このスクリプトはワークツリー内から、コーディングエージェントの実行後に実行されます（変更が行われた場合のみ）。リンター、フォーマッター、テスト、またはその他の検証ステップの実行など、品質保証タスクに使用してください。"
             },
             "archive": {
               "label": "アーカイブスクリプト",
@@ -2333,7 +2328,7 @@
               "branchLabel": "ブランチ",
               "remove": "プリセットから解除",
               "executionSettings": "ローカル実行設定",
-              "executionSettingsDescription": "作業サブディレクトリ、開発サーバー、セットアップ、クリーンアップ、Worktreeのファイルを設定します。",
+              "executionSettingsDescription": "作業サブディレクトリ、開発サーバー、セットアップとアーカイブのスクリプト、Worktreeのファイルを設定します。",
               "noBranches": "このリポジトリのブランチはありません",
               "fetchError": "リポジトリを読み込めませんでした",
               "saveError": "既定の作業場所を保存できませんでした",
@@ -3763,7 +3758,6 @@
           "andLaterProcesses_other": "および後続の{{count}}件のプロセス",
           "fromHistory": "を履歴から削除します。",
           "scriptProcesses_other": "{{count}}件のスクリプトプロセス",
-          "setupCleanupBreakdown": "(セットアップ{{setup}}件、クリーンアップ{{cleanup}}件)",
           "permanentWarning": "この操作は履歴を永久に変更し、元に戻すことはできません。"
         },
         "uncommittedChanges": {
@@ -3838,8 +3832,6 @@
         "scriptPlaceholder": {
           "setupTitle": "セットアップスクリプト",
           "setupDescription": "セットアップスクリプトが設定されていません。セットアップスクリプトはコーディングエージェントの開始前に実行されます。",
-          "cleanupTitle": "クリーンアップスクリプト",
-          "cleanupDescription": "クリーンアップスクリプトが設定されていません。クリーンアップスクリプトはコーディングエージェントの終了後に実行されます。",
           "configure": "設定"
         },
         "unableToRenderDiff": "差分を表示できません。",
@@ -3912,7 +3904,6 @@
       },
       "scriptFixer": {
         "setupScriptTitle": "セットアップスクリプトを修正",
-        "cleanupScriptTitle": "クリーンアップスクリプトを修正",
         "archiveScriptTitle": "アーカイブスクリプトを修正",
         "devServerTitle": "開発サーバースクリプトを修正",
         "scriptLabel": "スクリプト（編集）",
@@ -4170,7 +4161,6 @@
         "open_repo_in_external_editor": "リポジトリを外部エディターで開く",
         "repository_settings": "リポジトリ設定",
         "run_setup_script": "セットアップスクリプトを実行",
-        "run_cleanup_script": "クリーンアップスクリプトを実行",
         "run_archive_script": "アーカイブスクリプトを実行",
         "create_issue": "課題を作成",
         "change_status": "ステータスを変更",
@@ -4213,7 +4203,6 @@
         "forcePushRequired": "リモートブランチが分岐しています。強制プッシュの要否を判断する前に内容を確認してください。",
         "copyPath": "リポジトリのパスをコピーできませんでした。クリップボードへのアクセスを確認して、再試行してください。",
         "noSetupScript": "このプロジェクトにはセットアップスクリプトが設定されていません。",
-        "noCleanupScript": "このプロジェクトにはクリーンアップスクリプトが設定されていません。",
         "noArchiveScript": "このプロジェクトにはアーカイブスクリプトが設定されていません。",
         "processRunning": "プロセスが実行中です。終了してからスクリプトを実行してください。",
         "singleDuplicate": "複製するIssueを1件選択してください。",

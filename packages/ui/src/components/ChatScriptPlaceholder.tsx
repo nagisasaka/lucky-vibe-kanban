@@ -2,30 +2,19 @@ import { useTranslation } from 'react-i18next';
 import { TerminalIcon, GearSixIcon } from '@phosphor-icons/react';
 import { cn } from '../lib/cn';
 
-export type ScriptPlaceholderType = 'setup' | 'cleanup';
-
 interface ChatScriptPlaceholderProps {
-  type: ScriptPlaceholderType;
   className?: string;
   onConfigure?: () => void;
 }
 
 export function ChatScriptPlaceholder({
-  type,
   className,
   onConfigure,
 }: ChatScriptPlaceholderProps) {
   const { t } = useTranslation('tasks');
 
-  const title =
-    type === 'setup'
-      ? t('conversation.scriptPlaceholder.setupTitle')
-      : t('conversation.scriptPlaceholder.cleanupTitle');
-
-  const description =
-    type === 'setup'
-      ? t('conversation.scriptPlaceholder.setupDescription')
-      : t('conversation.scriptPlaceholder.cleanupDescription');
+  const title = t('conversation.scriptPlaceholder.setupTitle');
+  const description = t('conversation.scriptPlaceholder.setupDescription');
 
   return (
     <div

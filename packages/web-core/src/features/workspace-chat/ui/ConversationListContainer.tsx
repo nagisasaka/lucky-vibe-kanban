@@ -209,7 +209,6 @@ const ScopedConversationList = forwardRef<
   const [dataVersion, setDataVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [hasSetupScriptRun, setHasSetupScriptRun] = useState(false);
-  const [hasCleanupScriptRun, setHasCleanupScriptRun] = useState(false);
   const [hasRunningProcess, setHasRunningProcess] = useState(false);
   const lastSettledTailStartIndexRef = useRef<number | null>(null);
   const visibleTailStartRef = useRef<number | null>(null);
@@ -257,29 +256,14 @@ const ScopedConversationList = forwardRef<
   const reposRef = useRef(repos);
   reposRef.current = repos;
 
-  // Check if any repo has setup or cleanup scripts configured
   const hasSetupScript = repos.some((repo) => repo.setup_script);
-  const hasCleanupScript = repos.some((repo) => repo.cleanup_script);
 
-  // Handlers to open script fixer dialog for setup/cleanup scripts
   const handleConfigureSetup = useCallback(() => {
     const currentRepos = reposRef.current;
     if (currentRepos.length === 0) return;
 
     ScriptFixerDialog.show({
       scriptType: 'setup',
-      repos: currentRepos,
-      workspaceId: attempt.id,
-      sessionId: attempt.session?.id,
-    });
-  }, [attempt.id, attempt.session?.id]);
-
-  const handleConfigureCleanup = useCallback(() => {
-    const currentRepos = reposRef.current;
-    if (currentRepos.length === 0) return;
-
-    ScriptFixerDialog.show({
-      scriptType: 'cleanup',
       repos: currentRepos,
       workspaceId: attempt.id,
       sessionId: attempt.session?.id,
@@ -301,7 +285,6 @@ const ScopedConversationList = forwardRef<
     }
     setLoading(true);
     setHasSetupScriptRun(false);
-    setHasCleanupScriptRun(false);
     setHasRunningProcess(false);
     setFilteredEntries([]);
     setDataVersion(0);
@@ -415,7 +398,6 @@ const ScopedConversationList = forwardRef<
     });
 
     setHasSetupScriptRun(derivedEntries.hasSetupScriptRun);
-    setHasCleanupScriptRun(derivedEntries.hasCleanupScriptRun);
     setHasRunningProcess(derivedEntries.hasRunningProcess);
 
     const derivedTimeline = deriveConversationTimeline(
@@ -512,7 +494,6 @@ const ScopedConversationList = forwardRef<
   }, [pendingMessages, pendingScope]);
 
   const {
-    isFirstTurn,
     isLoadingHistory,
     legacyHistoryStatus,
     canonicalHistoryStatus,
@@ -826,19 +807,11 @@ const ScopedConversationList = forwardRef<
   // Determine if there are entries to show placeholders
   const hasEntries = conversationRows.length > 0;
 
-  // Show placeholders only if script not configured AND not already run AND first turn
   const showSetupPlaceholder =
     attempt.usage !== 'execution_only' &&
     !hasSetupScript &&
     !hasSetupScriptRun &&
     hasEntries;
-  const showCleanupPlaceholder =
-    attempt.usage !== 'execution_only' &&
-    !hasCleanupScript &&
-    !hasCleanupScriptRun &&
-    !hasRunningProcess &&
-    hasEntries &&
-    isFirstTurn;
 
   // Expose scroll functionality via ref — delegates to TanStack Virtual
   const scrollToPreviousUserMessage = useCallback(() => {
@@ -1100,13 +1073,12 @@ const ScopedConversationList = forwardRef<
             historyAnchorRef.current = null;
           }}
         >
-          <div ref={contentRef}>
+          <div ref={contentRef} className="pb-2">
             <IntegrationFacts workspace={attempt} />
             <div className="pt-2">
               {showSetupPlaceholder && (
                 <div className="my-base px-double">
                   <ChatScriptPlaceholder
-                    type="setup"
                     onConfigure={
                       canConfigure ? handleConfigureSetup : undefined
                     }
@@ -1208,20 +1180,6 @@ const ScopedConversationList = forwardRef<
             <div ref={planRevealSpacerRef} style={{ height: 0 }} />
 
             <WorkspaceTokenSummary workspaceId={attempt.id} />
-
-            {/* Footer placeholder */}
-            <div className="pb-2">
-              {showCleanupPlaceholder && (
-                <div className="my-base px-double">
-                  <ChatScriptPlaceholder
-                    type="cleanup"
-                    onConfigure={
-                      canConfigure ? handleConfigureCleanup : undefined
-                    }
-                  />
-                </div>
-              )}
-            </div>
           </div>
         </div>
       </div>

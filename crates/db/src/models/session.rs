@@ -280,7 +280,7 @@ mod tests {
             ids[1]
         );
         sqlx::query(
-            "INSERT INTO execution_processes VALUES(?,'2026-09-03 00:00:00','cleanupscript',0)",
+            "INSERT INTO execution_processes VALUES(?,'2026-09-03 00:00:00','archivescript',0)",
         )
         .bind(ids[0])
         .execute(&pool)
@@ -292,7 +292,7 @@ mod tests {
             .await
             .unwrap();
         sqlx::query(
-            "INSERT INTO execution_processes VALUES(?,'2026-09-03 00:00:01','cleanupscript',0)",
+            "INSERT INTO execution_processes VALUES(?,'2026-09-03 00:00:01','archivescript',0)",
         )
         .bind(ids[0])
         .execute(&pool)
@@ -394,7 +394,7 @@ mod tests {
         // Legacy timestamps, both live script kinds, and newer excluded activity.
         for (session, reason, dropped, created) in [
             (0, "setupscript", false, "2026-09-02 00:00:00"),
-            (1, "cleanupscript", false, "2026-09-02 00:00:00"),
+            (1, "archivescript", false, "2026-09-02 00:00:00"),
             (2, "devserver", false, "2026-09-09 00:00:00"),
             (3, "setupscript", true, "2026-09-09 00:00:00"),
             (4, "archivescript", false, "2026-09-10 00:00:00"),

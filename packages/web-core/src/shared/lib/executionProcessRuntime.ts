@@ -45,11 +45,20 @@ export function isExecutionProcessActive(process: ExecutionProcess): boolean {
   }
 }
 
+// Historical actions are stored verbatim and may have no typed payload.
+export function getRecordedScript(
+  process: Pick<ExecutionProcess, 'executor_action'>
+) {
+  const action = process.executor_action?.typ;
+  return action?.type === 'ScriptRequest' ? action : null;
+}
+
 export function isChatBlockingScriptActive(process: ExecutionProcess): boolean {
   return (
-    process.executor_action.typ.type === 'ScriptRequest' &&
-    // Preview servers stay alive between chat turns and have their own stop control.
-    process.run_reason !== 'devserver' &&
+    getRecordedScript(process) !== null &&
+    (process.run_reason === 'setupscript' ||
+      process.run_reason === 'archivescript' ||
+      process.run_reason === 'integrationvalidation') &&
     isExecutionProcessActive(process)
   );
 }

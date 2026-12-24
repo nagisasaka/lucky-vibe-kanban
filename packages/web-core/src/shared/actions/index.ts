@@ -1165,29 +1165,6 @@ export const Actions = {
     },
   },
 
-  RunCleanupScript: {
-    id: 'run-cleanup-script',
-    label: (_workspace, t = i18n.getFixedT(null, 'tasks')) =>
-      t('tasks:actionLabels.run_cleanup_script'),
-    icon: TerminalIcon,
-    shortcut: 'R C',
-    requiresTarget: ActionTargetType.WORKSPACE,
-    isVisible: (ctx) => ctx.hasWorkspace,
-    isEnabled: (ctx) => !ctx.isAttemptRunning,
-    execute: async (_ctx, workspaceId) => {
-      const result = await workspacesApi.runCleanupScript(workspaceId);
-      if (!result.success) {
-        if (result.error?.type === 'no_script_configured') {
-          throw new ActionError('noCleanupScript');
-        }
-        if (result.error?.type === 'process_already_running') {
-          throw new ActionError('processRunning');
-        }
-        throw new Error('Failed to run cleanup script');
-      }
-    },
-  },
-
   RunArchiveScript: {
     id: 'run-archive-script',
     label: (_workspace, t = i18n.getFixedT(null, 'tasks')) =>
