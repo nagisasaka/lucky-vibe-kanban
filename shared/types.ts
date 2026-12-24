@@ -139,7 +139,7 @@ worktree_name?: string, setup_script: string | null, archive_script: string | nu
 
 export type DocumentationMode = "disabled" | "openwiki" | "general";
 
-export type RepositoryMemoryState = { version: number, documentation_mode: DocumentationMode, status: RepositoryWikiStatus, target_branch: string | null, active_run_id: string | null, active_operation: RepositoryWikiOperation, maintenance_workspace_id: string | null, maintenance_session_id: string | null, error: string | null, quality_warnings: Array<WikiQualityWarning>, output_language: string, active_source_commit: string | null, active_sync_input_digest: string | null, coding_errors: Array<string>,
+export type RepositoryMemoryState = { version: number, documentation_mode: DocumentationMode, status: RepositoryWikiStatus, target_branch: string | null, active_run_id: string | null, active_operation: RepositoryWikiOperation, maintenance_workspace_id: string | null, maintenance_session_id: string | null, error: string | null, quality_warnings: Array<WikiQualityWarning>, output_language: string, active_source_commit: string | null, active_sync_input_digest: string | null,
 /**
  * Read-side detection on the saved target branch, independent of receipts.
  */

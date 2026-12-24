@@ -470,8 +470,7 @@ impl LocalContainerService {
                 .await
         {
             self.queued_message_service.pause(event.session_id);
-            // Preserve source/draft for retry. Do not start a queued turn
-            // which could overwrite this run's source before finalisation.
+            // Leave uncommitted work available for an explicit follow-up.
             tracing::error!(agent_run_id = %event.agent_run_id, %error, "Repository memory completion failed; source retained, queued follow-up not consumed");
             return;
         }
@@ -529,6 +528,7 @@ impl LocalContainerService {
         }
         let repos =
             WorkspaceRepo::find_repos_for_workspace(&self.db.pool, session.workspace_id).await?;
+        let mut warnings = Vec::new();
         for repo in repos {
             let Some(store) =
                 db::models::repository_state::RepositoryMemoryStore::existing_for_repository(
@@ -543,7 +543,7 @@ impl LocalContainerService {
             if let Some(run) = store.run(run_id).await? {
                 let (owned_store, owned_run) = (store.clone(), run.clone());
                 let include_manifest = self.config.read().await.manifest_in_commit_body;
-                tokio::task::spawn_blocking(move || {
+                if let Err(warning) = tokio::task::spawn_blocking(move || {
                     tokio::runtime::Handle::current().block_on(
                         services::services::repository_memory::complete_coding_run(
                             &owned_store,
@@ -552,8 +552,18 @@ impl LocalContainerService {
                         ),
                     )
                 })
-                .await??;
+                .await?
+                {
+                    warnings.push((repo.id, warning));
+                }
             }
+        }
+        let failed = warnings
+            .iter()
+            .any(|(_, w)| matches!(w, utils::repository_memory::SourceWarning::Commit(_)));
+        self.agent_run_port.source_warnings(run_id, warnings).await;
+        if failed {
+            anyhow::bail!("Automatic commit failed")
         }
         Ok(())
     }
@@ -2642,11 +2652,9 @@ mod tests {
             .is_none()
         );
         assert!(
-            services::services::repository_memory::prepare_workspace_source(
-                &pool, &repos[0], &direct, false
-            )
-            .await
-            .is_err()
+            services::services::repository_memory::check_workspace_source(&pool, &direct)
+                .await
+                .is_err()
         );
         // Exact previous LVK-generated parent is backed up, never child files.
         std::fs::write(tmp.path().join("CLAUDE.md"), "@a/CLAUDE.md\n@b/CLAUDE.md\n").unwrap();

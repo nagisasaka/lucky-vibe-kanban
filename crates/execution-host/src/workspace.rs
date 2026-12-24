@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, from_value, json};
 use utils::{
     git_record_paths::GitRecordPaths,
-    repository_memory::{RepositoryMemoryRun, RepositoryMemoryStore, coding_run_instructions},
+    repository_memory::{
+        RepositoryMemoryRun, RepositoryMemoryStore, SourceWarning, coding_run_instructions,
+    },
 };
 use uuid::Uuid;
 use worktree_manager::remote::{Placement, Worker};
@@ -148,41 +150,77 @@ pub fn prepare_agent(
 
 // Freeze the result before any transfers so a dropped reply never re-runs
 // auto-commit or incorporates writes made after this collection.
-fn finalize(t: &Target, request: Uuid, success: bool) -> Result<Value> {
+fn finalize(t: &Target, request: Uuid, initial: bool) -> Result<Value> {
     let w = worker()?;
     let p = placement(t)?;
     let layout = w.layout(&p)?;
+    ensure!(
+        if t.run_id.is_some() {
+            t.attempt_id == Some(request)
+        } else {
+            t.attempt_id.is_none() && !initial
+        },
+        "Wrong collection request"
+    );
     let path = dir(t)?.join(format!("result-{request}"));
     if path.try_exists()? {
         return read(&path);
     }
     let mut events = vec![];
-    if success {
-        let coding: Coding = read(&dir(t)?.join("coding.json"))?;
-        ensure!(
-            coding.target == *t && t.attempt_id == Some(request),
-            "Wrong coding Attempt"
-        );
-        for run in coding.runs {
+    let mut warnings = vec![];
+    if t.run_id.is_some() {
+        let prepared = dir(t)?.join("coding.json");
+        let mut coding: Coding = read(&prepared)?;
+        ensure!(coding.target == *t, "Wrong coding Attempt");
+        // A valid placement always prepares at least one Run. Keep Target for
+        // authentication even if we stop after consuming the work, before saving results.
+        let runs = if coding.runs.is_empty() {
+            warnings.extend(p.repos.iter().map(|repo| (repo.id, SourceWarning::Unknown)));
+            vec![]
+        } else if initial && coding.runs.iter().any(|r| r.finalize_source) {
+            let runs = std::mem::take(&mut coding.runs);
+            save(&prepared, &coding)?;
+            runs
+        } else {
+            // Manual collection may be the first request to reach this Worker.
+            vec![]
+        };
+        for run in runs {
             let mut paths = GitRecordPaths::default();
             paths.add_workspace(&layout.root);
             for r in &p.repos {
                 paths.add_repository(&layout.root.join(&r.worktree_name), r.id, run.repository_id);
             }
-            if let Some(event) = execution_host::source::checkpoint(
-                &store(t, run.repository_id)?,
-                &run,
-                coding.include_manifest,
-                &p.base_ref(),
-                &paths,
-            )? {
-                events.push(event);
+            let outcome = store(t, run.repository_id)
+                .map_err(|_| SourceWarning::Commit("下書きの保存先を開けませんでした".into()))
+                .and_then(|store| {
+                    execution_host::source::checkpoint(
+                        &store,
+                        &run,
+                        coding.include_manifest,
+                        &p.base_ref(),
+                        &paths,
+                    )
+                });
+            match outcome {
+                Ok(Some(event)) => events.push(event),
+                Ok(None) => {}
+                Err(warning) => warnings.push((run.repository_id, warning)),
             }
         }
     }
-    let result = json!({"heads":w.heads(&p)?,"manifests":events});
-    save(&path, &result)?;
-    Ok(result)
+    let result = (|| -> Result<_> {
+        let result = json!({"heads":w.heads(&p)?,"manifests":events,"warnings":warnings});
+        save(&path, &result)?;
+        Ok(result)
+    })();
+    // A formal failure can coexist with a known hook refusal.
+    match result {
+        Err(error) if !warnings.is_empty() => {
+            Ok(json!({"collection_error":format!("{error:#}"),"warnings":warnings}))
+        }
+        other => other,
+    }
 }
 
 async fn scripts(w: &Worker, p: &Placement, requests: Vec<ScriptRequest>) -> Result<()> {
@@ -334,8 +372,8 @@ pub async fn handle(ctx: Request, method: &str, input: Value) -> Result<Value> {
             Ok(Value::Null)
         }
         "finalize" => {
-            let (id, success) = from_value(input)?;
-            tokio::task::spawn_blocking(move || finalize(&t, id, success)).await?
+            let (id, initial) = from_value(input)?;
+            tokio::task::spawn_blocking(move || finalize(&t, id, initial)).await?
         }
         "snapshot" => {
             let (base, rebuild): (Option<String>, bool) = from_value(input)?;

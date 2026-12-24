@@ -6,20 +6,12 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-export async function verifyRemoteMcp({
-  main,
-  base,
-  api,
-  repos,
-  a,
-  b,
-  cleanupWarning,
-}) {
+export async function nativeClient(main, base) {
   const token = (
     await readFile(join(main, "data/access-internal.token"), "utf8")
   ).trim();
 
-  const rpc = async (name, args) => {
+  return async (name, args) => {
     const response = await fetch(base + "/api/mcp/native", {
       method: "POST",
       headers: {
@@ -43,6 +35,18 @@ export async function verifyRemoteMcp({
     );
     return result.structuredContent;
   };
+}
+
+export async function verifyRemoteMcp({
+  main,
+  base,
+  api,
+  repos,
+  a,
+  b,
+  cleanupWarning,
+}) {
+  const rpc = await nativeClient(main, base);
   const wait = async (probe, description) => {
     const deadline = Date.now() + 60000;
     while (Date.now() < deadline) {

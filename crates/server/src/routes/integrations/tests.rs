@@ -362,7 +362,24 @@ async fn manifest_admission_preserves_workspace_and_ancestry_selection_without_e
         .execute(&pool)
         .await
         .unwrap();
+    assert!(
+        admission::selected_manifest_ids(
+            &store,
+            &git::GitService::new(),
+            &repo,
+            workspace,
+            &selected
+        )
+        .await
+        .is_empty()
+    );
     store.publish_event(&event).await.unwrap();
+    // The later commit has no Manifest. Its ancestor still provides a valid hint.
+    assert_eq!(
+        admission::selected_manifest_ids(&store, &git::GitService::new(), &repo, workspace, &later)
+            .await,
+        vec![event.event_id]
+    );
     let mut future = event.clone();
     future.event_id = Uuid::new_v4();
     future.source_commit = later;

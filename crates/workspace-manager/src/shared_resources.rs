@@ -28,8 +28,7 @@ pub fn ensure_project_storage(project_id: Uuid) -> io::Result<()> {
     ensure_storage(&utils::path::project_shared_resources_dir(project_id))
 }
 
-/// Provision source publication/Change Manifest storage for registered repositories.
-/// Source completion is unconditional; paid Wiki maintenance starts explicitly.
+/// Provision semantic drafts for normal Runs. Paid Wiki maintenance starts explicitly.
 pub async fn ensure_repository_memory(
     pool: &sqlx::SqlitePool,
     repo: &db::models::repo::Repo,

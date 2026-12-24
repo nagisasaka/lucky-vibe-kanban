@@ -210,13 +210,6 @@ fn identity_fixture() {
     fs::write(root.join("source"), "source").unwrap();
     service.commit(&root, "normal commit").unwrap();
     check("HEAD");
-    let before = service.get_head_info(&root).unwrap().oid;
-    fs::write(root.join("source"), "frozen source").unwrap();
-    let tree = service.stage_source_snapshot(&root).unwrap();
-    service
-        .commit_staged_snapshot(&root, "source publication", &before, &tree)
-        .unwrap();
-    check("HEAD");
     fs::write(root.join("wiki"), "wiki").unwrap();
     service
         .commit_paths(&root, "wiki publication", &["wiki".into()])

@@ -2,17 +2,12 @@
 //! services. No model client: semantic drafts come from the active coding host.
 //! Missing or invalid drafts produce an explicitly incomplete source checkpoint so that
 //! the next coding host can still run; intent and validation are never inferred.
-use std::{collections::HashSet, path::Path};
+use std::path::Path;
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 use db::models::{repo::Repo, repository_state::RepositoryMemoryStore, workspace::Workspace};
 use git::GitService;
-#[cfg(test)]
-use utils::repository_memory::{SemanticChanges, SourcePublication};
-use utils::{
-    git_record_paths::GitRecordPaths,
-    repository_memory::{ChangeManifest, RepositoryMemoryRun},
-};
+use utils::repository_memory::{ChangeManifest, RepositoryMemoryRun, SourceWarning};
 use uuid::Uuid;
 
 #[allow(clippy::too_many_arguments)]
@@ -64,144 +59,18 @@ pub async fn begin_coding_run(
     Ok(Some(run))
 }
 
-/// Called before consuming a queued follow-up. Immutable event identity makes
-/// terminal notification replay harmless; a failed write can be retried.
 pub async fn complete_coding_run(
     store: &RepositoryMemoryStore,
     run: &RepositoryMemoryRun,
     include_manifest: bool,
-) -> anyhow::Result<Option<ChangeManifest>> {
-    let _lock = store.try_workspace_completion_lock(run.workspace_id)?;
-    store.save_run(run).await?;
-    let result = async {
-        let event = complete_coding_run_inner(store, run, include_manifest).await?;
-        // Both the immutable DB event and the exact Git tree precede cleanup.
-        if let Some(event) = &event
-            && let Some(publication) = store.source_publication(run.run_id)?
-        {
-            let mut expected = publication.manifest;
-            expected.source_commit = event.source_commit.clone();
-            if expected != *event
-                || git_text(
-                    &run.repository_path,
-                    &["rev-parse", &format!("{}^{{tree}}", event.source_commit)],
-                )? != publication.staged_tree
-            {
-                bail!(
-                    "Recovery snapshot differs from the confirmed Git/DB result; artifacts retained"
-                );
-            }
-        }
-        let keep_draft = store.read_draft(run.run_id).is_err();
-        store
-            .cleanup_coding(run.run_id, keep_draft)
-            .context("Source completed; artifact cleanup pending")?;
-        Ok(event)
-    }
-    .await;
-    store
-        .record_coding_result(run, result.as_ref().err().map(|error| format!("{error:#}")))
-        .await?;
-    result
-}
-
-/// Reconcile successful turns before follow-up dispatch or source integration.
-/// Exclude the incoming run before a new host can modify the worktree; replay
-/// dropped notifications in order without attributing later edits to old runs.
-/// Return the latest source summary for merge/push/PR callers.
-pub async fn complete_successful_coding_runs(
-    pool: &sqlx::SqlitePool,
-    store: &RepositoryMemoryStore,
-    workspace_id: Uuid,
-    next_run_id: Option<Uuid>,
-    include_manifest: bool,
-) -> anyhow::Result<Option<String>> {
-    if Workspace::find_by_id(pool, workspace_id)
-        .await?
-        .is_some_and(|w| w.is_direct_folder())
-    {
+) -> Result<Option<ChangeManifest>, SourceWarning> {
+    if !run.finalize_source {
         return Ok(None);
     }
-    let succeeded: HashSet<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM agent_runs WHERE workspace_id = ? AND status = 'succeeded'",
-    )
-    .bind(workspace_id)
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .collect();
-    let mut runs: Vec<_> = store
-        .runs()
-        .await?
-        .into_iter()
-        .filter(|run| {
-            run.workspace_id == workspace_id
-                && Some(run.run_id) != next_run_id
-                && succeeded.contains(&run.run_id)
-        })
-        .collect();
-    runs.sort_by_key(|run| (run.created_at, run.run_id));
-    let mut summary = None;
-    for run in runs {
-        // A terminal subscriber may already be completing this run. A brief,
-        // bounded wait avoids making normal immediate follow-ups fail on it.
-        for attempt in 0..3 {
-            let (owned_store, context) = (store.clone(), run.clone());
-            let result = tokio::task::spawn_blocking(move || {
-                tokio::runtime::Handle::current().block_on(complete_coding_run(
-                    &owned_store,
-                    &context,
-                    include_manifest,
-                ))
-            })
-            .await?;
-            match result {
-                Ok(event) => {
-                    if let Some(event) = event {
-                        summary = match store.source_git_paths(&run).await {
-                            Ok(paths) => Some(event.semantics.commit_message(&paths)),
-                            Err(error) => {
-                                tracing::warn!(run_id = %run.run_id, %error, "Cannot project completed source summary");
-                                committed_source_subject(&run, &event)
-                            }
-                        };
-                    }
-                    break;
-                }
-                Err(error) if attempt < 2 && error.downcast_ref::<std::io::Error>()
-                    .is_some_and(|error| error.kind() == std::io::ErrorKind::WouldBlock) => {
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                }
-                Err(error) => return Err(error).with_context(|| format!(
-                    "Successful run {} has unfinished source/Manifest publication. Inspect the publication error before continuing or integrating source (semantic draft: {}); source files were preserved",
-                    run.run_id, run.draft_path.display()
-                )),
-            }
-        }
-    }
-    Ok(summary)
-}
-
-async fn complete_coding_run_inner(
-    store: &RepositoryMemoryStore,
-    run: &RepositoryMemoryRun,
-    include_manifest: bool,
-) -> anyhow::Result<Option<ChangeManifest>> {
-    if let Some(existing) = store.event(run.run_id).await? {
-        if existing.repository_id != run.repository_id || existing.workspace_id != run.workspace_id
-        {
-            bail!("Final Manifest does not belong to this Run's repository/Workspace");
-        }
-        return Ok(Some(existing));
-    }
-    if store.completed_without_change(run.run_id).await? {
-        return Ok(None);
-    }
-    let paths = if run.finalize_source && store.source_publication(run.run_id)?.is_none() {
-        store.source_git_paths(run).await?
-    } else {
-        GitRecordPaths::default()
-    };
+    let paths = store
+        .source_git_paths(run)
+        .await
+        .map_err(|_| SourceWarning::Commit("コミット用のパスを確認できませんでした".into()))?;
     let event = execution_host::source::checkpoint(
         store,
         run,
@@ -210,58 +79,36 @@ async fn complete_coding_run_inner(
         &paths,
     )?;
     if let Some(event) = &event {
-        store.publish_event(event).await?;
-    } else {
-        store.mark_no_source_change(run.run_id).await?;
+        store.publish_event(event).await.map_err(|error| {
+            tracing::warn!(%error, run_id=%run.run_id,"Cannot store Change Manifest");
+            SourceWarning::Manifest("DB への保存に失敗しました".into())
+        })?;
+    }
+    if let Err(error) = store.cleanup_coding(run.run_id, store.read_draft(run.run_id).is_err()) {
+        tracing::warn!(%error,"Cannot remove semantic draft");
     }
     Ok(event)
 }
 
-use execution_host::source::git_text;
-/// A successful event names the exact source commit, but it can also refer
-/// to an agent-authored commit. Reuse only a subject with this run's trailer.
-fn committed_source_subject(run: &RepositoryMemoryRun, event: &ChangeManifest) -> Option<String> {
-    let message = git_text(
-        &run.repository_path,
-        &[
-            "show",
-            "-s",
-            "--no-show-signature",
-            "--format=%s%x00%(trailers:key=LVK-Memory-Source,valueonly,unfold)",
-            &event.source_commit,
-            "--",
-        ],
-    )
-    .ok()?;
-    let (subject, trailer) = message.split_once('\0')?;
-    (!subject.trim().is_empty() && trailer.trim() == run.run_id.to_string()).then(|| subject.into())
-}
-
-/// Finish pending source and Manifest records before Git integration.
-pub async fn prepare_workspace_source(
+pub async fn check_workspace_source(
     pool: &sqlx::SqlitePool,
-    repo: &Repo,
     workspace: &Workspace,
-    include_manifest: bool,
-) -> anyhow::Result<Option<String>> {
+) -> anyhow::Result<()> {
     if workspace.is_direct_folder() {
         bail!("Direct folder workspaces do not support LVK Git integration");
     }
-    let Some(store) =
-        RepositoryMemoryStore::existing_for_repository(pool, &repo.name, repo.id).await?
-    else {
-        return Ok(None);
-    };
     let active: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agent_runs WHERE workspace_id = ? AND status IN ('pending','starting','running','awaiting_input','awaiting_approval','cancelling')")
         .bind(workspace.id).fetch_one(pool).await?;
     if active > 0 {
-        bail!("Finish the active coding run before integrating source and its semantic manifest");
+        bail!("Finish the active coding run before integrating source");
     }
-    complete_successful_coding_runs(pool, &store, workspace.id, None, include_manifest).await
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use utils::{git_record_paths::GitRecordPaths, repository_memory::SemanticChanges};
+
     use super::*;
 
     fn git_command(root: &Path, args: &[&str]) -> String {
@@ -348,7 +195,6 @@ mod tests {
             let message = git_command(&root, &["log", "-1", "--format=%B"]);
             if already_committed {
                 assert_eq!(message, "Agent-authored source commit");
-                assert_eq!(committed_source_subject(&context, &event), None);
             } else {
                 assert_eq!(
                     message,
@@ -372,20 +218,12 @@ mod tests {
                 store.event(context.run_id).await.unwrap(),
                 Some(event.clone())
             );
-            assert_eq!(
-                complete_coding_run(&store, &context, include_manifest)
-                    .await
-                    .unwrap(),
-                Some(event)
-            );
         }
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn source_publication_projects_known_roots_before_freezing_git_message() {
-        use std::os::unix::fs::PermissionsExt;
-
+    async fn source_commit_projects_known_roots() {
         use db::models::{
             workspace::CreateWorkspace,
             workspace_repo::{CreateWorkspaceRepo, WorkspaceRepo},
@@ -442,13 +280,6 @@ mod tests {
         Workspace::update_container_ref(&pool, workspace_id, workspace_root.to_str().unwrap())
             .await
             .unwrap();
-        let session_id = Uuid::new_v4();
-        sqlx::query("INSERT INTO sessions(id,workspace_id) VALUES (?,?)")
-            .bind(session_id)
-            .bind(workspace_id)
-            .execute(&pool)
-            .await
-            .unwrap();
         let store = RepositoryMemoryStore::with_artifacts(
             &pool,
             repo.id,
@@ -457,7 +288,6 @@ mod tests {
 
         std::fs::create_dir(worktree.join("資料")).unwrap();
         std::fs::write(worktree.join("資料/設定.toml"), "enabled = true\n").unwrap();
-        let hook = registered.join(".git/hooks/pre-commit");
         let registered = registered.display();
         let worktree_root = worktree.display();
         let workspace_root = workspace_root.display();
@@ -501,95 +331,30 @@ mod tests {
             std::fs::write(worktree.join("source.txt"), format!("{include_manifest}\n")).unwrap();
             std::fs::write(&context.draft_path, &draft).unwrap();
 
-            sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,request_envelope,status) VALUES (?,?,?,?,?,?,1,1,'CODEX:default','codex','isolated_worktree',?,'{}','succeeded')")
-                .bind(context.run_id).bind(session_id).bind(workspace_id)
-                .bind(context.run_id).bind(context.run_id.to_string()).bind(context.run_id)
-                .bind(worktree.to_str().unwrap()).execute(&pool).await.unwrap();
-            if !include_manifest {
-                sqlx::query("ALTER TABLE workspace_repos RENAME TO unavailable_workspace_repos")
-                    .execute(&pool)
-                    .await
-                    .unwrap();
-                assert!(
-                    complete_coding_run(&store, &context, include_manifest)
-                        .await
-                        .is_err()
-                );
-                assert!(store.source_publication(context.run_id).unwrap().is_none());
-                assert_eq!(
-                    git_command(&worktree, &["rev-parse", "HEAD"]),
-                    context.base_commit
-                );
-                sqlx::query("ALTER TABLE unavailable_workspace_repos RENAME TO workspace_repos")
-                    .execute(&pool)
-                    .await
-                    .unwrap();
-            }
-
-            // Force a failure after freezing the message but before the Git commit.
-            std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
-            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
-            assert!(
-                complete_coding_run(&store, &context, include_manifest)
-                    .await
-                    .is_err()
-            );
-            let frozen = store.source_publication(context.run_id).unwrap().unwrap();
-            assert_eq!(frozen.manifest.semantics, semantics);
-            assert_eq!(std::fs::read(&context.draft_path).unwrap(), draft);
+            complete_coding_run(&store, &context, include_manifest)
+                .await
+                .unwrap();
             let expected_subject: String = format!("{leading} file.txt beyond the subject")
                 .chars()
                 .take(200)
                 .collect();
-            let frozen_message = frozen.commit_message.unwrap();
-            assert_eq!(frozen_message.lines().next().unwrap(), expected_subject);
+            let message = git_command(&worktree, &["log", "-1", "--format=%B"]);
+            assert_eq!(message.lines().next().unwrap(), expected_subject);
             for root in [
                 registered.to_string(),
                 worktree_root.to_string(),
                 workspace_root.to_string(),
             ] {
-                assert!(!frozen_message.contains(&root));
+                assert!(!message.contains(&root));
             }
-            std::fs::remove_file(&hook).unwrap();
-            // Root resolution must not be needed to retry an already frozen message.
-            Workspace::update_container_ref(&pool, workspace_id, "/dummy/changed-location")
-                .await
-                .unwrap();
-            sqlx::query("ALTER TABLE workspace_repos RENAME TO unavailable_workspace_repos")
-                .execute(&pool)
-                .await
-                .unwrap();
-            assert!(store.source_git_paths(&context).await.is_err());
-            assert_eq!(
-                complete_successful_coding_runs(
-                    &pool,
-                    &store,
-                    workspace_id,
-                    None,
-                    !include_manifest
-                )
-                .await
-                .unwrap()
-                .as_deref(),
-                Some(expected_subject.as_str())
-            );
-            sqlx::query("ALTER TABLE unavailable_workspace_repos RENAME TO workspace_repos")
-                .execute(&pool)
-                .await
-                .unwrap();
             let event = store.event(context.run_id).await.unwrap().unwrap();
             assert_eq!(event.semantics, semantics);
             assert_eq!(
                 event.source_commit,
                 git_command(&worktree, &["rev-parse", "HEAD"])
             );
-            assert_eq!(
-                git_command(&worktree, &["log", "-1", "--format=%B"]),
-                frozen_message
-            );
-
             let expected_trailer = format!("LVK-Memory-Source: {}", context.run_id);
-            assert!(frozen_message.ends_with(&expected_trailer));
+            assert!(message.ends_with(&expected_trailer));
             if include_manifest {
                 for expected in [
                     "設定は資料/設定.tomlにある",
@@ -605,17 +370,11 @@ mod tests {
                     "check --cwd=.",
                     &format!("See [repo:{other_id}]/README.md"),
                 ] {
-                    assert!(frozen_message.contains(expected), "missing {expected}");
+                    assert!(message.contains(expected), "missing {expected}");
                 }
             } else {
-                assert_eq!(
-                    frozen_message,
-                    format!("{expected_subject}\n\n{expected_trailer}")
-                );
+                assert_eq!(message, format!("{expected_subject}\n\n{expected_trailer}"));
             }
-            Workspace::update_container_ref(&pool, workspace_id, &workspace_root.to_string())
-                .await
-                .unwrap();
         }
     }
 
@@ -654,11 +413,6 @@ mod tests {
         let store = RepositoryMemoryStore::at_artifacts(&persistent).unwrap();
         let context = run(&store, &root);
         std::fs::write(root.join("source.txt"), "updated direct-folder source").unwrap();
-        // A stale diagnostic from an older server must not keep blocking retries.
-        store
-            .record_coding_result(&context, Some("Missing semantic draft".into()))
-            .await
-            .unwrap();
         let event = complete_coding_run(&store, &context, false)
             .await
             .unwrap()
@@ -673,12 +427,6 @@ mod tests {
         assert!(event.semantics.tests.is_empty());
         assert!(event.semantics.behavioral_changes.is_empty());
         assert!(event.semantics.decisions.is_empty());
-        // Replayed completion returns the same immutable evidence.
-        assert_eq!(
-            complete_coding_run(&store, &context, false).await.unwrap(),
-            Some(event.clone())
-        );
-        assert!(store.coding_errors().await.unwrap().is_empty());
         assert_eq!(
             git_command(&root, &["rev-parse", "HEAD"]),
             event.source_commit
@@ -716,11 +464,6 @@ mod tests {
             );
             assert!(event.semantics.tests.is_empty());
             assert!(event.semantics.decisions.is_empty());
-            assert_eq!(
-                complete_coding_run(&store, &context, false).await.unwrap(),
-                Some(event)
-            );
-            assert!(store.coding_errors().await.unwrap().is_empty());
         }
     }
 
@@ -800,7 +543,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn no_change_checkpoint_and_retried_mixed_wiki_renames_keep_their_own_paths() {
+    async fn no_change_checkpoint_and_mixed_wiki_renames_keep_their_own_paths() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("repo");
         repository(&root);
@@ -817,12 +560,6 @@ mod tests {
         assert!(!temp.path().join("knowledge/verifications").exists());
         assert!(!temp.path().join("knowledge/workspace-memory").exists());
         std::fs::write(root.join("next-task.txt"), "not the previous run").unwrap();
-        assert!(
-            complete_coding_run(&store, &a, false)
-                .await
-                .unwrap()
-                .is_none()
-        );
         let b = run(&store, &root);
         git_command(&root, &["mv", "openwiki/index.md", "moved.md"]);
         let event = complete_coding_run(&store, &b, false)
@@ -837,11 +574,6 @@ mod tests {
             event.source_commit,
             git_command(&root, &["rev-parse", "HEAD"])
         );
-        let retry = complete_coding_run(&store, &b, false)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(retry.source_commit, event.source_commit);
         let c = run(&store, &root);
         git_command(&root, &["mv", "moved.md", "openwiki/page.md"]);
         let event = complete_coding_run(&store, &c, false)
@@ -850,311 +582,142 @@ mod tests {
             .unwrap();
         assert_eq!(event.changed_paths, ["moved.md", "openwiki/page.md"]);
     }
+
+    #[cfg(unix)]
     #[tokio::test]
-    async fn source_commit_outbox_crash_replays_frozen_semantics_not_a_later_task() {
-        let temp = tempfile::tempdir().unwrap();
+    async fn empty_index_after_add_skips_hook_and_preserves_agent_manifest() -> anyhow::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+
+        for agent_commit in [false, true] {
+            let temp = tempfile::tempdir()?;
+            let root = temp.path().join("repo");
+            repository(&root);
+            let store = RepositoryMemoryStore::at_artifacts(temp.path())?;
+            let context = run(&store, &root);
+            if agent_commit {
+                std::fs::write(root.join("agent.txt"), "committed")?;
+                git_command(&root, &["add", "agent.txt"]);
+                git_command(&root, &["commit", "-m", "agent"]);
+            }
+            let head = git_command(&root, &["rev-parse", "HEAD"]);
+            let hook = root.join(".git/hooks/pre-commit");
+            std::fs::write(&hook, "#!/bin/sh\ntouch .git/called\nexit 1\n")?;
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))?;
+
+            if agent_commit {
+                let file = root.join("source.txt");
+                std::fs::write(&file, "staged edit")?;
+                git_command(&root, &["add", "source.txt"]);
+                std::fs::write(file, "original source\n")?;
+                assert_eq!(
+                    git_command(&root, &["status", "--porcelain"]),
+                    "MM source.txt"
+                );
+            } else {
+                std::fs::create_dir(root.join("node_modules"))?;
+                std::fs::write(root.join("node_modules/dependency"), "excluded")?;
+                assert_eq!(
+                    git_command(&root, &["status", "--porcelain"]),
+                    "?? node_modules/"
+                );
+            }
+
+            let event = complete_coding_run(&store, &context, false).await.unwrap();
+            assert!(!root.join(".git/called").exists());
+            assert_eq!(git_command(&root, &["rev-parse", "HEAD"]), head);
+            assert_eq!(store.event(context.run_id).await?, event);
+            if agent_commit {
+                let event = event.unwrap();
+                assert_eq!(event.source_commit, head);
+                assert_eq!(event.changed_paths, ["agent.txt"]);
+            } else {
+                assert!(event.is_none());
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn hook_output_and_rejection_follow_real_commits() -> anyhow::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir()?;
         let root = temp.path().join("repo");
         repository(&root);
-        git_command(&root, &["checkout", "-b", "feature"]);
-        let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        let context = run(&store, &root);
-        std::fs::write(root.join("source.txt"), "first task\n").unwrap();
-        let publication = SourcePublication {
-            commit_message: None,
-            manifest: ChangeManifest {
-                version: 1,
-                event_id: context.run_id,
-                repository_id: context.repository_id,
-                workspace_id: context.workspace_id,
-                task_id: context.task_id,
-                created_at: context.created_at,
-                base_commit: context.base_commit.clone(),
-                source_commit: context.base_commit.clone(),
-                target_branch: Some("main".into()),
-                changed_paths: vec!["source.txt".into()],
-                semantics: SemanticChanges {
-                    goal: "first task only".into(),
-                    summary: "fix: first task".into(),
-                    ..Default::default()
-                },
-            },
-            staged_tree: GitService::new().stage_source_snapshot(&root).unwrap(),
-        };
-        store.save_source_publication(&publication).unwrap();
-        GitService::new()
-            .commit_staged_snapshot(
-                &root,
-                &format!("fix: first task\n\nLVK-Memory-Source: {}", context.run_id),
-                &context.base_commit,
-                &publication.staged_tree,
-            )
-            .unwrap();
-        let first_commit = git_command(&root, &["rev-parse", "HEAD"]);
-        // Fail the DB acknowledgement after the Git commit exists. All files
-        // and DB connections below belong exclusively to this temporary fixture.
-        store.state().await.unwrap();
-        let pool = sqlx::SqlitePool::connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(temp.path().join("memory-fixture.sqlite")),
-        )
-        .await
-        .unwrap();
-        sqlx::query("CREATE TRIGGER fail_manifest BEFORE INSERT ON repository_change_manifests BEGIN SELECT RAISE(ABORT,'simulated DB save failure'); END")
-            .execute(&pool).await.unwrap();
-        assert!(complete_coding_run(&store, &context, true).await.is_err());
-        assert!(store.event(context.run_id).await.unwrap().is_none());
-        assert!(
-            store.source_publication(context.run_id).unwrap().is_some(),
-            "DB failure must retain the recovery snapshot"
-        );
-        assert_eq!(git_command(&root, &["rev-parse", "HEAD"]), first_commit);
-        sqlx::query("DROP TRIGGER fail_manifest")
-            .execute(&pool)
-            .await
-            .unwrap();
-        pool.close().await;
-        drop(store);
-        let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        assert!(!temp.path().join("knowledge/events").exists());
-        // Server died after Git, before publishing its event. Another task then
-        // committed and the mutable draft was overwritten. Recovery must not
-        // derive either source or semantics from that new task.
-        std::fs::write(root.join("second.txt"), "second task\n").unwrap();
-        git_command(&root, &["add", "second.txt"]);
-        git_command(&root, &["commit", "-m", "second task"]);
-        let second_commit = git_command(&root, &["rev-parse", "HEAD"]);
-        std::fs::write(&context.draft_path, "not even valid JSON").unwrap();
-        let event = complete_coding_run(&store, &context, true)
+        let store = RepositoryMemoryStore::at_artifacts(temp.path())?;
+        let hook = root.join(".git/hooks/pre-commit");
+        std::fs::write(
+            &hook,
+            "#!/bin/sh\necho generated > output\necho formatted > source.txt\ngit add output source.txt\necho unstaged > other\n",
+        )?;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))?;
+        let a = run(&store, &root);
+        std::fs::write(root.join("source.txt"), "initial edit")?;
+        let event = complete_coding_run(&store, &a, false)
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(event.source_commit, first_commit);
-        assert_eq!(event.changed_paths, vec!["source.txt"]);
-        assert_eq!(event.semantics.summary, "fix: first task");
-        assert!(store.source_publication(context.run_id).unwrap().is_none());
-        assert!(store.run(context.run_id).await.unwrap().is_some());
-        assert_eq!(event.created_at, context.created_at);
-        assert_eq!(git_command(&root, &["rev-parse", "HEAD"]), second_commit);
         assert_eq!(
-            complete_coding_run(&store, &context, true).await.unwrap(),
-            Some(event)
+            event.source_commit,
+            git_command(&root, &["rev-parse", "HEAD"])
         );
-        assert_eq!(store.events().await.unwrap().len(), 1);
+        assert_eq!(event.changed_paths, ["output", "source.txt"]);
+        assert_eq!(
+            git_command(&root, &["show", "HEAD:source.txt"]),
+            "formatted"
+        );
+        let b = run(&store, &root);
+        std::fs::remove_file(&hook)?;
+        git_command(&root, &["add", "other"]);
+        git_command(&root, &["commit", "-m", "agent"]);
+        let head = git_command(&root, &["rev-parse", "HEAD"]);
+        std::fs::write(&hook, "#!/bin/sh\nexit 1\n")?;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))?;
+        std::fs::write(root.join("source.txt"), "fix me")?;
+        assert!(matches!(
+            complete_coding_run(&store, &b, false).await,
+            Err(SourceWarning::Commit(_))
+        ));
+        assert_eq!(git_command(&root, &["rev-parse", "HEAD"]), head);
+        assert_eq!(std::fs::read_to_string(root.join("source.txt"))?, "fix me");
+        assert!(store.event(b.run_id).await?.is_none());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn source_publication_retry_commits_only_frozen_index_and_keeps_later_edits() {
-        for include_manifest in [false, true] {
-            let temp = tempfile::tempdir().unwrap();
-            let root = temp.path().join("repo");
-            repository(&root);
-            git_command(&root, &["checkout", "-b", "feature"]);
-            let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-            let context = run(&store, &root);
-            std::fs::write(root.join("source.txt"), "frozen result\n").unwrap();
-            let mut publication = SourcePublication {
-                commit_message: None,
-                manifest: ChangeManifest {
-                    version: 1,
-                    event_id: context.run_id,
-                    repository_id: context.repository_id,
-                    workspace_id: context.workspace_id,
-                    task_id: context.task_id,
-                    created_at: context.created_at,
-                    base_commit: context.base_commit.clone(),
-                    source_commit: context.base_commit.clone(),
-                    target_branch: Some("main".into()),
-                    changed_paths: vec!["source.txt".into()],
-                    semantics: SemanticChanges {
-                        summary: format!("fix: frozen result at {}/source.txt", root.display()),
-                        ..Default::default()
-                    },
-                },
-                staged_tree: GitService::new().stage_source_snapshot(&root).unwrap(),
-            };
-            let message = publication.manifest.semantics.source_commit_message(
-                context.run_id,
-                include_manifest,
-                &GitRecordPaths::default(),
-            );
-            publication.commit_message = Some(message.clone());
-            store.save_source_publication(&publication).unwrap();
-            // Crash before Git commit; later unstaged changes are deliberately not
-            // swept into the completion commit when the checkpoint is replayed.
-            std::fs::write(root.join("source.txt"), "later unstaged edit\n").unwrap();
-            std::fs::write(root.join("next.txt"), "later untracked edit\n").unwrap();
-            let event = complete_coding_run(&store, &context, !include_manifest)
-                .await
-                .unwrap()
-                .unwrap();
-            assert_eq!(
-                git_command(
-                    &root,
-                    &["show", &format!("{}:source.txt", event.source_commit)]
-                ),
-                "frozen result"
-            );
-            assert_eq!(
-                std::fs::read_to_string(root.join("source.txt")).unwrap(),
-                "later unstaged edit\n"
-            );
-            assert!(root.join("next.txt").is_file());
-            assert!(!git_command(&root, &["status", "--porcelain"]).is_empty());
-            assert_eq!(git_command(&root, &["log", "-1", "--format=%B"]), message);
-            assert_eq!(
-                store.event(context.run_id).await.unwrap(),
-                Some(event.clone())
-            );
-            // Replay after Git/event publication also keeps SHA and message unchanged.
-            assert_eq!(
-                complete_coding_run(&store, &context, include_manifest)
-                    .await
-                    .unwrap(),
-                Some(event)
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn follow_up_recovers_prior_completion_before_new_source_changes() {
-        let temp = tempfile::tempdir().unwrap();
+    async fn manifest_git_and_database_errors_keep_commits() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
         let root = temp.path().join("repo");
         repository(&root);
-        git_command(&root, &["checkout", "-b", "feature"]);
-        let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        let pool = sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect("sqlite::memory:")
-            .await
-            .unwrap();
-        // Workspace-kind guards read the real Workspace model. Keep only the
-        // agent status feed minimal; all Workspace columns come from migrations.
-        db::run_migrations(&pool).await.unwrap();
-        sqlx::query("DROP TABLE agent_runs")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("CREATE TABLE agent_runs (id BLOB PRIMARY KEY, workspace_id BLOB NOT NULL, status TEXT NOT NULL)")
-            .execute(&pool)
-            .await
-            .unwrap();
-        let first = run(&store, &root);
-        Workspace::create(
-            &pool,
-            &db::models::workspace::CreateWorkspace {
-                branch: "feature".into(),
-                name: None,
-            },
-            first.workspace_id,
-        )
-        .await
-        .unwrap();
-        let unrelated_workspace = run(&store, &root);
-        let mut failed = run(&store, &root);
-        failed.workspace_id = first.workspace_id;
-        for (run, status) in [
-            (&first, "succeeded"),
-            (&unrelated_workspace, "succeeded"),
-            (&failed, "failed"),
-        ] {
-            store.save_run(run).await.unwrap();
-            sqlx::query("INSERT INTO agent_runs VALUES (?, ?, ?)")
-                .bind(run.run_id)
-                .bind(run.workspace_id)
-                .bind(status)
-                .execute(&pool)
-                .await
-                .unwrap();
+        let store = RepositoryMemoryStore::at_artifacts(temp.path())?;
+        for git_failure in [true, false] {
+            let mut context = run(&store, &root);
+            if git_failure {
+                context.target_branch = "missing".into();
+            } else {
+                let db = sqlx::SqlitePool::connect(&format!(
+                    "sqlite:{}",
+                    temp.path().join("memory-fixture.sqlite").display()
+                ))
+                .await?;
+                sqlx::query("CREATE TRIGGER fail_manifest BEFORE INSERT ON repository_change_manifests BEGIN SELECT RAISE(ABORT,'fixture'); END").execute(&db).await?;
+                db.close().await;
+            }
+            std::fs::write(root.join("source.txt"), git_failure.to_string())?;
+            assert!(matches!(
+                complete_coding_run(&store, &context, false).await,
+                Err(SourceWarning::Manifest(_))
+            ));
+            assert_ne!(
+                git_command(&root, &["rev-parse", "HEAD"]),
+                context.base_commit
+            );
+            assert_eq!(
+                git_command(&root, &["show", "HEAD:source.txt"]),
+                git_failure.to_string()
+            );
+            assert!(store.event(context.run_id).await?.is_none());
         }
-        std::fs::write(root.join("openwiki/page.md"), "first result").unwrap();
-        // Records left behind when a successful Run hit the former Wiki guard.
-        store
-            .record_coding_result(
-                &first,
-                Some("Normal workspace modified canonical openwiki/".into()),
-            )
-            .await
-            .unwrap();
-        let next = Uuid::new_v4();
-        std::fs::write(&first.draft_path, "invalid JSON").unwrap();
-        // The previous source is checkpointed before a new host can edit it,
-        // even when that previous host supplied an invalid semantic draft.
-        complete_successful_coding_runs(&pool, &store, first.workspace_id, Some(next), false)
-            .await
-            .unwrap();
-        let first_event = store.event(first.run_id).await.unwrap().unwrap();
-        assert_eq!(first_event.changed_paths, vec!["openwiki/page.md"]);
-        assert!(
-            store
-                .event(unrelated_workspace.run_id)
-                .await
-                .unwrap()
-                .is_none()
-        );
-        assert!(store.event(failed.run_id).await.unwrap().is_none());
-        assert!(!store.completed_without_change(failed.run_id).await.unwrap());
-        assert!(store.coding_errors().await.unwrap().is_empty());
-
-        let mut second = run(&store, &root);
-        second.run_id = next;
-        second.workspace_id = first.workspace_id;
-        second.draft_path = store.draft_path(next);
-        store.save_run(&second).await.unwrap();
-        sqlx::query("INSERT INTO agent_runs VALUES (?, ?, 'succeeded')")
-            .bind(next)
-            .bind(second.workspace_id)
-            .execute(&pool)
-            .await
-            .unwrap();
-        std::fs::write(root.join("second.txt"), "second result").unwrap();
-        complete_successful_coding_runs(&pool, &store, first.workspace_id, Some(next), false)
-            .await
-            .unwrap();
-        assert!(
-            store.event(next).await.unwrap().is_none(),
-            "incoming run must be excluded"
-        );
-        std::fs::write(
-            &second.draft_path,
-            serde_json::to_vec(&SemanticChanges {
-                summary: "feat: second".into(),
-                ..Default::default()
-            })
-            .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(
-            complete_successful_coding_runs(&pool, &store, first.workspace_id, None, false)
-                .await
-                .unwrap(),
-            Some("feat: second".into())
-        );
-        assert_eq!(store.event(first.run_id).await.unwrap(), Some(first_event));
-        assert_eq!(
-            store.event(next).await.unwrap().unwrap().changed_paths,
-            vec!["second.txt"]
-        );
-        assert_eq!(store.events().await.unwrap().len(), 2);
-        let mut unchanged = run(&store, &root);
-        unchanged.workspace_id = first.workspace_id;
-        store.save_run(&unchanged).await.unwrap();
-        sqlx::query("INSERT INTO agent_runs VALUES (?, ?, 'succeeded')")
-            .bind(unchanged.run_id)
-            .bind(unchanged.workspace_id)
-            .execute(&pool)
-            .await
-            .unwrap();
-        assert_eq!(
-            complete_successful_coding_runs(&pool, &store, first.workspace_id, None, false)
-                .await
-                .unwrap(),
-            Some("feat: second".into())
-        );
-        assert!(
-            store
-                .completed_without_change(unchanged.run_id)
-                .await
-                .unwrap()
-        );
+        Ok(())
     }
 }

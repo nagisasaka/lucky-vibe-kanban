@@ -422,10 +422,34 @@ impl GitCli {
         Ok(())
     }
 
-    /// Resolve the exact index tree without changing HEAD or the worktree.
-    pub fn write_tree(&self, worktree_path: &Path) -> Result<String, GitCliError> {
-        Ok(self.git(worktree_path, ["write-tree"])?.trim().to_string())
+    /// Paths in two committed trees, including both sides of a rename.
+    pub fn committed_paths(
+        &self,
+        root: &Path,
+        base: &str,
+        source: &str,
+    ) -> Result<Vec<String>, GitCliError> {
+        let bytes = self.git_impl(
+            root,
+            [
+                "diff",
+                "--name-only",
+                "--no-renames",
+                "-z",
+                base,
+                source,
+                "--",
+            ],
+            None,
+            None,
+        )?;
+        let paths = std::str::from_utf8(&bytes)
+            .map_err(|_| GitCliError::CommandFailed("Non-UTF-8 Git path".into()))?
+            .split_terminator('\0')
+            .collect::<std::collections::BTreeSet<_>>();
+        Ok(paths.into_iter().map(str::to_owned).collect())
     }
+
     /// Fetch a branch to the given remote using native git authentication.
     pub fn fetch_with_refspec(
         &self,

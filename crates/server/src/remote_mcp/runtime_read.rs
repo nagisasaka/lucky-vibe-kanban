@@ -174,7 +174,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<ExecutionArgs>(
             "get_run",
-            "Read a Run’s status, Host connection and cancellation progress, saved usage, observed subagents and error details. Select input, goal, wiki_result or evidence for the initial instruction, Goal objective, Wiki publication evidence or saved event and host logs. GOAL usage is cumulative. Use get_run_result for the plan or final response.",
+            "A recorded auto_commit_warning indicates failure or uncertainty. It may arrive after completion. Absence does not imply success. See list_run_events for Change Manifest warnings. Read a Run’s status, Host connection and cancellation progress, saved usage, observed subagents and error details. Select input, goal, wiki_result or evidence for the initial instruction, Goal objective, Wiki publication evidence or saved event and host logs. GOAL usage is cumulative. Use get_run_result for the plan or final response.",
         ),
         definition::<RunResultArgs>(
             "get_run_result",
@@ -561,7 +561,7 @@ impl Remote {
         } else {
             None
         };
-        Ok(json!({
+        let mut response = json!({
             "run_id":args.agent_run_id, "session_id":session, "workspace_id":args.workspace_id,
             "host":host,
             "remote_result":sqlx::query_scalar::<_,Json<Value>>("SELECT json_object('sync_error',sync_error,'collection_error',collection_error,'collecting',json(CASE WHEN collecting THEN 'true' ELSE 'false' END)) FROM agent_run_attempts WHERE agent_run_id=? AND worker_id IS NOT NULL ORDER BY attempt_number DESC LIMIT 1").bind(args.agent_run_id).fetch_optional(&self.pool).await?,
@@ -586,7 +586,24 @@ impl Remote {
             "subagents":subagents, "token_usage_observation":usage,
             "auto_merge_id":auto_merge_id, "setup_process_id":setup_process_id,
             "url":self.workspace_link(project,issue,args.workspace_id)
-        }))
+        });
+        if let Some(attempt) = row.try_get::<Option<Uuid>, _>("last_run_attempt_id")? {
+            let id = utils::repository_memory::auto_commit_warning_id(attempt);
+            if let Some(item) = super::run_events::evidence(
+                &mut *self.pool.acquire().await?,
+                args.agent_run_id,
+                session,
+                row.try_get("provider_id")?,
+                id,
+            )
+            .await?
+                && item["run_attempt_id"] == json!(attempt)
+                && item["event"]["type"] == "system_message"
+            {
+                response["auto_commit_warning"] = json!({"event_id":id,"content":item["event"]["content"],"content_withheld":item["event"]["content_withheld"]});
+            }
+        }
+        Ok(response)
     }
 
     async fn run_text(

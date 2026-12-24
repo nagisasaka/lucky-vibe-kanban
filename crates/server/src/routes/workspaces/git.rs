@@ -189,14 +189,9 @@ pub async fn push_workspace_branch(
     let workspace_path = Path::new(&container_ref);
     let worktree_path = repo.worktree_dir(workspace_path);
 
-    services::services::repository_memory::prepare_workspace_source(
-        pool,
-        &repo,
-        &workspace,
-        deployment.config().read().await.manifest_in_commit_body,
-    )
-    .await
-    .map_err(|error| ApiError::BadRequest(error.to_string()))?;
+    services::services::repository_memory::check_workspace_source(pool, &workspace)
+        .await
+        .map_err(|error| ApiError::BadRequest(error.to_string()))?;
 
     match deployment
         .git()
@@ -228,14 +223,9 @@ pub async fn force_push_workspace_branch(
     let workspace_path = Path::new(&container_ref);
     let worktree_path = repo.worktree_dir(workspace_path);
 
-    services::services::repository_memory::prepare_workspace_source(
-        pool,
-        &repo,
-        &workspace,
-        deployment.config().read().await.manifest_in_commit_body,
-    )
-    .await
-    .map_err(|error| ApiError::BadRequest(error.to_string()))?;
+    services::services::repository_memory::check_workspace_source(pool, &workspace)
+        .await
+        .map_err(|error| ApiError::BadRequest(error.to_string()))?;
 
     deployment
         .git()

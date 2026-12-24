@@ -15,7 +15,6 @@ test("existing Wiki adoption, scoped requests and initialisation use the saved r
     output_language: "ja",
     active_run_id: null,
     active_operation: "sync",
-    coding_errors: [],
     unverified_before: null,
   };
   const requests: unknown[] = [];
@@ -56,7 +55,7 @@ test("existing Wiki adoption, scoped requests and initialisation use the saved r
   await expect.poll(() => requests.length).toBe(1);
   expect(requests[0]).toEqual({ from_commit: null });
   await panel
-    .getByRole("button", { name: "Compare with current main", exact: true })
+    .getByRole("button", { name: "Reconciliation scope", exact: true })
     .click();
   await page
     .getByRole("menuitem", { name: "Changes since a commit", exact: true })

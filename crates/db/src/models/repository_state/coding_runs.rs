@@ -1,4 +1,4 @@
-//! Durable coding history; mutable drafts and Git recovery snapshots stay files.
+//! Immutable Run identities. Semantic drafts remain on disk.
 use files::RepositoryMemoryRun;
 
 use super::*;
@@ -40,83 +40,8 @@ impl RepositoryMemoryStore {
         tx.commit().await.map_err(invalid)
     }
 
-    pub async fn runs(&self) -> io::Result<Vec<RepositoryMemoryRun>> {
-        let rows: Vec<String> = sqlx::query_scalar(
-            "SELECT payload FROM repository_coding_runs WHERE repository_id=? ORDER BY id",
-        )
-        .bind(self.repository_id)
-        .fetch_all(&mut *self.connection().await?)
-        .await
-        .map_err(invalid)?;
-        rows.into_iter()
-            .map(|json| serde_json::from_str(&json).map_err(invalid))
-            .collect()
-    }
-
     pub async fn run(&self, id: Uuid) -> io::Result<Option<RepositoryMemoryRun>> {
         self.get("repository_coding_runs", id).await
-    }
-
-    pub async fn completed_without_change(&self, id: Uuid) -> io::Result<bool> {
-        Ok(sqlx::query_scalar::<_, bool>(
-            "SELECT no_source_change FROM repository_coding_runs WHERE repository_id=? AND id=?",
-        )
-        .bind(self.repository_id)
-        .bind(id)
-        .fetch_optional(&mut *self.connection().await?)
-        .await
-        .map_err(invalid)?
-        .unwrap_or(false))
-    }
-
-    pub async fn mark_no_source_change(&self, id: Uuid) -> io::Result<()> {
-        let result = sqlx::query(
-            "UPDATE repository_coding_runs SET no_source_change=1 WHERE repository_id=? AND id=?",
-        )
-        .bind(self.repository_id)
-        .bind(id)
-        .execute(&mut *self.connection().await?)
-        .await
-        .map_err(invalid)?;
-        if result.rows_affected() != 1 {
-            return Err(invalid("Coding Run identity is missing"));
-        }
-        Ok(())
-    }
-
-    pub async fn record_coding_result(
-        &self,
-        run: &RepositoryMemoryRun,
-        error: Option<String>,
-    ) -> io::Result<()> {
-        self.save_run(run).await?;
-        let result = sqlx::query(
-            "UPDATE repository_coding_runs SET completion_error=? WHERE repository_id=? AND id=?",
-        )
-        .bind(error)
-        .bind(self.repository_id)
-        .bind(run.run_id)
-        .execute(&mut *self.connection().await?)
-        .await
-        .map_err(invalid)?;
-        if result.rows_affected() != 1 {
-            return Err(invalid("Coding Run identity is missing"));
-        }
-        Ok(())
-    }
-
-    pub async fn coding_errors(&self) -> io::Result<Vec<String>> {
-        let rows: Vec<(String, String)> = sqlx::query_as("SELECT payload,completion_error FROM repository_coding_runs WHERE repository_id=? AND completion_error IS NOT NULL ORDER BY id")
-            .bind(self.repository_id).fetch_all(&mut *self.connection().await?).await.map_err(invalid)?;
-        rows.into_iter()
-            .map(|(json, error)| {
-                let run: RepositoryMemoryRun = serde_json::from_str(&json).map_err(invalid)?;
-                Ok(format!(
-                    "Workspace {} / run {}: {error}",
-                    run.workspace_id, run.run_id
-                ))
-            })
-            .collect()
     }
 }
 
@@ -150,20 +75,25 @@ mod tests {
             finalize_source: false,
         };
         store.save_run(&run).await.unwrap();
-        store.mark_no_source_change(run.run_id).await.unwrap();
-        store
-            .record_coding_result(&run, Some("fixture diagnostic".into()))
-            .await
-            .unwrap();
         let reader =
             RepositoryMemoryStore::read_only_configured_for_repository(&pool, "absent", repo)
                 .await
                 .unwrap()
                 .unwrap();
+        assert_eq!(
+            reader.run(run.run_id).await.unwrap().unwrap().base_commit,
+            run.base_commit
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, String>(
+                "SELECT name FROM pragma_table_info('repository_coding_runs') ORDER BY cid"
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap(),
+            ["repository_id", "id", "payload"]
+        );
         assert!(!reader.state().await.unwrap().openwiki_enabled());
-        assert_eq!(reader.runs().await.unwrap().len(), 1);
-        assert!(reader.completed_without_change(run.run_id).await.unwrap());
-        assert!(reader.coding_errors().await.unwrap()[0].contains("fixture diagnostic"));
         assert!(
             reader
                 .discover_events(repo, None, 10)
@@ -173,8 +103,6 @@ mod tests {
                 .is_empty()
         );
         assert!(!reader.draft_path(run.run_id).parent().unwrap().exists());
-        store.record_coding_result(&run, None).await.unwrap();
-        assert!(reader.coding_errors().await.unwrap().is_empty());
     }
 }
 
@@ -254,6 +182,50 @@ mod upgrade_tests {
         .await
         .unwrap();
         assert_eq!(imported, 387);
-        assert!(store.runs().await.unwrap().is_empty());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM repository_coding_runs")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+    #[tokio::test]
+    async fn retire_completion_preserves_run_identity() -> anyhow::Result<()> {
+        let pool = SqlitePool::connect("sqlite::memory:").await?;
+        let all = sqlx::migrate!("./migrations");
+        let old = sqlx::migrate::Migrator {
+            migrations: std::borrow::Cow::Owned(
+                all.iter()
+                    .filter(|m| m.version < 20261224133120)
+                    .cloned()
+                    .collect(),
+            ),
+            ..sqlx::migrate::Migrator::DEFAULT
+        };
+        old.run(&pool).await?;
+        let repo = Uuid::new_v4();
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO repository_coding_runs VALUES(?,?,'{}',1,'previous error')")
+            .bind(repo)
+            .bind(id)
+            .execute(&pool)
+            .await?;
+        crate::run_migrations(&pool).await?;
+        assert_eq!(
+            sqlx::query_as::<_, (Uuid, Uuid, String)>("SELECT * FROM repository_coding_runs")
+                .fetch_one(&pool)
+                .await?,
+            (repo, id, "{}".into())
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM pragma_table_info('repository_coding_runs')"
+            )
+            .fetch_one(&pool)
+            .await?,
+            3
+        );
+        Ok(())
     }
 }

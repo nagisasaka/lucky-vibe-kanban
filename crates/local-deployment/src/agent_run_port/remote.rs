@@ -241,7 +241,10 @@ impl LocalAgentRunPort {
         attempt: Uuid,
         retry: bool,
     ) -> anyhow::Result<()> {
-        let result = collect_run(&self.db.pool, workspace, run, attempt, retry).await;
+        let mut warnings = Vec::new();
+        let result =
+            collect_run(&self.db.pool, workspace, run, attempt, retry, &mut warnings).await;
+        self.source_warnings(run, warnings).await;
         let error = result.as_ref().err().map(|e| format!("{e:#}"));
         sqlx::query("UPDATE agent_run_attempts SET collecting=0,collection_error=? WHERE id=? AND collecting")
             .bind(error).bind(attempt).execute(&self.db.pool).await?;
