@@ -540,7 +540,7 @@ pub struct AgentCommand {
 pub enum AgentOperation {
     Launch {
         launch: Box<HostLaunchRequest>,
-        git_identities: HashMap<Uuid, git::GitIdentity>,
+        repository_git: HashMap<Uuid, (git::GitIdentity, String)>,
         source_completion: bool,
         issue: Option<Uuid>,
     },
@@ -555,6 +555,7 @@ pub enum AgentOperation {
     },
     ForceStop,
     Ack {
+        discard_draft: bool,
         through: u64,
     },
 }

@@ -3,7 +3,7 @@ use std::path::Path;
 
 use anyhow::ensure;
 use git::GitService;
-use utils::repository_memory::reject_symlinks;
+use utils::path::reject_symlinks;
 
 pub const INSTRUCTIONS: &str = "openwiki/INSTRUCTIONS.md";
 pub const IGNORE: &str = ".openwikiignore";

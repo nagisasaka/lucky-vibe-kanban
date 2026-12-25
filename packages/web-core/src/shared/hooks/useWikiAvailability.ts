@@ -1,4 +1,4 @@
-import type { RepositoryMemoryState } from 'shared/types';
+import type { RepositoryDocumentation } from 'shared/types';
 import { useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { readUtility } from '@/shared/lib/projectUtilitiesApi';
@@ -7,7 +7,7 @@ export function useWikiAvailability(repoIds: string[]) {
     queries: repoIds.map((id) => ({
       queryKey: ['repository-wiki-enabled', id],
       queryFn: () =>
-        readUtility<RepositoryMemoryState>(`/api/repos/${id}/memory`),
+        readUtility<RepositoryDocumentation>(`/api/repos/${id}/documentation`),
       staleTime: 30000,
       retry: false,
     })),

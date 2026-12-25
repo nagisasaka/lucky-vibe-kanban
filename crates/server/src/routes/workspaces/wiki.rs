@@ -141,22 +141,11 @@ pub async fn get_snapshot(
         .map_err(|error| ApiError::BadRequest(error.to_string()))?
         .map_err(map_wiki_error)?;
     let source_links = resolve_source_links(&deployment, &wiki).await?;
-    if let Some(store) =
-        db::models::repository_state::RepositoryMemoryStore::read_only_configured_for_repository(
-            &deployment.db().pool,
-            &resolved.name,
-            resolved.id,
-        )
+    if let Some(state) = db::models::repository_wiki::find(&deployment.db().pool, resolved.id)
         .await
         .map_err(|e| ApiError::BadRequest(e.to_string()))?
     {
-        wiki.quality_warnings = Some(
-            store
-                .state()
-                .await
-                .map_err(|e| ApiError::BadRequest(e.to_string()))?
-                .quality_warnings,
-        );
+        wiki.quality_warnings = Some(state.quality_warnings);
     }
     Ok(ResponseJson(ApiResponse::success(WorkspaceWikiSnapshot {
         workspace_id: workspace.id,

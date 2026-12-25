@@ -11,10 +11,8 @@ use git::{GitService, workspace_snapshot};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, from_value, json};
 use utils::{
+    change_manifest::{self, RepoStart, SourceStart, SourceWarning},
     git_record_paths::GitRecordPaths,
-    repository_memory::{
-        RepositoryMemoryRun, RepositoryMemoryStore, SourceWarning, coding_run_instructions,
-    },
 };
 use uuid::Uuid;
 use worktree_manager::remote::{Placement, Worker};
@@ -65,28 +63,40 @@ pub fn placement(t: &Target) -> Result<Placement> {
 #[derive(Serialize, Deserialize)]
 struct Coding {
     target: Target,
-    include_manifest: bool,
-    runs: Vec<RepositoryMemoryRun>,
+    state: CodingState,
 }
 
-fn store(t: &Target, id: Uuid) -> Result<RepositoryMemoryStore> {
-    Ok(RepositoryMemoryStore::at_artifacts(
-        &dir(t)?.join("memory").join(id.to_string()),
-    )?)
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum CodingState {
+    Prepared(Option<SourceStart>, bool),
+    Consumed,
+    Final(Value),
+}
+
+fn drafts(t: &Target) -> Result<PathBuf> {
+    Ok(dir(t)?
+        .join("drafts")
+        .join(t.attempt_id.context("Attempt missing")?.to_string()))
+}
+pub(crate) fn discard_drafts(t: &Target) {
+    if let Ok(dir) = drafts(t) {
+        change_manifest::discard_drafts(&dir);
+    }
 }
 
 pub async fn prepare_agent(
     t: &Target,
     env: &mut ExecutionEnv,
-    git_identities: HashMap<Uuid, git::GitIdentity>,
+    repository_git: HashMap<Uuid, (git::GitIdentity, String)>,
     source_completion: bool,
     issue: Option<Uuid>,
 ) -> Result<()> {
-    let run = t.run_id.context("Run missing")?;
+    let _lock = generation_lock(t).await?;
     let p = placement(t)?;
     let worker = worker()?;
     let layout = worker.layout(&p)?;
-    let targets: BTreeMap<Uuid, String> = read(&dir(t)?.join("targets.json"))?;
+    let mut repos = BTreeMap::new();
     let mut writable = vec![];
     if let Some(project) = p.project {
         env.insert("LVK_PROJECT_SHARED", "1");
@@ -103,55 +113,60 @@ pub async fn prepare_agent(
     {
         env.insert("LVK_PARENT_AGENTS", "1");
     }
-    let mut runs = vec![];
+    let mut paths = vec![];
     let mut instructions = vec![];
     for repo in &p.repos {
-        let identity = git_identities
+        let (identity, target) = repository_git
             .get(&repo.id)
             .context("Repository identity missing")?;
         worker.apply_git_identity(repo.id, identity).await?;
         let path = layout.root.join(&repo.worktree_name);
         instructions.extend(GitService::new().commit_identity_instructions(&path)?);
-        let target = targets.get(&repo.id).context("Repository target missing")?;
-        writable.push(
-            dir(t)?
-                .join("memory")
-                .join(repo.id.to_string())
-                .join("knowledge"),
-        );
-        runs.push(RepositoryMemoryRun {
-            run_id: run,
-            repository_id: repo.id,
-            workspace_id: p.workspace,
-            task_id: issue,
-            created_at: chrono::Utc::now(),
-            base_commit: GitService::new().get_head_info(&path)?.oid,
-            target_branch: target.clone(),
-            repository_path: path,
-            draft_path: store(t, repo.id)?.draft_path(run),
-            finalize_source: source_completion,
+        if source_completion {
+            repos.insert(
+                repo.id,
+                RepoStart {
+                    head: GitService::new().get_head_info(&path)?.oid,
+                    target_branch: target.clone(),
+                },
+            );
+            paths.push((repo.id, path));
+        }
+    }
+    let prepared = dir(t)?.join("coding.json");
+    if let Ok(previous) = read::<Coding>(&prepared)
+        && previous.target != *t
+    {
+        // Derive the directory from this assignment, never from an unchecked path.
+        discard_drafts(&Target {
+            attempt_id: previous.target.attempt_id,
+            ..*t
         });
+    }
+    if source_completion {
+        let dir = drafts(t)?;
+        instructions.push(change_manifest::draft_instructions(&dir, &paths)?);
+        writable.push(dir);
     }
     env.insert(
         "LVK_SHARED_RESOURCE_ROOTS",
         serde_json::to_string(&writable)?,
     );
-    instructions.extend(coding_run_instructions(&runs));
+
     for text in instructions {
-        let prompt = env
-            .vars
-            .entry("LVK_REPOSITORY_MEMORY_INSTRUCTIONS".into())
-            .or_default();
+        let prompt = env.vars.entry("LVK_RUN_INSTRUCTIONS".into()).or_default();
         prompt.push('\n');
         prompt.push_str(&text);
     }
     let include_manifest = env.vars.remove("LVK_MANIFEST_IN_COMMIT_BODY").is_some();
     save(
-        &dir(t)?.join("coding.json"),
+        &prepared,
         &Coding {
             target: *t,
-            include_manifest,
-            runs,
+            state: CodingState::Prepared(
+                source_completion.then_some(SourceStart { issue, repos }),
+                include_manifest,
+            ),
         },
     )
 }
@@ -161,7 +176,6 @@ pub async fn prepare_agent(
 fn finalize(t: &Target, request: Uuid, initial: bool) -> Result<Value> {
     let w = worker()?;
     let p = placement(t)?;
-    let layout = w.layout(&p)?;
     ensure!(
         if t.run_id.is_some() {
             t.attempt_id == Some(request)
@@ -170,56 +184,58 @@ fn finalize(t: &Target, request: Uuid, initial: bool) -> Result<Value> {
         },
         "Wrong collection request"
     );
-    let path = dir(t)?.join(format!("result-{request}"));
-    if path.try_exists()? {
-        return read(&path);
-    }
+    let Some(run) = t.run_id else {
+        return Ok(json!({"heads":w.heads(&p)?}));
+    };
+    let path = dir(t)?.join("coding.json");
+    let coding: Coding = read(&path)?;
+    ensure!(coding.target == *t, "Wrong coding Attempt");
     let mut events = vec![];
     let mut warnings = vec![];
-    if t.run_id.is_some() {
-        let prepared = dir(t)?.join("coding.json");
-        let mut coding: Coding = read(&prepared)?;
-        ensure!(coding.target == *t, "Wrong coding Attempt");
-        // A valid placement always prepares at least one Run. Keep Target for
-        // authentication even if we stop after consuming the work, before saving results.
-        let runs = if coding.runs.is_empty() {
-            warnings.extend(p.repos.iter().map(|repo| (repo.id, SourceWarning::Unknown)));
-            vec![]
-        } else if initial && coding.runs.iter().any(|r| r.finalize_source) {
-            let runs = std::mem::take(&mut coding.runs);
-            save(&prepared, &coding)?;
-            runs
-        } else {
-            // Manual collection may be the first request to reach this Worker.
-            vec![]
-        };
-        for run in runs {
-            let mut paths = GitRecordPaths::default();
-            paths.add_workspace(&layout.root);
-            for r in &p.repos {
-                paths.add_repository(&layout.root.join(&r.worktree_name), r.id, run.repository_id);
-            }
-            let outcome = store(t, run.repository_id)
-                .map_err(|_| SourceWarning::Commit("下書きの保存先を開けませんでした".into()))
-                .and_then(|store| {
-                    crate::source::checkpoint(
-                        &store,
-                        &run,
-                        coding.include_manifest,
-                        &p.base_ref(),
-                        &paths,
-                    )
-                });
-            match outcome {
-                Ok(Some(event)) => events.push(event),
-                Ok(None) => {}
-                Err(warning) => warnings.push((run.repository_id, warning)),
+    let persist = |state| save(&path, &Coding { target: *t, state });
+    match coding.state {
+        CodingState::Final(result) => return Ok(result),
+        CodingState::Consumed => {
+            warnings.extend(p.repos.iter().map(|r| (r.id, SourceWarning::Unknown)))
+        }
+        CodingState::Prepared(Some(start), include_manifest) if initial => {
+            ensure!(
+                start.repos.len() == p.repos.len()
+                    && p.repos.iter().all(|r| start.repos.contains_key(&r.id)),
+                "Wrong coding repositories"
+            );
+            let layout = w.layout(&p)?;
+            persist(CodingState::Consumed)?;
+            for repo in &p.repos {
+                let mut paths = GitRecordPaths::default();
+                paths.add_workspace(&layout.root);
+                for r in &p.repos {
+                    paths.add_repository(&layout.root.join(&r.worktree_name), r.id, repo.id);
+                }
+                match crate::source::checkpoint(
+                    run,
+                    p.workspace,
+                    start.issue,
+                    repo.id,
+                    &start.repos[&repo.id],
+                    &layout.root.join(&repo.worktree_name),
+                    &drafts(t)?,
+                    include_manifest,
+                    &p.base_ref(),
+                    &paths,
+                ) {
+                    Ok(Some(event)) => events.push(event),
+                    Ok(None) => {}
+                    Err(warning) => warnings.push((repo.id, warning)),
+                }
             }
         }
+        CodingState::Prepared(..) => {} // First delivery may be a manual collection.
     }
+    discard_drafts(t);
     let result = (|| -> Result<_> {
         let result = json!({"heads":w.heads(&p)?,"manifests":events,"warnings":warnings});
-        save(&path, &result)?;
+        persist(CodingState::Final(result.clone()))?;
         Ok(result)
     })();
     // A formal failure can coexist with a known hook refusal.
@@ -295,23 +311,7 @@ pub async fn handle(ctx: Request, method: &str, input: Value) -> Result<Value> {
             .await?;
     }
     let w = worker()?;
-    // Accepted RPC tasks outlive a disconnected socket. Do not let a resumed
-    // request remove an assignment while its previous task is still writing.
-    let lock_path = w
-        .storage
-        .join("locks")
-        .join(format!("{}-{}", t.workspace_id, t.generation));
-    let _lock = tokio::task::spawn_blocking(move || -> Result<_> {
-        fs::create_dir_all(lock_path.parent().unwrap())?;
-        let lock = fs::File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(lock_path)?;
-        lock.lock()?;
-        Ok(lock)
-    })
-    .await??;
+    let lock = generation_lock(&t).await?;
     let directory = dir(&t)?;
     let incoming = directory.join("incoming");
     match method {
@@ -344,8 +344,7 @@ pub async fn handle(ctx: Request, method: &str, input: Value) -> Result<Value> {
             Ok(Value::Null)
         }
         "place" => {
-            let (p, targets, snapshot): (Placement, BTreeMap<Uuid, String>, Option<String>) =
-                from_value(input)?;
+            let (p, snapshot): (Placement, Option<String>) = from_value(input)?;
             ensure!(
                 p.workspace == t.workspace_id && p.generation == t.generation,
                 "Wrong placement"
@@ -363,7 +362,6 @@ pub async fn handle(ctx: Request, method: &str, input: Value) -> Result<Value> {
                 snapshot.as_deref().map(|tip| (seed.as_path(), tip)),
             )
             .await?;
-            save(&directory.join("targets.json"), &targets)?;
             if incoming.exists() {
                 fs::remove_dir_all(incoming)?
             }
@@ -381,7 +379,11 @@ pub async fn handle(ctx: Request, method: &str, input: Value) -> Result<Value> {
         }
         "finalize" => {
             let (id, initial) = from_value(input)?;
-            tokio::task::spawn_blocking(move || finalize(&t, id, initial)).await?
+            tokio::task::spawn_blocking(move || {
+                let _guard = lock;
+                finalize(&t, id, initial)
+            })
+            .await?
         }
         "snapshot" => {
             let (base, rebuild): (Option<String>, bool) = from_value(input)?;
@@ -467,5 +469,181 @@ pub async fn handle(ctx: Request, method: &str, input: Value) -> Result<Value> {
             Ok(json!(w.absent(&p)?))
         }
         _ => bail!("Unknown Workspace operation"),
+    }
+}
+
+async fn generation_lock(t: &Target) -> Result<fs::File> {
+    let w = worker()?;
+    // Accepted RPC tasks outlive a disconnected socket. Do not let a resumed
+    // request remove an assignment while its previous task is still writing.
+    let lock_path = w
+        .storage
+        .join("locks")
+        .join(format!("{}-{}", t.workspace_id, t.generation));
+    tokio::task::spawn_blocking(move || -> Result<_> {
+        fs::create_dir_all(lock_path.parent().unwrap())?;
+        let lock = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(lock_path)?;
+        lock.lock()?;
+        Ok(lock)
+    })
+    .await?
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{process::Command, time::Duration};
+
+    use super::*;
+
+    // A real linked checkout, isolated even when invoked outside dev-cargo.
+    #[tokio::test]
+    async fn preparation_fences_old_finalize_and_replay() -> Result<()> {
+        if std::env::var_os("LVK_TEST_CODING_GENERATION").is_none() {
+            let instance = tempfile::tempdir()?;
+            ensure!(
+                Command::new(std::env::current_exe()?)
+                    .args([
+                        "--exact",
+                        "workspace::tests::preparation_fences_old_finalize_and_replay"
+                    ])
+                    .env("LVK_TEST_CODING_GENERATION", "1")
+                    .env("LVK_INSTANCE_DIR", instance.path())
+                    .status()?
+                    .success()
+            );
+            return Ok(());
+        }
+        let w = worker()?;
+        let repo = Uuid::new_v4();
+        let t = Target {
+            worker_id: Uuid::new_v4(),
+            workspace_id: Uuid::new_v4(),
+            generation: 2,
+            run_id: Some(Uuid::new_v4()),
+            attempt_id: Some(Uuid::new_v4()),
+        };
+        let git = |path: &Path, args: &[&str]| -> Result<String> {
+            let out = Command::new("git").current_dir(path).args(args).output()?;
+            ensure!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            Ok(String::from_utf8(out.stdout)?.trim().to_owned())
+        };
+        let base = w.storage.join("seed");
+        fs::create_dir_all(&base)?;
+        git(&base, &["init", "-b", "main"])?;
+        git(
+            &base,
+            &[
+                "-c",
+                "user.name=fixture",
+                "-c",
+                "user.email=test@example.org",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "base",
+            ],
+        )?;
+        let start = git(&base, &["rev-parse", "HEAD"])?;
+        let p = Placement {
+            workspace: t.workspace_id,
+            generation: t.generation,
+            project: None,
+            repos: vec![worktree_manager::remote::Repository {
+                id: repo,
+                worktree_name: "repo".into(),
+                start: start.clone(),
+            }],
+        };
+        let checkout = w.root(&p).join("repo");
+        git(
+            &base,
+            &["clone", "--bare", ".", w.bare(repo).to_str().unwrap()],
+        )?;
+        git(
+            &w.bare(repo),
+            &[
+                "worktree",
+                "add",
+                "-b",
+                &format!("lvk/{}-2", p.workspace),
+                checkout.to_str().unwrap(),
+            ],
+        )?;
+        git(&checkout, &["update-ref", &p.base_ref(), &start])?;
+        save(&dir(&t)?.join("placement.json"), &p)?;
+        let coding = dir(&t)?.join("coding.json");
+        let launch = |target: Target| async move {
+            let mut env = ExecutionEnv::new(executors::env::RepoContext::default());
+            let identity = git::GitIdentity {
+                name: "Test".into(),
+                email: "test@example.org".into(),
+            };
+            prepare_agent(
+                &target,
+                &mut env,
+                HashMap::from([(repo, (identity, "upstream".into()))]),
+                true,
+                None,
+            )
+            .await
+        };
+        launch(t).await?;
+        fs::write(checkout.join("source"), "first")?;
+        fs::write(
+            change_manifest::draft_path(&drafts(&t)?, repo),
+            r#"{"goal":"preserve","summary":"one"}"#,
+        )?;
+
+        let next = Target {
+            attempt_id: Some(Uuid::new_v4()),
+            ..t
+        };
+        let guard = generation_lock(&t).await?;
+        let mut preparing = tokio::spawn(launch(next));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), &mut preparing)
+                .await
+                .is_err()
+        );
+        let first = finalize(&t, t.attempt_id.unwrap(), true)?;
+        assert_eq!(first["manifests"][0]["summary"], "one");
+        assert_eq!(first["manifests"][0]["target_branch"], "upstream");
+        assert!(!drafts(&t)?.exists());
+        let head = git(&checkout, &["rev-parse", "HEAD"])?;
+        fs::write(checkout.join("pending"), "later")?;
+        assert_eq!(finalize(&t, t.attempt_id.unwrap(), false)?, first);
+        assert_eq!(git(&checkout, &["rev-parse", "HEAD"])?, head);
+        drop(guard);
+        preparing.await??;
+        let _guard = generation_lock(&next).await?;
+        let prepared = fs::read(&coding)?;
+        let CodingState::Prepared(Some(data), _) = read::<Coding>(&coding)?.state else {
+            bail!("Missing prepared Attempt")
+        };
+        assert_eq!(data.repos[&repo].head, head);
+        assert!(finalize(&t, t.attempt_id.unwrap(), true).is_err());
+        assert_eq!(fs::read(&coding)?, prepared);
+        let moved = Target {
+            run_id: None,
+            attempt_id: None,
+            ..t
+        };
+        let movement = finalize(&moved, Uuid::new_v4(), false)?;
+        assert_eq!(movement, json!({"heads":{repo.to_string():head}}));
+        assert_eq!(fs::read(&coding)?, prepared);
+        let manual = finalize(&next, next.attempt_id.unwrap(), false)?;
+        assert_eq!(manual["manifests"], json!([]));
+        assert_eq!(finalize(&next, next.attempt_id.unwrap(), true)?, manual);
+        assert_eq!(git(&checkout, &["rev-parse", "HEAD"])?, head);
+        assert_eq!(git(&checkout, &["status", "--porcelain"])?, "?? pending");
+        Ok(())
     }
 }

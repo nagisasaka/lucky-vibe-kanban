@@ -33,7 +33,7 @@ def check_provider_instructions(instance, run, source, initial):
                 if frame["channel"] == "native_input" and frame["direction"] == "input":
                     launch = json.loads(base64.b64decode(frame["payload_base64"]))
                     assert launch["prompt"] == request
-                    instructions = launch["env"]["vars"]["LVK_REPOSITORY_MEMORY_INSTRUCTIONS"]
+                    instructions = launch["env"]["vars"]["LVK_RUN_INSTRUCTIONS"]
                     assert instructions.index("# OpenWiki Maintenance Instructions") < instructions.index(protocol)
                     assert instructions.index(protocol) < instructions.index("# OpenWiki Authoring Guidelines")
                     assert instructions.count("# OpenWiki Authoring Guidelines") == 1
@@ -104,20 +104,20 @@ def exercise(instance, pause):
     repo = api("/api/repos", "POST", path=str(root), display_name="Compass")["id"]
     api(f"/api/scratch/PROJECT_REPO_DEFAULTS/{project}", "PUT",
         payload={"type": "PROJECT_REPO_DEFAULTS", "data": {"repos": [{"repo_id": repo, "target_branch": "main"}]}})
-    memory = f"/api/repos/{repo}/memory"
-    api(memory, "PUT", documentation_mode="openwiki", target_branch="main", output_language="en")
+    documentation = f"/api/repos/{repo}/documentation"
+    api(documentation, "PUT", documentation_mode="openwiki", target_branch="main", output_language="en")
 
     def operation(initial=False, cancel=False):
         before = git("rev-parse", "HEAD")
         if initial:
-            info = api(memory + "/sync", "POST", initialize=True, project_id=project)
+            info = api(documentation + "/sync", "POST", initialize=True, project_id=project)
         else:
-            info = api(memory + "/rebuild", "POST", source=before, branch="main", project_id=project)
+            info = api(documentation + "/rebuild", "POST", source=before, branch="main", project_id=project)
         run = info["active_run_id"]
         workspace = info["maintenance_workspace_id"]
         print(json.dumps(dict(root=str(root), run=run, source=before, initial=initial, cancel=cancel)), flush=True)
         wait_for(lambda: api(f"/api/agent-runs/{run}")["status"] == "running", "Run launch")
-        snapshot = api(memory)
+        snapshot = api(documentation)
         assert snapshot["active_run_id"] == run
         assert snapshot["status"] == "initializing", snapshot["status"]
         assert snapshot["active_operation"] == ("initialize" if initial else "rebuild")

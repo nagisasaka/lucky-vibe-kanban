@@ -2,12 +2,12 @@
 //! peer-private memory or implicit worktree recreation.
 
 use chrono::{DateTime, Utc};
-use db::models::{repo::Repo, repository_state::RepositoryMemoryStore};
+use db::models::repo::Repo;
 use git::GitService;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, SqlitePool};
 use ts_rs::TS;
-use utils::repository_memory::ManifestDiscoveryPage;
+use utils::change_manifest::ManifestDiscoveryPage;
 use uuid::Uuid;
 
 #[derive(Debug, Default, Deserialize)]
@@ -50,8 +50,8 @@ pub struct ParallelContextPage {
     pub activities: Vec<WorkspaceActivity>,
     pub next_workspace: Option<Uuid>,
     pub manifests: ManifestDiscoveryPage,
-    pub memory_available: bool,
-    pub memory_error: Option<String>,
+    pub openwiki_enabled: bool,
+    pub documentation_error: Option<String>,
     pub wiki_target: Option<String>,
 }
 
@@ -109,29 +109,29 @@ pub async fn discover(
         activities,
         next_workspace,
         manifests: ManifestDiscoveryPage::default(),
-        memory_available: false,
-        memory_error: None,
+        openwiki_enabled: false,
+        documentation_error: None,
         wiki_target: None,
     };
     // Failure is an unavailable source, not evidence that no work exists. A bad
     // manifest does not hide healthy observations; strict publication is separate.
-    let memory: anyhow::Result<()> = async {
-        if let Some(store) =
-            RepositoryMemoryStore::read_only_configured_for_repository(pool, &repo.name, repo.id)
-                .await?
-        {
-            let state = store.state().await?;
-            page.memory_available = state.openwiki_enabled();
+    let result: anyhow::Result<()> = async {
+        if let Some(state) = db::models::repository_wiki::find(pool, repo.id).await? {
+            page.openwiki_enabled = state.openwiki_enabled();
             page.wiki_target = state.target_branch;
-            page.manifests = store
-                .discover_events(repo.id, query.after_manifest.as_deref(), limit)
-                .await?;
         }
+        page.manifests = db::models::change_manifest::discover_events(
+            pool,
+            repo.id,
+            query.after_manifest.as_deref(),
+            limit,
+        )
+        .await?;
         Ok(())
     }
     .await;
-    if let Err(error) = memory {
-        page.memory_error = Some(format!("{error:#}"));
+    if let Err(error) = result {
+        page.documentation_error = Some(format!("{error:#}"));
     }
     Ok(page)
 }
@@ -242,7 +242,7 @@ mod tests {
             .await
             .unwrap();
         assert!(page.manifests.records.is_empty());
-        assert!(!page.memory_available);
+        assert!(!page.openwiki_enabled);
         assert!(
             Workspace::find_by_id(&pool, ws.id)
                 .await

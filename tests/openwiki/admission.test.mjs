@@ -13,7 +13,7 @@ test("standalone admission is private and requires an explicit UI or checked MCP
   assert.doesNotMatch(routes, /fn start_reconciliation\(/);
   assert.match(
     routes,
-    /async fn start_reconciliation_request\([^)]*request: SyncRepositoryMemory,/s,
+    /async fn start_reconciliation_request\([^)]*request: SyncRepositoryWiki,/s,
   );
   const callers = [...routes.matchAll(/start_reconciliation_request\(/g)];
   assert.equal(
@@ -31,7 +31,7 @@ test("standalone admission is private and requires an explicit UI or checked MCP
   );
   assert.match(
     read("crates/server/src/routes/repo.rs"),
-    /memory\/sync", post\(super::openwiki::sync\)/,
+    /documentation\/sync",\s*post\(super::openwiki::sync\)/,
   );
   assert.match(
     read("crates/server/src/remote_mcp/repository_wiki.rs"),

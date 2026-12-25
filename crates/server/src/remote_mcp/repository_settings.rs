@@ -38,7 +38,7 @@ enum Scope {
 )]
 enum Patch {
     Basic(UpdateRepo),
-    Wiki(openwiki::ConfigureRepositoryMemory),
+    Wiki(openwiki::ConfigureDocumentation),
     Validation {
         /// Auto-merge validation commands. Pass null to clear the configured commands.
         #[serde(deserialize_with = "Deserialize::deserialize")]
@@ -251,7 +251,7 @@ pub(super) async fn update(
 
 #[cfg(test)]
 mod tests {
-    use utils::repository_memory::DocumentationMode;
+    use utils::repository_wiki::DocumentationMode;
 
     use super::*;
     #[tokio::test]
@@ -264,9 +264,8 @@ mod tests {
             .unwrap();
         assert_eq!(initial["settings"]["target_branch"], "main");
         assert_eq!(initial["settings"]["documentation_mode"], "disabled");
-        let mut state = utils::repository_memory::RepositoryMemoryState::defaults_for_branch(Some(
-            "main".into(),
-        ));
+        let mut state =
+            utils::repository_wiki::DocumentationState::defaults_for_branch(Some("main".into()));
         assert_eq!(initial["edit_token"], openwiki::settings_token(&state));
         state.documentation_mode = DocumentationMode::General;
         assert_ne!(initial["edit_token"], openwiki::settings_token(&state));
@@ -312,7 +311,7 @@ mod tests {
             input["patch"] = json!({"documentation_mode":name});
             let Edit {
                 change:
-                    Patch::Wiki(openwiki::ConfigureRepositoryMemory {
+                    Patch::Wiki(openwiki::ConfigureDocumentation {
                         documentation_mode,
                         target_branch,
                         output_language,

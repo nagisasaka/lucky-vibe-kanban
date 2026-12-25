@@ -93,6 +93,7 @@ fn require_host_protocol(protocol: Option<i64>) -> Result<(), AgentRunPortError>
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AgentRunTerminalEvent {
+    pub attempt_id: Uuid,
     pub agent_run_id: Uuid,
     pub session_id: Uuid,
     pub status: AgentRunStatus,
@@ -177,7 +178,8 @@ pub struct LocalAgentRunPort {
 }
 
 struct FrozenDirectProviderLaunchSpec {
-    git_identities: HashMap<Uuid, git::GitIdentity>,
+    source_start: Option<utils::change_manifest::SourceStart>,
+    repository_git: HashMap<Uuid, (git::GitIdentity, String)>,
     source_completion: bool,
     issue: Option<Uuid>,
     provider: DirectProvider,
@@ -245,7 +247,8 @@ impl FrozenDirectProviderLaunchSpec {
     ) -> Result<Self, AgentRunPortError> {
         Ok(Self {
             provider,
-            git_identities: HashMap::new(),
+            source_start: None,
+            repository_git: HashMap::new(),
             source_completion: false,
             issue: None,
             executor_config: attempt.executor_config.clone(),
@@ -490,9 +493,9 @@ impl LocalAgentRunPort {
     pub(crate) async fn source_warnings(
         &self,
         run: Uuid,
-        warnings: Vec<(Uuid, utils::repository_memory::SourceWarning)>,
+        warnings: Vec<(Uuid, utils::change_manifest::SourceWarning)>,
     ) {
-        use utils::repository_memory::{SourceWarning, auto_commit_warning_id};
+        use utils::change_manifest::{SourceWarning, auto_commit_warning_id};
         if warnings.is_empty() {
             return;
         }
@@ -655,6 +658,7 @@ impl LocalAgentRunPort {
         let terminal_event = match &event.payload {
             AgentEventPayload::LifecycleChanged { status } if status.is_terminal() => {
                 Some(AgentRunTerminalEvent {
+                    attempt_id: attempt.run_attempt_id,
                     agent_run_id: request.agent_run_id,
                     session_id: request.session_id,
                     status: *status,
@@ -877,15 +881,14 @@ impl LocalAgentRunPort {
         )
         .await
         .map_err(|error| AgentRunPortError::Rejected(format!("{error:#}")))?;
-        let repos = WorkspaceRepo::find_repos_for_workspace(&self.db.pool, workspace.id)
-            .await
-            .map_err(port_database)?;
         // Direct folders never acquire repository ownership or Git completion,
         // including old direct-Git workspaces that still have attached repo rows.
         let repos = if workspace.is_direct_folder() {
             Vec::new()
         } else {
-            repos
+            WorkspaceRepo::find_repos_with_target_branch_for_workspace(&self.db.pool, workspace.id)
+                .await
+                .map_err(port_database)?
         };
         let remote = Assignment::is_remote(&self.db.pool, workspace.id)
             .await
@@ -899,15 +902,13 @@ impl LocalAgentRunPort {
         } else {
             None
         };
-        let shared_roots: Vec<_> = project
+        let mut shared_roots: Vec<_> = project
             .into_iter()
             .flat_map(workspace_manager::shared_resources::writable_roots)
-            .chain(repos.iter().flat_map(|repo| {
-                utils::repository_memory::RepositoryMemoryStore::writable_artifact_roots(repo.id)
-            }))
             .collect();
-        let mut memory_instructions = Vec::new();
-        let mut coding_runs = Vec::new();
+        let mut run_instructions = Vec::new();
+        let mut paths = Vec::new();
+        let mut starts = std::collections::BTreeMap::new();
         let mut openwiki_maintenance = false;
         // Use this process's bound listener, including during startup recovery.
         // A retained port file can still refer to an earlier server process.
@@ -925,6 +926,7 @@ impl LocalAgentRunPort {
         if let Some(product) = &integration {
             let repository = repos
                 .iter()
+                .map(|entry| &entry.repo)
                 .find(|repo| repo.id == product.repository_id)
                 .ok_or_else(|| {
                     AgentRunPortError::Unavailable(
@@ -941,7 +943,7 @@ impl LocalAgentRunPort {
             } else {
                 None
             };
-            memory_instructions.push(services::services::integration_admission::worker_context(
+            run_instructions.push(services::services::integration_admission::worker_context(
                 product,
                 &workspace.branch,
                 &root,
@@ -956,7 +958,7 @@ impl LocalAgentRunPort {
                 == Path::new(&request.workspace.path)
             && let Some((help, question)) = help_input(&request.input.content)
         {
-            memory_instructions.push(help);
+            run_instructions.push(help);
             Some(question)
         } else {
             None
@@ -968,24 +970,42 @@ impl LocalAgentRunPort {
         );
         let source_completion_allowed = !workspace.is_execution_only()
             && integration.is_none()
-            && executors::executors::provider_adapter::memory_source_completion_allowed(
+            && executors::executors::provider_adapter::source_completion_allowed(
                 provider,
                 &attempt.executor_config,
                 (!literal_input).then_some(request.input.content.as_str()),
             );
-        let mut git_identities = HashMap::new();
-        for repo in &repos {
-            let root = PathBuf::from(&request.workspace.path).join(repo.worktree_name());
-            if remote {
-                let identity = git::GitIdentity::read(&repo.path)
-                    .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
-                git_identities.insert(repo.id, identity);
-            } else {
+        let mut repository_git = HashMap::new();
+        for entry in &repos {
+            let repo = &entry.repo;
+            let root = repo.worktree_dir(Path::new(&request.workspace.path));
+            if remote || source_completion_allowed {
+                let target = entry.target_branch.clone();
+                if remote {
+                    let identity = git::GitIdentity::read(&repo.path)
+                        .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
+                    repository_git.insert(repo.id, (identity, target));
+                } else {
+                    let head = git::GitService::new()
+                        .get_head_info(&root)
+                        .map_err(|e| AgentRunPortError::Rejected(e.to_string()))?
+                        .oid;
+                    starts.insert(
+                        repo.id,
+                        utils::change_manifest::RepoStart {
+                            head,
+                            target_branch: target,
+                        },
+                    );
+                    paths.push((repo.id, root.clone()));
+                }
+            }
+            if !remote {
                 let identity_instructions = git::GitService::new()
                     .commit_identity_instructions(&root)
                     .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
                 if let Some(warning) = identity_instructions {
-                    memory_instructions.push(warning);
+                    run_instructions.push(warning);
                 }
             }
             // The worker already has its admission snapshot. Even a later invalid
@@ -993,26 +1013,12 @@ impl LocalAgentRunPort {
             if integration.is_some() {
                 continue;
             }
-            if !remote && !workspace.is_execution_only() {
-                workspace_manager::shared_resources::ensure_repository_memory(&self.db.pool, repo)
-                    .await
-                    .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
-            }
-            if let Some(store) =
-                db::models::repository_state::RepositoryMemoryStore::existing_for_repository(
-                    &self.db.pool,
-                    &repo.name,
-                    repo.id,
-                )
+            if let Some(state) = db::models::repository_wiki::find(&self.db.pool, repo.id)
                 .await
-                .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?
+                .map_err(|e| AgentRunPortError::Rejected(e.to_string()))?
             {
-                let state = store
-                    .state()
-                    .await
-                    .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
                 if !workspace.is_execution_only() {
-                    use utils::repository_memory::DocumentationMode;
+                    use utils::repository_wiki::DocumentationMode;
                     let policy = match state.documentation_mode {
                         DocumentationMode::Disabled => {
                             include_str!("../../../assets/instructions/workspace/disabled.md")
@@ -1024,7 +1030,7 @@ impl LocalAgentRunPort {
                             include_str!("../../../assets/instructions/workspace/general.md")
                         }
                     };
-                    memory_instructions.push(format!("{}\n{}", root.display(), policy.trim_end()));
+                    run_instructions.push(format!("{}\n{}", root.display(), policy.trim_end()));
                 } else if state.maintenance_workspace_id == Some(workspace.id) {
                     if state.maintenance_session_id != Some(request.session_id)
                         || state
@@ -1034,9 +1040,9 @@ impl LocalAgentRunPort {
                     {
                         return Err(AgentRunPortError::Rejected("This workspace belongs to repository maintenance. Use Sync Wiki to start a fenced maintenance run.".into()));
                     }
-                    memory_instructions.push(
+                    run_instructions.push(
                         services::services::openwiki::OpenWikiAdapter::maintenance_instructions(
-                            &root, &store, repo.id, &state,
+                            &root, repo.id, &state,
                         )
                         .map_err(|error| {
                             AgentRunPortError::Rejected(format!(
@@ -1045,31 +1051,6 @@ impl LocalAgentRunPort {
                         })?,
                     );
                     openwiki_maintenance = true;
-                }
-            }
-            if remote {
-                continue;
-            }
-            let membership =
-                WorkspaceRepo::find_by_workspace_and_repo_id(&self.db.pool, workspace.id, repo.id)
-                    .await
-                    .map_err(port_database)?;
-            if let Some(membership) = membership {
-                let context = services::services::repository_memory::begin_coding_run(
-                    &self.db.pool,
-                    repo,
-                    workspace,
-                    request.agent_run_id,
-                    &root,
-                    &membership.target_branch,
-                    source_completion_allowed,
-                )
-                .await
-                .map_err(|error| {
-                    AgentRunPortError::Rejected(format!("Repository memory: {error:#}"))
-                })?;
-                if let Some(context) = context {
-                    coding_runs.push(context);
                 }
             }
         }
@@ -1086,25 +1067,45 @@ impl LocalAgentRunPort {
                 issue = Some(issue_id);
                 let identity = serde_json::json!({ "project_id":project_id,"issue_id":issue_id,
                     "version_id":version_id,"version_revision":revision });
-                memory_instructions.push(format!(
+                run_instructions.push(format!(
                     "{}\n{identity}",
                     include_str!("../../../assets/instructions/workspace/issue.md")
                 ));
                 if attachments {
-                    memory_instructions.push(
+                    run_instructions.push(
                         include_str!("../../../assets/instructions/workspace/attachments.md")
                             .into(),
                     );
                 }
             }
         }
-        if let Some(instructions) = utils::repository_memory::coding_run_instructions(&coding_runs)
-        {
-            memory_instructions.push(instructions);
-        }
+        let source_start = if paths.is_empty() {
+            None
+        } else {
+            if !native_mcp {
+                issue = sqlx::query_scalar(
+                    "SELECT issue_id FROM local_workspace_links WHERE workspace_id=?",
+                )
+                .bind(workspace.id)
+                .fetch_optional(&self.db.pool)
+                .await
+                .map_err(port_database)?;
+            }
+            let dir = utils::change_manifest::draft_dir(attempt.run_attempt_id);
+            run_instructions.push(
+                utils::change_manifest::draft_instructions(&dir, &paths)
+                    .map_err(|e| AgentRunPortError::Rejected(e.to_string()))?,
+            );
+            shared_roots.push(dir);
+            Some(utils::change_manifest::SourceStart {
+                issue,
+                repos: starts,
+            })
+        };
         let mappings = repos
             .iter()
-            .map(|repo| {
+            .map(|entry| {
+                let repo = &entry.repo;
                 (
                     repo.path.clone(),
                     repo.worktree_dir(Path::new(&request.workspace.path)),
@@ -1113,7 +1114,7 @@ impl LocalAgentRunPort {
             .collect::<Vec<_>>();
         let repo_names = repos
             .into_iter()
-            .map(|repo| repo.worktree_name().to_owned())
+            .map(|entry| entry.repo.worktree_name().to_owned())
             .collect();
         let mut env = ExecutionEnv::new(RepoContext::new(
             PathBuf::from(&request.workspace.path),
@@ -1146,7 +1147,7 @@ impl LocalAgentRunPort {
             )
             .await
             .map_err(|e| AgentRunPortError::Rejected(e.to_string()))?;
-            memory_instructions.push(
+            run_instructions.push(
                 include_str!("../../../assets/instructions/workspace/graph-consultation.md")
                     .trim_end()
                     .replace("{snapshot}", &snapshot),
@@ -1189,11 +1190,8 @@ impl LocalAgentRunPort {
         if openwiki_maintenance {
             env.insert("LVK_OPENWIKI_MAINTENANCE", "1");
         }
-        if !memory_instructions.is_empty() {
-            env.insert(
-                "LVK_REPOSITORY_MEMORY_INSTRUCTIONS",
-                memory_instructions.join("\n\n"),
-            );
+        if !run_instructions.is_empty() {
+            env.insert("LVK_RUN_INSTRUCTIONS", run_instructions.join("\n\n"));
         }
         if remote {
             if self.config.read().await.config.manifest_in_commit_body {
@@ -1206,7 +1204,7 @@ impl LocalAgentRunPort {
                 provider,
                 env,
             )?;
-            spec.git_identities = git_identities;
+            spec.repository_git = repository_git;
             spec.source_completion = source_completion_allowed;
             spec.issue = issue;
             executors::repo_skills::retarget_selected_skills(&mut spec.selected_skills, &mappings);
@@ -1217,13 +1215,15 @@ impl LocalAgentRunPort {
             serde_json::to_string(&shared_roots)
                 .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?,
         );
-        FrozenDirectProviderLaunchSpec::new(
+        let mut spec = FrozenDirectProviderLaunchSpec::new(
             request.intent,
             help_question.unwrap_or(&request.input.content),
             attempt,
             provider,
             env,
-        )
+        )?;
+        spec.source_start = source_start;
+        Ok(spec)
     }
 
     async fn terminalize_failure(
@@ -1305,6 +1305,7 @@ impl LocalAgentRunPort {
         AgentRunRecord::reserve_process_host(
             &self.db.pool,
             attempt.run_attempt_id,
+            launch.source_start.as_ref(),
             requested_endpoint,
             &auth_token,
             host_instance_id,
@@ -2150,6 +2151,7 @@ impl LocalAgentRunPort {
                 && run.projection_status == ProjectionStatus::Current
             {
                 let _ = self.terminal_event_sender.send(AgentRunTerminalEvent {
+                    attempt_id: attempt.run_attempt_id,
                     agent_run_id: run.id,
                     session_id: run.session_id,
                     status: run.status,
@@ -4970,6 +4972,7 @@ mod tests {
             AgentRunRecord::reserve_process_host(
                 &port.db.pool,
                 attempt.run_attempt_id,
+                None,
                 "127.0.0.1:1",
                 "fixture",
                 Uuid::new_v4(),
@@ -5214,6 +5217,7 @@ mod tests {
         AgentRunRecord::reserve_process_host(
             &port.db.pool,
             attempt.run_attempt_id,
+            None,
             "127.0.0.1:1",
             "fixture",
             Uuid::new_v4(),
@@ -6268,10 +6272,7 @@ mod tests {
     #[tokio::test]
     async fn ordinary_multi_repo_launch_refreshes_policies_without_saved_wiki_warnings()
     -> anyhow::Result<()> {
-        use db::models::{
-            repo::Repo, repository_state::RepositoryMemoryStore,
-            workspace_repo::CreateWorkspaceRepo,
-        };
+        use db::models::{repo::Repo, workspace_repo::CreateWorkspaceRepo};
 
         let (mut request, mut attempt) = persisted_codex_run(&setup_runtime_db().await).await;
         let pool = SqlitePoolOptions::new()
@@ -6320,29 +6321,31 @@ mod tests {
                 }],
             )
             .await?;
-            let store = RepositoryMemoryStore::for_repository(&pool, &repo.name, repo.id)?;
-            let mut state = utils::repository_memory::RepositoryMemoryState::defaults_for_branch(
-                Some("main".into()),
-            );
+
+            let mut state = utils::repository_wiki::DocumentationState::defaults_for_branch(Some(
+                "main".into(),
+            ));
             if name == "first" {
-                first = Some(store.clone());
+                first = Some(repo.id);
             }
             state
                 .quality_warnings
-                .push(utils::repository_memory::WikiQualityWarning {
+                .push(utils::repository_wiki::WikiQualityWarning {
                     node_id: name.into(),
                     summary: "retained-warning-fixture".into(),
                     findings: vec![],
                 });
-            store.save_state(&state).await?;
+            db::models::repository_wiki::save_state(&pool, repo.id, &state).await?;
             assert_eq!(
-                store.state().await?.quality_warnings,
+                db::models::repository_wiki::state(&pool, repo.id)
+                    .await?
+                    .quality_warnings,
                 state.quality_warnings
             );
         }
         let port = LocalAgentRunPort::new(DBService { pool });
         use executors::profile::ExecutionMode;
-        use utils::repository_memory::DocumentationMode;
+        use utils::repository_wiki::DocumentationMode;
         let first = first.unwrap();
         use AgentRunIntent::{FollowUp, Initial};
         use DocumentationMode::{Disabled, General, OpenWiki};
@@ -6357,9 +6360,9 @@ mod tests {
             let provider = DirectProvider::from_base_agent(agent).unwrap();
             attempt.executor_config.executor = agent;
             attempt.executor_config.execution_mode = Some(mode);
-            let mut state = first.state().await?;
+            let mut state = db::models::repository_wiki::state(&port.db.pool, first).await?;
             state.documentation_mode = policy;
-            first.save_state(&state).await?;
+            db::models::repository_wiki::save_state(&port.db.pool, first, &state).await?;
             request.intent = intent;
             request.literal_goal = mode == ExecutionMode::Goal;
             request.input.content = if request.literal_goal {
@@ -6374,7 +6377,7 @@ mod tests {
                 .await?;
             assert_eq!(launch.env.literal_input(), request.literal_goal);
             assert_eq!(launch.prompt, request.input.content);
-            let full = launch.env.repository_memory_instructions().unwrap();
+            let full = launch.env.run_instructions().unwrap();
             assert_eq!(full.contains("Draft schema"), manifest);
             assert_eq!(
                 full.contains("LVK reviews and updates"),
@@ -6481,10 +6484,7 @@ mod tests {
                 let launch = port
                     .prepare_launch(&request, &attempt, &workspace, provider)
                     .await?;
-                let developer = launch
-                    .env
-                    .repository_memory_instructions()
-                    .unwrap_or_default();
+                let developer = launch.env.run_instructions().unwrap_or_default();
                 assert_eq!(
                     developer.contains(&format!(".lvk/local/graph-consultation/{id}.json")),
                     graph
@@ -6547,7 +6547,7 @@ mod tests {
                 env.get("VK_AGENT_RUN_ID"),
                 Some(&request.agent_run_id.to_string())
             );
-            assert!(env.repository_memory_instructions().is_none());
+            assert!(env.run_instructions().is_none());
             assert!(!root.path().join(".lvk").exists());
             let mut help = request.clone();
             help.workspace.path = utils::assets::asset_dir()
@@ -6562,13 +6562,7 @@ mod tests {
                 .unwrap();
             assert!(launch.env.literal_input());
             assert_eq!(launch.prompt, "/fast");
-            assert!(
-                launch
-                    .env
-                    .repository_memory_instructions()
-                    .unwrap()
-                    .contains(&sha)
-            );
+            assert!(launch.env.run_instructions().unwrap().contains(&sha));
             attempt.workspace = request.workspace.clone();
         }
     }

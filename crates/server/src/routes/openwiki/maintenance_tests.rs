@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use db::models::{
-    repository_state::RepositoryMemoryStore,
     session::{CreateSession, Session},
     workspace::Workspace,
     workspace_repo::{CreateWorkspaceRepo, WorkspaceRepo},
@@ -17,7 +16,7 @@ use executors::{
 use serde_json::json;
 use services::services::openwiki;
 use sqlx::SqlitePool;
-use utils::repository_memory::DocumentationMode;
+use utils::repository_wiki::DocumentationMode;
 use uuid::Uuid;
 
 use crate::DeploymentImpl;
@@ -150,7 +149,6 @@ struct Fixture {
     root: PathBuf,
     maintenance: PathBuf,
     source: String,
-    store: RepositoryMemoryStore,
     repository_id: Uuid,
     workspace_id: Uuid,
 }
@@ -194,7 +192,6 @@ impl Fixture {
             ],
         );
         let repository_id = Uuid::new_v4();
-        let store = RepositoryMemoryStore::for_repository(&pool, "repo", repository_id).unwrap();
         let workspace_id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO repos (id, path, name, display_name) VALUES (?, ?, 'repo', 'Fixture')",
@@ -238,7 +235,6 @@ impl Fixture {
             root,
             maintenance,
             source,
-            store,
             repository_id,
             workspace_id,
         }
@@ -247,7 +243,7 @@ impl Fixture {
 #[tokio::test]
 async fn generation_publication_drives_generated_issue_status() -> anyhow::Result<()> {
     use deployment::Deployment;
-    use utils::repository_memory::RepositoryWikiOperation::{Initialize, Rebuild};
+    use utils::repository_wiki::RepositoryWikiOperation::{Initialize, Rebuild};
 
     // Deployment reads process-wide paths. Run only this test in a fresh instance
     // so parallel tests and the developer's instance cannot share its database.
@@ -296,12 +292,12 @@ async fn generation_publication_drives_generated_issue_status() -> anyhow::Resul
 
 async fn check_generation_publication(
     deployment: &DeploymentImpl,
-    operation: utils::repository_memory::RepositoryWikiOperation,
+    operation: utils::repository_wiki::RepositoryWikiOperation,
 ) -> anyhow::Result<()> {
     use db::models::workspace_usage::{OPENWIKI_SYNC, WorkspaceExecutionTerminalStatus};
     use deployment::Deployment;
-    use utils::repository_memory::{
-        RepositoryMemoryState, RepositoryWikiOperation, RepositoryWikiSyncScope,
+    use utils::repository_wiki::{
+        DocumentationState, RepositoryWikiOperation, RepositoryWikiSyncScope,
     };
 
     let rebuild = operation == RepositoryWikiOperation::Rebuild;
@@ -364,8 +360,10 @@ async fn check_generation_publication(
         openwiki::management::remove_generated(&f.maintenance, &f.source)?;
     }
     std::fs::create_dir_all(f.maintenance.join("openwiki"))?;
-    f.store
-        .save_state(&RepositoryMemoryState {
+    db::models::repository_wiki::save_state(
+        &f.pool,
+        f.repository_id,
+        &DocumentationState {
             documentation_mode: DocumentationMode::OpenWiki,
             target_branch: Some("main".into()),
             active_operation: operation,
@@ -375,8 +373,9 @@ async fn check_generation_publication(
             maintenance_session_id: Some(session.id),
             active_sync_scope: RepositoryWikiSyncScope::CurrentSource,
             ..Default::default()
-        })
-        .await?;
+        },
+    )
+    .await?;
     openwiki::setup::prepare(&f.maintenance)?;
     assert_eq!(
         f.maintenance.join("openwiki/INSTRUCTIONS.md").exists(),
@@ -423,7 +422,8 @@ async fn check_generation_publication(
         .result
         .unwrap();
     let target = git(&f.root, &["rev-parse", "main"]);
-    let checkpoint = f.store.publication(run).await?;
+    let checkpoint =
+        db::models::repository_wiki::publication(&f.pool, f.repository_id, run).await?;
     if rebuild {
         assert_eq!(outcome.status, WorkspaceExecutionTerminalStatus::Failed);
         assert!(
@@ -466,7 +466,7 @@ async fn check_generation_publication(
 #[ignore = "requires a fresh task-owned lvk-openwiki-files-* LVK_INSTANCE_DIR; run alone"]
 async fn resumed_sync_preserves_repository_instructions() -> anyhow::Result<()> {
     use deployment::Deployment;
-    use utils::repository_memory::{RepositoryMemoryState, RepositoryWikiSyncScope};
+    use utils::repository_wiki::{DocumentationState, RepositoryWikiSyncScope};
 
     let instance = PathBuf::from(std::env::var("LVK_INSTANCE_DIR")?);
     anyhow::ensure!(
@@ -481,7 +481,7 @@ async fn resumed_sync_preserves_repository_instructions() -> anyhow::Result<()> 
     let shutdown = tokio_util::sync::CancellationToken::new();
     let deployment = DeploymentImpl::new(shutdown.clone()).await?;
     let f = Fixture::with_deployment_pool(deployment.db().pool.clone(), true).await;
-    let mut state = RepositoryMemoryState {
+    let mut state = DocumentationState {
         documentation_mode: DocumentationMode::OpenWiki,
         target_branch: Some("main".into()),
         ..Default::default()
@@ -514,7 +514,6 @@ async fn resumed_sync_preserves_repository_instructions() -> anyhow::Result<()> 
     state.maintenance_workspace_id = Some(f.workspace_id);
     state.maintenance_session_id = Some(session.id);
     let input_digest = openwiki::sync_input::prepare(
-        &f.store,
         f.repository_id,
         f.workspace_id,
         &f.source,
@@ -523,7 +522,7 @@ async fn resumed_sync_preserves_repository_instructions() -> anyhow::Result<()> 
         &state.active_sync_scope,
     )?;
     state.active_sync_input_digest = Some(input_digest);
-    f.store.save_state(&state).await?;
+    db::models::repository_wiki::save_state(&f.pool, f.repository_id, &state).await?;
     openwiki::setup::prepare(&f.maintenance)?;
     assert_eq!(
         std::fs::read_to_string(f.maintenance.join("openwiki/INSTRUCTIONS.md"))?,
@@ -608,18 +607,26 @@ async fn resumed_sync_preserves_repository_instructions() -> anyhow::Result<()> 
         .execute(&f.pool)
         .await?;
     record_lifecycle(&f, &request, &retry, AgentRunStatus::Succeeded).await?;
-    let wiki_guard = f.store.try_lock()?;
+    let wiki_guard = utils::repository_wiki::try_lock(f.repository_id)?;
     let git_guard = deployment.git().try_publication_guard(&f.root)?;
     crate::routes::openwiki::watch_sync_completion(&deployment, f.repository_id, run_id).await?;
-    crate::routes::openwiki::confirm_interrupted(&deployment, &repo, &f.store, &mut state, false)
-        .await?;
+    crate::routes::openwiki::confirm_interrupted(&deployment, &repo, &mut state, false).await?;
     assert_eq!(state.active_run_id, Some(run_id));
     assert!(f.maintenance.join("openwiki/INSTRUCTIONS.md").exists());
     drop(wiki_guard);
     assert_eq!(git(&f.maintenance, &["rev-parse", "HEAD"]), f.source);
     assert_eq!(git(&f.root, &["rev-parse", "main"]), f.source);
-    assert!(f.store.publication(run_id).await?.is_none());
-    assert_eq!(f.store.state().await?.active_run_id, Some(run_id));
+    assert!(
+        db::models::repository_wiki::publication(&f.pool, f.repository_id, run_id)
+            .await?
+            .is_none()
+    );
+    assert_eq!(
+        db::models::repository_wiki::state(&f.pool, f.repository_id)
+            .await?
+            .active_run_id,
+        Some(run_id)
+    );
     drop(git_guard);
     let workspace = wait_for_release(&f).await?;
     let outcome = workspace.execution_owner.unwrap().0.result.unwrap();
@@ -638,7 +645,12 @@ async fn resumed_sync_preserves_repository_instructions() -> anyhow::Result<()> 
             .lines()
             .any(|path| path == "openwiki/INSTRUCTIONS.md")
     );
-    assert!(f.store.state().await?.active_run_id.is_none());
+    assert!(
+        db::models::repository_wiki::state(&f.pool, f.repository_id)
+            .await?
+            .active_run_id
+            .is_none()
+    );
     shutdown.cancel();
     Ok(())
 }
@@ -700,7 +712,7 @@ async fn check_sync_startup(
         AGENT_RUN_COMMAND_SCHEMA_VERSION, AgentRunPortCommand, AgentRunPortCommandEnvelope,
         AgentRunStatus,
     };
-    use utils::repository_memory::RepositoryMemoryState;
+    use utils::repository_wiki::DocumentationState;
     let f = Fixture::with_deployment_pool(deployment.db().pool.clone(), true).await;
     let session = Session::create(
         &f.pool,
@@ -731,8 +743,10 @@ async fn check_sync_startup(
         .execute(&f.pool)
         .await?;
     AgentRunRecord::persist_identity_before_launch(&f.pool, &request, &attempt).await?;
-    f.store
-        .save_state(&RepositoryMemoryState {
+    db::models::repository_wiki::save_state(
+        &f.pool,
+        f.repository_id,
+        &DocumentationState {
             target_branch: Some("main".into()),
             active_run_id: Some(run_id),
             maintenance_workspace_id: Some(f.workspace_id),
@@ -740,8 +754,9 @@ async fn check_sync_startup(
             active_source_commit: Some(f.source.clone()),
             documentation_mode: DocumentationMode::OpenWiki,
             ..Default::default()
-        })
-        .await?;
+        },
+    )
+    .await?;
     openwiki::setup::prepare(&f.maintenance)?;
     if already_running {
         record_lifecycle(&f, &request, &attempt, AgentRunStatus::Running).await?;
@@ -783,7 +798,12 @@ async fn check_sync_startup(
         }
     );
     assert!(result.error.is_some());
-    assert!(f.store.state().await?.active_run_id.is_none());
+    assert!(
+        db::models::repository_wiki::state(&f.pool, f.repository_id)
+            .await?
+            .active_run_id
+            .is_none()
+    );
     assert_eq!(
         std::fs::read_to_string(f.root.join("openwiki/INSTRUCTIONS.md"))?,
         "User guidance\n"

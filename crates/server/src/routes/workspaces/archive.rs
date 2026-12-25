@@ -11,7 +11,6 @@ use std::{
 use axum::{Extension, Json, extract::State};
 use db::models::{
     repo::Repo,
-    repository_state::RepositoryMemoryStore,
     workspace::{ContainerOwnership, Workspace, WorkspaceKind},
     workspace_repo::WorkspaceRepo,
 };
@@ -265,7 +264,7 @@ pub(crate) async fn check_idle(conn: &mut SqliteConnection, id: Uuid) -> Result<
         )
         && let Some(repo_id) = owner.repository_id
     {
-        let state = RepositoryMemoryStore::state_on(conn, repo_id).await?;
+        let state = db::models::repository_wiki::state_on(conn, repo_id).await?;
         if let Some(state) = state
             && state.maintenance_workspace_id == Some(id)
             && (state.active_source_commit.is_some()
@@ -1017,17 +1016,10 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn manual_archive_rechecks_unfinished_host_maintenance_without_active_agent() {
-        use utils::repository_memory::RepositoryMemoryState;
+        use utils::repository_wiki::DocumentationState;
 
         for (kind, files) in [("openwiki_sync", false), ("openwiki_sync", true)] {
-            let (root, pool, ws, repo, _session) = fixture().await;
-            let persistent = root.path().join("isolated-memory");
-            std::fs::create_dir(&persistent).unwrap();
-            let store = RepositoryMemoryStore::with_artifacts(
-                &pool,
-                repo.id,
-                utils::repository_memory::RepositoryMemoryStore::at_artifacts(&persistent).unwrap(),
-            );
+            let (_root, pool, ws, repo, _session) = fixture().await;
             let owner = db::models::workspace_usage::WorkspaceExecutionOwner::new(
                 kind,
                 repo.id,
@@ -1041,26 +1033,29 @@ pub(crate) mod tests {
             .execute(&pool)
             .await
             .unwrap();
-            let mut state = RepositoryMemoryState::default();
-            store.save_state(&state).await.unwrap();
+            let mut state = DocumentationState::default();
+            db::models::repository_wiki::save_state(&pool, repo.id, &state)
+                .await
+                .unwrap();
             check_idle(&mut pool.acquire().await.unwrap(), ws.id)
                 .await
                 .unwrap();
             state.maintenance_workspace_id = Some(ws.id);
             if files {
-                state.file_operation =
-                    Some(utils::repository_memory::RepositoryWikiFileOperation {
-                        id: Uuid::new_v4(),
-                        workspace_id: ws.id,
-                        source: "a".repeat(40),
-                        branch: "main".into(),
-                        paths: vec!["openwiki/index.md".into()],
-                        delete: true,
-                    });
+                state.file_operation = Some(utils::repository_wiki::RepositoryWikiFileOperation {
+                    id: Uuid::new_v4(),
+                    workspace_id: ws.id,
+                    source: "a".repeat(40),
+                    branch: "main".into(),
+                    paths: vec!["openwiki/index.md".into()],
+                    delete: true,
+                });
             } else {
                 state.active_run_id = Some(Uuid::new_v4());
             }
-            store.save_state(&state).await.unwrap();
+            db::models::repository_wiki::save_state(&pool, repo.id, &state)
+                .await
+                .unwrap();
             // No live Agent/process exists. Host finalization alone must reject
             // both a fresh prepare and a recheck after an earlier idle result.
             assert!(matches!(
@@ -1083,7 +1078,9 @@ pub(crate) mod tests {
             assert!(Path::new(ws.container_ref.as_ref().unwrap()).exists());
             // An unrelated maintenance workspace does not block this one.
             state.maintenance_workspace_id = Some(Uuid::new_v4());
-            store.save_state(&state).await.unwrap();
+            db::models::repository_wiki::save_state(&pool, repo.id, &state)
+                .await
+                .unwrap();
             check_idle(&mut pool.acquire().await.unwrap(), ws.id)
                 .await
                 .unwrap();
@@ -1092,7 +1089,9 @@ pub(crate) mod tests {
             state.active_run_id = None;
 
             state.file_operation = None;
-            store.save_state(&state).await.unwrap();
+            db::models::repository_wiki::save_state(&pool, repo.id, &state)
+                .await
+                .unwrap();
             check_idle(&mut pool.acquire().await.unwrap(), ws.id)
                 .await
                 .unwrap();

@@ -46,7 +46,7 @@ import { useSettingsDirty } from './SettingsDirtyContext';
 import { GithubCredentialsSettings } from './GithubCredentialsSettings';
 import { GitIdentitySettings } from './GitIdentitySettings';
 import { IntegrationValidationSettings } from './IntegrationValidationSettings';
-import { RepositoryMemorySettings } from './RepositoryMemorySettings';
+import { RepositoryDocumentationSettings } from './RepositoryDocumentationSettings';
 
 interface RepoScriptsFormState {
   display_name: string;
@@ -571,7 +571,7 @@ export function ReposSettingsSection({
             />
           )}
           {machineClient && (
-            <RepositoryMemorySettings
+            <RepositoryDocumentationSettings
               key={`${machineClient.target.id}:${selectedRepo.id}`}
               projectId={projectId}
               repo={selectedRepo}

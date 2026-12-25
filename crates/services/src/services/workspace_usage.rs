@@ -7,7 +7,6 @@ use anyhow::{Context, ensure};
 use db::models::{
     execution_process::ExecutionProcessRunReason,
     repo::Repo,
-    repository_state::RepositoryMemoryStore,
     workspace::Workspace,
     workspace_assignment::Assignment,
     workspace_repo::WorkspaceRepo,
@@ -15,8 +14,6 @@ use db::models::{
 };
 use executors::runtime::AgentRunRequestEnvelope;
 use sqlx::{SqlitePool, types::Json};
-#[cfg(test)]
-use utils::repository_memory::RepositoryWikiStatus;
 use uuid::Uuid;
 
 mod lifecycle;
@@ -150,12 +147,9 @@ pub async fn validate_agent_owner(
             let repo = Repo::find_by_id(pool, repo_id)
                 .await?
                 .context("Execution repository missing")?;
-            let store = RepositoryMemoryStore::read_only_configured_for_repository(
-                pool, &repo.name, repo.id,
-            )
-            .await?
-            .context("Maintenance owner missing")?;
-            let state = store.state().await?;
+            let state = db::models::repository_wiki::find(pool, repo.id)
+                .await?
+                .context("Maintenance owner missing")?;
             ensure!(
                 state.maintenance_workspace_id == Some(workspace.id)
                     && state.maintenance_session_id == Some(request.session_id),
@@ -285,19 +279,13 @@ pub async fn cleanup_allowed(pool: &SqlitePool, workspace_id: Uuid) -> anyhow::R
             let Some(repo) = Repo::find_by_id(pool, repo_id).await? else {
                 return Ok(false);
             };
-            if let Some(store) = RepositoryMemoryStore::read_only_configured_for_repository(
-                pool, &repo.name, repo_id,
-            )
-            .await?
+            if let Some(state) = db::models::repository_wiki::find(pool, repo.id).await?
+                && state.maintenance_workspace_id == Some(workspace_id)
+                && (state.active_source_commit.is_some()
+                    || state.active_run_id.is_some()
+                    || state.file_operation.is_some())
             {
-                let state = store.state().await?;
-                if state.maintenance_workspace_id == Some(workspace_id)
-                    && (state.active_source_commit.is_some()
-                        || state.active_run_id.is_some()
-                        || state.file_operation.is_some())
-                {
-                    return Ok(false);
-                }
+                return Ok(false);
             }
             Ok(owner.result.is_some())
         }
@@ -414,27 +402,13 @@ mod tests {
         }
     }
 
-    async fn memory_fixture() -> (SqlitePool, Repo, tempfile::TempDir, RepositoryMemoryStore) {
-        let (pool, mut repo, _) = fixture().await;
-        // Only DB state is observed by these tests. No repository artifact
-        // directory or user shared storage is provisioned.
-        let temp = tempfile::tempdir().unwrap();
-        repo.name = format!("usage-{}", repo.id);
-        let store = RepositoryMemoryStore::with_artifacts(
-            &pool,
-            repo.id,
-            utils::repository_memory::RepositoryMemoryStore::at_artifacts(temp.path()).unwrap(),
-        );
-        (pool, repo, temp, store)
-    }
-
     #[tokio::test]
     async fn sync_binds_before_launch_and_retained_no_op_result_prevents_reuse() {
         use db::models::workspace_usage::{
             WorkspaceExecutionResult, WorkspaceExecutionTerminalStatus,
         };
-        use utils::repository_memory::RepositoryMemoryState;
-        let (pool, repo, _temp, store) = memory_fixture().await;
+        use utils::repository_wiki::DocumentationState;
+        let (pool, repo, _) = fixture().await;
         let mut ws = workspace(
             &pool,
             &repo,
@@ -442,14 +416,15 @@ mod tests {
         )
         .await;
         let req = request(&ws, Uuid::new_v4(), Uuid::new_v4());
-        let mut state = RepositoryMemoryState {
-            status: RepositoryWikiStatus::Reconciling,
+        let mut state = DocumentationState {
             maintenance_workspace_id: Some(ws.id),
             maintenance_session_id: Some(req.session_id),
             ..Default::default()
         };
-        let lock = store.try_lock().unwrap();
-        store.save_state(&state).await.unwrap();
+        let lock = utils::repository_wiki::try_lock(repo.id).unwrap();
+        db::models::repository_wiki::save_state(&pool, repo.id, &state)
+            .await
+            .unwrap();
         drop(lock);
         validate_agent_owner(&pool, &ws, &req, false).await.unwrap();
         assert!(validate_agent_owner(&pool, &ws, &req, true).await.is_err());
@@ -458,8 +433,10 @@ mod tests {
             .unwrap();
         ws = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
         state.active_run_id = Some(req.agent_run_id);
-        let lock = store.try_lock().unwrap();
-        store.save_state(&state).await.unwrap();
+        let lock = utils::repository_wiki::try_lock(repo.id).unwrap();
+        db::models::repository_wiki::save_state(&pool, repo.id, &state)
+            .await
+            .unwrap();
         drop(lock);
         validate_agent_owner(&pool, &ws, &req, true).await.unwrap();
         let mut spoof = req.clone();
@@ -821,8 +798,8 @@ mod tests {
         use db::models::workspace_usage::{
             WorkspaceExecutionResult, WorkspaceExecutionTerminalStatus,
         };
-        use utils::repository_memory::RepositoryMemoryState;
-        let (pool, repo, _temp, store) = memory_fixture().await;
+        use utils::repository_wiki::DocumentationState;
+        let (pool, repo, _) = fixture().await;
         let run_id = Uuid::new_v4();
         let ws = workspace(
             &pool,
@@ -849,41 +826,15 @@ mod tests {
         )
         .await
         .unwrap();
-        let root = _temp.path().join("reused-source");
-        std::fs::create_dir_all(&root).unwrap();
-        let fixture_git = git::GitCli::new();
-        fixture_git.git(&root, ["init"]).unwrap();
-        fixture_git
-            .git(&root, ["config", "user.name", "Fixture"])
-            .unwrap();
-        fixture_git
-            .git(&root, ["config", "user.email", "fixture@example.invalid"])
-            .unwrap();
-        git::GitService::new()
-            .initialize_repo_with_main_branch(&root)
-            .unwrap();
-        let mut state = RepositoryMemoryState {
-            documentation_mode: utils::repository_memory::DocumentationMode::OpenWiki,
+        let mut state = DocumentationState {
+            documentation_mode: utils::repository_wiki::DocumentationMode::OpenWiki,
             maintenance_workspace_id: Some(ws.id),
             active_run_id: Some(run_id),
-            status: RepositoryWikiStatus::Error,
             ..Default::default()
         };
-        store.save_state(&state).await.unwrap();
-        assert!(
-            crate::services::repository_memory::begin_coding_run(
-                &pool,
-                &repo,
-                &ws,
-                Uuid::new_v4(),
-                &root,
-                "main",
-                true
-            )
+        db::models::repository_wiki::save_state(&pool, repo.id, &state)
             .await
-            .unwrap()
-            .is_none()
-        );
+            .unwrap();
         release_completed(&pool).await.unwrap();
         assert!(
             Workspace::find_by_id(&pool, ws.id)
@@ -893,59 +844,13 @@ mod tests {
                 .is_execution_only()
         );
         state.active_run_id = None;
-        store.save_state(&state).await.unwrap();
+        db::models::repository_wiki::save_state(&pool, repo.id, &state)
+            .await
+            .unwrap();
         release_completed(&pool).await.unwrap();
         backfill(&pool).await.unwrap();
         let released = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
         assert!(released.require_interactive().is_ok());
-        let context = crate::services::repository_memory::begin_coding_run(
-            &pool,
-            &repo,
-            &released,
-            Uuid::new_v4(),
-            &root,
-            "main",
-            true,
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        assert!(context.finalize_source);
-        assert!(context.task_id.is_none());
-        let project: Uuid = sqlx::query_scalar("SELECT id FROM projects LIMIT 1")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        let issue = Uuid::new_v4();
-        let status = Uuid::new_v4();
-        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',0)").bind(status).bind(project).execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,1,'TEST-1',?,'linked coding work',0)").bind(issue).bind(project).bind(status).execute(&pool).await.unwrap();
-        sqlx::query(
-            "INSERT INTO local_workspace_links(workspace_id,project_id,issue_id) VALUES(?,?,?)",
-        )
-        .bind(released.id)
-        .bind(project)
-        .bind(issue)
-        .execute(&pool)
-        .await
-        .unwrap();
-        let linked = crate::services::repository_memory::begin_coding_run(
-            &pool,
-            &repo,
-            &released,
-            Uuid::new_v4(),
-            &root,
-            "main",
-            true,
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        assert_eq!(linked.task_id, Some(issue));
-        assert_eq!(
-            store.run(linked.run_id).await.unwrap().unwrap().task_id,
-            Some(issue)
-        );
         assert_eq!(
             released
                 .execution_owner
@@ -1232,8 +1137,8 @@ mod tests {
     #[tokio::test]
     async fn wiki_steering_and_goal_resume_require_the_current_live_owner() {
         use executors::runtime::{AgentGoalStatus, AgentRunPortCommand};
-        use utils::repository_memory::RepositoryMemoryState;
-        let (pool, repo, _temp, store) = memory_fixture().await;
+        use utils::repository_wiki::DocumentationState;
+        let (pool, repo, _) = fixture().await;
         let ws = workspace(
             &pool,
             &repo,
@@ -1256,14 +1161,15 @@ mod tests {
             .await
             .unwrap();
         let ws = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
-        let state = RepositoryMemoryState {
-            status: RepositoryWikiStatus::Reconciling,
+        let state = DocumentationState {
             maintenance_workspace_id: Some(ws.id),
             maintenance_session_id: Some(session.id),
             active_run_id: Some(req.agent_run_id),
             ..Default::default()
         };
-        store.save_state(&state).await.unwrap();
+        db::models::repository_wiki::save_state(&pool, repo.id, &state)
+            .await
+            .unwrap();
         sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/tmp','running',?)")
             .bind(req.agent_run_id).bind(session.id).bind(ws.id).bind(req.request_id).bind(&req.idempotency_key).bind(req.correlation_id).bind(Json(&req)).execute(&pool).await.unwrap();
         let steer = AgentRunPortCommand::Steer {

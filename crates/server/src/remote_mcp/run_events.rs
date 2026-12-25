@@ -905,7 +905,7 @@ mod tests {
         let text = "自動コミットの結果を確認できませんでした";
         let old = append(&remote, &target, 76, system(text)).await;
         assert!(read().await?.get("auto_commit_warning").is_none());
-        let id = utils::repository_memory::auto_commit_warning_id(attempt);
+        let id = utils::change_manifest::auto_commit_warning_id(attempt);
         sqlx::query("UPDATE agent_events SET event_id=? WHERE event_id=?")
             .bind(id)
             .bind(old)

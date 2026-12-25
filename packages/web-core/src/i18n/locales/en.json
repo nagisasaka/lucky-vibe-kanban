@@ -1281,7 +1281,7 @@
         "article": "Wiki article",
         "current": "Current workspace · {{path}}",
         "currentReadOnly": "Current workspace · {{path}} · Read-only",
-        "scope": "This shows the current worktree, including unpublished changes. Initialisation and Sync use repository memory settings.",
+        "scope": "This shows the current worktree, including unpublished changes. Initialisation and Sync use repository documentation settings.",
         "noMatches": "No matching pages.",
         "loading": "Loading Wiki…",
         "noPages": "No Wiki pages in this repository.",
@@ -1289,7 +1289,7 @@
         "selectWorkspace": "Select a workspace to read its Wiki.",
         "unavailable": "OpenWiki files are invalid or unavailable. This viewer does not repair or initialise files.",
         "noRepositories": "This workspace has no repositories.",
-        "notInitialized": "No openwiki/ exists in this repository. Use Initialize Wiki in repository memory settings.",
+        "notInitialized": "No openwiki/ exists in this repository. Use Initialize Wiki in repository documentation settings.",
         "selectPage": "Select a Wiki page.",
         "loadUnconfirmed": "Wiki files could not be loaded. Check the selected workspace and repository before reloading.",
         "branch": "Workspace branch: {{branch}}",
@@ -2847,7 +2847,7 @@
         "working": "Working…",
         "forbidden": "Authentication management access is required to change or check GitHub credentials."
       },
-      "repositoryMemory": {
+      "repositoryDocumentation": {
         "title": "Documentation",
         "description": "Choose how LVK maintains documentation during Auto-merge. The setting does not restrict manual edits or affect automatic source commits and Change Manifests.",
         "mode": "Automated documentation maintenance",

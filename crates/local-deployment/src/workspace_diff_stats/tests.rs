@@ -91,6 +91,7 @@ async fn attempt(pool: &SqlitePool, workspace: Uuid) -> (Uuid, AgentRunTerminalE
     (
         attempt,
         AgentRunTerminalEvent {
+            attempt_id: attempt,
             agent_run_id: run,
             session_id: session,
             status: AgentRunStatus::Succeeded,

@@ -2,7 +2,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Repo } from "shared/types";
 import { createMachineClient } from "@/shared/lib/machineClient";
-import { RepositoryMemorySettings } from "@/shared/dialogs/settings/settings/RepositoryMemorySettings";
+import { RepositoryDocumentationSettings } from "@/shared/dialogs/settings/settings/RepositoryDocumentationSettings";
 
 export function mount() {
   const host = document.createElement("div");
@@ -22,8 +22,8 @@ export function mount() {
   });
   root.render(
     <QueryClientProvider client={query}>
-      <section aria-label="Repository memory regression">
-        <RepositoryMemorySettings
+      <section aria-label="Repository documentation regression">
+        <RepositoryDocumentationSettings
           repo={
             { id: "adoption-regression", default_target_branch: "main" } as Repo
           }

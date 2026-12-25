@@ -75,6 +75,13 @@ async fn isolated_startup() {
         return;
     };
     let db = start(&constructor).await; // Empty DB must start too.
+    let obsolete: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='repository_coding_runs')",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert!(!obsolete);
     let repo = Uuid::new_v4();
     sqlx::query("INSERT INTO repos(id,path,name,display_name) VALUES(?,'/fixture','startup-fixture','fixture')")
         .bind(repo).execute(&db.pool).await.unwrap();
@@ -140,8 +147,9 @@ async fn isolated_startup() {
             .unwrap()
             .is_empty()
     );
-    let legacy =
-        utils::path::shared_resources_dir("startup-fixture", repo).join("persistent/knowledge");
+    let legacy = utils::path::get_vibe_kanban_temp_dir()
+        .join(format!("shared/startup-fixture-{repo}"))
+        .join("persistent/knowledge");
     // Private LVK_INSTANCE_DIR must own this path; never touch shared dev files.
     assert!(legacy.starts_with(std::env::var_os("LVK_INSTANCE_DIR").unwrap()));
     let mut files = Vec::new();

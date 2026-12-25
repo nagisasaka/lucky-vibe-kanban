@@ -283,7 +283,7 @@ pub async fn create_pr(
         Ok(true) => {}
     }
 
-    services::services::repository_memory::check_workspace_source(pool, &workspace)
+    services::services::repo::check_workspace_source(pool, &workspace)
         .await
         .map_err(|error| ApiError::BadRequest(error.to_string()))?;
 

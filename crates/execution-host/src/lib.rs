@@ -29,7 +29,7 @@ mod resource_observation;
 pub mod source;
 pub use resource_observation::{observation, unknown_observation};
 
-pub const PROTOCOL: u32 = 6;
+pub const PROTOCOL: u32 = 7;
 pub const MAX_ATTACHMENT_BYTES: u64 = 20 * 1024 * 1024;
 pub const MAX_CLI_REPLY_BYTES: usize = 1024 * 1024;
 // One APH event or native stdio message per WSS message. Keep room for

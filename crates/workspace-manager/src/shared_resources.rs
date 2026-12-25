@@ -6,7 +6,6 @@ use std::{
     sync::Mutex,
 };
 
-use git::GitService;
 use uuid::Uuid;
 
 static PROVISION_LOCK: Mutex<()> = Mutex::new(());
@@ -26,35 +25,6 @@ pub fn ensure_project_storage(project_id: Uuid) -> io::Result<()> {
         .lock()
         .map_err(|_| io::Error::other("shared resource lock poisoned"))?;
     ensure_storage(&utils::path::project_shared_resources_dir(project_id))
-}
-
-/// Provision semantic drafts for normal Runs. Paid Wiki maintenance starts explicitly.
-pub async fn ensure_repository_memory(
-    pool: &sqlx::SqlitePool,
-    repo: &db::models::repo::Repo,
-) -> io::Result<()> {
-    if db::models::repository_state::RepositoryMemoryStore::existing_for_repository(
-        pool, &repo.name, repo.id,
-    )
-    .await?
-    .is_some()
-    {
-        return Ok(());
-    }
-    db::models::repository_state::RepositoryMemoryStore::for_repository(pool, &repo.name, repo.id)?
-        .initialize_defaults(default_memory_target_branch(repo))
-        .await
-}
-
-pub fn default_memory_target_branch(repo: &db::models::repo::Repo) -> Option<String> {
-    let git = GitService::new();
-    repo.default_target_branch.clone().or_else(|| {
-        if git.get_branch_oid(&repo.path, "main").is_ok() {
-            Some("main".into())
-        } else {
-            git.get_current_branch(&repo.path).ok()
-        }
-    })
 }
 
 fn real_directory(path: &Path) -> io::Result<()> {
@@ -104,20 +74,6 @@ fn validate_link(link: &Path, target: &Path) -> io::Result<bool> {
     }
 }
 
-/// Remove only old LVK-generated links; retained/cache/tmp backing data and
-/// repository configuration are deliberately left for explicit cleanup.
-pub fn retire_repository_links(root: &Path) -> io::Result<()> {
-    let _guard = PROVISION_LOCK
-        .lock()
-        .map_err(|_| io::Error::other("shared resource lock poisoned"))?;
-    retire_links_at(
-        root,
-        &utils::path::get_vibe_kanban_temp_dir().join("shared"),
-        true,
-        None,
-    )
-}
-
 fn normalized_absolute(path: &Path) -> PathBuf {
     let mut result = PathBuf::new();
     for component in path.components() {
@@ -132,7 +88,7 @@ fn normalized_absolute(path: &Path) -> PathBuf {
     result
 }
 
-fn managed_link_target(link: &Path, base: &Path, legacy: bool) -> io::Result<Option<PathBuf>> {
+fn managed_link_target(link: &Path, base: &Path) -> io::Result<Option<PathBuf>> {
     let target = match fs::read_link(link) {
         Ok(target) => target,
         Err(error)
@@ -161,23 +117,15 @@ fn managed_link_target(link: &Path, base: &Path, legacy: bool) -> io::Result<Opt
     let Some(identity) = parts[0].as_os_str().to_str() else {
         return Ok(None);
     };
-    let id = if legacy {
-        identity
-            .get(identity.len().saturating_sub(36)..)
-            .unwrap_or("")
-    } else {
-        identity
-    };
+    let id = identity;
     let kind = parts[1].as_os_str();
-    if Uuid::parse_str(id).is_err()
-        || !(kind == "persistent" || kind == "cache" || (legacy && kind == "tmp"))
-    {
+    if Uuid::parse_str(id).is_err() || !(kind == "persistent" || kind == "cache") {
         return Ok(None);
     }
     Ok(Some(target))
 }
 
-fn retire_links_at(root: &Path, base: &Path, legacy: bool, keep: Option<&Path>) -> io::Result<()> {
+fn retire_links_at(root: &Path, base: &Path, keep: Option<&Path>) -> io::Result<()> {
     // Never traverse user-owned symlink parents while removing obsolete entries.
     for path in [root.join(".lvk"), root.join(".lvk/shared")] {
         match fs::symlink_metadata(path) {
@@ -187,9 +135,9 @@ fn retire_links_at(root: &Path, base: &Path, legacy: bool, keep: Option<&Path>) 
             Err(error) => return Err(error),
         }
     }
-    for kind in ["persistent", "cache", "tmp"] {
+    for kind in KINDS {
         let link = root.join(".lvk/shared").join(kind);
-        if let Some(target) = managed_link_target(&link, base, legacy)?
+        if let Some(target) = managed_link_target(&link, base)?
             && keep.is_none_or(|keep| target != keep.join(kind))
         {
             fs::remove_file(link)?;
@@ -215,12 +163,12 @@ fn ensure_at_with_base(root: &Path, shared: Option<&Path>, base: &Path) -> io::R
     lvk.ensure_runtime_ignores()?;
     real_directory(&lvk.anchored_path().join("local"))?;
     let Some(shared) = shared else {
-        retire_links_at(&root, base, false, None)?;
+        retire_links_at(&root, base, None)?;
         return lvk.verify();
     };
     ensure_storage(shared)?;
     let shared = fs::canonicalize(shared)?;
-    retire_links_at(&root, base, false, Some(&shared))?;
+    retire_links_at(&root, base, Some(&shared))?;
     let mount = lvk.anchored_path().join("shared");
     real_directory(&mount)?;
     // Check all targets before creating links; never replace user paths.
@@ -251,25 +199,6 @@ fn ensure_at_with_base(root: &Path, shared: Option<&Path>, base: &Path) -> io::R
         Err(error) => return Err(error),
     }
     lvk.verify()
-}
-
-/// Dedicated Wiki worktrees cannot rewrite tracked ignore configuration.
-/// These Git-local runtime-only rules are common to this repository's worktrees;
-/// they deliberately do not exclude .lvk/.gitignore or any other configuration.
-pub fn ensure_maintenance_runtime_excludes(repo_root: &Path) -> io::Result<()> {
-    // info/exclude is shared across worktrees. Exclude only LVK runtime children,
-    // never .lvk itself, its .gitignore, or any source/configuration paths.
-    // This dedicated-maintenance exception leaves the frozen checkout untouched.
-    let common = GitService::new()
-        .get_common_dir(repo_root)
-        .map_err(io::Error::other)?;
-    let info = utils::lvk_directory::LvkDirectory::open_git_info(&common)?;
-    utils::lvk_directory::append_runtime_ignore_rules(
-        &info.anchored_path().join("exclude"),
-        "/.lvk/shared/\n/.lvk/attachments/",
-    )?;
-    info.verify()?;
-    Ok(())
 }
 
 #[cfg(unix)]
@@ -319,189 +248,6 @@ fn writable_roots_at(root: &Path) -> Vec<PathBuf> {
 }
 
 #[cfg(all(test, unix))]
-mod maintenance_tests {
-    use std::process::Command;
-
-    use super::*;
-
-    fn git(root: &Path, args: &[&str]) -> String {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8(output.stdout).unwrap().trim().to_owned()
-    }
-
-    #[test]
-    fn maintenance_prepare_preserves_config_index_and_clean_snapshot_matrix() {
-        for (case, ignore, root_ignored, dirty) in [
-            ("absent", None, false, false),
-            (
-                "old",
-                Some("# user rules\n/custom/\n/shared/\n"),
-                false,
-                false,
-            ),
-            ("reordered", Some("/attachments/\n/shared/\n"), false, false),
-            ("matching", Some("/shared/\n/attachments/\n"), false, false),
-            ("root-ignored", None, true, false),
-            (
-                "source-dirty",
-                Some("/shared/\n/attachments/\n"),
-                false,
-                true,
-            ),
-        ] {
-            let tmp = tempfile::tempdir().unwrap();
-            let repo = tmp.path().join("repo");
-            fs::create_dir_all(repo.join(".lvk")).unwrap();
-            git(&repo, &["init", "-b", "main"]);
-            fs::write(repo.join("source.txt"), "source\n").unwrap();
-            fs::write(
-                repo.join(".gitignore"),
-                if root_ignored {
-                    "/.lvk/\n"
-                } else {
-                    "# user rules\n"
-                },
-            )
-            .unwrap();
-            fs::write(repo.join(".lvk/custom-config.json"), "{}\n").unwrap();
-            if let Some(text) = ignore {
-                fs::write(repo.join(".lvk/.gitignore"), text).unwrap();
-            }
-            git(&repo, &["add", "."]);
-            git(&repo, &["add", "-f", ".lvk/custom-config.json"]);
-            git(
-                &repo,
-                &[
-                    "-c",
-                    "user.name=Fixture",
-                    "-c",
-                    "user.email=fixture@example.invalid",
-                    "commit",
-                    "-m",
-                    "source",
-                ],
-            );
-            let source = git(&repo, &["rev-parse", "HEAD"]);
-            let tree = tmp.path().join("maintenance");
-            git(
-                &repo,
-                &["worktree", "add", "-b", "wiki", tree.to_str().unwrap()],
-            );
-            let service = GitService::new();
-            let index = service.get_git_dir(&tree).unwrap().join("index");
-            let before_index = fs::read(&index).unwrap();
-            let before_sibling_index = fs::read(repo.join(".git/index")).unwrap();
-            let before_config = fs::read(repo.join(".git/config")).unwrap();
-            let common_exclude = repo.join(".git/info/exclude");
-            fs::write(&common_exclude, "# existing user excludes\n/user-local/\n").unwrap();
-            if dirty {
-                fs::write(tree.join("source.txt"), "user edit\n").unwrap();
-            }
-            ensure_maintenance_runtime_excludes(&tree).unwrap();
-            let excludes = fs::read(&common_exclude).unwrap();
-            ensure_maintenance_runtime_excludes(&tree).unwrap();
-            assert_eq!(fs::read(&common_exclude).unwrap(), excludes, "{case}");
-            assert_eq!(
-                String::from_utf8(excludes).unwrap(),
-                "# existing user excludes\n/user-local/\n\n# LVK local runtime data\n/.lvk/shared/\n/.lvk/attachments/\n"
-            );
-            assert_eq!(fs::read(repo.join(".git/config")).unwrap(), before_config);
-            assert_eq!(
-                fs::read(tree.join(".lvk/.gitignore")).ok(),
-                ignore.map(|s| s.as_bytes().to_vec()),
-                "{case}"
-            );
-            fs::create_dir_all(tree.join(".lvk/shared/cache")).unwrap();
-            fs::write(tree.join(".lvk/shared/cache/output"), "runtime").unwrap();
-            fs::create_dir(tree.join(".lvk/attachments")).unwrap();
-            fs::write(tree.join(".lvk/attachments/file"), "runtime").unwrap();
-            let paths = service
-                .get_diff_file_paths(&tree, &source.parse().unwrap())
-                .unwrap();
-            assert_eq!(paths.is_empty(), !dirty, "{case}: {paths:?}");
-            assert_eq!(
-                service.require_clean_source(&tree, &source).is_ok(),
-                !dirty,
-                "{case}"
-            );
-            assert_eq!(
-                git(&tree, &["--no-optional-locks", "status", "--porcelain"]).is_empty(),
-                !dirty
-            );
-            assert_eq!(
-                fs::read(&index).unwrap(),
-                before_index,
-                "real index changed: {case}"
-            );
-            assert!(
-                service.require_clean_source(&repo, &source).is_ok(),
-                "target checkout became dirty"
-            );
-            // Common Git excludes also apply to siblings, but never hide tracked settings/source.
-            fs::write(repo.join(".lvk/custom-config.json"), "{\"changed\":true}\n").unwrap();
-            fs::write(repo.join(".gitignore"), "# user edit\n").unwrap();
-            fs::write(repo.join("source.txt"), "sibling edit\n").unwrap();
-            if ignore.is_some() {
-                fs::write(repo.join(".lvk/.gitignore"), "# user edit\n").unwrap();
-            }
-            let sibling = service
-                .get_diff_file_paths(&repo, &source.parse().unwrap())
-                .unwrap();
-            for path in [".gitignore", ".lvk/custom-config.json", "source.txt"] {
-                assert!(sibling.iter().any(|p| p == path), "{path}");
-            }
-            if ignore.is_some() {
-                assert!(sibling.iter().any(|p| p == ".lvk/.gitignore"));
-            }
-            assert!(service.require_clean_source(&repo, &source).is_err());
-            assert_eq!(
-                fs::read(tree.join(".lvk/.gitignore")).ok(),
-                ignore.map(|s| s.as_bytes().to_vec())
-            );
-            assert_eq!(git(&tree, &["diff", "--cached"]), "");
-            assert_eq!(
-                fs::read(repo.join(".git/index")).unwrap(),
-                before_sibling_index
-            );
-        }
-    }
-
-    #[test]
-    fn maintenance_excludes_refuse_symlinks_without_changing_user_data() {
-        let tmp = tempfile::tempdir().unwrap();
-        let repo = tmp.path().join("repo");
-        fs::create_dir(&repo).unwrap();
-        git(&repo, &["init"]);
-        let user = tmp.path().join("user");
-        fs::write(&user, "user data").unwrap();
-        let exclude = repo.join(".git/info/exclude");
-        fs::remove_file(&exclude).unwrap();
-        std::os::unix::fs::symlink(&user, &exclude).unwrap();
-        assert!(ensure_maintenance_runtime_excludes(&repo).is_err());
-        assert_eq!(fs::read_to_string(&user).unwrap(), "user data");
-        assert!(!repo.join(".lvk/.gitignore").exists());
-        fs::remove_file(&exclude).unwrap();
-        let info = repo.join(".git/info");
-        fs::rename(&info, repo.join(".git/original-info")).unwrap();
-        let other = tmp.path().join("other");
-        fs::create_dir(&other).unwrap();
-        create_directory_link(&other, &info).unwrap();
-        assert!(ensure_maintenance_runtime_excludes(&repo).is_err());
-        assert!(fs::read_dir(&other).unwrap().next().is_none());
-    }
-}
-
-#[cfg(all(test, unix))]
 mod workspace_tests {
     use tempfile::tempdir;
 
@@ -513,7 +259,13 @@ mod workspace_tests {
         let shared = tmp.path().join("projects/project-a");
         let first = tmp.path().join("first");
         let second = tmp.path().join("second");
-        fs::create_dir_all(first.join("repo-a")).unwrap();
+        let repo = first.join("repo-a");
+        fs::create_dir_all(repo.join(".git/info")).unwrap();
+        fs::write(repo.join(".git/info/exclude"), "my-rule\n").unwrap();
+        fs::create_dir_all(repo.join(".lvk")).unwrap();
+        let user = tmp.path().join("user");
+        fs::create_dir(&user).unwrap();
+        create_directory_link(&user, &repo.join(".lvk/shared")).unwrap();
         fs::create_dir_all(second.join("repo-b")).unwrap();
         ensure_at(&first, Some(&shared)).unwrap();
         ensure_at(&second, Some(&shared)).unwrap();
@@ -543,7 +295,14 @@ mod workspace_tests {
             writable_roots_at(&shared),
             KINDS.map(|kind| shared.join(kind))
         );
-        assert!(!first.join("repo-a/.lvk").exists());
+        assert_eq!(
+            fs::read_to_string(repo.join(".git/info/exclude")).unwrap(),
+            "my-rule\n"
+        );
+        assert_eq!(
+            fs::canonicalize(repo.join(".lvk/shared")).unwrap(),
+            fs::canonicalize(user).unwrap()
+        );
         assert!(!second.join("repo-b/.lvk").exists());
         let rules = fs::read_to_string(first.join(".lvk/.gitignore")).unwrap();
         for expected in ["/shared/", "/attachments/"] {
@@ -666,44 +425,6 @@ mod workspace_tests {
             fs::canonicalize(root.join(".lvk/shared/cache")).unwrap(),
             external
         );
-    }
-
-    #[test]
-    fn legacy_retirement_preserves_data_config_and_unknown_links() {
-        let tmp = tempdir().unwrap();
-        let root = tmp.path().join("repo");
-        fs::create_dir_all(root.join(".lvk/shared")).unwrap();
-        fs::write(root.join(".lvk/.gitignore"), "# user rules\n").unwrap();
-        let base = tmp.path().join("shared");
-        let old = base.join(format!("repo-{}", Uuid::new_v4()));
-        for kind in ["persistent", "cache", "tmp"] {
-            fs::create_dir_all(old.join(kind)).unwrap();
-            fs::write(old.join(kind).join("data"), "preserved").unwrap();
-            let target = pathdiff::diff_paths(old.join(kind), root.join(".lvk/shared")).unwrap();
-            create_directory_link(&target, &root.join(".lvk/shared").join(kind)).unwrap();
-        }
-        retire_links_at(&root, &base, true, None).unwrap();
-        for kind in ["persistent", "cache", "tmp"] {
-            assert!(fs::symlink_metadata(root.join(".lvk/shared").join(kind)).is_err());
-            assert_eq!(
-                fs::read_to_string(old.join(kind).join("data")).unwrap(),
-                "preserved"
-            );
-        }
-        assert_eq!(
-            fs::read_to_string(root.join(".lvk/.gitignore")).unwrap(),
-            "# user rules\n"
-        );
-        // Broken managed links can also be retired without touching their targets.
-        create_directory_link(&old.join("cache/missing"), &root.join(".lvk/shared/cache")).unwrap();
-        retire_links_at(&root, &base, true, None).unwrap();
-        assert!(fs::symlink_metadata(root.join(".lvk/shared/cache")).is_ok());
-        fs::remove_file(root.join(".lvk/shared/cache")).unwrap();
-        fs::remove_file(old.join("cache/data")).unwrap();
-        fs::remove_dir(old.join("cache")).unwrap();
-        create_directory_link(&old.join("cache"), &root.join(".lvk/shared/cache")).unwrap();
-        retire_links_at(&root, &base, true, None).unwrap();
-        assert!(fs::symlink_metadata(root.join(".lvk/shared/cache")).is_err());
     }
 
     #[test]

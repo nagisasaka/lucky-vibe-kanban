@@ -19,7 +19,7 @@ test("existing Wiki adoption, scoped requests and initialisation use the saved r
   };
   const requests: unknown[] = [];
   await page.route(
-    "**/api/repos/adoption-regression/memory{,/sync}",
+    "**/api/repos/adoption-regression/documentation{,/sync}",
     async (route) => {
       if (route.request().method() === "POST") {
         requests.push(route.request().postDataJSON());
@@ -38,9 +38,9 @@ test("existing Wiki adoption, scoped requests and initialisation use the saved r
   await page.keyboard.press("Escape");
   await page.evaluate(async (path) => {
     (await import(/* @vite-ignore */ path)).mount();
-  }, `/@fs${process.env.LVK_E2E_SOURCE_ROOT}/tests/server/fixtures/repository-memory.tsx`);
+  }, `/@fs${process.env.LVK_E2E_SOURCE_ROOT}/tests/server/fixtures/repository-documentation.tsx`);
   const panel = page.getByRole("region", {
-    name: "Repository memory regression",
+    name: "Repository documentation regression",
   });
   const sync = panel.getByRole("button", {
     name: "Sync Wiki",

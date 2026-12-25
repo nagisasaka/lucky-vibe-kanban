@@ -1,4 +1,4 @@
-//! Safe access to LVK's repository/agent-root namespace.
+//! Safe access to LVK's Workspace and attachment namespace.
 use std::{
     fs,
     io::{self, Write},
@@ -17,11 +17,6 @@ pub struct LvkDirectory {
 impl LvkDirectory {
     pub fn open(root: &Path) -> io::Result<Self> {
         Self::open_at(fs::canonicalize(root)?.join(".lvk"))
-    }
-
-    /// Hold Git's local info directory without following a substituted parent.
-    pub fn open_git_info(common_dir: &Path) -> io::Result<Self> {
-        Self::open_at(fs::canonicalize(common_dir)?.join("info"))
     }
 
     fn open_at(path: PathBuf) -> io::Result<Self> {
@@ -100,7 +95,7 @@ impl LvkDirectory {
 
 /// Append narrow runtime rules without replacing user text or following file links.
 /// The caller must validate/anchor the parent directory before invoking this helper.
-pub fn append_runtime_ignore_rules(path: &Path, rules: &str) -> io::Result<()> {
+fn append_runtime_ignore_rules(path: &Path, rules: &str) -> io::Result<()> {
     let _guard = IGNORE_LOCK
         .lock()
         .map_err(|_| io::Error::other("ignore lock poisoned"))?;

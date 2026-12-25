@@ -150,7 +150,7 @@ impl LocalAgentRunPort {
         host.audited_launch_payload.clear();
         let operation = AgentOperation::Launch {
             launch: Box::new(host),
-            git_identities: launch.git_identities.clone(),
+            repository_git: launch.repository_git.clone(),
             source_completion: launch.source_completion,
             issue: launch.issue,
         };
@@ -284,6 +284,7 @@ impl LocalAgentRunPort {
             {
                 notification = Some(AgentRunTerminalEvent {
                     agent_run_id: run,
+                    attempt_id: attempt,
                     session_id: event.session_id,
                     status,
                 });
@@ -474,7 +475,10 @@ impl LocalAgentRunPort {
             let input = serde_json::to_value(AgentCommand {
                 instance: page.instance,
                 session: request.session_id,
-                operation: AgentOperation::Ack { through: last },
+                operation: AgentOperation::Ack {
+                    through: last,
+                    discard_draft: !collect,
+                },
             })?;
             tokio::spawn(async move {
                 let _ = transport::call(&pool, &target, "agent.call", input, None, None).await;

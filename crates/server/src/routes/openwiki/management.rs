@@ -1,7 +1,7 @@
 //! Explicit settings writes/deletion; no model execution or implicit generation.
 use serde::Serialize;
 use services::services::openwiki::{WikiPublicationRequest, management as files};
-use utils::repository_memory::{RepositoryWikiFileOperation, reject_symlinks};
+use utils::{path::reject_symlinks, repository_wiki::RepositoryWikiFileOperation};
 
 use super::*;
 
@@ -99,6 +99,7 @@ pub async fn get_files(
     let repo = repo(&deployment, id).await?;
     let (state, _) = status_snapshot(&deployment, id).await?;
     let branch = state
+        .state
         .target_branch
         .context("Choose a target branch")
         .map_err(api_error)?;
@@ -163,7 +164,7 @@ pub async fn delete_wiki(
     State(deployment): State<DeploymentImpl>,
     Path(id): Path<Uuid>,
     Json(request): Json<DeleteRepositoryWiki>,
-) -> Result<Json<ApiResponse<RepositoryMemoryState>>, ApiError> {
+) -> Result<Json<ApiResponse<RepositoryDocumentation>>, ApiError> {
     mutate(
         &deployment,
         id,
@@ -195,12 +196,10 @@ async fn mutate(
             "Repository deletion confirmation does not match"
         );
     }
-    workspace_manager::shared_resources::ensure_repository_memory(&deployment.db().pool, &repo)
-        .await?;
-    let store = RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, id)?;
-    let _lock = store.try_lock()?;
-    let mut state = store.state().await?;
-    confirm_interrupted(deployment, &repo, &store, &mut state, false).await?;
+    services::services::repo::initialize_documentation(&deployment.db().pool, &repo).await?;
+    let _lock = utils::repository_wiki::try_lock(repo.id)?;
+    let mut state = repository_wiki::state(&deployment.db().pool, repo.id).await?;
+    confirm_interrupted(deployment, &repo, &mut state, false).await?;
     anyhow::ensure!(
         state.active_run_id.is_none()
             && state.active_source_commit.is_none()
@@ -302,13 +301,16 @@ async fn mutate(
         .await?;
         state.maintenance_workspace_id = Some(workspace.id);
         state.maintenance_session_id = None;
-        store.save_state(&state).await?;
+        repository_wiki::save_state(&deployment.db().pool, repo.id, &state).await?;
         drop(preparation);
-        finish_file_operation(deployment, &repo, &store, &mut state, true).await
+        finish_file_operation(deployment, &repo, &mut state, true).await
     }
     .await;
     if let Err(error) = &result
-        && store.state().await?.file_operation.is_none()
+        && repository_wiki::state(&deployment.db().pool, repo.id)
+            .await?
+            .file_operation
+            .is_none()
         && let Some(current) = Workspace::find_by_id(&deployment.db().pool, workspace.id).await?
         && let Some(owner) = current.execution_owner
         && owner.result.is_none()
@@ -335,8 +337,7 @@ async fn mutate(
 pub(super) async fn finish_file_operation(
     deployment: &DeploymentImpl,
     repo: &Repo,
-    store: &RepositoryMemoryStore,
-    state: &mut RepositoryMemoryState,
+    state: &mut DocumentationState,
     publish: bool,
 ) -> anyhow::Result<()> {
     let operation = state
@@ -372,7 +373,8 @@ pub(super) async fn finish_file_operation(
     if publish {
         result = services::services::openwiki::publish_repository_files(
             deployment.git(),
-            store,
+            &deployment.db().pool,
+            repo.id,
             &request,
             Some(&operation.paths),
         )
@@ -381,7 +383,8 @@ pub(super) async fn finish_file_operation(
     if result.is_err() {
         match services::services::openwiki::inspect_wiki_publication(
             deployment.git(),
-            store,
+            &deployment.db().pool,
+            repo.id,
             &repo.path,
             &operation.branch,
             &operation.source,
@@ -393,7 +396,7 @@ pub(super) async fn finish_file_operation(
             Ok(None) => {}
             Err(error) => {
                 state.error = Some(format!("OpenWiki file publication unconfirmed: {error:#}"));
-                store.save_state(state).await?;
+                repository_wiki::save_state(&deployment.db().pool, repo.id, state).await?;
                 return Err(error);
             }
         }
@@ -429,7 +432,7 @@ pub(super) async fn finish_file_operation(
         &outcome,
     )
     .await?;
-    store.save_state_on(&mut tx, state).await?;
+    repository_wiki::save_state_on(repo.id, &mut tx, state).await?;
     db::ui_changes::commit(
         tx,
         &deployment.db().pool,
@@ -508,11 +511,11 @@ mod tests {
         git(&root, &["add", "."]);
         git(&root, &["commit", "-m", "fixture source"]);
         let repo = Repo::find_or_create(&deployment.db().pool, &root, "Fixture").await?;
-        use utils::repository_memory::DocumentationMode;
+        use utils::repository_wiki::DocumentationMode;
         let before = saved_state(&deployment.db().pool, &repo).await?;
         assert_eq!(before.documentation_mode, DocumentationMode::Disabled);
         let token = settings_token(&before);
-        let request = |documentation_mode| ConfigureRepositoryMemory {
+        let request = |documentation_mode| ConfigureDocumentation {
             documentation_mode,
             target_branch: None,
             output_language: None,
@@ -541,7 +544,7 @@ mod tests {
         let _ = configure(
             State(deployment.clone()),
             Path(repo.id),
-            Json(ConfigureRepositoryMemory {
+            Json(ConfigureDocumentation {
                 documentation_mode: DocumentationMode::OpenWiki,
                 target_branch: Some("main".into()),
                 output_language: Some("en".into()),
@@ -636,11 +639,9 @@ mod tests {
             .await
             .is_err()
         );
-        let store =
-            RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, repo.id)?;
-        let mut state = store.state().await?;
+        let mut state = repository_wiki::state(&deployment.db().pool, repo.id).await?;
         state.active_run_id = Some(Uuid::new_v4());
-        store.save_state(&state).await?;
+        repository_wiki::save_state(&deployment.db().pool, repo.id, &state).await?;
         let confirmation = format!("{}/openwiki", repo.name);
         assert!(
             mutate(
@@ -655,7 +656,7 @@ mod tests {
             .is_err()
         );
         state.active_run_id = None;
-        store.save_state(&state).await?;
+        repository_wiki::save_state(&deployment.db().pool, repo.id, &state).await?;
         let local_file = root.join("untracked");
         std::fs::write(&local_file, "user data")?;
         let rejection = mutate(
@@ -672,7 +673,7 @@ mod tests {
             rejection.downcast_ref::<git::GitServiceError>(),
             Some(git::GitServiceError::WorktreeDirty(..))
         ));
-        let rejected = store.state().await?;
+        let rejected = repository_wiki::state(&deployment.db().pool, repo.id).await?;
         assert!(rejected.file_operation.is_none() && !rejected.generation_suppressed);
         assert_eq!(git(&root, &["rev-parse", "main"]), source);
         assert_eq!(std::fs::read_to_string(&local_file)?, "user data");
@@ -689,7 +690,10 @@ mod tests {
         use tokio::time::{Duration, sleep, timeout};
         let op = timeout(Duration::from_secs(10), async {
             loop {
-                if let Some(op) = store.state().await?.file_operation {
+                if let Some(op) = repository_wiki::state(&deployment.db().pool, repo.id)
+                    .await?
+                    .file_operation
+                {
                     return Ok::<_, anyhow::Error>(op);
                 }
                 sleep(Duration::from_millis(10)).await;
@@ -706,11 +710,16 @@ mod tests {
         .await?;
         deletion.abort();
         assert!(deletion.await.unwrap_err().is_cancelled());
-        assert!(store.publication(op.id).await?.is_none());
+        assert!(
+            repository_wiki::publication(&deployment.db().pool, repo.id, op.id)
+                .await?
+                .is_none()
+        );
         // An absent checkpoint is still unconfirmed while the publisher is alive.
         let inspection = services::services::openwiki::inspect_wiki_publication(
             deployment.git(),
-            &store,
+            &deployment.db().pool,
+            repo.id,
             &root,
             "main",
             &source,
@@ -722,7 +731,12 @@ mod tests {
                 .await
                 .is_err()
         );
-        assert!(store.state().await?.file_operation.is_some());
+        assert!(
+            repository_wiki::state(&deployment.db().pool, repo.id)
+                .await?
+                .file_operation
+                .is_some()
+        );
         assert!(
             Workspace::find_by_id(&deployment.db().pool, op.workspace_id)
                 .await?
@@ -735,9 +749,9 @@ mod tests {
         writer.rollback().await?;
         let published = inspection.await?.context("Expected completed deletion")?;
         assert_eq!(published, (Some(git(&root, &["rev-parse", "main"])), false));
-        let _lock = store.try_lock()?;
-        let mut pending = store.state().await?;
-        super::super::confirm_interrupted(deployment, &repo, &store, &mut pending, false).await?;
+        let _lock = utils::repository_wiki::try_lock(repo.id)?;
+        let mut pending = repository_wiki::state(&deployment.db().pool, repo.id).await?;
+        super::super::confirm_interrupted(deployment, &repo, &mut pending, false).await?;
         drop(_lock);
         let outcome = Workspace::find_by_id(&deployment.db().pool, op.workspace_id)
             .await?
@@ -753,11 +767,11 @@ mod tests {
         );
         assert_eq!(outcome.wiki_commit, published.0);
         let (state, _) = status_snapshot(deployment, repo.id).await?;
-        assert!(!state.wiki_exists && state.generation_suppressed);
+        assert!(!state.wiki_exists && state.state.generation_suppressed);
         let ordinary_sync = sync(
             State(deployment.clone()),
             Path(repo.id),
-            axum::body::Bytes::new(),
+            Json(Default::default()),
         )
         .await;
         assert!(ordinary_sync.is_err());
@@ -770,7 +784,7 @@ mod tests {
         let visible = super::super::canonical_snapshot(deployment, repo.id).await?;
         assert!(!visible.exists && visible.index.is_none() && visible.pages.is_empty());
         assert_eq!(state.status, RepositoryWikiStatus::Uninitialized);
-        assert!(state.file_operation.is_none());
+        assert!(state.state.file_operation.is_none());
         assert_eq!(
             std::fs::read_to_string(root.join(files::INSTRUCTIONS))?,
             "user instructions"
@@ -789,9 +803,8 @@ mod tests {
             git(&root, &["show", &format!("{source}:openwiki/old.md")])
                 .contains("Operational knowledge")
         );
-        let mut interrupted = store.state().await?;
-        super::super::confirm_interrupted(deployment, &repo, &store, &mut interrupted, false)
-            .await?;
+        let mut interrupted = repository_wiki::state(&deployment.db().pool, repo.id).await?;
+        super::super::confirm_interrupted(deployment, &repo, &mut interrupted, false).await?;
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agent_runs")
             .fetch_one(&deployment.db().pool)
             .await?;

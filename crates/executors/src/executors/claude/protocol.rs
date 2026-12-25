@@ -746,7 +746,7 @@ while True:
                 env.mark_literal_input();
             }
             let current = format!("CURRENT run {index}");
-            env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", current.clone());
+            env.insert("LVK_RUN_INSTRUCTIONS", current.clone());
             if index > 0 {
                 env.insert("LVK_PARENT_AGENTS", "1");
                 std::fs::write(dir.path().join("AGENTS.md"), "managed root").unwrap();

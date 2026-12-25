@@ -67,7 +67,7 @@ async fn read(
         for repo in repos {
             let enabled = super::openwiki::status_snapshot(&d, repo.id)
                 .await
-                .map(|(state, _)| state.openwiki_enabled())
+                .map(|(view, _)| view.state.openwiki_enabled())
                 .ok();
             result.push(json!({"id":repo.id,"name":repo.display_name,"path":repo.path,"wiki_enabled":enabled}));
         }

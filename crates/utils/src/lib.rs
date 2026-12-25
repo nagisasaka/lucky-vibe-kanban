@@ -71,6 +71,7 @@ pub fn cache_dir() -> std::path::PathBuf {
     proj.cache_dir().to_path_buf()
 }
 
-pub mod repository_memory;
+pub mod change_manifest;
+pub mod repository_wiki;
 
 pub mod shared_storage;

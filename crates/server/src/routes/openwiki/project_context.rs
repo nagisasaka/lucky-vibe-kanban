@@ -264,7 +264,7 @@ mod tests {
     #[test]
     fn wiki_project_context_accepts_legacy_sync_bodies() {
         for body in ["{}", r#"{"from_commit":null}"#, r#"{"from_commit":"abcd"}"#] {
-            let request: super::super::SyncRepositoryMemory = serde_json::from_str(body).unwrap();
+            let request: super::super::SyncRepositoryWiki = serde_json::from_str(body).unwrap();
             assert!(request.project_id.is_none());
         }
     }

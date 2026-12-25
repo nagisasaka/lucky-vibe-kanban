@@ -62,6 +62,9 @@ pub async fn handle(ctx: crate::worker::Request, method: &str, input: Value) -> 
         .join("worker")
         .join(format!("agent-{attempt}.json"));
     let response = dispatch(&path, target, root, run, attempt, command).await?;
+    if response.stopped.is_some() && response.event.is_none() {
+        crate::workspace::discard_drafts(&target);
+    }
     Ok(serde_json::to_value(response)?)
 }
 
@@ -106,7 +109,7 @@ async fn dispatch(
             save(path, &slot)?;
             if let AgentOperation::Launch {
                 launch,
-                git_identities,
+                repository_git,
                 source_completion,
                 issue,
             } = operation
@@ -116,7 +119,7 @@ async fn dispatch(
                         path,
                         root,
                         *launch,
-                        git_identities,
+                        repository_git,
                         source_completion,
                         issue,
                     )
@@ -272,9 +275,17 @@ async fn dispatch(
             cancel: false,
             after_sequence: after,
         },
-        AgentOperation::Ack { through } => HostCommand::AckTerminal {
-            through_sequence: through,
-        },
+        AgentOperation::Ack {
+            through,
+            discard_draft,
+        } => {
+            if discard_draft {
+                crate::workspace::discard_drafts(&target);
+            }
+            HostCommand::AckTerminal {
+                through_sequence: through,
+            }
+        }
         _ => unreachable!(),
     };
     let result = send_host_command(endpoint, token, command).await?;
@@ -291,7 +302,7 @@ impl Slot {
         path: &Path,
         root: PathBuf,
         mut launch: HostLaunchRequest,
-        git_identities: HashMap<Uuid, git::GitIdentity>,
+        repository_git: HashMap<Uuid, (git::GitIdentity, String)>,
         source_completion: bool,
         issue: Option<Uuid>,
     ) -> Result<()> {
@@ -314,7 +325,7 @@ impl Slot {
         crate::workspace::prepare_agent(
             &self.target,
             &mut env,
-            git_identities,
+            repository_git,
             source_completion,
             issue,
         )

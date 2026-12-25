@@ -7,31 +7,13 @@ pub const LVK_ATTACHMENTS_DIR: &str = ".lvk/attachments";
 /// .git is not in .gitignore but should never be watched.
 pub const ALWAYS_SKIP_DIRS: &[&str] = &[".git", "node_modules"];
 
-/// Runtime subtrees, relative to an agent/repository root. Never exclude all of .lvk.
-pub const LVK_RUNTIME_DIRS: &[&str] = &[".lvk/shared", ".lvk/attachments"];
-
-/// Match complete path components; ordinary shared/attachments directories remain visible.
-pub fn is_lvk_runtime_path(path: &Path) -> bool {
-    let parts: Vec<_> = path
-        .components()
-        .filter_map(|c| match c {
-            std::path::Component::Normal(p) => p.to_str(),
-            _ => None,
-        })
-        .collect();
-    parts
-        .windows(2)
-        .any(|pair| pair[0] == ".lvk" && matches!(pair[1], "shared" | "attachments"))
-}
-
 pub fn should_skip_path(path: &Path) -> bool {
-    is_lvk_runtime_path(path)
-        || path.components().any(|c| match c {
-            std::path::Component::Normal(p) => {
-                p.to_str().is_some_and(|p| ALWAYS_SKIP_DIRS.contains(&p))
-            }
-            _ => false,
-        })
+    path.components().any(|c| match c {
+        std::path::Component::Normal(p) => {
+            p.to_str().is_some_and(|p| ALWAYS_SKIP_DIRS.contains(&p))
+        }
+        _ => false,
+    })
 }
 
 pub const WORKSPACE_LOCAL_GUIDANCE: &str =
@@ -161,30 +143,6 @@ pub fn project_shared_resources_dir(project_id: uuid::Uuid) -> PathBuf {
         .join(project_id.to_string())
 }
 
-/// Legacy Repository storage layout, retained only for old-layout fixtures.
-/// Runtime provisioning uses `project_shared_resources_dir`; this helper must
-/// not create or select shared storage for new executions.
-pub fn shared_resources_dir(repo_name: &str, repo_id: uuid::Uuid) -> PathBuf {
-    // Keep this a single portable path component and leave room for the UUID
-    // within common filesystem component limits (48 UTF-8 chars <= 192 bytes).
-    let name: String = repo_name
-        .chars()
-        .take(48)
-        .map(|c| {
-            if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    let name = name.trim_matches(['.', '-', '_']);
-    let name = if name.is_empty() { "repository" } else { name };
-    get_vibe_kanban_temp_dir()
-        .join("shared")
-        .join(format!("{name}-{repo_id}"))
-}
-
 /// Expand leading ~ to user's home directory.
 pub fn expand_tilde(path_str: &str) -> std::path::PathBuf {
     shellexpand::tilde(path_str).as_ref().into()
@@ -195,15 +153,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn runtime_paths_match_only_the_lvk_children() {
+    fn repository_lvk_files_are_ordinary_paths() {
         for path in [
             ".lvk/shared",
             ".lvk/attachments/a.png",
             "repo/.lvk/shared/cache/a",
-        ] {
-            assert!(is_lvk_runtime_path(Path::new(path)), "{path}");
-        }
-        for path in [
             ".lvk",
             ".lvk/.gitignore",
             ".lvk/custom-config.json",
@@ -227,54 +181,6 @@ mod tests {
                 .join(id.to_string())
         );
         assert_ne!(root, project_shared_resources_dir(uuid::Uuid::new_v4()));
-        assert_ne!(
-            root.parent(),
-            shared_resources_dir("repository", id).parent()
-        );
-    }
-
-    #[test]
-    fn shared_resources_name_is_readable_and_uses_the_full_repo_id() {
-        let id = uuid::Uuid::parse_str("12b6186f-0781-4e73-a844-178dd9646aa1").unwrap();
-        let path = shared_resources_dir("lucky-vibe-kanban", id);
-        assert_eq!(
-            path,
-            get_vibe_kanban_temp_dir()
-                .join("shared/lucky-vibe-kanban-12b6186f-0781-4e73-a844-178dd9646aa1")
-        );
-        assert_ne!(
-            path,
-            shared_resources_dir("lucky-vibe-kanban", uuid::Uuid::nil())
-        );
-    }
-
-    #[test]
-    fn shared_resources_name_cannot_escape_storage_or_exceed_component_limits() {
-        let id = uuid::Uuid::nil();
-        let parent = get_vibe_kanban_temp_dir().join("shared");
-        for name in [
-            "../../another/repo",
-            "C:\\repo\\name",
-            "repo name:*?",
-            "...",
-            "",
-            &"日".repeat(300),
-        ] {
-            let path = shared_resources_dir(name, id);
-            assert_eq!(path.parent(), Some(parent.as_path()));
-            assert!(path.file_name().unwrap().len() <= 255);
-            assert!(
-                path.file_name()
-                    .unwrap()
-                    .to_str()
-                    .unwrap()
-                    .ends_with(&id.to_string())
-            );
-        }
-        assert_eq!(
-            shared_resources_dir("", id).file_name().unwrap(),
-            format!("repository-{id}").as_str()
-        );
     }
 
     #[test]
@@ -470,3 +376,59 @@ mod workspace_repo_names_tests {
         assert_eq!(protected["02"], "app--02-1");
     }
 }
+
+mod managed {
+    use std::{
+        fs::{self, File, OpenOptions},
+        io,
+        path::Path,
+    };
+    pub fn open_regular(path: &Path) -> io::Result<File> {
+        reject_symlinks(path)?;
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            // An agent-writable shared record must not block a phase boundary
+            // when replaced with a FIFO, or follow a swapped final symlink.
+            options.custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK);
+        }
+        let file = options.open(path)?;
+        if !file.metadata()?.is_file() {
+            return Err(invalid("Expected a regular file"));
+        }
+        Ok(file)
+    }
+    pub fn managed_directory(path: &Path) -> io::Result<()> {
+        reject_symlinks(path)?;
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(path)?;
+        reject_symlinks(path)
+    }
+
+    pub fn reject_symlinks(path: &Path) -> io::Result<()> {
+        for component in path.ancestors() {
+            match fs::symlink_metadata(component) {
+                Ok(metadata) if metadata.file_type().is_symlink() => {
+                    return Err(invalid("Symlinks are not allowed in managed storage"));
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    fn invalid(error: impl std::fmt::Display) -> io::Error {
+        io::Error::new(io::ErrorKind::InvalidData, error.to_string())
+    }
+}
+pub use managed::{managed_directory, open_regular, reject_symlinks};

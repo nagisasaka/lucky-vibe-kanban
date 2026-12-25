@@ -123,7 +123,7 @@ pub struct IntegrationPayload {
     pub wiki_enabled: bool,
     /// Repository policy at admission. wiki_enabled additionally respects explicit deletion.
     #[serde(default)]
-    pub documentation_mode: utils::repository_memory::DocumentationMode,
+    pub documentation_mode: utils::repository_wiki::DocumentationMode,
     /// Round-trip historical fields (including verification records and reports) on recovery.
     #[serde(flatten)]
     #[ts(skip)]

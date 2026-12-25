@@ -1,9 +1,6 @@
 //! A placement builds the destination while the current assignment stays fenced.
 //! Never materialize a Main worktree for either end of a remote-to-remote move.
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use db::models::{
@@ -196,11 +193,9 @@ async fn place_remote(
         project: ws.shared_project_id(pool).await?,
         repos: vec![],
     };
-    let mut targets = BTreeMap::new();
     for entry in &entries {
         let repo = descriptor(entry, &ws.branch)?;
         send_bundle(pool, &t, entry.repo.path.clone(), &repo, false).await?;
-        targets.insert(repo.id, entry.target_branch.clone());
         p.repos.push(repo);
     }
     let archive = extras(container, ws, a, p.clone()).await?;
@@ -217,15 +212,7 @@ async fn place_remote(
     } else {
         None
     };
-    let path = call(
-        pool,
-        &t,
-        "place",
-        json!((p, targets, tip)),
-        Some(&archive),
-        None,
-    )
-    .await?;
+    let path = call(pool, &t, "place", json!((p, tip)), Some(&archive), None).await?;
     if !matches!(a.pending, Some(Intent::Place { .. })) {
         for entry in &entries {
             let base = descriptor(entry, &entry.target_branch)?;

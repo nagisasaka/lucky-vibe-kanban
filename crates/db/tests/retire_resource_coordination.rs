@@ -218,16 +218,7 @@ async fn instance_upgrade_removes_only_retired_runtime_files() {
         .bind(attempt).bind(run).bind(turn).bind(uuid::Uuid::new_v4()).bind("normal-attempt").execute(&pool).await.unwrap();
     sqlx::query("INSERT INTO agent_events(event_id,session_id,agent_run_id,turn_id,run_attempt_id,run_attempt_number,sequence,correlation_id,schema_version,payload_version,event_envelope) VALUES(?,?,?,?,?,1,1,?,1,1,'{\"keep\":true}')")
         .bind(event_id).bind(normal_session).bind(run).bind(turn).bind(attempt).bind(uuid::Uuid::new_v4()).execute(&pool).await.unwrap();
-    let files = utils::repository_memory::RepositoryMemoryStore::at_artifacts(
-        &instance.join("fixture-memory"),
-    )
-    .unwrap();
-    let store = db::models::repository_state::RepositoryMemoryStore::with_artifacts(
-        &pool,
-        repository_id,
-        files,
-    );
-    let manifest = utils::repository_memory::ChangeManifest {
+    let manifest = utils::change_manifest::ChangeManifest {
         version: 1,
         event_id: run,
         repository_id,
@@ -238,12 +229,14 @@ async fn instance_upgrade_removes_only_retired_runtime_files() {
         source_commit: "b".repeat(40),
         target_branch: Some("main".into()),
         changed_paths: vec!["keep.rs".into()],
-        semantics: utils::repository_memory::SemanticChanges {
+        semantics: utils::change_manifest::SemanticChanges {
             summary: "preserve manifest".into(),
             ..Default::default()
         },
     };
-    store.publish_event(&manifest).await.unwrap();
+    db::models::change_manifest::publish_event(&pool, &manifest)
+        .await
+        .unwrap();
     let before_run: (String, String) =
         sqlx::query_as("SELECT status,request_envelope FROM agent_runs WHERE id=?")
             .bind(run)
@@ -274,7 +267,12 @@ async fn instance_upgrade_removes_only_retired_runtime_files() {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(store.event(run).await.unwrap(), Some(manifest.clone()));
+    assert_eq!(
+        db::models::change_manifest::read_event(&pool, repository_id, run)
+            .await
+            .unwrap(),
+        Some(manifest.clone())
+    );
     let retired_dir = root.join("resource-mediation").join(mediation.to_string());
     let retired_audit = utils::native_audit::session_dir_in_root(root, mediator_session);
     let retired_session =
@@ -391,7 +389,12 @@ async fn instance_upgrade_removes_only_retired_runtime_files() {
             .unwrap();
     assert_eq!(after_run, before_run);
     assert_eq!(after_event, before_event);
-    assert_eq!(store.event(run).await.unwrap(), Some(manifest));
+    assert_eq!(
+        db::models::change_manifest::read_event(&pool, repository_id, run)
+            .await
+            .unwrap(),
+        Some(manifest)
+    );
     assert_eq!(
         sqlx::query_as::<_, (String, String)>("SELECT branch,usage FROM workspaces WHERE id=?")
             .bind(normal_ws)

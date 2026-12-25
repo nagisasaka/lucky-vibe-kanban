@@ -4,7 +4,7 @@ use tokio::process::Command;
 
 use crate::command::CmdOverrides;
 
-const MEMORY_INSTRUCTIONS: &str = "LVK_REPOSITORY_MEMORY_INSTRUCTIONS";
+const RUN_INSTRUCTIONS: &str = "LVK_RUN_INSTRUCTIONS";
 const LITERAL_INPUT: &str = "LVK_LITERAL_INPUT";
 
 /// Main permits omitted or empty args. A Worker must select the stdio role exactly.
@@ -159,7 +159,7 @@ impl ExecutionEnv {
         Some(serde_json::json!({"command":command,"args":args,"env":env}))
     }
 
-    /// Host-provided Project storage and repository system artifact directories. Passed through process-host
+    /// Host-provided Project storage and temporary Attempt draft directories. Passed through process-host
     /// as regular environment metadata, without changing user configuration.
     pub fn shared_resource_roots(&self) -> Vec<PathBuf> {
         self.vars
@@ -177,10 +177,10 @@ impl ExecutionEnv {
 
     /// Host-owned guidance for this execution, independent of saved Card context.
     /// Both providers use this composition; native delivery roles stay separate.
-    pub fn repository_memory_instructions(&self) -> Option<String> {
+    pub fn run_instructions(&self) -> Option<String> {
         let mut parts = Vec::new();
-        if let Some(memory) = self.get(MEMORY_INSTRUCTIONS) {
-            parts.push(memory.as_str());
+        if let Some(run) = self.get(RUN_INSTRUCTIONS) {
+            parts.push(run.as_str());
         }
         if !self.contains_key("LVK_PARENT_AGENTS") {
             if self.contains_key("LVK_WORKSPACE_LOCAL") {
@@ -229,9 +229,9 @@ impl ExecutionEnv {
     pub fn apply_to_command(&self, command: &mut Command) {
         // Both adapters deliver instructions natively. A Sync with many frozen
         // paths can exceed execve's per-variable limit even before CLI startup.
-        command.env_remove(MEMORY_INSTRUCTIONS);
+        command.env_remove(RUN_INSTRUCTIONS);
         for (key, value) in &self.vars {
-            if key != MEMORY_INSTRUCTIONS && key != LITERAL_INPUT {
+            if key != RUN_INSTRUCTIONS && key != LITERAL_INPUT {
                 command.env(key, value);
             }
         }
@@ -363,32 +363,35 @@ mod tests {
         env.insert("LVK_PROJECT_SHARED", "1");
         env.insert("LVK_SHARED_RESOURCE_ROOTS", r#"["/shared/cache"]"#);
         for identity in ["initial identity", "continued identity"] {
-            env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", identity);
-            let instructions = env.repository_memory_instructions().unwrap();
+            env.insert("LVK_RUN_INSTRUCTIONS", identity);
+            let instructions = env.run_instructions().unwrap();
             assert_eq!(instructions, identity);
         }
         env.insert("LVK_OPENWIKI_MAINTENANCE", "1");
-        let instructions = env.repository_memory_instructions().unwrap();
+        let instructions = env.run_instructions().unwrap();
         assert!(instructions.contains("continued identity"));
     }
 
     #[test]
-    fn repository_artifact_permissions_do_not_imply_project_sharing() {
+    fn draft_permissions_do_not_imply_project_sharing() {
         let mut env = ExecutionEnv::new(RepoContext::default());
-        env.insert("LVK_SHARED_RESOURCE_ROOTS", r#"["/system/repository/tmp"]"#);
-        assert!(env.repository_memory_instructions().is_none());
+        env.insert(
+            "LVK_SHARED_RESOURCE_ROOTS",
+            r#"["/runtime/tmp/change-manifests/attempt"]"#,
+        );
+        assert!(env.run_instructions().is_none());
         env.insert("LVK_WORKSPACE_LOCAL", "1");
-        let instructions = env.repository_memory_instructions().unwrap();
+        let instructions = env.run_instructions().unwrap();
         assert!(instructions.contains(workspace_utils::path::WORKSPACE_LOCAL_GUIDANCE));
         assert!(!instructions.contains(workspace_utils::path::SHARED_RESOURCE_GUIDANCE));
         env.insert("LVK_PROJECT_SHARED", "1");
         assert!(
-            env.repository_memory_instructions()
+            env.run_instructions()
                 .unwrap()
                 .contains(workspace_utils::path::SHARED_RESOURCE_GUIDANCE)
         );
         env.insert("LVK_PARENT_AGENTS", "1");
-        assert!(env.repository_memory_instructions().is_none());
+        assert!(env.run_instructions().is_none());
     }
 
     #[test]

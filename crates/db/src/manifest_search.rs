@@ -3,10 +3,10 @@
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::Value;
 use sqlx::{QueryBuilder, SqliteConnection, SqlitePool};
-use utils::repository_memory::ChangeManifest;
+use utils::change_manifest::ChangeManifest;
 use uuid::Uuid;
 
-use crate::{issue_search::bigrams, models::repository_state::RepositoryMemoryStore};
+use crate::{issue_search::bigrams, models::change_manifest};
 
 // Fixed precision keeps lexical order identical to the cursor's UTC timestamp.
 pub fn timestamp(time: DateTime<Utc>) -> String {
@@ -96,7 +96,7 @@ pub async fn repair_batch(pool: &SqlitePool, project: Option<Uuid>) -> Result<bo
     let (rows, prepared) = tokio::task::spawn_blocking(move || {
         let mut prepared = Vec::with_capacity(rows.len());
         for (repo, id, workspace, json) in &rows {
-            let event = RepositoryMemoryStore::decode_event(*repo, *id, *workspace, json)
+            let event = change_manifest::decode_event(*repo, *id, *workspace, json)
                 .map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
             let tokens = terms(&event);
             prepared.push((event, tokens));

@@ -245,9 +245,6 @@ impl FileSearchCache {
                     .git_exclude(false)
                     .hidden(false)
                     .filter_entry(|entry| {
-                        if utils::path::is_lvk_runtime_path(entry.path()) {
-                            return false;
-                        }
                         let name = entry.file_name().to_string_lossy();
                         name != ".git"
                             && name != "node_modules"
@@ -263,9 +260,6 @@ impl FileSearchCache {
                 .git_exclude(true)
                 .hidden(false)
                 .filter_entry(|entry| {
-                    if utils::path::is_lvk_runtime_path(entry.path()) {
-                        return false;
-                    }
                     let name = entry.file_name().to_string_lossy();
                     name != ".git"
                 })
@@ -398,9 +392,6 @@ impl FileSearchCache {
             .git_exclude(false)
             .hidden(false) // Show hidden files like .env
             .filter_entry(|entry| {
-                if utils::path::is_lvk_runtime_path(entry.path()) {
-                    return false;
-                }
                 let name = entry.file_name().to_string_lossy();
                 // Always exclude .git directories
                 if name == ".git" {
@@ -422,9 +413,6 @@ impl FileSearchCache {
             .git_exclude(true)
             .hidden(false)
             .filter_entry(|entry| {
-                if utils::path::is_lvk_runtime_path(entry.path()) {
-                    return false;
-                }
                 let name = entry.file_name().to_string_lossy();
                 name != ".git"
             })
@@ -566,13 +554,13 @@ mod lvk_path_tests {
         let root = tmp.path();
         let visible = [
             ".lvk/custom-config.json",
+            ".lvk/shared/a",
+            ".lvk/attachments/copy",
+            "nested/.lvk/shared/b",
             ".lvk/preview/config.json",
             "src/shared/config.json",
         ];
-        for path in visible
-            .into_iter()
-            .chain([".lvk/shared/config.json", ".lvk/attachments/config.json"])
-        {
+        for path in visible {
             let file = root.join(path);
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(file, "{}").unwrap();
@@ -581,26 +569,15 @@ mod lvk_path_tests {
         for path in visible {
             assert!(index.files.iter().any(|f| f.path == path), "{path}");
         }
-        assert!(
-            !index
-                .files
-                .iter()
-                .any(|f| utils::path::is_lvk_runtime_path(Path::new(&f.path)))
-        );
         let cache = FileSearchCache::new();
         for mode in [SearchMode::Settings, SearchMode::TaskForm] {
-            let found = cache
-                .search_files_no_cache(root, ".json", mode)
-                .await
-                .unwrap();
             for path in visible {
+                let found = cache
+                    .search_files_no_cache(root, path.rsplit('/').next().unwrap(), mode.clone())
+                    .await
+                    .unwrap();
                 assert!(found.iter().any(|f| f.path == path), "{path}");
             }
-            assert!(
-                !found
-                    .iter()
-                    .any(|f| utils::path::is_lvk_runtime_path(Path::new(&f.path)))
-            );
         }
     }
 }

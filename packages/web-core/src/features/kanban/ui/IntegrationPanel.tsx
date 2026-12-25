@@ -38,7 +38,7 @@ import {
 } from '@/shared/lib/integrationApi';
 import type {
   CreateIntegrationRequest,
-  RepositoryMemoryState,
+  RepositoryDocumentation,
   IntegrationSelection,
   IntegrationValidationMode,
 } from 'shared/types';
@@ -108,7 +108,9 @@ export function IntegrationPanel({
   const wiki = useQuery({
     queryKey: ['repository-wiki-enabled', repositoryId],
     queryFn: () =>
-      readUtility<RepositoryMemoryState>(`/api/repos/${repositoryId}/memory`),
+      readUtility<RepositoryDocumentation>(
+        `/api/repos/${repositoryId}/documentation`
+      ),
     enabled: open && !!repositoryId,
     staleTime: 30000,
   });
@@ -563,10 +565,10 @@ export function IntegrationPanel({
             </label>
             <p className="text-low">{t('integrationPanel.validationHelp')}</p>
             <p>
-              {t('settings:repositoryMemory.mode')}:{' '}
+              {t('settings:repositoryDocumentation.mode')}:{' '}
               {wiki.data && !wiki.isError
                 ? t(
-                    `settings:repositoryMemory.modes.${wiki.data.documentation_mode}.label`
+                    `settings:repositoryDocumentation.modes.${wiki.data.documentation_mode}.label`
                   )
                 : t('integrationPanel.wikiUnknown')}
             </p>

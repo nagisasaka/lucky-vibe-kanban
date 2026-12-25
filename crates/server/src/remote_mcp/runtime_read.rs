@@ -588,7 +588,7 @@ impl Remote {
             "url":self.workspace_link(project,issue,args.workspace_id)
         });
         if let Some(attempt) = row.try_get::<Option<Uuid>, _>("last_run_attempt_id")? {
-            let id = utils::repository_memory::auto_commit_warning_id(attempt);
+            let id = utils::change_manifest::auto_commit_warning_id(attempt);
             if let Some(item) = super::run_events::evidence(
                 &mut *self.pool.acquire().await?,
                 args.agent_run_id,

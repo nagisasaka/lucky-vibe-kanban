@@ -18,7 +18,7 @@ test("validation choice survives retries only within a single submission", async
     }
     if (path.endsWith("/repositories"))
       return reply([{ id: "repo", display_name: "Example repo" }]);
-    if (path === "/api/repos/repo/memory")
+    if (path === "/api/repos/repo/documentation")
       return reply({ documentation_mode: "disabled" });
     if (path.endsWith("/parallel-context"))
       return reply({
@@ -171,7 +171,7 @@ test("a stopped Workspace requires an explicit pre-Wiki choice, including on ret
     if (path === "/api/info") return reply({ config: {} });
     if (path.endsWith("/repositories"))
       return reply([{ id: "repo", display_name: "Example repo" }]);
-    if (path === "/api/repos/repo/memory")
+    if (path === "/api/repos/repo/documentation")
       return reply({ documentation_mode: "openwiki" });
     if (path.endsWith("/parallel-context"))
       return reply({

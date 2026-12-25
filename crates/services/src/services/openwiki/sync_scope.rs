@@ -3,7 +3,7 @@ use std::{path::Path, process::Command};
 
 use anyhow::ensure;
 use git::GitService;
-use utils::repository_memory::{ChangeManifest, RepositoryWikiSyncScope};
+use utils::{change_manifest::ChangeManifest, repository_wiki::RepositoryWikiSyncScope};
 
 pub fn resolve(
     root: &Path,
@@ -41,7 +41,8 @@ pub fn resolve(
 }
 
 pub async fn manifest_hints(
-    store: &db::models::repository_state::RepositoryMemoryStore,
+    pool: &sqlx::SqlitePool,
+    repo: uuid::Uuid,
     root: &Path,
     source: &str,
     scope: &RepositoryWikiSyncScope,
@@ -53,13 +54,16 @@ pub async fn manifest_hints(
     let mut cursor = None;
     let git = GitService::new();
     loop {
-        let (records, next_after) = match store.manifest_page(cursor.as_deref(), 100).await {
-            Ok(page) => page,
-            Err(error) => {
-                tracing::warn!(%error, "Wiki Sync Manifest discovery unavailable");
-                break;
-            }
-        };
+        let (records, next_after) =
+            match db::models::change_manifest::manifest_page(pool, repo, cursor.as_deref(), 100)
+                .await
+            {
+                Ok(page) => page,
+                Err(error) => {
+                    tracing::warn!(%error, "Wiki Sync Manifest discovery unavailable");
+                    break;
+                }
+            };
         events.extend(
             records
                 .into_iter()

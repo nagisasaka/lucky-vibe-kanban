@@ -8,14 +8,14 @@ use chrono::{DateTime, Utc};
 use db::{
     issue_search::keyword_match,
     manifest_search::{repair_batch, timestamp},
-    models::repository_state::RepositoryMemoryStore,
+    models::change_manifest,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{QueryBuilder, Sqlite, SqliteConnection, SqlitePool, Transaction};
 use ts_rs::TS;
-use utils::repository_memory::{ChangeManifest, SemanticChanges};
+use utils::change_manifest::{ChangeManifest, SemanticChanges};
 use uuid::Uuid;
 
 use crate::error::ApiError;
@@ -346,7 +346,7 @@ pub(crate) async fn search_page(
     let mut last = None;
     let mut has_more = rows.len() > limit;
     for row in rows.into_iter().take(limit) {
-        let m = RepositoryMemoryStore::read_event_on(row.repository_id, conn, row.event_id)
+        let m = change_manifest::read_event_on(row.repository_id, conn, row.event_id)
             .await?
             .ok_or("Missing indexed Manifest")?;
         if m.task_id != Some(row.issue_id)

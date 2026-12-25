@@ -23,7 +23,7 @@ pub mod qa_repos;
 pub mod queued_message;
 pub mod remote_workspace;
 pub mod repo;
-pub mod repository_memory;
+
 pub mod wiki;
 pub mod workspace_usage;
 
