@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b999d002c1ca68662e7d508d1339f402a7235758f06be4a76887e30199ff1ef1",
+  "pageVersion": "sha256:1f35d81a10f2f2551dfdc5b80b485c771ebbc6ee404b59c3ffc6c0c4a76cb58f",
   "claims": [
     {
       "id": "claim_961932a1854840988e257ee3764c8574",
@@ -78,7 +78,7 @@
       "evidence": [
         {
           "resource": "repo://packages/web-core/src/features/change-history/ChangeHistory.tsx",
-          "version": "repo-file-v1:sha256:1e8b86fddfbbe7692f0aa1605dd49c7c742972b650222266b3d1da919a7ed599"
+          "version": "repo-file-v1:sha256:fa3714fb17388cbdf36d29a9697ec699fbfb4df6507738c0c69a9b9ba8558e5f"
         },
         {
           "resource": "repo://packages/web-core/src/features/change-history/ManifestDiff.tsx#L32-L52",
@@ -86,7 +86,7 @@
         },
         {
           "resource": "repo://packages/web-core/src/features/change-history/history.ts",
-          "version": "repo-file-v1:sha256:261c4335b8c9a579e8c5d787cfe68ffb0cd0f6d65fa60106118f48a0c0a8152f"
+          "version": "repo-file-v1:sha256:a74641c6c262543ff709de3242fd9f0995c5e321a728a1bed705b496eb9aad47"
         }
       ]
     },
@@ -201,10 +201,76 @@
           "version": "repo-lines-v1:sha256:dd9e430452ee1e6c8d181ff1f32c70857ee98d480396e3fc9df5deb8a947b615:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkzNDc4N2E0MTdmZDYyOWQ0M2I4ZTA3ZTgwMTFmMTY2ZjMwZTgxYTQ4NjJiYjgwMTFiMmRmNDkxZjk2ZGY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxNzliMWUyOWUyMzNhYTQwOWRhMGExMzkyYTU5YjM3OTgwNDU4ZjBmY2UwYTc5ZDc2NjE5ZmMzYWRhM2U3NmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFlYjFmMjY0NzljN2YxNDQ4YzdlMTRmNjk2YjA3ZmZiMDUxMjdhODQyYTg5ZDZlYWE0ZDNiYzVkNjZlOGEyMTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZhZTY2NzllYWYxZjcyYTgyOTA2NmY0NGVlZDNkOWRjMTY2ZGY4ZWQ0YjZjOWNjN2M0NDMzZDNhMWU1NTA4MzEifQ"
         }
       ]
+    },
+    {
+      "id": "claim_2611939cb6014854b7e12991e643312c",
+      "statement": "並列表示では同じ記録の本文と Diff を独立してスクロールでき、別の記録を選ぶと両方が更新される。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/change-history/ChangeHistory.tsx#L315-L364",
+          "version": "repo-lines-v1:sha256:4d8da499a834370c0c6051dbf1800ad558ef845f9fe60ea897ca13cd1107a1a0:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ5NmY5ZTJiYTUwMmFjZDJkYzI4MzQ0N2YwYzk2ZWMyYWFkODRhYjRiODQzM2U0ZjkzNDMxNWMzMjM5MGQwNjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0NDRhMzFkOGVjN2U4OGY4NTU3MTUyNmJmMjdjOTU4ODIwZGZmZDI5ZjY4NTIxZDBjMDViNzcwNWExZjE4YjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY3NzExOTQzYzNlNmNjMGIyYjI1MGI5NmU5ZTQ4OTIyYTRiNjViYzZkODk5ODlmNmZiZTFmZmZmZTI1MTdkZjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc3ODNkYzQ0ZWQ2YjQxZWFhOTgxYjJkODY0MzIwMzFiZGU1NDI2NzE0MDUxZWQ3OTUzOGFkY2VkMWVmOWMyOWMifQ"
+        },
+        {
+          "resource": "repo://tests/kanban/change-history.mjs#L620-L699",
+          "version": "repo-lines-v1:sha256:056de2f2e0977896cc2cff70b715cd3c680563e714b292a81abe9857007636e0:eyJzZWxlY3RlZExpbmVDb3VudCI6ODAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVmYzg3MGEwNmRkNjg1NzA1ZmQ3Njg2YzkwN2U1OWUxNjU1MGRjMTU0YzUwOGFhOGM5ZWI5Mzg5NjA5NzM2MzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE4MGEwNzUyODg0ZmZkMDJkYjc3Y2NhNWIxNzBlZWJlMDEzYzk5OGUxNWFiNDQwYmQwYmY3YzE5MjIwNzMzYWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFlMzVhNjg1ZjgxNGIzZjFiODRlMzEyYmNkZTljOTUzZGQ2Njg3YWM5ZDUxZjI1MDIxNmI2MDljZDliNzhjZjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJiOTU5Y2NmMDUyZDc5NjU5NmRmZWE1ODIxNTk2NWNlYjhlMTc1ZmY0MGZkYmUxNTI5ZjExMzE1OWI0YTA2YjUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_405ab3d8df844b36b4ff5533ee2afe4b",
+      "statement": "ファイルや Wiki の右ペーンは並列表示と独立して使える。",
+      "evidence": [
+        {
+          "resource": "repo://tests/kanban/change-history.mjs#L650-L701",
+          "version": "repo-lines-v1:sha256:d075b60b2218477abe0f58283f5294c9082ac13e80ba947f35c44ecb50243643:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZTQyMDhjZDZmZmI4YzRhMzU0N2IyZjU0YWRhMTk5NzhjM2YzNjVlNzhmOTUwMmVmNTE0NWNkZDJhYTg1NDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkZGIzMTI0ZDVmMDRiOGQ5MDQ4NTY2OWI0ZDFkMWQ3MjRjOGQ4MmRiZDQzZTU0Njc4Mjg0NTg4YzgzMDM4NWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg1ZTFiOTRlOTk0ZTU4YzA3ZTg0NGExZDg5ZWRmOWM0MjczNzM0M2RjYThiZmUzZGE3MzY0NTZmZmJlOGU3OTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE5NDYxNjY0ZjljYTQ4MzEzM2FkZGUxM2I0NWVkMWZlNTNjZTkzNjk0OTZiZDkxM2QxNzliMDM5YmRhYThlZjcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_3650ce69d17440b08c27f7ba6805f892",
+      "statement": "詳細タイトルは領域幅で折り返し、並列表示の本文列は半幅を基本に最大76chとする。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/change-history/ChangeHistory.tsx#L297-L364",
+          "version": "repo-lines-v1:sha256:2e1c58fef4c73693bfce725d6ddf7a889724156eaafb761ca86b0b0d7461d9a3:eyJzZWxlY3RlZExpbmVDb3VudCI6NjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFmMWQ0NGYzZGIzM2MxNTkwYzQ5MzhmM2M0NWIzN2EyNDI5ODczZTBmNjlmMTgyYjBjZDUxMTRjNzc1Y2MxNmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0NDRhMzFkOGVjN2U4OGY4NTU3MTUyNmJmMjdjOTU4ODIwZGZmZDI5ZjY4NTIxZDBjMDViNzcwNWExZjE4YjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFkOGQ5Y2M5NzAxM2Q3YTg5NDMxNjQ5ZjgwM2I3NzgzYmMzYmJmOWU1ODEzODBiZjYxNTAzNmNiMzk5MGI5NmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc3ODNkYzQ0ZWQ2YjQxZWFhOTgxYjJkODY0MzIwMzFiZGU1NDI2NzE0MDUxZWQ3OTUzOGFkY2VkMWVmOWMyOWMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_b941432484c846b79104ee59752a99ea",
+      "statement": "検索入力は AND/OR 込みで最大48remに収まる。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/change-history/HistoryFilters.tsx#L146-L180",
+          "version": "repo-lines-v1:sha256:bcd3aa12f6dae3e11ed72eb8f04e1739876b7083fc0438f9a4e03f21343ea02c:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE4Yzk3NjUzZTQ0NjY3OWZiMThlMGU1NjY1ODdhMjdiM2YyNjcyODI4YThkZDg3ZGNlZDY3YzM1NDJmYWJmNmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxOTRiMDE3MjEyZGEzMjIxN2E0ZDNlMDNjMGU1MjNlOTA3MTM5NTliM2NjZjBiZDA0NzliMjU4ODRhODNmOTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ5M2U1NTM1Nzg1MGZlNTMwYTlmYWU4ZWQ4YWY4ZjIxNTU5OWEyZDIxZmI2NDRiMWNlMzQ4NWM3MTdkNzNiYzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUzMDllZTA5ZDBlYmU3NjA4OTVhM2IzYTY1OTY1Y2I0Nzc1YjQ0NmQ2YzMyNzJhZjE1ZWUyZWEyN2ViNWY0YzcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_5371c162ee6c4b0884b32937bf4bd7ab",
+      "statement": "URL の tab で選ぶ表示方法は履歴の再選択時にも維持され、新規検索では既定の変更内容に戻る。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/change-history/ChangeHistory.tsx#L157-L211",
+          "version": "repo-lines-v1:sha256:f5f848463f5be17bedc4bdd6672030c049eb8bec0c7a6fac415994ac0175c4fc:eyJzZWxlY3RlZExpbmVDb3VudCI6NTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzY2NiMzgyMThmYmNkYzNkM2UyNTdhNWNmZTA5OWE3OWMyNDFhMWIzODI1MDhkMjA1ZDQxMmZjNzQwNmI2MjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhZDZjOGVhYTg1M2RmYjcwNzIwNTFhNWY1OTYyOWJiNzZmMDJkMTMzMDQyZjY0MTQzNDNmYTAxOWFiOGU2ZDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJjMzBjZDY2NDBhODQyMjg1N2I5ZTE2Mzg1ZjM5MDRlYTk2OGQwYTIxYzM1MWJmZDg4MWQ3NTJlZDZkNDRjNjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhmNTc4MGM4MGVmZWEwOTA3NzhhNjFiYzMyNGIxYTBiM2Q2MzkwODM2ZWJmMzIxYmYyMDEyMDM5NTE4MTRhMTcifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/change-history/ChangeHistory.tsx#L250-L264",
+          "version": "repo-lines-v1:sha256:0a0f5ae8d11e6c72dbcc70f7e34892d567302f720acae04b7229c8462b7fa889:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhZDcwMjhhMDk0ZTRmYTk3OGJkOWQyZTE0NWMxZWEyYzE2YzRkYmY5NDJhZTg1NWM5NTFhY2RjZDA0N2FkODkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzZGQ4NDcyMzBlZGQ5NTNhNGIwZmY0MGVhN2U4ODNiNTU0NDZhOTk0ZmU3YTY2ZWE5ZGUxZGNkNzAzOTc3ZjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQyYTMwZGY1MjkxZTk0N2M1OGRiNzJiMmU0MzEzNjRjY2NjYWQ5NGM1ZjNkNmUzMjQyZjM0YTk2NDBhMDg0M2QiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJjNWM5ZjdmZDhkZDZlMTI2NDViMjM0YjZlM2RjYTc4ODk3NDU5MmMxYThjNWVlZWFmODZiM2RkYjE1MGY2ZDgifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/change-history/ChangeHistory.tsx#L315-L330",
+          "version": "repo-lines-v1:sha256:bfec7461c5f88787627f5f673942401f837702149a1477e8378f7cd270f3e8c8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ5NmY5ZTJiYTUwMmFjZDJkYzI4MzQ0N2YwYzk2ZWMyYWFkODRhYjRiODQzM2U0ZjkzNDMxNWMzMjM5MGQwNjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYwM2RmZDYxODY0MTlmNjVjNTdhMGNiNWU5MGJjODNmMGJjODkyOWNjYWQ3YWEwYjdiOTcyMzQwNTI1NTQ5ZmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY3NzExOTQzYzNlNmNjMGIyYjI1MGI5NmU5ZTQ4OTIyYTRiNjViYzZkODk5ODlmNmZiZTFmZmZmZTI1MTdkZjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMyNWE3MDdkMGM4YTFmYTA0OTkzMTgyMmJjZGZlZTQwNGRjZjQ2MDg4NGY0OTEyMjIwNWI3YTJkMGFmYmNlODAifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/change-history/history.ts#L26-L73",
+          "version": "repo-lines-v1:sha256:d7774c74b52fc47b4808c9c9e7c8bca116a53c5bb51779e44e109840d123fc7d:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZWM4NmNmMzA3ZjE2NGM0MzliNWNlYWNmMzFkMWVhNDZmYjdjOTM0NmMxMTQyOTJmZTFiNGFlZjFlY2RmMGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc0ZjBjYjY2ZDdmYTg3NDk2NmUzNmQ4MGM5YWEyMjdkYTU4NjFhZTlmODBlOTU0ZDZiMTA1OTMwMDY3MTI5YjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNhYTc4MDRhN2U2NWFhMDMyYzM4MTVjMTgyZGQ1Mzg4YjQ5MWQ1YTZhMzU2MjBhODc3Y2U4YjkyMzVhZGQ3Y2MifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-25T03:33:29.159Z"
+    "at": "2026-12-25T04:01:26.848Z"
   }
 }

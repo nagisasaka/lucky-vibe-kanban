@@ -5,7 +5,7 @@ description: Run の目的と判断を Git の実際の変更に結び付ける�
 tags: [manifest, change-manifest, agent-run]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-25T03:33:29.159Z
+    at: 2026-12-25T04:01:26.848Z
 sources:
   - id: openwiki-source-b3365a628bda5eb07022f8b4
     resource: repo://crates/db/migrations/20261217080804_manifest_search.sql
@@ -43,9 +43,13 @@ sources:
     resource: repo://packages/web-core/src/features/change-history/ChangeHistory.tsx
   - id: openwiki-source-08b0defd8494ff32a0973c3b
     resource: repo://packages/web-core/src/features/change-history/history.ts
+  - id: openwiki-source-610afa0d6261b0f84fb72d3e
+    resource: repo://packages/web-core/src/features/change-history/HistoryFilters.tsx
   - id: openwiki-source-1e74fe18c679cf9314faa5d5
     resource: repo://packages/web-core/src/features/change-history/ManifestDiff.tsx
-generated: { by: "codex", at: "2026-12-25T03:33:29.159Z" }
+  - id: openwiki-source-5c1c44051dad4b7162917108
+    resource: repo://tests/kanban/change-history.mjs
+generated: { by: "codex", at: "2026-12-25T04:01:26.848Z" }
 ---
 
 # Change Manifest
@@ -77,6 +81,20 @@ Project の「変更履歴」には、確定した Manifest が未統合分も�
 本文や判断をキーワードで探し、Issue、Repository、Workspace、期間、変更パス、source SHA で絞り込める。キーワードには既存 Issue 検索と同じ Unicode 正規化と2文字単位の FTS5 を使う。パスと source SHA は独立した条件で、本文での言及は一致に含まない。検索用データは原本から再構築でき、候補を抽出してから必要な原本を確認する。[検索条件とページング](../../crates/server/src/change_manifests.rs)・[索引補完](../../crates/db/src/manifest_search.rs)
 
 詳細画面の Diff は Manifest に記録された base と source の比較であり、現在のブランチ先端の比較は行わない。共有 URL は `/projects/{projectId}/change-history` を使う。`manifests` に `Repository UUID.イベント UUID` のカンマ区切りを渡すと選んだ記録に固定され、`issues` や検索条件のリンクは開いた時点の該当記録を表示する。検索集合は[カンバングラフ](kanban-graph.md)へ渡せる。通常 MCP での取得は[外部アクセス](../integrations/remote-access.md#mcp-で確定した変更履歴を読む)を参照する。[画面](../../packages/web-core/src/features/change-history/ChangeHistory.tsx)・[記録時の差分](../../packages/web-core/src/features/change-history/ManifestDiff.tsx)・[リンク状態](../../packages/web-core/src/features/change-history/history.ts)
+
+### 変更理由と差分を見比べる
+
+履歴を選び、詳細の「並べて表示」を押すと、共通の見出しの下で左に変更内容、右に同じ記録の Diff が並ぶ。左右は独立してスクロールできる。別の履歴を選ぶと両方が切り替わる。ファイルや Wiki を開く右ペーンは独立して使える。
+
+[検索欄](../../packages/web-core/src/features/change-history/HistoryFilters.tsx)は AND/OR を含めて最大 48rem で、検索操作がその隣にまとまる。タイトルは詳細領域の幅で折り返す。本文を読みやすく保つため、並列表示の左列は詳細幅の半分を上限 76ch で使い、残りを Diff に割り当てる。
+
+| 表示 | URL の `tab` |
+| --- | --- |
+| 変更内容 | 省略または `content` |
+| Diff | `diff` |
+| 並べて表示 | `split` |
+
+タブを切り替えても検索条件と選択中の記録は保たれる。画面幅で表示は自動的に切り替わらない。狭い画面では単独表示を選べる。一覧に戻って別の記録を開いても選んだタブを引き継ぐ。新しい検索を実行すると「変更内容」に戻る。
 
 ## 確定記録の保持期間
 
