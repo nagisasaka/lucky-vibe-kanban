@@ -143,7 +143,7 @@ export function HistoryFilters({
       className="max-h-[50%] shrink-0 space-y-base overflow-auto border-b border-border bg-secondary px-base py-base sm:px-double"
     >
       <div className="flex flex-wrap items-center gap-base">
-        <div className="flex min-w-0 flex-1 basis-60 items-center rounded-sm border border-border bg-primary px-base focus-within:ring-1 focus-within:ring-brand">
+        <div className="flex min-w-0 max-w-[48rem] flex-1 basis-60 items-center rounded-sm border border-border bg-primary px-base focus-within:ring-1 focus-within:ring-brand">
           <MagnifyingGlassIcon className="size-icon-sm shrink-0 text-low" />
           <input
             autoComplete="off"

@@ -439,6 +439,7 @@
         "or": "OR",
         "run": "Run",
         "diff": "Diff",
+        "split": "並べて表示",
         "title": "変更履歴",
         "notes": "ノート",
         "graph": "グラフ",

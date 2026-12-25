@@ -23,6 +23,7 @@ const pair = z
   .transform(([repository_id, event_id]) => ({ repository_id, event_id }));
 const ids = z.string().transform((s) => s.split(','));
 const timestamp = z.string().datetime({ offset: true });
+export const tabs = ['content', 'diff', 'split'] as const;
 const schema = z
   .object({
     manifests: ids.pipe(z.array(pair)).optional(),
@@ -39,7 +40,7 @@ const schema = z
     keywords: z.array(z.string().min(1)).nonempty().optional(),
     operator: z.enum(['and', 'or']).optional(),
     selected: pair.optional(),
-    tab: z.enum(['diff', 'content']).optional(),
+    tab: z.enum(tabs).default('content'),
   })
   .strict();
 
@@ -60,14 +61,14 @@ export function parseHistory(search: Record<string, unknown>) {
 export function historySearch(
   { issue_ids, manifests, ...values }: Filters,
   selected?: ManifestKey,
-  diff = false
+  tab: (typeof tabs)[number] = 'content'
 ) {
   return {
     ...values,
     issues: issue_ids?.join(','),
     manifests: manifests?.map(identity).join(','),
     selected: selected && identity(selected),
-    tab: diff ? 'diff' : undefined,
+    tab: tab === 'content' ? undefined : tab,
   };
 }
 

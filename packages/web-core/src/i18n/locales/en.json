@@ -472,6 +472,7 @@
         "or": "OR",
         "run": "Run",
         "diff": "Diff",
+        "split": "Side by side",
         "title": "Change History",
         "notes": "Notes",
         "graph": "Graph",

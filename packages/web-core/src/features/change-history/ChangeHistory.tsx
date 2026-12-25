@@ -5,12 +5,19 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeftIcon, ArrowUpRightIcon } from '@phosphor-icons/react';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { useIsMobile } from '@/shared/hooks/useIsMobile';
+import { cn } from '@/shared/lib/utils';
 import { integrationApi } from '@/shared/lib/integrationApi';
 
 import { HistoryFilters, button } from './HistoryFilters';
 import { ManifestContent } from './ManifestContent';
 import { ManifestDiff } from './ManifestDiff';
-import { fetchHistory, parseHistory, historySearch, identity } from './history';
+import {
+  fetchHistory,
+  parseHistory,
+  historySearch,
+  identity,
+  tabs,
+} from './history';
 
 type Props = { projectId: string; userId?: string | null };
 
@@ -147,7 +154,7 @@ function History({
       minute: '2-digit',
     });
   const repoName = (id: string) => repos.get(id) ?? id.slice(0, 8);
-  const diff = tab === 'diff';
+  const split = tab === 'split';
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-primary text-sm text-normal">
       {(!mobile || !active) && (
@@ -200,7 +207,7 @@ function History({
                       onClick={() =>
                         nav.setHistorySearch(
                           projectId,
-                          historySearch(filters, item, diff)
+                          historySearch(filters, item, tab)
                         )
                       }
                     >
@@ -240,14 +247,20 @@ function History({
         {active && (
           <article
             key={current}
-            className="min-w-0 flex-1 overflow-auto px-double [overflow-wrap:anywhere]"
+            className={cn(
+              'min-w-0 flex-1 overflow-auto px-double [overflow-wrap:anywhere]',
+              split && 'flex flex-col'
+            )}
           >
             {mobile && (
               <button
-                className={button}
+                className={cn(button, 'shrink-0 self-start')}
                 onClick={() => {
                   setBack(true);
-                  nav.setHistorySearch(projectId, historySearch(filters));
+                  nav.setHistorySearch(
+                    projectId,
+                    historySearch(filters, undefined, tab)
+                  );
                 }}
               >
                 <ArrowLeftIcon />
@@ -264,7 +277,7 @@ function History({
               <p className="py-double">{t('changeHistory.empty')}</p>
             ) : (
               <>
-                <header className="space-y-base py-double">
+                <header className="shrink-0 space-y-base py-double">
                   <div className="flex flex-wrap items-center gap-base text-xs text-low">
                     <button
                       className="font-ibm-plex-mono text-high underline underline-offset-2"
@@ -291,37 +304,60 @@ function History({
                       </a>
                     )}
                   </div>
-                  <h2 className="max-w-[70ch] text-lg font-medium leading-snug text-high">
+                  <h2 className="text-lg font-medium leading-snug text-high">
                     {record.summary}
                   </h2>
                   <div className="select-text font-ibm-plex-mono text-xs text-low">
                     {record.base_commit} → {record.source_commit}
                   </div>
                 </header>
-                <div className="sticky top-0 z-10 flex gap-double border-b border-border bg-primary">
-                  {(['content', 'diff'] as const).map((name) => (
+                <div className="sticky top-0 z-10 flex shrink-0 flex-wrap gap-x-double border-b border-border bg-primary">
+                  {tabs.map((name) => (
                     <button
                       key={name}
-                      aria-pressed={(name === 'diff') === diff}
+                      aria-pressed={name === tab}
                       className="border-b-2 border-transparent py-base text-low hover:text-high focus-visible:ring-1 focus-visible:ring-brand aria-pressed:border-brand aria-pressed:text-high"
                       onClick={() =>
                         nav.setHistorySearch(
                           projectId,
-                          historySearch(filters, record, name === 'diff')
+                          historySearch(filters, record, name)
                         )
                       }
                     >
-                      {name === 'diff'
-                        ? t('changeHistory.diff')
-                        : t('changeHistory.content')}
+                      {t(`changeHistory.${name}`)}
                     </button>
                   ))}
                 </div>
-                <div className="py-double">
-                  {diff ? (
-                    <ManifestDiff project={projectId} record={record} />
-                  ) : (
-                    <ManifestContent record={record} />
+                <div
+                  className={split ? 'flex min-h-[12rem] flex-1' : undefined}
+                >
+                  {tab !== 'diff' && (
+                    <div
+                      className={cn(
+                        'py-double',
+                        split &&
+                          'w-1/2 min-w-0 max-w-[76ch] overflow-auto overscroll-contain pr-double'
+                      )}
+                      role={split ? 'region' : undefined}
+                      aria-label={
+                        split ? t('changeHistory.content') : undefined
+                      }
+                    >
+                      <ManifestContent record={record} />
+                    </div>
+                  )}
+                  {tab !== 'content' && (
+                    <div
+                      className={cn(
+                        'py-double',
+                        split &&
+                          'min-w-0 flex-1 overflow-auto overscroll-contain border-l border-border pl-double'
+                      )}
+                      role={split ? 'region' : undefined}
+                      aria-label={split ? t('changeHistory.diff') : undefined}
+                    >
+                      <ManifestDiff project={projectId} record={record} />
+                    </div>
                   )}
                 </div>
               </>

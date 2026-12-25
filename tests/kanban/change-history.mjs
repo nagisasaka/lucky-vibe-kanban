@@ -368,6 +368,9 @@ try {
   await expect(content).toContainText("No differences");
   await open(missing);
   await expect(content).toContainText("Cannot compare");
+  await button("Side by side").click();
+  await expect(content).toContainText("Cannot compare");
+  await expect(content).toContainText("during shutdown");
   await button("Changes").click();
   await expect(content).toContainText("during shutdown");
   // The Git reader omits private paths without reporting them as exclusions.
@@ -546,9 +549,168 @@ try {
   );
   await expect(button("Changes")).toHaveAttribute("aria-pressed", "true");
   console.log("Literal links, auto and paged selections, graph scope passed");
-  await configure("JA", "DARK");
+
+  // Overflow both columns with a real Git patch and matching Manifest.
+  const dates = Array.from({ length: 90 }, (_, i) =>
+    new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10),
+  );
+  const calendar = await commit(dates.join("\n"), "dates.txt");
+  const long = add(100, ids[10], {
+    base_commit: hiddenCommit,
+    source_commit: calendar,
+    changed_paths: ["dates.txt"],
+    summary:
+      "Record daily snapshots for every day of the first quarter to verify the reporting calendar across month boundaries",
+    goal: "Verify daily coverage.",
+    behavioral_changes: dates.map((day) => "Include snapshot for " + day),
+  });
+  await mkdir(path.join(dir, "openwiki"));
+  await commit("# Calendar documentation", "openwiki/index.md");
+  await api(
+    "repos/" + repo + "/documentation",
+    {
+      documentation_mode: "openwiki",
+      target_branch: "main",
+      output_language: "en",
+    },
+    "PUT",
+  );
+  await page.setViewportSize({ width: 1920, height: 950 });
+  const pairFilter = [long, newer].map(pair).join(",");
+  await page.goto(history + "?manifests=" + pairFilter);
+  await button("Hide Right Sidebar").click();
+  await keyword.fill("verify mention");
+  await page.locator("[name=operator]").selectOption("or");
+  await button("Search").click();
+  await expect(rows).toHaveCount(2);
+  await rows.last().click();
+  const title = content.locator("h2");
+  await expect(title).toHaveText(long.summary);
+  await page.evaluate(() => document.fonts.ready);
+  const [widthRem, gap] = await keyword.evaluate((el) => {
+    const box = el.parentElement.getBoundingClientRect();
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    return [
+      box.width / rem,
+      el.parentElement.nextElementSibling.getBoundingClientRect().left -
+        box.right,
+    ];
+  });
+  expect(widthRem).toBeCloseTo(48);
+  expect(gap).toBeLessThan(24);
+  const titleLines = () =>
+    title.evaluate((el) =>
+      Math.round(el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight)),
+    );
+  expect(await titleLines()).toBe(1);
+  const bodyWidth = await content.getByText(long.goal).evaluate((goal) => {
+    const body = goal.closest("section").parentElement;
+    const probe = document.createElement("div");
+    probe.style.width = "76ch";
+    body.append(probe);
+    const difference = body.offsetWidth - probe.offsetWidth;
+    probe.remove();
+    return difference;
+  });
+  expect(bodyWidth).toBe(0);
+  for (const tab of ["Diff", "Changes", "Side by side"]) {
+    await button(tab).click();
+    await expect(button(tab)).toHaveAttribute("aria-pressed", "true");
+    await expect(keyword).toHaveValue("verify mention");
+    await expect(rows.last()).toHaveAttribute("aria-current", "true");
+    const params = new URL(page.url()).searchParams;
+    expect(params.get("manifests")).toBe(pairFilter);
+    expect(params.get("operator")).toBe("or");
+    expect(params.get("selected")).toBe(pair(long));
+  }
+  await button("Graph").click();
+  await expect(graph).toBeVisible();
+  await button("Change History").click();
+  await expect(button("Side by side")).toHaveAttribute("aria-pressed", "true");
   await page.reload();
+  const left = content.getByRole("region", { name: "Changes" });
+  const right = content.getByRole("region", { name: "Diff" });
+  await expect(
+    right.getByText("2026-01-01", { exact: false }).first(),
+  ).toBeVisible();
+  await expect(left).toContainText(long.goal);
+  expect((await left.boundingBox()).x).toBeLessThan(
+    (await right.boundingBox()).x,
+  );
+  const top = (pane) => pane.evaluate((el) => el.scrollTop);
+  const listPane = page.getByRole("region", { name: "Change History" });
+  const listTop = await top(listPane);
+  const headerY = (await title.boundingBox()).y;
+  for (const [pane, other] of [
+    [left, right],
+    [right, left],
+  ]) {
+    expect(await pane.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(
+      true,
+    );
+    const otherTop = await top(other);
+    await pane.hover();
+    await page.mouse.wheel(0, 320);
+    await expect.poll(() => top(pane)).toBeGreaterThan(0);
+    expect(await top(other)).toBe(otherTop);
+    expect(await top(listPane)).toBe(listTop);
+    expect((await title.boundingBox()).y).toBe(headerY);
+  }
+
+  // The Project utility pane must keep its own selection and resize behavior.
+  await button("Open Wiki").click();
+  await button("index").click();
+  const wiki = page.getByRole("region", { name: "Wiki article" });
+  await expect(wiki).toContainText("Calendar documentation");
+  const separator = page.locator("#kanban-separator");
+  const grip = await separator.boundingBox();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x - 100, grip.y + grip.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await separator.boundingBox()).x)
+    .toBeLessThan(grip.x - 50);
+  await rows.first().click();
+  await expect(right).toContainText("other.txt");
+  await expect(wiki).toContainText("Calendar documentation");
+  await rows.last().click();
+  await expect(right).toContainText("dates.txt");
+  await page.locator('[data-workspace-file-path="answer.txt"]').click();
+  const closePreview = button("Close preview");
+  await expect(closePreview).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 850 });
+  await button("Hide Right Sidebar").click();
+  await expect.poll(titleLines).toBeGreaterThan(1);
+  await rows.first().click();
+  await expect(title).toHaveText(newer.summary);
+  await expect(left).toContainText(newer.goal);
+  await expect(
+    right.getByText("future answer", { exact: false }).first(),
+  ).toBeVisible();
+  await expect(right).toContainText("other.txt");
+  await expect(right).not.toContainText("dates.txt");
+  expect(await top(left)).toBe(0);
+  expect(await top(right)).toBe(0);
+  await expect(button("Side by side")).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page.locator('[data-workspace-file-path="answer.txt"]'),
+  ).toHaveAttribute("aria-current", "true");
+  await capture("split-preview");
+  await closePreview.click();
+  await expect(left).toContainText(newer.goal);
+  await expect(right).toContainText("other.txt");
+  await page.setViewportSize({ width: 1440, height: 950 });
+  console.log("Layout, split scrolling, selection and file preview passed");
+  await configure("JA", "DARK");
+  await page.goto(history + "?issues=" + ids.slice(0, 3).join(","));
   await button("右サイドバーを隠す").click();
+  await rows.nth(1).click();
+  await button("並べて表示").click();
+  await expect(
+    content.getByText("recorded answer", { exact: false }).first(),
+  ).toBeVisible();
+  await capture("split");
   await button("絞り込み").click();
   await capture("filters");
   await page.setViewportSize({ width: 390, height: 840 });
@@ -562,6 +724,32 @@ try {
   await button("一覧へ戻る").click();
   await expect(rows).toHaveCount(1);
   await capture("mobile-list");
+  await page.goto(history + "?issues=" + ids.slice(0, 3).join(","));
+  await expect(button("絞り込み")).toBeVisible();
+  if (await hide.isVisible()) await hide.click();
+  await button("絞り込み").click();
+  await page.locator("[name=changed_path]").fill("other.txt");
+  await button("検索").click();
+  await rows.first().click();
+  for (const tab of ["Diff", "変更内容", "並べて表示"]) {
+    await button(tab).click();
+    await expect(button(tab)).toHaveAttribute("aria-pressed", "true");
+  }
+  await expect(
+    content.getByText("future answer", { exact: false }).first(),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await capture("mobile-split");
+  await button("一覧へ戻る").click();
+  await rows.first().click();
+  await expect(button("並べて表示")).toHaveAttribute("aria-pressed", "true");
+  await button("一覧へ戻る").click();
+  await button("検索結果をグラフで表示").click();
+  await expect(page).toHaveURL(/\/graph\?/);
   console.log("Japanese mobile direct link passed");
 } catch (e) {
   await capture("failure");
