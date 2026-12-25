@@ -5,15 +5,11 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import type {
-  RepoWithTargetBranch,
-  WikiPage,
-  Workspace,
-  WorkspaceWikiSnapshot,
-} from 'shared/types';
+import type { WikiPage, WorkspaceWikiSnapshot } from 'shared/types';
 import {
   ArrowClockwiseIcon,
   BookOpenIcon,
@@ -25,6 +21,7 @@ import { MarkdownPreview } from '@/shared/components/MarkdownPreview';
 import { getResolvedTheme, useTheme } from '@/shared/hooks/useTheme';
 import {
   WorkspaceWikiProvider,
+  type WorkspaceWikiProviderProps,
   useWorkspaceWiki,
 } from './WorkspaceWikiProvider';
 import {
@@ -41,33 +38,66 @@ import {
 const useScrollLayoutEffect =
   typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-/** Compatibility surface for callers outside the workspace layout. */
 export function WorkspaceWikiPanel({
-  workspace,
-  repos,
-}: {
-  workspace: Workspace;
-  repos: RepoWithTargetBranch[];
-}) {
+  onClose,
+  ...scope
+}: Omit<WorkspaceWikiProviderProps, 'children'> & { onClose: () => void }) {
   return (
-    <WorkspaceWikiProvider workspace={workspace} repos={repos}>
-      <div className="flex h-full min-h-0 w-full">
-        <div className="w-64 shrink-0 overflow-auto">
-          <WorkspaceWikiNavigation />
-        </div>
-        <WorkspaceWikiArticle />
-      </div>
+    <WorkspaceWikiProvider {...scope}>
+      <WikiReader onClose={onClose} />
     </WorkspaceWikiProvider>
   );
 }
 
-/** Sidebar controls and the public page tree; the article has its own surface. */
+function WikiReader({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation('common');
+  const { repoId, repositoryOptions } = useWorkspaceWiki();
+  const [articleRepo, setArticleRepo] = useState<string | null>(null);
+  const buttonClass =
+    'rounded-sm border px-base py-half text-normal hover:bg-panel';
+  const close = (
+    <button type="button" className={buttonClass} onClick={onClose}>
+      {t('buttons.close')}
+    </button>
+  );
+  if (
+    articleRepo === repoId &&
+    repositoryOptions.some((repo) => repo.id === repoId)
+  ) {
+    return (
+      <WorkspaceWikiArticle
+        actions={
+          <>
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() => setArticleRepo(null)}
+            >
+              {t('workspaceWiki.pages')}
+            </button>
+            {close}
+          </>
+        }
+      />
+    );
+  }
+  return (
+    <WorkspaceWikiNavigation
+      showReload
+      actions={close}
+      onSelectPage={() => setArticleRepo(repoId)}
+    />
+  );
+}
+
 export function WorkspaceWikiNavigation({
   onSelectPage,
   showReload = false,
+  actions,
 }: {
   onSelectPage?: () => void;
   showReload?: boolean;
+  actions?: ReactNode;
 }) {
   const { t } = useTranslation('common');
   const wiki = useWorkspaceWiki();
@@ -82,11 +112,7 @@ export function WorkspaceWikiNavigation({
     <div className="flex h-full min-h-0 w-full flex-1 flex-col bg-secondary text-base">
       <div className="shrink-0 space-y-half border-b p-base">
         <div className="flex items-center justify-between gap-half">
-          <p className="text-sm text-low">
-            {wiki.projectId
-              ? t('environment.mainWikiScope')
-              : t('workspaceWiki.current', { path: 'openwiki/' })}
-          </p>
+          <p className="text-sm text-low">{t('environment.mainWikiScope')}</p>
           {showReload && (
             <button
               type="button"
@@ -99,6 +125,7 @@ export function WorkspaceWikiNavigation({
               <ArrowClockwiseIcon className="size-icon-base" />
             </button>
           )}
+          {actions}
         </div>
         <select
           aria-label={t('workspaceWiki.repository')}
@@ -112,11 +139,6 @@ export function WorkspaceWikiNavigation({
             </option>
           ))}
         </select>
-        <p className="text-sm text-low">
-          {t(
-            wiki.projectId ? 'environment.mainWikiScope' : 'workspaceWiki.scope'
-          )}
-        </p>
         {snapshot?.wiki.exists && (
           <>
             <input
@@ -293,22 +315,12 @@ export function WorkspaceWikiArticle({ actions }: { actions?: ReactNode }) {
     >
       <header className="flex shrink-0 flex-wrap items-start justify-between gap-base border-b bg-secondary p-base">
         <div className="min-w-0 flex-1 basis-[180px]">
-          <p className="text-sm text-low">
-            {projectId
-              ? t('environment.mainWikiScope')
-              : t('workspaceWiki.currentReadOnly', { path: 'openwiki/' })}
-          </p>
+          <p className="text-sm text-low">{t('environment.mainWikiScope')}</p>
           <p className="break-words text-base text-high">
             {snapshot?.repo_display_name ??
               repositoryOptions.find((repo) => repo.id === repoId)?.name ??
               'Wiki'}
-            {workspace?.name && ` · ${workspace.name}`}
           </p>
-          {workspace?.branch && (
-            <p className="break-all text-sm text-low">
-              {t('workspaceWiki.branch', { branch: workspace.branch })}
-            </p>
-          )}
           {selectedPage && (
             <p className="break-all text-sm text-low">{selectedPage.path}</p>
           )}

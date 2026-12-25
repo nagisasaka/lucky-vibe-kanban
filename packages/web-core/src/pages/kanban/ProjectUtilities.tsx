@@ -1,5 +1,4 @@
 import { usePetApproval } from '@/features/pets/usePetApproval';
-import { useUiPreferencesStore } from '@/shared/stores/useUiPreferencesStore';
 import { CaretDownIcon, FolderSimpleIcon } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import { CollapsibleSectionHeader } from '@vibe/ui/components/CollapsibleSectionHeader';
@@ -10,7 +9,6 @@ import {
   WorkspaceFileBrowserPanel,
   type WorkspaceFilePreviewTarget,
 } from '@/features/workspace-files';
-import { WorkspaceWikiNavigation } from '@/features/wiki/ui/WorkspaceWikiPanel';
 import type { MainRepo } from '@/shared/lib/projectUtilitiesApi';
 
 export function ProjectUtilities({
@@ -19,23 +17,16 @@ export function ProjectUtilities({
   error,
   selectedFile,
   onFile,
-  onWiki,
 }: {
   projectId: string;
   repos: MainRepo[];
   error: boolean;
   selectedFile: WorkspaceFilePreviewTarget | null;
   onFile: (target: WorkspaceFilePreviewTarget) => void;
-  onWiki: () => void;
   onClose: () => void;
 }) {
   const hasPendingApproval = usePetApproval({ projectId });
   const { t } = useTranslation('common');
-  const wikiKey = `kanban-wiki:${projectId}`;
-  const wikiExpanded = useUiPreferencesStore(
-    (s) => s.expanded[wikiKey] ?? false
-  );
-  const setExpanded = useUiPreferencesStore((s) => s.setExpanded);
   const repo = mainTerminalRepo(repos, error);
   return (
     <UtilitySidebar
@@ -102,20 +93,6 @@ export function ProjectUtilities({
         >
           <span className="font-medium">{t('sections.terminal')}</span>
         </button>
-      )}
-      {repos.some((r) => r.wiki_enabled === true) && (
-        <CollapsibleSectionHeader
-          className="utility-fill-section !h-auto"
-          title={t('environment.wiki')}
-          persistKey={wikiKey}
-          expanded={wikiExpanded}
-          onExpandedChange={(value) => setExpanded(wikiKey, value)}
-        >
-          {/* Keep tree content out of intrinsic sizing while preserving controls and a scrollable row. */}
-          <div className="flex flex-1 flex-col [&_nav]:[contain:size] [&_nav]:min-h-[1lh]">
-            <WorkspaceWikiNavigation onSelectPage={onWiki} />
-          </div>
-        </CollapsibleSectionHeader>
       )}
     </UtilitySidebar>
   );

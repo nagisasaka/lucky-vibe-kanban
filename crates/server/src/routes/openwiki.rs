@@ -187,7 +187,7 @@ pub(crate) async fn canonical_snapshot(
     id: Uuid,
 ) -> Result<services::services::wiki::WikiSnapshot, ApiError> {
     let repo = repo(deployment, id).await?;
-    let (view, _) = status_snapshot(deployment, id).await?;
+    let (view, source) = status_snapshot(deployment, id).await?;
     if !view.state.openwiki_enabled() {
         return Err(api_error("OpenWiki disabled"));
     }
@@ -200,8 +200,9 @@ pub(crate) async fn canonical_snapshot(
             pages: Vec::new(),
         });
     }
+    let source = source.ok_or_else(|| api_error("Missing OpenWiki source"))?;
     let mut snapshot = tokio::task::spawn_blocking(move || {
-        services::services::wiki::openwiki::load_snapshot(&repo.path)
+        services::services::wiki::openwiki::load_snapshot(&repo.path, &source)
     })
     .await
     .map_err(api_error)?

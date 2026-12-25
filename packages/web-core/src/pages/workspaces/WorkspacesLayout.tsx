@@ -36,8 +36,7 @@ import {
 } from './WorkspacesMainContainer';
 import { RightSidebar } from './RightSidebar';
 import { PreservedChatPanel } from './PreservedChatPanel';
-import { WorkspaceWikiArticle } from '@/features/wiki/ui/WorkspaceWikiPanel';
-import { WorkspaceWikiProvider } from '@/features/wiki/ui/WorkspaceWikiProvider';
+import { WorkspaceWikiPanel } from '@/features/wiki/ui/WorkspaceWikiPanel';
 import { ChangesPanelContainer } from './ChangesPanelContainer';
 import { CreateChatBoxContainer } from '@/shared/components/CreateChatBoxContainer';
 import { WorkspaceFilesSurfaceContainer } from './WorkspaceFilesSurfaceContainer';
@@ -134,21 +133,18 @@ export function WorkspacesLayout() {
     setLeftMainPanelVisible,
     setRightMainPanelMode,
   } = useWorkspacePanelState(isCreateMode ? undefined : workspaceId);
-  const [mobileTab] = useMobileActiveTab();
-  const [wikiMobileNavigation, setWikiMobileNavigation] = useState(true);
-  useEffect(() => setWikiMobileNavigation(true), [workspaceId]);
+  const [mobileTab, setMobileTab] = useMobileActiveTab();
   const wikiActive = rightMainPanelMode === RIGHT_MAIN_PANEL_MODES.WIKI;
-  const wikiButtonClass =
-    'rounded-sm border px-base py-half text-normal hover:bg-panel';
-  const wikiActions = isMobile ? (
-    <button
-      type="button"
-      className={wikiButtonClass}
-      onClick={() => setWikiMobileNavigation(true)}
-    >
-      {t('workspaceWiki.pages')}
-    </button>
-  ) : undefined;
+  const wikiPanel = selectedWorkspace && !isCreateMode && (
+    <WorkspaceWikiPanel
+      workspace={selectedWorkspace}
+      repos={repos}
+      onClose={() => {
+        setRightMainPanelMode(null);
+        if (isMobile) setMobileTab('chat');
+      }}
+    />
+  );
   const mainContainerRef = useRef<WorkspacesMainContainerHandle>(null);
 
   const handleScrollToBottom = useCallback(
@@ -320,36 +316,11 @@ export function WorkspacesLayout() {
                   )}
                 </div>
 
-                {/* Wiki and chat stay mounted when changing mobile tabs. */}
-                <div
-                  className={cn(
-                    'flex-1 min-h-0 overflow-hidden',
-                    mobileTab !== 'wiki' && 'hidden'
-                  )}
-                >
-                  <div
-                    className={cn(
-                      'h-full flex flex-col',
-                      !wikiMobileNavigation && 'hidden'
-                    )}
-                  >
-                    {mobileTab === 'wiki' && wikiMobileNavigation && (
-                      <RightSidebar
-                        rightMainPanelMode={rightMainPanelMode}
-                        selectedWorkspace={selectedWorkspace}
-                        repos={repos}
-                        onWikiPageSelected={() =>
-                          setWikiMobileNavigation(false)
-                        }
-                      />
-                    )}
+                {mobileTab === 'wiki' && (
+                  <div className="flex-1 min-h-0 overflow-hidden">
+                    {wikiPanel}
                   </div>
-                  <div
-                    className={cn('h-full', wikiMobileNavigation && 'hidden')}
-                  >
-                    <WorkspaceWikiArticle actions={wikiActions} />
-                  </div>
-                </div>
+                )}
 
                 {/* Changes tab */}
                 <div
@@ -392,9 +363,6 @@ export function WorkspacesLayout() {
                         }
                         selectedWorkspace={selectedWorkspace}
                         repos={repos}
-                        onWikiPageSelected={() =>
-                          setWikiMobileNavigation(false)
-                        }
                       />
                     )}
                 </div>
@@ -406,26 +374,20 @@ export function WorkspacesLayout() {
     );
 
     return (
-      <WorkspaceWikiProvider
-        workspace={selectedWorkspace}
-        repos={repos}
-        enabled={!isCreateMode}
-      >
-        <div className="flex flex-1 min-h-0 h-full">
-          <div className="flex-1 min-w-0 h-full">
-            {isCreateMode ? (
-              <CreateModeProvider
-                key={createModeProviderKey}
-                initialState={createModeSeed.state}
-              >
-                {mobileContent}
-              </CreateModeProvider>
-            ) : (
-              mobileContent
-            )}
-          </div>
+      <div className="flex flex-1 min-h-0 h-full">
+        <div className="flex-1 min-w-0 h-full">
+          {isCreateMode ? (
+            <CreateModeProvider
+              key={createModeProviderKey}
+              initialState={createModeSeed.state}
+            >
+              {mobileContent}
+            </CreateModeProvider>
+          ) : (
+            mobileContent
+          )}
         </div>
-      </WorkspaceWikiProvider>
+      </div>
     );
   }
 
@@ -493,7 +455,7 @@ export function WorkspacesLayout() {
                   collapsedSize="0%"
                   className="min-w-0 h-full overflow-hidden"
                 >
-                  {wikiActive && <WorkspaceWikiArticle actions={wikiActions} />}
+                  {wikiActive && wikiPanel}
                   {rightMainPanelMode === RIGHT_MAIN_PANEL_MODES.CHANGES &&
                     selectedWorkspace?.id && (
                       <ChangesPanelContainer
@@ -531,34 +493,26 @@ export function WorkspacesLayout() {
   );
 
   return (
-    <WorkspaceWikiProvider
-      workspace={selectedWorkspace}
-      repos={repos}
-      enabled={!isCreateMode}
-    >
-      <div className="flex flex-1 min-h-0 h-full">
-        {isLeftSidebarVisible && (
-          <div className="w-[300px] shrink-0 h-full overflow-hidden">
-            <WorkspacesSidebarContainer
-              onScrollToBottom={handleScrollToBottom}
-            />
-          </div>
-        )}
-
-        <div className="flex-1 min-w-0 h-full">
-          {isCreateMode ? (
-            <CreateModeProvider
-              key={createModeProviderKey}
-              initialState={createModeSeed.state}
-            >
-              {mainContent}
-            </CreateModeProvider>
-          ) : (
-            mainContent
-          )}
+    <div className="flex flex-1 min-h-0 h-full">
+      {isLeftSidebarVisible && (
+        <div className="w-[300px] shrink-0 h-full overflow-hidden">
+          <WorkspacesSidebarContainer onScrollToBottom={handleScrollToBottom} />
         </div>
+      )}
+
+      <div className="flex-1 min-w-0 h-full">
+        {isCreateMode ? (
+          <CreateModeProvider
+            key={createModeProviderKey}
+            initialState={createModeSeed.state}
+          >
+            {mainContent}
+          </CreateModeProvider>
+        ) : (
+          mainContent
+        )}
       </div>
-    </WorkspaceWikiProvider>
+    </div>
   );
 }
 

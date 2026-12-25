@@ -43,7 +43,7 @@ async function fixture() {
     repo_id: 'repo',
     repo_name: 'repo',
     repo_display_name: 'Repository One',
-    source: 'current_workspace',
+    source: 'main_repository',
     source_links: [
       { source: 'LVK-1', project_id: 'project-one', issue_id: 'issue-one' },
     ],
@@ -118,7 +118,7 @@ describe('split Wiki navigation and article surfaces', () => {
     expect(navigation).toContain('Raw internal Wiki secret');
   });
 
-  it('renders a directory tree in the sidebar and keeps the body only in the main surface', async () => {
+  it('renders a directory tree in the reader and keeps the body only in the main surface', async () => {
     const { controller } = await fixture();
     controller.selectPage('concepts/job.md');
     const navigation = renderToStaticMarkup(
@@ -143,8 +143,8 @@ describe('split Wiki navigation and article surfaces', () => {
     expect(article).toContain('data-mermaid="true"');
     expect(article).toContain('Job--&gt;Execution');
     expect(article).toContain('href="/projects/project-one/issues/issue-one"');
-    expect(article).toContain('Current workspace');
-    expect(article).toContain('Workspace branch: feature/wiki');
+    expect(article).toContain('Main repository OpenWiki');
+    expect(article).not.toContain('feature/wiki');
     expect(article).toContain('Repository One');
     expect(article).toContain('Return to Chat');
     expect(article).toContain('aria-label="Reload Wiki files"');

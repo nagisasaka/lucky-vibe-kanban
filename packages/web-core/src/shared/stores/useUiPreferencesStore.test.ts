@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   RIGHT_MAIN_PANEL_MODES as MODES,
+  restoreRightMainPanelMode,
   useUiPreferencesStore,
 } from './useUiPreferencesStore';
 
@@ -98,7 +99,12 @@ describe('Wiki uses ordinary workspace panel navigation', () => {
     expect(panel('workspace-b').rightMainPanelMode).toBe(MODES.FILES);
   });
 
-  it('closes a restored Wiki using only the persisted common panel state', () => {
+  it('does not reopen Wiki from saved panel preferences', () => {
+    expect(restoreRightMainPanelMode(MODES.WIKI)).toBeNull();
+    expect(restoreRightMainPanelMode(MODES.FILES)).toBe(MODES.FILES);
+  });
+
+  it('closes an active Wiki using the common panel state', () => {
     const store = useUiPreferencesStore.getState();
     store.setWorkspacePanelState('workspace-a', {
       rightMainPanelMode: MODES.WIKI,

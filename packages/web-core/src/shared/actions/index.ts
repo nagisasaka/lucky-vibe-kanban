@@ -757,7 +757,6 @@ export const Actions = {
         ? t('tasks:actionLabels.close_wiki_reader')
         : t('tasks:actionLabels.open_wiki_reader'),
     execute: (ctx) => {
-      useUiPreferencesStore.setState({ isRightSidebarVisible: true });
       useUiPreferencesStore
         .getState()
         .toggleRightMainPanelMode(

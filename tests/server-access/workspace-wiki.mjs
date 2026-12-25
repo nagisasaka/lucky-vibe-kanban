@@ -1,6 +1,6 @@
 // Built application + real backend; disposable repository content is the only fixture.
 // Run after building local-web, server and agent-process-host:
-// node tests/server-access/workspace-wiki.mjs /absolute/evidence/directory [--files-only]
+// node tests/server-access/workspace-wiki.mjs /absolute/evidence/directory [--files-only|--wiki-only]
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -285,8 +285,42 @@ async function run() {
     executor: 'CODEX',
     name: 'Draft preservation',
   });
+  if (process.argv.includes('--wiki-only')) {
+    const { container_ref: workspacePath } = await api(
+      `/workspaces/${workspace.id}`
+    );
+    await writeFile(
+      join(workspacePath, repo.name, 'openwiki/index.md'),
+      'Worktree draft'
+    );
+    await writeFile(
+      join(repoPath, 'openwiki/index.md'),
+      'Uncommitted main draft'
+    );
+  }
   const wiki = await api(`/workspaces/${workspace.id}/wiki?repo_id=${repo.id}`);
-  assert.equal(wiki.wiki.exists, true);
+  assert.equal(wiki.source, 'main_repository');
+  assert.match(wiki.wiki.index.content, /Wiki E2E Home/);
+  const published = await api(
+    `/projects/${project.id}/utilities/wiki?repo_id=${repo.id}`
+  );
+  assert.deepEqual(wiki.wiki, published.wiki);
+  assert.equal(
+    (
+      await fetch(
+        `${base}/api/workspaces/${workspace.id}/wiki?repo_id=${disabledRepo.id}`
+      )
+    ).status,
+    400
+  );
+  assert.equal(
+    (
+      await fetch(
+        `${base}/api/projects/${project.id}/utilities/wiki?repo_id=${disabledRepo.id}`
+      )
+    ).status,
+    400
+  );
   check(
     'Real backend: isolated DB, workspace, repository, session and Wiki snapshot'
   );
@@ -328,6 +362,115 @@ async function run() {
     page
       .locator(`[data-workspace-file-path="${path}"]`)
       .filter({ visible: true });
+  if (process.argv.includes('--wiki-only')) {
+    await api(`/workspaces/${workspace.id}/repos`, 'POST', {
+      repo_id: disabledRepo.id,
+      target_branch: 'main',
+    });
+    const mode = (id, documentation_mode) =>
+      api(`/repos/${id}/documentation`, 'PUT', {
+        documentation_mode,
+        target_branch: 'main',
+        output_language: 'ja',
+      });
+    await mode(disabledRepo.id, 'openwiki');
+    const nav = page.getByRole('navigation', { name: 'Wiki pages' });
+    const article = page.getByRole('region', { name: 'Wiki article' });
+    const selector = page.getByRole('combobox', { name: 'Wiki repository' });
+    const closed = async () => {
+      await expect(nav).toHaveCount(0);
+      await expect(article).toHaveCount(0);
+      await expect(
+        page.locator('.utility-sidebar').getByText('Wiki', { exact: true })
+      ).toHaveCount(0);
+    };
+    for (const width of [1600, 1000, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({
+        colorScheme: width === 1000 ? 'dark' : 'light',
+      });
+      for (const [view, id] of [
+        ['projects', project.id],
+        ['workspaces', workspace.id],
+      ]) {
+        await page.goto(`${base}/${view}/${id}`);
+        const book =
+          view === 'projects'
+            ? page.getByRole('button', { name: 'Open Wiki', exact: true })
+            : width === 390
+              ? page.getByLabel('Wiki', { exact: true })
+              : page.getByRole('button', { name: /Toggle Wiki Reader/ });
+        await expect(book).toBeVisible({ timeout: 30000 });
+        await closed();
+        await book.click();
+        await expect(article).toHaveCount(0);
+        await expect(selector.locator('option')).toHaveCount(2);
+        await selector.selectOption(repo.id);
+        const home = nav.getByRole('button', { name: 'index', exact: true });
+        await expect(home).toBeVisible();
+        await page.screenshot({
+          path: join(evidence, `${view}-${width}-pages.png`),
+        });
+        await home.click();
+        await expect(article).toContainText('Wiki E2E Home');
+        await article.getByRole('link', { name: 'Second page' }).click();
+        await expect(article).toContainText('Wiki E2E Second');
+        await page.screenshot({
+          path: join(evidence, `${view}-${width}-article.png`),
+        });
+        await article.getByRole('button', { name: 'Wiki pages' }).click();
+        await selector.selectOption(disabledRepo.id);
+        await expect(nav).toContainText('No Wiki pages');
+        await expect(home).toHaveCount(0);
+        await selector.selectOption(repo.id);
+        await home.click();
+        await article
+          .getByRole('button', { name: 'Close', exact: true })
+          .click();
+        await closed();
+        if (width === 1600) {
+          await book.click();
+          await expect(nav).toBeVisible();
+          await page
+            .getByRole('button', {
+              name: /Close Wiki Reader|Toggle Wiki Reader/,
+            })
+            .click();
+          await closed();
+        }
+        check(
+          `${view} at ${width}px: explicit Wiki reader, published pages, empty repository and close`
+        );
+      }
+    }
+    await mode(disabledRepo.id, 'disabled');
+    await mode(repo.id, 'disabled');
+    for (const path of [
+      `projects/${project.id}`,
+      `workspaces/${workspace.id}`,
+    ]) {
+      const ready = page.waitForResponse((r) =>
+        r
+          .url()
+          .endsWith(
+            path.startsWith('projects')
+              ? '/utilities/info'
+              : `/${repo.id}/documentation`
+          )
+      );
+      await page.goto(`${base}/${path}`);
+      await ready;
+      await expect(page.getByLabel('Wiki', { exact: true })).toHaveCount(0);
+      await expect(
+        page.getByRole('button', { name: 'Open Wiki', exact: true })
+      ).toHaveCount(0);
+      await closed();
+    }
+    await context.tracing.stop();
+    assert.deepEqual(errors, []);
+    check('Disabled Wiki and no browser page errors');
+    return;
+  }
   if (process.argv.includes('--files-only')) {
     const workspaceRoot = (await api(`/workspaces/${workspace.id}`))
       .container_ref;
@@ -967,7 +1110,7 @@ async function run() {
   if (await ensureWorkspaceSidebar.count())
     await ensureWorkspaceSidebar.click();
   await terminalLifecycle('workspace');
-  if (await article.isVisible())
+  if ((await article.isVisible()) || (await nav.isVisible()))
     await page.getByRole('button', { name: /Toggle Wiki Reader/ }).click();
   const editor = page.locator('[contenteditable="true"]').first();
   await expect(editor).toBeVisible({ timeout: 60000 });
@@ -975,7 +1118,9 @@ async function run() {
   await editor.fill(draft);
   const showSidebar = page.getByRole('button', { name: /Show Right Sidebar/ });
   if (await showSidebar.count()) await showSidebar.click();
+  await expect(nav).toHaveCount(0);
   await page.getByRole('button', { name: /Toggle Wiki Reader/ }).click();
+  await nav.getByRole('button', { name: 'index', exact: true }).click();
   await expect(article).toContainText('Wiki E2E Home');
   await expect(editor).toContainText(draft);
   await expect(
@@ -995,8 +1140,10 @@ async function run() {
   await expect(article).toContainText('Wiki E2E Second');
   await page.getByRole('button', { name: /Toggle Wiki Reader/ }).click();
   await expect(editor).toContainText(draft);
+  await expect(nav).toHaveCount(0);
   await page.setViewportSize({ width: 1000, height: 800 });
   await page.getByRole('button', { name: /Toggle Wiki Reader/ }).click();
+  await nav.getByRole('button', { name: 'index', exact: true }).click();
   await expect(article).toBeVisible();
   await expect(editor).toBeVisible();
   await page.screenshot({ path: join(evidence, 'workspace-narrow.png') });

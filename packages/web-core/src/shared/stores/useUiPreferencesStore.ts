@@ -18,6 +18,7 @@ export type RightMainPanelMode =
 export function restoreRightMainPanelMode(
   value: string | null | undefined
 ): RightMainPanelMode | null {
+  if (value === RIGHT_MAIN_PANEL_MODES.WIKI) return null;
   if (value === 'preview') return RIGHT_MAIN_PANEL_MODES.LOGS;
   return Object.values(RIGHT_MAIN_PANEL_MODES).includes(
     value as RightMainPanelMode
@@ -267,7 +268,6 @@ export const PERSIST_KEYS = {
   terminalSection: 'terminal-section',
   // Notes panel section
   notesSection: 'notes-section',
-  wikiSection: 'wiki-section',
   // GitHub comments toggle
   showGitHubComments: 'show-github-comments',
   // Panel sizes
@@ -299,7 +299,6 @@ export type PersistKey =
   | typeof PERSIST_KEYS.rightPanelFiles
   | typeof PERSIST_KEYS.terminalSection
   | typeof PERSIST_KEYS.notesSection
-  | typeof PERSIST_KEYS.wikiSection
   | typeof PERSIST_KEYS.showGitHubComments
   | typeof PERSIST_KEYS.rightMainPanel
   | typeof PERSIST_KEYS.rightPanelprocesses

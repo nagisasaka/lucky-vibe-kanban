@@ -152,6 +152,9 @@ export function NavbarContainer({
     enabled: Boolean(projectId),
     staleTime: 30000,
   });
+  const wikiOpen = useProjectViewStore(
+    (s) => Boolean(projectId) && s.wikiProject === projectId
+  );
   const mainWikiItem =
     projectId &&
     !mainInfo.isError &&
@@ -160,12 +163,18 @@ export function NavbarContainer({
           {
             id: 'project-wiki',
             icon: BookOpenIcon,
-            tooltip: t('workspaceWiki.open'),
+            isActive: wikiOpen,
+            tooltip: wikiOpen
+              ? t('tasks:actionLabels.close_wiki_reader')
+              : t('workspaceWiki.open'),
             onClick: () => {
-              useUiPreferencesStore
-                .getState()
-                .setExpanded(`kanban-wiki:${projectId}`, true);
-              useUiPreferencesStore.setState({ isRightSidebarVisible: true });
+              useProjectViewStore.setState({
+                wikiProject: wikiOpen ? null : projectId,
+              });
+              if (!wikiOpen && window.matchMedia('(max-width: 1279px)').matches)
+                useUiPreferencesStore.setState({
+                  isRightSidebarVisible: false,
+                });
             },
           },
         ]
@@ -174,7 +183,11 @@ export function NavbarContainer({
     projectDestination !== null && projectDestination.kind !== 'project';
   const [mobileActiveTab, setMobileActiveTab] = useMobileActiveTab();
 
-  const enabledWikiRepos = useWikiAvailability(repos.map((repo) => repo.id));
+  const enabledWikiRepos = useWikiAvailability(
+    selectedWorkspace?.workspace_kind === 'direct_folder'
+      ? []
+      : repos.map((repo) => repo.id)
+  );
   // Only data availability restricts tabs; mobile has the same workspace tools.
   const mobileWorkspaceTabs = useMemo(
     () =>

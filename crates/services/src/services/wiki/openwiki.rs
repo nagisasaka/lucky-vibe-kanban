@@ -1,10 +1,15 @@
 //! Read-only OpenWiki layout adapter for the existing Wiki Viewer.
 //! No setup, configuration writes, Claims interpretation or OpenWiki execution.
+use std::path::Path;
+
+use git::GitService;
+
 use super::*;
 
-pub fn load_snapshot(repo_root: &Path) -> Result<WikiSnapshot, WikiError> {
-    let repo = fs::canonicalize(repo_root)?;
-    let path = repo.join("openwiki");
+/// Read the same target commit used for generation status, even if the
+/// registered checkout is dirty or has another branch checked out.
+pub fn load_snapshot(repo_root: &Path, source: &str) -> Result<WikiSnapshot, WikiError> {
+    let reader = GitService::new().snapshot(repo_root, source)?;
     let mut snapshot = WikiSnapshot {
         quality_warnings: None,
         exists: false,
@@ -12,63 +17,52 @@ pub fn load_snapshot(repo_root: &Path) -> Result<WikiSnapshot, WikiError> {
         index: None,
         pages: Vec::new(),
     };
-    match fs::symlink_metadata(&path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(snapshot),
-        result => {
-            result?;
+    let mut total_bytes = 0;
+    for entry in reader.entries()? {
+        if entry.path == "openwiki" {
+            return Err(WikiError::UnsafePath(entry.path));
+        }
+        let Some(relative) = entry.path.strip_prefix("openwiki/") else {
+            continue;
+        };
+        if relative
+            .split('/')
+            .any(|part| part.starts_with('.') || part == "INSTRUCTIONS.md")
+        {
+            continue;
+        }
+        if !matches!(entry.mode, 0o100644 | 0o100755) {
+            return Err(WikiError::UnsafePath(entry.path));
+        }
+        if !relative.ends_with(".md") {
+            continue;
+        }
+        if snapshot.pages.len() + usize::from(snapshot.index.is_some()) >= MAX_PAGES {
+            return Err(WikiError::InvalidLayout(
+                "OpenWiki exceeds Viewer page limit (2000)".into(),
+            ));
+        }
+        let bytes = reader
+            .read_blob(&entry, MAX_PAGE_BYTES)?
+            .ok_or_else(|| WikiError::UnsafePath(relative.into()))?;
+        total_bytes += bytes.len();
+        if total_bytes > 16 * 1024 * 1024 {
+            return Err(WikiError::InvalidLayout(
+                "OpenWiki exceeds Viewer total content limit (16 MiB)".into(),
+            ));
+        }
+        let text = std::str::from_utf8(&bytes).map_err(|error| WikiError::InvalidPage {
+            path: relative.into(),
+            message: error.to_string(),
+        })?;
+        let page = parse_page(relative, text)?;
+        snapshot.exists = true;
+        if relative == "index.md" {
+            snapshot.index = Some(page);
+        } else {
+            snapshot.pages.push(page);
         }
     }
-    let root = canonical_child(&repo, &path)?;
-    if !root.is_dir() {
-        return Err(WikiError::UnsafePath(path.display().to_string()));
-    }
-    snapshot.exists = true;
-    let mut pending = vec![root.clone()];
-    let mut total_bytes = 0usize;
-    while let Some(directory) = pending.pop() {
-        for entry in fs::read_dir(directory)? {
-            let entry = entry?;
-            let name = entry.file_name();
-            let name = name
-                .to_str()
-                .ok_or_else(|| WikiError::InvalidLayout("Non-UTF-8 Wiki path".into()))?;
-            // Private run/Claims records and operator instructions are not pages.
-            if name.starts_with('.') || name == "INSTRUCTIONS.md" {
-                continue;
-            }
-            let path = canonical_child(&root, &entry.path())?;
-            if path.is_dir() {
-                pending.push(path);
-                continue;
-            }
-            if path.extension().and_then(|e| e.to_str()) != Some("md") {
-                continue;
-            }
-            if snapshot.pages.len() + usize::from(snapshot.index.is_some()) >= MAX_PAGES {
-                return Err(WikiError::InvalidLayout(
-                    "OpenWiki exceeds Viewer page limit (2000)".into(),
-                ));
-            }
-            let relative = path
-                .strip_prefix(&root)
-                .map_err(|_| WikiError::UnsafePath(path.display().to_string()))?
-                .to_string_lossy()
-                .replace('\\', "/");
-            total_bytes += fs::metadata(&path)?.len() as usize;
-            if total_bytes > 16 * 1024 * 1024 {
-                return Err(WikiError::InvalidLayout(
-                    "OpenWiki exceeds Viewer total content limit (16 MiB)".into(),
-                ));
-            }
-            let page = read_markdown_with(&root, &path, &relative, parse_page)?;
-            if relative == "index.md" {
-                snapshot.index = Some(page);
-            } else {
-                snapshot.pages.push(page);
-            }
-        }
-    }
-    snapshot.pages.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(snapshot)
 }
 
@@ -124,11 +118,43 @@ fn parse_page(path: &str, input: &str) -> Result<WikiPage, WikiError> {
 
 #[cfg(test)]
 mod tests {
+    use std::{fs, process::Command};
+
     use super::*;
+
+    fn commit(root: &Path) -> String {
+        let git = |args: &[&str]| {
+            let output = Command::new("git")
+                .current_dir(root)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{:?}", output);
+            String::from_utf8(output.stdout).unwrap().trim().to_owned()
+        };
+        git(&["init", "-q"]);
+        git(&["add", "-A"]);
+        git(&[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "fixture",
+        ]);
+        git(&["rev-parse", "HEAD"])
+    }
+
     #[test]
     fn reads_nested_okf_without_mutation() {
         let temp = tempfile::tempdir().unwrap();
-        assert!(!load_snapshot(temp.path()).unwrap().exists);
+        assert!(
+            !load_snapshot(temp.path(), &commit(temp.path()))
+                .unwrap()
+                .exists
+        );
         fs::create_dir_all(temp.path().join("openwiki/architecture")).unwrap();
         fs::create_dir_all(temp.path().join("openwiki/.claims")).unwrap();
         fs::write(temp.path().join("openwiki/.claims/hidden.md"), "private").unwrap();
@@ -141,7 +167,11 @@ mod tests {
         let page = "---\r\ntype: architecture\r\ntitle: 境界\r\ndescription: 根拠\r\ntags: [runtime]\r\nverified: [{by: openwiki/0.5.1, at: today}]\r\n---\r\n# 境界\r\n本文";
         let path = temp.path().join("openwiki/architecture/system.md");
         fs::write(&path, page).unwrap();
-        let snapshot = load_snapshot(temp.path()).unwrap();
+        let published = commit(temp.path());
+        fs::write(temp.path().join("openwiki/index.md"), "unpublished").unwrap();
+        fs::write(temp.path().join("openwiki/draft.md"), "draft").unwrap();
+        let snapshot = load_snapshot(temp.path(), &published).unwrap();
+        assert!(snapshot.index.unwrap().content.starts_with("# Wiki"));
         assert_eq!(snapshot.pages.len(), 1);
         assert_eq!(snapshot.pages[0].path, "architecture/system.md");
         assert_eq!(snapshot.pages[0].metadata.as_ref().unwrap().title, "境界");
@@ -158,11 +188,11 @@ mod tests {
         let other = tempfile::tempdir().unwrap();
         let wiki = temp.path().join("openwiki");
         std::os::unix::fs::symlink(other.path().join("missing"), &wiki).unwrap();
-        assert!(load_snapshot(temp.path()).is_err());
+        assert!(load_snapshot(temp.path(), &commit(temp.path())).is_err());
         fs::remove_file(&wiki).unwrap();
         fs::create_dir(&wiki).unwrap();
         std::os::unix::fs::symlink(other.path(), wiki.join("nested")).unwrap();
-        assert!(load_snapshot(temp.path()).is_err());
+        assert!(load_snapshot(temp.path(), &commit(temp.path())).is_err());
     }
 
     #[test]
@@ -172,9 +202,9 @@ mod tests {
         fs::write(temp.path().join("openwiki/index.md"), "# Index").unwrap();
         fs::write(
             temp.path().join("openwiki/large.md"),
-            vec![b'a'; MAX_PAGE_BYTES as usize + 1],
+            vec![b'a'; MAX_PAGE_BYTES + 1],
         )
         .unwrap();
-        assert!(load_snapshot(temp.path()).is_err());
+        assert!(load_snapshot(temp.path(), &commit(temp.path())).is_err());
     }
 }

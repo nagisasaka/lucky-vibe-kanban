@@ -105,7 +105,6 @@ function WorkspaceWikiScope({
   );
 
   useEffect(() => {
-    if (!projectId) return;
     // Existing settings polling also observes publication completion. Refresh
     // only the selected canonical Wiki, without adding another polling loop.
     return queryClient.getQueryCache().subscribe((event) => {
@@ -117,7 +116,7 @@ function WorkspaceWikiScope({
       )
         void controller.reload();
     });
-  }, [controller, projectId, queryClient]);
+  }, [controller, queryClient]);
 
   useEffect(() => {
     const current = controller.getSnapshot().repoId;
@@ -144,5 +143,9 @@ export function useWorkspaceWiki() {
     context.controller.getSnapshot,
     context.controller.getSnapshot
   );
-  return { ...context, ...state };
+  // Availability may change before the selection effect runs.
+  const inScope = context.repositoryOptions.some(
+    (repo) => repo.id === state.repoId
+  );
+  return { ...context, ...state, snapshot: inScope ? state.snapshot : null };
 }

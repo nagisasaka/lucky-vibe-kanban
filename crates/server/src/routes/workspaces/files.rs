@@ -12,11 +12,7 @@ use axum::{
     routing::get,
 };
 use chrono::{DateTime, Utc};
-use db::models::{
-    repo::{Repo, RepoError},
-    workspace::Workspace,
-    workspace_repo::WorkspaceRepo,
-};
+use db::models::{repo::Repo, workspace::Workspace, workspace_repo::WorkspaceRepo};
 use deployment::Deployment;
 use mime_guess::MimeGuess;
 use serde::{Deserialize, Serialize};
@@ -100,11 +96,6 @@ pub struct WorkspaceFileQuery {
 pub(crate) struct NormalizedWorkspacePath {
     fs_path: PathBuf,
     pub(crate) display_path: String,
-}
-
-pub(super) struct ResolvedWorkspaceRepo {
-    pub(super) repo: Repo,
-    pub(super) canonical_repo_root: PathBuf,
 }
 
 pub fn router() -> Router<DeploymentImpl> {
@@ -201,16 +192,6 @@ fn raw_response(
     response
         .body(body)
         .map_err(|e| ApiError::File(FileError::ResponseBuildError(e.to_string())))
-}
-
-async fn resolve_repo(
-    deployment: &DeploymentImpl,
-    workspace: &Workspace,
-    repo_id: Uuid,
-) -> Result<Repo, ApiError> {
-    WorkspaceRepo::find_repo_for_workspace(&deployment.db().pool, workspace.id, repo_id)
-        .await?
-        .ok_or(RepoError::NotFound.into())
 }
 
 enum Source {
@@ -375,27 +356,6 @@ impl Source {
             }
         }
     }
-}
-
-pub(super) async fn resolve_workspace_repo_root(
-    deployment: &DeploymentImpl,
-    workspace: &Workspace,
-    repo_id: Uuid,
-) -> Result<ResolvedWorkspaceRepo, ApiError> {
-    let repo = resolve_repo(deployment, workspace, repo_id).await?;
-    let container_ref = deployment
-        .container()
-        .container_for_inspection(workspace)
-        .await?;
-    let repo_root = PathBuf::from(container_ref).join(repo.worktree_name());
-    let canonical_repo_root = fs::canonicalize(&repo_root)
-        .await
-        .map_err(|_| ApiError::File(FileError::NotFound))?;
-
-    Ok(ResolvedWorkspaceRepo {
-        repo,
-        canonical_repo_root,
-    })
 }
 
 pub(crate) fn normalize_relative_path(

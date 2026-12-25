@@ -1,7 +1,6 @@
 import { useUserContext } from '@/shared/hooks/useUserContext';
 import { usePetApproval } from '@/features/pets/usePetApproval';
 import { UtilitySidebar } from '@/shared/components/UtilitySidebar';
-import { useWorkspaceWiki } from '@/features/wiki/ui/WorkspaceWikiProvider';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileTreeContainer } from './FileTreeContainer';
@@ -9,7 +8,6 @@ import { ProcessListContainer } from './ProcessListContainer';
 import { GitPanelContainer } from './GitPanelContainer';
 import { TerminalSection } from '@/shared/components/TerminalSection';
 import { WorkspaceNotesContainer } from './WorkspaceNotesContainer';
-import { WorkspaceWikiNavigation } from '@/features/wiki/ui/WorkspaceWikiPanel';
 import { useDiffs } from '@/shared/stores/useWorkspaceDiffStore';
 import { ArrowsOutSimpleIcon } from '@phosphor-icons/react';
 import { useLogsPanel } from '@/shared/hooks/useLogsPanel';
@@ -44,14 +42,12 @@ export interface RightSidebarProps {
   rightMainPanelMode: RightMainPanelMode | null;
   selectedWorkspace: Workspace | undefined;
   repos: RepoWithTargetBranch[];
-  onWikiPageSelected?: () => void;
 }
 
 export const RightSidebar = memo(function RightSidebar({
   rightMainPanelMode,
   selectedWorkspace,
   repos,
-  onWikiPageSelected,
 }: RightSidebarProps) {
   const { workspaces: linkedWorkspaces } = useUserContext();
   const projectId = linkedWorkspaces.find(
@@ -62,7 +58,6 @@ export const RightSidebar = memo(function RightSidebar({
   });
   const { t } = useTranslation(['tasks', 'common']);
   const diffs = useDiffs();
-  const wiki = useWorkspaceWiki();
   const isTerminalVisible = useUiPreferencesStore((s) => s.isTerminalVisible);
   const setRightMainPanelMode = useUiPreferencesStore(
     (s) => s.setRightMainPanelMode
@@ -258,26 +253,6 @@ export const RightSidebar = memo(function RightSidebar({
             actions={[{ icon: ArrowsOutSimpleIcon, onClick: expandTerminal }]}
           />
         )}
-      {wiki.repositoryOptions.length > 0 && (
-        <CollapsibleSectionHeader
-          className="utility-fill-section !h-auto"
-          title={t('common:environment.wiki')}
-          persistKey="workspace-wiki"
-          defaultExpanded={false}
-          forceExpanded={rightMainPanelMode === RIGHT_MAIN_PANEL_MODES.WIKI}
-        >
-          {/* Keep tree content out of intrinsic sizing while preserving controls and a scrollable row. */}
-          <div className="flex flex-1 flex-col [&_nav]:[contain:size] [&_nav]:min-h-[1lh]">
-            <WorkspaceWikiNavigation
-              onSelectPage={() => {
-                if (selectedWorkspace)
-                  setRightMainPanelMode('wiki', selectedWorkspace.id);
-                onWikiPageSelected?.();
-              }}
-            />
-          </div>
-        </CollapsibleSectionHeader>
-      )}
     </UtilitySidebar>
   );
 });

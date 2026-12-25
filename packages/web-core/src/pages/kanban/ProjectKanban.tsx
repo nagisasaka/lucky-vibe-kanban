@@ -6,8 +6,8 @@ import {
   WorkspaceFilePreviewPanel,
   type WorkspaceFilePreviewTarget,
 } from '@/features/workspace-files';
-import { WorkspaceWikiProvider } from '@/features/wiki/ui/WorkspaceWikiProvider';
-import { WorkspaceWikiArticle } from '@/features/wiki/ui/WorkspaceWikiPanel';
+import { useProjectViewStore } from '@/features/kanban/model/projectViewStore';
+import { WorkspaceWikiPanel } from '@/features/wiki/ui/WorkspaceWikiPanel';
 import {
   projectUtilitiesApi,
   readUtility,
@@ -121,14 +121,21 @@ function ProjectKanbanBoard(props: ComponentProps<typeof KanbanContainer>) {
   );
 }
 
+function closeWiki() {
+  useProjectViewStore.setState({ wikiProject: null });
+}
+
 function ProjectKanbanLayout({ projectName }: { projectName: string }) {
   const { projectId } = useProjectContext();
   // Above pane and loading remounts, so detail/mobile switches keep one subscription.
   useRunObservationIssueRefresh(projectId);
   const { issueId } = useCurrentKanbanRouteState();
-  const [detail, setDetail] = useState<'file' | 'wiki' | null>(null);
-  useEffect(() => setDetail(null), [issueId]);
+  const wikiOpen = useProjectViewStore((s) => s.wikiProject === projectId);
   const [file, setFile] = useState<WorkspaceFilePreviewTarget | null>(null);
+  useEffect(() => {
+    setFile(null);
+    return closeWiki;
+  }, [issueId, projectId]);
   const visible = useUiPreferencesStore((s) => s.isRightSidebarVisible);
   const toggle = useUiPreferencesStore((s) => s.toggleRightSidebar);
   const info = useQuery({
@@ -140,58 +147,47 @@ function ProjectKanbanLayout({ projectName }: { projectName: string }) {
     staleTime: 30000,
   });
   const api = useMemo(() => projectUtilitiesApi(projectId), [projectId]);
-  const close = () => setDetail(null);
-  const body = detail ? (
-    <div className="h-full flex flex-col">
-      <div className="flex-1 min-h-0">
-        {detail === 'wiki' ? (
-          <WorkspaceWikiArticle />
-        ) : (
-          <WorkspaceFilePreviewPanel target={file} onClearTarget={close} />
-        )}
-      </div>
-    </div>
+  const body = wikiOpen ? (
+    <WorkspaceWikiPanel
+      workspace={undefined}
+      repos={[]}
+      projectId={projectId}
+      mainRepos={info.isError ? [] : info.data?.repos}
+      onClose={closeWiki}
+    />
+  ) : file ? (
+    <WorkspaceFilePreviewPanel
+      target={file}
+      onClearTarget={() => setFile(null)}
+    />
   ) : null;
   return (
     <FileApiProvider api={api}>
-      <WorkspaceWikiProvider
-        workspace={undefined}
-        repos={[]}
-        projectId={projectId}
-        mainRepos={info.isError ? [] : info.data?.repos}
-      >
-        <div className="relative flex h-full min-w-0" data-kanban-graph-region>
-          <div className="flex-1 min-w-0 h-full">
-            <ProjectKanbanPanes projectName={projectName} utilityBody={body} />
-          </div>
-          {
-            <div
-              hidden={!visible}
-              data-kanban-graph-occlusion
-              className={`${!visible ? 'hidden' : ''} absolute right-0 inset-y-0 z-30 w-[min(320px,100%)] xl:relative xl:w-80 shrink-0 shadow-lg xl:shadow-none`}
-            >
-              <ProjectUtilities
-                projectId={projectId}
-                repos={info.isError ? [] : (info.data?.repos ?? [])}
-                error={info.isError}
-                selectedFile={file}
-                onClose={toggle}
-                onFile={(target) => {
-                  setFile(target);
-                  setDetail('file');
-                  if (window.matchMedia('(max-width: 1279px)').matches)
-                    toggle();
-                }}
-                onWiki={() => {
-                  setDetail('wiki');
-                  if (window.matchMedia('(max-width: 1279px)').matches)
-                    toggle();
-                }}
-              />
-            </div>
-          }
+      <div className="relative flex h-full min-w-0" data-kanban-graph-region>
+        <div className="flex-1 min-w-0 h-full">
+          <ProjectKanbanPanes projectName={projectName} utilityBody={body} />
         </div>
-      </WorkspaceWikiProvider>
+        {
+          <div
+            hidden={!visible}
+            data-kanban-graph-occlusion
+            className={`${!visible ? 'hidden' : ''} absolute right-0 inset-y-0 z-30 w-[min(320px,100%)] xl:relative xl:w-80 shrink-0 shadow-lg xl:shadow-none`}
+          >
+            <ProjectUtilities
+              projectId={projectId}
+              repos={info.isError ? [] : (info.data?.repos ?? [])}
+              error={info.isError}
+              selectedFile={file}
+              onClose={toggle}
+              onFile={(target) => {
+                setFile(target);
+                closeWiki();
+                if (window.matchMedia('(max-width: 1279px)').matches) toggle();
+              }}
+            />
+          </div>
+        }
+      </div>
     </FileApiProvider>
   );
 }

@@ -11,7 +11,7 @@ function snapshot(
     repo_id: repoId,
     repo_name: repoId,
     repo_display_name: repoId,
-    source: 'current_workspace',
+    source: 'main_repository',
     source_links: [],
     wiki: {
       exists: true,
@@ -148,6 +148,13 @@ describe('shared Wiki viewer controller', () => {
       snapshot: vi.fn().mockResolvedValue(snapshot('another-workspace')),
     };
     const controller = createWikiViewerController('workspace', 'repo', api);
+    await controller.reload();
+    expect(controller.getSnapshot().snapshot).toBeNull();
+    expect(controller.getSnapshot().error).toContain('does not match');
+    api.snapshot.mockResolvedValue({
+      ...snapshot(),
+      source: 'current_workspace',
+    });
     await controller.reload();
     expect(controller.getSnapshot().snapshot).toBeNull();
     expect(controller.getSnapshot().error).toContain('does not match');

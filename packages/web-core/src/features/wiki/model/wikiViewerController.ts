@@ -44,6 +44,7 @@ export function createWikiViewerController(
   };
   const acceptSnapshot = (snapshot: WorkspaceWikiSnapshot) => {
     if (
+      snapshot.source !== 'main_repository' ||
       snapshot.workspace_id !== workspaceId ||
       snapshot.repo_id !== state.repoId
     ) {

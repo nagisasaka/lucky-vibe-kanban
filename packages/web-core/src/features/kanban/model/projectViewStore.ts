@@ -7,6 +7,7 @@ type ProjectView =
   | 'design-notes';
 interface ProjectViewState {
   projectViews: Record<string, ProjectView>;
+  wikiProject: string | null;
   integrationProject: string | null;
   integrationSelection: {
     projectId: string;
@@ -24,6 +25,7 @@ interface ProjectViewState {
 }
 export const useProjectViewStore = create<ProjectViewState>((set) => ({
   projectViews: {},
+  wikiProject: null,
   integrationProject: null,
   integrationSelection: null,
   openWorkspaceIntegration: (integrationSelection) =>

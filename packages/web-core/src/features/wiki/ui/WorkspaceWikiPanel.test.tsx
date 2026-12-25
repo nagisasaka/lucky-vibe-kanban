@@ -23,18 +23,23 @@ afterEach(() => vi.unstubAllGlobals());
 describe('OpenWiki-only Viewer', () => {
   const workspace = {
     id: 'workspace-one',
-    workspace_kind: 'direct_folder',
+    workspace_kind: 'worktree',
     name: 'Current repo',
   } as Workspace;
-  it('always displays read-only OpenWiki for the current workspace', () => {
+  it('opens on the canonical table of contents without an article', () => {
     const html = renderToStaticMarkup(
       createElement(
         QueryClientProvider,
         { client: new QueryClient() },
-        createElement(WorkspaceWikiPanel, { workspace, repos: [] })
+        createElement(WorkspaceWikiPanel, {
+          workspace,
+          repos: [],
+          onClose: vi.fn(),
+        })
       )
     );
-    expect(html).toContain('openwiki/');
-    expect(html).toContain('Current workspace');
+    expect(html).toContain('Wiki pages');
+    expect(html).not.toContain('Wiki article');
+    expect(html).toContain('Main repository OpenWiki');
   });
 });
