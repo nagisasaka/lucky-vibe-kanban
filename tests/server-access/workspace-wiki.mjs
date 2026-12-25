@@ -9,6 +9,7 @@ import {
   mkdtemp,
   rm,
   readFile,
+  unlink,
   writeFile,
   open,
 } from 'node:fs/promises';
@@ -298,13 +299,49 @@ async function run() {
       'Uncommitted main draft'
     );
   }
-  const wiki = await api(`/workspaces/${workspace.id}/wiki?repo_id=${repo.id}`);
+  const workspaceWiki = `/workspaces/${workspace.id}/wiki?repo_id=${repo.id}`;
+  const projectWiki = `/projects/${project.id}/utilities/wiki?repo_id=${repo.id}`;
+  const wiki = await api(workspaceWiki);
   assert.equal(wiki.source, 'main_repository');
   assert.match(wiki.wiki.index.content, /Wiki E2E Home/);
-  const published = await api(
-    `/projects/${project.id}/utilities/wiki?repo_id=${repo.id}`
-  );
+  const published = await api(projectWiki);
   assert.deepEqual(wiki.wiki, published.wiki);
+  if (process.argv.includes('--wiki-only')) {
+    // Commit each path separately without staging the dirty Wiki or preview.
+    const outside = join(repoPath, 'outside');
+    await mkdir(outside);
+    for (const [label, byte] of [
+      ['backslash', 0x5c],
+      ['non-UTF-8', 0xff],
+    ]) {
+      const path = Buffer.concat([
+        Buffer.from(`${outside}/file`),
+        Buffer.from([byte]),
+      ]);
+      await writeFile(path, 'unrelated');
+      git('add', '-A', '--', 'outside');
+      git(
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@example.invalid',
+        'commit',
+        '-m',
+        `Outside Wiki: ${label}`
+      );
+      for (const endpoint of [projectWiki, workspaceWiki]) {
+        const response = await fetch(`${base}/api${endpoint}`);
+        assert.equal(response.status, 200, `${label}: ${endpoint}`);
+        const { data } = await response.json();
+        assert.equal(data.source, 'main_repository');
+        assert.deepEqual(data.wiki, published.wiki);
+      }
+      await unlink(path);
+      check(
+        `Both Wiki endpoints ignore committed ${label} paths outside openwiki/`
+      );
+    }
+  }
   assert.equal(
     (
       await fetch(
@@ -652,7 +689,12 @@ async function run() {
   await page.goto(`${base}/projects/${project.id}`);
   const panel = page.getByTestId('environment-panel');
   await expect(panel).toBeVisible({ timeout: 60000 });
-  await expect(panel).toContainText('Running AI Sessions');
+  const sessions = panel.getByTestId('environment-sessions');
+  await expect(sessions).toHaveAttribute(
+    'title',
+    'Running AI Sessions · all Workspaces'
+  );
+  await expect(sessions).toHaveText('0 sessions');
   await expect(
     page.locator('header [data-testid="resource-summary"]')
   ).toHaveCount(0);
@@ -675,11 +717,12 @@ async function run() {
   const article = page.getByRole('region', { name: 'Wiki article' });
   await expect(article).toContainText('Wiki E2E Home');
   await expect(
-    page.getByRole('button', { name: 'Files · main repository', exact: true })
+    page.getByRole('button', { name: 'Files', exact: true })
   ).toBeVisible();
-  await expect(
-    page.getByText('Ready', { exact: true }).first()
-  ).toBeVisible();
+  await expect(page.locator('[data-kanban-column]').first()).toBeVisible();
+  await expect(page.getByTestId('main-repository-details')).toContainText(
+    repoPath
+  );
   const separator = page.locator('#kanban-separator');
   const grip = await separator.boundingBox();
   const beforeResize = await article.boundingBox();
@@ -703,9 +746,7 @@ async function run() {
   await expect(
     page.getByText('Main file preview', { exact: true }).first()
   ).toBeVisible();
-  await expect(
-    page.getByText('Ready', { exact: true }).first()
-  ).toBeVisible();
+  await expect(page.locator('[data-kanban-column]').first()).toBeVisible();
   check('Main file reuses preview while keeping board');
   async function terminalLifecycle(view) {
     const sockets = () => page.evaluate(() => window.__terminalSockets.length);
@@ -807,11 +848,16 @@ async function run() {
       stdio: 'ignore',
     });
     unrelatedJobs.push(unrelated);
-    const archiveStatus = () =>
-      fetch(`${base}/api/workspaces/${workspace.id}/archive/prepare`, {
-        method: 'POST',
-        headers: { Origin: base, 'x-lvk-csrf': csrf },
-      }).then((r) => r.status);
+    // Manual archive checks registered writers. A PTY sharing the cwd
+    // must survive preparation and leave the workspace unarchived.
+    const expectArchivePreparation = async () => {
+      const prepared = await api(
+        `/workspaces/${workspace.id}/archive/prepare`,
+        'POST'
+      );
+      assert.ok(prepared.confirmation_token);
+      assert.equal((await api(`/workspaces/${workspace.id}`)).archived, false);
+    };
     try {
       if (view === 'main') {
         const selector = page.getByTestId('main-terminal-repository');
@@ -844,7 +890,7 @@ async function run() {
         `echo $$ > '${record}'; python3 -c "import os,subprocess,time; p=subprocess.Popen(['sleep','300']); f=open('${record}','a'); f.write(str(os.getpid())+'\\n'+str(p.pid)+'\\n'); f.close(); time.sleep(300)"\n`
       );
       const ids = await readPids(record);
-      if (view === 'workspace') assert.equal(await archiveStatus(), 409);
+      if (view === 'workspace') await expectArchivePreparation();
       assert.deepEqual(await Promise.all(ids.map(isRunning)), [
         true,
         true,
@@ -886,6 +932,15 @@ async function run() {
           true,
           true,
         ]);
+        await expect(article).toContainText('Wiki E2E Home');
+        await page
+          .getByRole('button', { name: 'Close Wiki Reader', exact: true })
+          .click();
+        await expect(article).toHaveCount(0);
+        await expect(nav).toHaveCount(0);
+        await expect(
+          page.getByRole('button', { name: 'Open Wiki', exact: true })
+        ).toBeVisible();
         await page
           .getByRole('button', { name: 'Show Right Sidebar', exact: true })
           .click();
@@ -1064,12 +1119,10 @@ async function run() {
         null,
         'Unrelated execution with the same cwd must survive'
       );
-      if (view === 'workspace')
-        assert.equal(
-          await archiveStatus(),
-          409,
-          'Other owners must still block archive'
-        );
+      if (view === 'workspace') {
+        await expectArchivePreparation();
+        assert.equal(await isRunning(foreignPid), true);
+      }
     } finally {
       await foreignContext.close();
       unrelated.kill('SIGTERM');
@@ -1079,7 +1132,7 @@ async function run() {
     await expect
       .poll(() => isRunning(foreignPid), { timeout: 15000 })
       .toBe(false);
-    if (view === 'workspace') await expect.poll(archiveStatus).toBe(200);
+    if (view === 'workspace') await expectArchivePreparation();
   }
   await terminalLifecycle('main');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -1088,9 +1141,7 @@ async function run() {
   await page.getByRole('button', { name: 'Open Wiki', exact: true }).click();
   await nav.getByRole('button', { name: 'second', exact: true }).click();
   await expect(article).toContainText('Wiki E2E Second');
-  await expect(
-    page.getByText('Ready', { exact: true }).first()
-  ).toBeVisible();
+  await expect(page.locator('[data-kanban-column]').first()).toBeVisible();
   assert.ok(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth
@@ -1175,20 +1226,32 @@ async function run() {
   const showJapaneseSidebar = page.getByRole('button', {
     name: /右サイドバーを表示/,
   });
-  if (await showJapaneseSidebar.count()) await showJapaneseSidebar.click();
-  await expect(panel).toContainText('LVK実行環境');
-  await expect(panel).toContainText('ホスト共有');
+  await expect(
+    page.getByRole('button', { name: /右サイドバーを(表示|隠す)/ })
+  ).toBeVisible();
+  if (await showJapaneseSidebar.isVisible()) await showJapaneseSidebar.click();
+  await expect(panel).toHaveAccessibleName('LVK実行環境');
+  await expect(sessions).toHaveAttribute(
+    'title',
+    '稼働中AI Session · 全Workspace'
+  );
+  await expect(sessions).toHaveText('0 セッション');
+  const cpu = panel.getByRole('button', { name: 'CPU の詳細' });
+  await cpu.click();
+  await expect(
+    page.getByText('Linux から見える共有値', { exact: true })
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.screenshot({ path: join(evidence, 'kanban-ja.png') });
   await page.route('**/api/resource-observation', (route) =>
     route.fulfill({ status: 503, json: { success: false } })
   );
+  const failure = page.waitForResponse(
+    (r) => r.url().endsWith('/api/resource-observation') && r.status() === 503
+  );
   await page.reload();
-  await expect(
-    panel
-      .locator('dl > div')
-      .filter({ has: page.getByText('CPU', { exact: true }) })
-      .locator('dd')
-  ).toHaveText('不明');
+  await failure;
+  await expect(cpu).toHaveText('CPU—');
   await page.unroute('**/api/resource-observation');
   const latestInfo = await api('/info');
   await api('/config', 'PUT', {
@@ -1227,7 +1290,7 @@ async function run() {
   );
   assert.equal(archived.workspace.archived, true);
   check(
-    'Archive guard rejects live owners and normal prepare/confirm succeeds after terminal cleanup'
+    'Archive preparation preserves PTYs and confirmation succeeds after terminal cleanup'
   );
   assert.deepEqual(errors, []);
   check('No browser page errors');

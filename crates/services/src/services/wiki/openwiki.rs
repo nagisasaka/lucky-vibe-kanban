@@ -18,13 +18,8 @@ pub fn load_snapshot(repo_root: &Path, source: &str) -> Result<WikiSnapshot, Wik
         pages: Vec::new(),
     };
     let mut total_bytes = 0;
-    for entry in reader.entries()? {
-        if entry.path == "openwiki" {
-            return Err(WikiError::UnsafePath(entry.path));
-        }
-        let Some(relative) = entry.path.strip_prefix("openwiki/") else {
-            continue;
-        };
+    for entry in reader.entries_under("openwiki")? {
+        let relative = entry.path.as_str();
         if relative
             .split('/')
             .any(|part| part.starts_with('.') || part == "INSTRUCTIONS.md")
@@ -179,6 +174,37 @@ mod tests {
         assert!(snapshot.config.is_none());
         assert_eq!(fs::read_to_string(path).unwrap(), page);
         assert!(parse_page("bad.md", "---\nx: [\n---\nbody").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn invalid_names_only_affect_the_wiki_subtree() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+        use crate::services::openwiki::management::generated_paths;
+
+        for name in [b"bad\\name.md".as_slice(), b"bad\xff.md"] {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path();
+            let wiki = root.join("openwiki");
+            fs::create_dir_all(wiki.join("nested")).unwrap();
+            fs::write(wiki.join("index.md"), "# Published").unwrap();
+            fs::write(wiki.join("INSTRUCTIONS.md"), "private").unwrap();
+            let name = OsStr::from_bytes(name);
+            fs::write(root.join(name), "outside").unwrap();
+            let published = commit(root);
+            fs::rename(root.join(name), wiki.join("nested").join(name)).unwrap();
+            let invalid = commit(root);
+
+            let snapshot = load_snapshot(root, &published).unwrap();
+            assert_eq!(snapshot.index.unwrap().content, "# Published");
+            assert_eq!(
+                generated_paths(root, &published).unwrap(),
+                ["openwiki/index.md"]
+            );
+            assert!(load_snapshot(root, &invalid).is_err());
+            assert!(generated_paths(root, &invalid).is_err());
+        }
     }
 
     #[cfg(unix)]

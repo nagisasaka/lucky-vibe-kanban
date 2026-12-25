@@ -18,14 +18,14 @@ pub fn configuration_path(path: &str) -> bool {
 pub fn generated_paths(root: &Path, source: &str) -> anyhow::Result<Vec<String>> {
     let snapshot = GitService::new().snapshot(root, source)?;
     let mut paths = Vec::new();
-    for entry in snapshot.entries()? {
-        if entry.path.starts_with("openwiki/") && !configuration_path(&entry.path) {
+    for entry in snapshot.entries_under("openwiki")? {
+        let path = format!("openwiki/{}", entry.path);
+        if !configuration_path(&path) {
             ensure!(
                 matches!(entry.mode, 0o100644 | 0o100755),
-                "OpenWiki maintenance path is not a regular file: {}",
-                entry.path
+                "OpenWiki maintenance path is not a regular file: {path}"
             );
-            paths.push(entry.path);
+            paths.push(path);
         }
     }
     Ok(paths)

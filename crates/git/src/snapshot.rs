@@ -62,7 +62,25 @@ impl SnapshotReader {
 
     /// Only tree objects are read. Symlinks and gitlinks are returned, never followed.
     pub fn entries(&self) -> Result<Vec<SnapshotEntry>, GitServiceError> {
-        let tree = self.repo.find_tree(self.tree)?;
+        self.walk_tree(self.tree)
+    }
+
+    /// Return paths relative to a pinned subtree. Missing directories are empty.
+    /// Resolve the tree directly so sibling names never enter path validation.
+    pub fn entries_under(&self, directory: &str) -> Result<Vec<SnapshotEntry>, GitServiceError> {
+        let Some(entry) = self.optional_entry(directory)? else {
+            return Ok(Vec::new());
+        };
+        if entry.mode != 0o040000 {
+            return Err(GitServiceError::InvalidRepository(format!(
+                "Expected snapshot directory: {directory}"
+            )));
+        }
+        self.walk_tree(Oid::from_str(&entry.oid)?)
+    }
+
+    fn walk_tree(&self, id: Oid) -> Result<Vec<SnapshotEntry>, GitServiceError> {
+        let tree = self.repo.find_tree(id)?;
         let mut entries = Vec::new();
         let mut invalid_name = false;
         tree.walk(TreeWalkMode::PreOrder, |prefix, entry| {
