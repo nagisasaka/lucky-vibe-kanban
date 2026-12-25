@@ -465,10 +465,7 @@ pub(crate) async fn canonical_target_under_root(
 // Published trees are already restricted to registered worktrees and .lvk/local
 // at publication. Apply the same private-file exclusions to newly visible files.
 fn visible_path(path: &str) -> bool {
-    if path.contains('\\')
-        || path.split('/').any(|p| p.eq_ignore_ascii_case(".git"))
-        || utils::path::is_lvk_runtime_path(Path::new(path))
-    {
+    if path.contains('\\') || path.split('/').any(|p| p.eq_ignore_ascii_case(".git")) {
         return false;
     }
     if let Some(rest) = path.strip_prefix(".lvk/") {
@@ -996,6 +993,8 @@ mod tests {
             "a",
             "a--second",
             "foreign",
+            "a/.lvk/shared",
+            "a/.lvk/attachments",
             ".lvk/local",
             ".lvk/shared",
             ".lvk/attachments",
@@ -1028,7 +1027,8 @@ mod tests {
             ("", vec![".lvk", "a", "a--second", "AGENTS.md", "notes.md"]),
             (".lvk", vec!["local"]),
             (".lvk/local", vec!["AGENTS.md"]),
-            ("a", vec!["AGENTS.md"]),
+            ("a", vec![".lvk", "AGENTS.md"]),
+            ("a/.lvk", vec!["attachments", "shared"]),
         ] {
             let (entries, cut) = source
                 .list(ws, &normalize_relative_path(Some(dir))?)
@@ -1039,7 +1039,14 @@ mod tests {
                 expected
             );
         }
-        for dir in ["", "a", "a--second", ".lvk/local"] {
+        for dir in [
+            "",
+            "a",
+            "a--second",
+            ".lvk/local",
+            "a/.lvk/shared",
+            "a/.lvk/attachments",
+        ] {
             let path = join_display_path(dir, "AGENTS.md");
             let (file, size) = source.open(&normalize_relative_path(Some(&path))?).await?;
             let content = preview(ws, &path, file, size).await?;
