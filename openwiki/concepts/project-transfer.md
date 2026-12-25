@@ -5,7 +5,7 @@ description: SQLite 移送の対象、手順、原子性と履歴の限界。
 tags: [project, transfer, sqlite, privacy, history]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T03:46:23.378Z
+    at: 2026-12-25T03:33:29.159Z
 sources:
   - id: openwiki-source-ec36c5bab6078f91cd1145d4
     resource: repo://crates/db/PROJECT_TRANSFER.md
@@ -19,7 +19,7 @@ sources:
     resource: repo://packages/web-core/src/shared/components/ProjectTransferPanel.tsx
   - id: openwiki-source-00110cdcfec890895b99690a
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/RemoteProjectsSettingsSection.tsx
-generated: { by: "codex", at: "2026-12-11T03:46:23.378Z" }
+generated: { by: "codex", at: "2026-12-25T03:33:29.159Z" }
 ---
 
 # Project の SQLite 移送
@@ -36,7 +36,7 @@ Notes、TODO、担当者・Follower・reaction、Git object・branch・worktree�
 
 会話本文は既定 OFF で明示 opt-in が必要である。所属と terminal 状態、最新 Attempt、canonical projection と state の identity・version・cursor が整合する完了 Run のみを対象とし、user message と final assistant message の本文を残す。thinking、tool 入出力、生 event、旧 raw log は含まない。自由記述には秘密や旧 path があり得るため、共有前に内容を確認する。完全な sanitization は保証しない。[履歴選別](../../crates/db/src/project_transfer/history.rs)
 
-DB 確定 Manifest は会話 opt-in と独立して、対象 Run・Workspace・登録 Repo と payload が一致するものを選ぶ。import 後は専用の read-only archive に置き、実行可能な Run、provider Session、queue や process registry を復元しない。移送先 Repo の canonical Manifest / Wiki 消費 stream にも再公開しない。[履歴](../../crates/db/src/project_transfer/history.rs)・[Repository Memory](repository-memory.md)
+DB 確定 Manifest は会話 opt-in と独立して、対象 Run・Workspace・登録 Repo と payload が一致するものを選ぶ。import 後は専用の read-only archive に置き、実行可能な Run、provider Session、queue や process registry を復元しない。移送先 Repo の canonical Manifest / Wiki 消費 stream にも再公開しない。[履歴](../../crates/db/src/project_transfer/history.rs)・[Change Manifest](change-manifest.md)
 
 v4 パッケージ内の列は、明示された固定種別を使う。種別が未指定の列は、元 Project と列の ID の組で確認済みの由来を照合してから再採番する。由来が不明な同名列は手動列として保ち、予約名と重なる場合は識別子を名前に添える。既存の Issue は対応する移送先の列を参照し、不足する固定列を補う。[固定列と旧データ](column.md#既存-project-の移行)・[取込の列変換](../../crates/db/src/project_transfer.rs)
 

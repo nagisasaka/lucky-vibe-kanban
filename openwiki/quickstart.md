@@ -5,7 +5,7 @@ description: LVK の目的、主要概念、操作段階と調査先。
 tags: [overview, quickstart]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T20:46:44.127Z
+    at: 2026-12-25T03:33:29.159Z
 sources:
   - id: openwiki-source-c2b406887bcde85e48eb07b0
     resource: repo://crates/server/src/remote_mcp/goals.rs
@@ -25,7 +25,7 @@ sources:
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-17T20:46:44.127Z" }
+generated: { by: "codex", at: "2026-12-25T03:33:29.159Z" }
 ---
 
 # クイックスタートと調査案内
@@ -54,6 +54,8 @@ Lucky Vibe Kanban（LVK）は、自分のサーバーや開発環境で動かす
 
 - 同じ Project の履歴やつながりを閲覧するには [カンバングラフ](concepts/kanban-graph.md) を開く。列の種類と移行後の名前は [Column](concepts/column.md) にある。
 
+- 共通 root の資料や worktree の同名ファイルを開く手順は [Workspace のファイルと差分](operations/workspace-inspection.md#ファイル差分と-wiki) を参照する。
+
 - 保持成果物と一時ファイルの保存先は [Project共有とWorkspace local](concepts/repository-shared-storage.md) を読む。共通root、所有者、寿命、cache削除、旧配置との境界を扱う。テストDBの隔離は [開発と検証](operations/development.md#cargo-testのdb隔離) を参照する。
 
 - 盤面の一覧と、過去の判断をキーワードや意味から探す操作は [Issue 検索](concepts/issue-search.md) を読む。索引の進捗と再生成は設定の「ベクトル検索」で確認する。[設定入口](../packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx)
@@ -66,4 +68,4 @@ Lucky Vibe Kanban（LVK）は、自分のサーバーや開発環境で動かす
 - 一般 MCP 操作の前後に提示する補足を調べるには [Interaction Editor](concepts/interaction-editor.md) を参照する。共通ガイドの配布経路は [上位AI](concepts/coordinating-ai.md#配布-skill) にある。
 - ファイル・差分・実行状態は [Workspace の確認](operations/workspace-inspection.md)、外部接続と receipt は [外部 MCP](integrations/remote-access.md) を参照する。
 - 設計意図は [Notes](concepts/design-notes.md) に記録する。将来の作業候補や仕様調査は [TODO 列](concepts/column.md) の Issue で管理する。一般質問は [対話ヘルプ](concepts/interactive-help.md) を参照する。
-- 知識の鮮度と保全は [Repository Memory](concepts/repository-memory.md)、[Wiki の初期生成・再構成・同期](operations/openwiki-maintenance.md)、[バックアップ](operations/server-container.md#更新前のバックアップと復元検証)を参照する。worktree の分離だけで実機や DB の排他が成立するわけではない。
+- 知識の鮮度と保全は [Change Manifest](concepts/change-manifest.md)、[Wiki の初期生成・再構成・同期](operations/openwiki-maintenance.md)、[バックアップ](operations/server-container.md#更新前のバックアップと復元検証)を参照する。worktree の分離だけで実機や DB の排他が成立するわけではない。

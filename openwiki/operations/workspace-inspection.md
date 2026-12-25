@@ -5,7 +5,7 @@ description: Workspace の状態、ファイル、差分と実行を確認する
 tags: [workspace, files, inspection]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T20:29:18.846Z
+    at: 2026-12-25T03:33:29.159Z
 sources:
   - id: openwiki-source-a72a7581cf97c90cae7862d3
     resource: repo://crates/db/src/models/file.rs
@@ -37,10 +37,14 @@ sources:
     resource: repo://crates/server/src/routes/local_remote/issue_archive/tests/split.rs
   - id: openwiki-source-ff720f92402319bc9a7731c7
     resource: repo://crates/server/src/routes/local_remote/issue_attachments.rs
+  - id: openwiki-source-f178fbdd0db19291b533ad6c
+    resource: repo://crates/server/src/routes/project_utilities.rs
   - id: openwiki-source-15fe6957ffd50a6292794c19
     resource: repo://crates/server/src/routes/workspaces/archive.rs
   - id: openwiki-source-75b2a3e21f7d8cbca4f8565a
     resource: repo://crates/server/src/routes/workspaces/attachments.rs
+  - id: openwiki-source-37945a97e2b18bbb762fafc9
+    resource: repo://crates/server/src/routes/workspaces/files.rs
   - id: openwiki-source-4294e32943918c50b31813b6
     resource: repo://crates/services/src/services/file.rs
   - id: openwiki-source-7d788a7c8b1c5bf5122bab53
@@ -49,6 +53,8 @@ sources:
     resource: repo://crates/workspace-manager/src/workspace_manager.rs
   - id: openwiki-source-25553b508ee8f5da5e6dbb67
     resource: repo://packages/web-core/src/features/workspace-files/model/markdownFrontmatter.ts
+  - id: openwiki-source-00e03c2c818cac7c5046e9b2
+    resource: repo://packages/web-core/src/features/workspace-files/model/useWorkspaceFileTree.ts
   - id: openwiki-source-a37c8f73174e9393571f496d
     resource: repo://packages/web-core/src/features/workspace-files/ui/viewers/MarkdownFileViewer.tsx
   - id: openwiki-source-ece894e6e087af564c07e38d
@@ -57,7 +63,11 @@ sources:
     resource: repo://scripts/poc-788/README.md
   - id: openwiki-source-f5f89af07a1ae1969b3d636c
     resource: repo://scripts/poc-788/run.py
-generated: { by: "codex", at: "2026-12-17T20:29:18.846Z" }
+  - id: openwiki-source-9086732787142e629d9ab604
+    resource: repo://tests/execution-hosts/workspace-browser.mjs
+  - id: openwiki-source-b1f4325353088fa9d003b939
+    resource: repo://tests/server-access/workspace-wiki.mjs
+generated: { by: "codex", at: "2026-12-25T03:33:29.159Z" }
 ---
 
 # Workspace の閲覧と操作
@@ -92,7 +102,19 @@ Workspace 内の作業資料を扱うときは、そのパスを起点に `.lvk/
 
 ## ファイル・差分と Wiki
 
-Repo file API は Workspace membership と canonical root を検査し、親参照や root 外 symlink を拒否する。text preview は上限で切り詰められ得るので全文と決めつけない。差分の空、取得不能、未取得を区別する。[files](../../crates/server/src/routes/workspaces/files.rs)
+管理 Workspace の右サイドバーで「ファイル」を開く。単一 Repository でも共通 root から選ぶ。各 worktree の直下は先読み後に検索できる。深い場所の資料は親を展開して読み込む。たとえば `.lvk` → `local` → `AGENTS-ja.md` と進む。見つからないときは親の読込と実行先の同期状況を確認する。[ツリー](../../packages/web-core/src/features/workspace-files/model/useWorkspaceFileTree.ts)
+
+| 実行先 | 閲覧対象と操作 |
+| --- | --- |
+| Main | 登録 worktree、共通 root 直下の許可された通常ファイル、`.lvk/local/` を扱う。選択ファイルを開くにはエディタの URI に `<lvk_file_path>` を使う。`<lvk_workspace_dir>` はフォルダを開く。 |
+| Worker | 最新の公開 Snapshot の worktree と `.lvk/local/` をプレビュー、ダウンロードできる。外部エディタは使えない。 |
+
+Workspace の `files/directory`、`files/content`、`files/raw` は共通 root 相対の `path` を使う。差分には配置名を含むパスが一致するときだけ移動できる。Kanban は元の Repository ごとに表示する。[エディタ](../../crates/server/src/routes/workspaces/integration.rs)・[Kanban](../../crates/server/src/routes/project_utilities.rs)
+
+**注意点**
+
+- 共通 root の `.lvk/shared/` と `.lvk/attachments/`、登録外ディレクトリ、別 worktree へのリンクは参照できない。子 Repository 内の同名ディレクトリは[通常の作業ファイル](../concepts/repository-shared-storage.md)として扱う。
+- text preview は上限で切り詰められ得るので全文と決めつけない。差分の空、取得不能、未取得を区別する。[files](../../crates/server/src/routes/workspaces/files.rs)
 
 [Auto-merge](../concepts/formal-integration.md#wiki-と公開) の公開が確定すると、採用した Workspace は次の Run を待たず、全 Repository の現在の差分を再計測する。Board や通常のサマリーを開き直して計測値を確認する。計測済みのゼロ、残っている変更、取得不能は区別する。計測は非同期であり、公開直後は前回値が残り得る。[再計測](../../crates/local-deployment/src/workspace_diff_stats.rs)・[公開 receipt](../../crates/server/src/routes/integrations/runtime.rs)
 

@@ -23,7 +23,6 @@
 - [Project と Issue](project-and-issue.md) - 仕事の識別、本文版、Board 状態と archive。
 - [Project transfer](project-transfer.md) - SQLite 移送の対象、手順、原子性と履歴の限界。
 - [Project](project.md) - LVK の開発作業、状態と Repository を整理する単位。
-- [Repository Memory](repository-memory.md) - Run の意味記録、Git、Wiki と回復 artifact の境界。
 - [Project shared storage](repository-shared-storage.md) - Project共有persistent/cacheとWorkspace localの配置、所有権、寿命と移行境界。
 - [Runtime access](runtime-access.md) - 外部 MCP の直接 file・process 操作と権限境界。
 - [Server access](server-access.md) - 初回認証、閉鎖状態と限定された operator 回復。

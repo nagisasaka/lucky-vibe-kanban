@@ -5,7 +5,7 @@ description: Linux の Worker を Main に登録し、Workspace を配置し、�
 tags: [execution-host, worker, linux, authentication]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-24T19:17:02.232Z
+    at: 2026-12-25T03:33:29.159Z
 sources:
   - id: openwiki-source-c5dbbfb26df4830631b907d3
     resource: repo://crates/db/migrations/20261217134006_execution_hosts.sql
@@ -31,8 +31,6 @@ sources:
     resource: repo://crates/git/src/workspace_snapshot/files.rs
   - id: openwiki-source-88b13776759d742334a9d6ec
     resource: repo://crates/git/src/workspace_snapshot/mod.rs
-  - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
-    resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-0ea8e6f66bb09597fd8f8766
     resource: repo://crates/local-deployment/src/agent_run_port/remote.rs
   - id: openwiki-source-e52ff0f3a08be8a07f83986f
@@ -77,7 +75,7 @@ sources:
     resource: repo://scripts/build-linux-worker.sh
   - id: openwiki-source-c6af8c7626dd0e962b906110
     resource: repo://tests/execution-hosts/PHASE3.md
-generated: { by: "codex", at: "2026-12-24T19:17:02.232Z" }
+generated: { by: "codex", at: "2026-12-25T03:33:29.159Z" }
 ---
 
 # 実行ホストと Worker の登録・接続管理
@@ -111,7 +109,7 @@ ARM64 で実動作を確認するには、接続後にその Worker で Agent Ru
 
 ## 接続と観測を判断する
 
-Main と Worker の通信番号は `6` で揃える。Run 完了・回収時の警告と Repository 別の名義転送を両方扱う。片方だけを扱う `4` と `5` は接続できない。
+Main と Worker の通信番号は `7` で揃える。Main は起動時に Repository ごとの Git 名義と統合先ブランチを渡す。更新前に Run・正式回収・Wiki 同期を終え、[バックアップ](server-container.md#更新前のバックアップと復元検証)を取得し、Main・Worker・Web を同じ変更に揃える。
 
 [認証](../../crates/server/src/execution_hosts/socket.rs) では毎回、用途・通信番号・Host ID・その接続専用の乱数 32 バイトに Worker が署名する。Main は署名と登録の有効性を確認してから現接続を置換する。失効と置換の競合はホストごとに直列化する。古い接続の切断通知や遅れた応答は新接続に作用しない。
 
@@ -158,6 +156,8 @@ Worker は毎回対象を列挙し、同期専用 Git の永続 index と作業�
 
 - 別マウントも同じ選択規則で読み取る。共有データや大容量ファイルの配置に注意する。通常ファイルは生バイトと実行属性を扱い、リンクはリンク自体を保存する。
 - [通常 Run の自動コミット](../concepts/change-manifest.md#通常-run-の終了時に確認すること)は初回の完了要求でのみ試みる。Worker は転送前に結果を保存する。手動回収は保存済みの結果があれば再利用し、自動コミットや最終同期を繰り返さない。Main は初めて正式回収を記録したときだけ付随する Manifest の保存を試みる。
+
+Worker は割当世代ごとの `coding.json` に Attempt と開始 HEAD を記録する。初回の完了処理は自動コミット前に消費済みと記録し、転送前に結果を固定する。消費後に中断して確定結果がなければ、再回収は成否不明の警告を返す。別の Attempt の要求は拒否する。移設用の取得は現在の HEAD だけを返す。[Worker の確定処理](../../crates/execution-host/src/workspace.rs)
 
 正常終了後に回収が失敗・中断しても Agent の成功は残る。再接続による自動再試行はない。次の Run を始める前に Worker を接続し、「回収を再試行」で同じ Attempt の不足分を回収する。最終同期の失敗だけでは[自動マージの採用](../concepts/formal-integration.md#採用するものと受付)を妨げない。
 

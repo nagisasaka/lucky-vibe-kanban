@@ -5,7 +5,7 @@ description: Repository Wiki の受付、所有、生成、検証と公開。
 tags: [openwiki, maintenance]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:33:27.549Z
+    at: 2026-12-25T03:33:29.159Z
 sources:
   - id: openwiki-source-011958f4bffc1a787c2aa476
     resource: repo://assets/instructions/auto-merge/general.md
@@ -29,12 +29,12 @@ sources:
     resource: repo://crates/server/src/routes/openwiki/completion.rs
   - id: openwiki-source-94b3d302470e0bb983b2b66a
     resource: repo://crates/server/src/routes/openwiki/maintenance_tests.rs
-  - id: openwiki-source-da8c4a13aea0bac33b3f0a35
-    resource: repo://crates/services/src/services/openwiki.rs
   - id: openwiki-source-fa966dc92e5b940e2e3155e3
     resource: repo://crates/services/src/services/openwiki/completion.rs
   - id: openwiki-source-a2aa8cef2bdada18779e5370
     resource: repo://crates/services/src/services/openwiki/management.rs
+  - id: openwiki-source-110c99f4b05152335c067c71
+    resource: repo://crates/services/src/services/openwiki/sync_input.rs
   - id: openwiki-source-0cd94f38cc1a16e284fe2b1c
     resource: repo://packages/web-core/src/features/wiki/ui/WorkspaceWikiPanel.tsx
   - id: openwiki-source-e43fc86a21c713666db8bb2b
@@ -43,12 +43,12 @@ sources:
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/RepositoryWikiFilesSettings.tsx
   - id: openwiki-source-dc6f4c4cab2e3c0c257312d5
     resource: repo://tests/openwiki/generation_live.py
-generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
+generated: { by: "codex", at: "2026-12-25T03:33:29.159Z" }
 ---
 
 # OpenWiki の生成・同期・回復
 
-OpenWiki は統合済み source を対象とする repository memory である。[Change Manifest と source checkpoint](../concepts/repository-memory.md) は意味の手掛かりであり、現在の実装は source、tests、設定で検証する。[操作の段階](../quickstart.md#操作の段階)を区別する。単独保守は明示要求で開始し、pending event や再起動だけから新しい writer を自動生成しない。[受付](../../crates/server/src/routes/openwiki.rs)
+OpenWiki は統合済み source を対象とする 知識ベースである。[Change Manifest と source checkpoint](../concepts/change-manifest.md) は意味の手掛かりであり、現在の実装は source、tests、設定で検証する。[操作の段階](../quickstart.md#操作の段階)を区別する。単独保守は明示要求で開始し、pending event や再起動だけから新しい writer を自動生成しない。[受付](../../crates/server/src/routes/openwiki.rs)
 
 | 目的 | 入口 |
 | --- | --- |
@@ -74,6 +74,8 @@ Repository settings の文書保守方式は「無効」「OpenWiki」「一般�
 ## 受付・実行・公開・鮮度
 
 MCP からは `get_wiki_status` で対象 branch、Git 上の source と既存 Wiki を確認し、`sync_wiki` に安定 request ID と期待値を渡す。全体 Sync は現在の source を読み、`from_commit` を指定した Sync はその祖先からの範囲を調べる。応答不明なら同じ入力と request ID の receipt を確認する。受付成功や AgentRun 成功だけでは host の publication 完了にならず、owner、Run、checkpoint と保存結果を照合する。`get_run(section=wiki_result)` で該当 Run の公開根拠を確認する。`Available` は既存 Wiki の存在を表し、過去の成功記録は当時の対象と範囲に属する。[MCP](../../crates/server/src/remote_mcp/repository_wiki.rs)・[receipt](../../crates/server/src/remote_mcp/operations.rs)
+
+単独 Sync で選んだ Change Manifest がある場合、保守 Workspace ごとに `tmp/openwiki-sync/<Workspace UUID>/manifests.json` に配列を固定する。公開前に Repository、保守 Workspace、source、対象 branch、同期範囲と資料の内容をダイジェストで照合する。空の選択では資料ファイルを必要としない。必要な資料の欠損や不一致では公開を止め、所有 Run と同期範囲を確認する。終了処理が管理用の一時資料を片付ける。自動マージでは受付で固定した採用イベントを参照する。[同期入力](../../crates/services/src/services/openwiki/sync_input.rs)・[受付](../../crates/server/src/routes/integrations/admission.rs)
 
 初期生成・再構成・Sync の公開親は保守開始時に固定した source commit である。ホストはその tree から公開候補を組み立て、許可した `openwiki/` 成果物の追加・変更・削除を反映する。`openwiki/INSTRUCTIONS.md` と `openwiki/` 外のファイルには固定基点の内容・属性を使う。Auto-merge で OpenWiki を使う際は、保守開始前に `prepare_wiki` が記録したコード SHA が投影基点になる。[公開 tree](../../crates/git/src/wiki_projection.rs)・[単独保守の公開](../../crates/services/src/services/openwiki.rs)[正式 Integration](../concepts/formal-integration.md)
 

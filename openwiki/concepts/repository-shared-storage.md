@@ -5,12 +5,16 @@ description: Project共有persistent/cacheとWorkspace localの配置、所有�
 tags: [project, storage, workspace, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T17:08:26.153Z
+    at: 2026-12-25T03:33:29.159Z
 sources:
   - id: openwiki-source-ee3402376158b058c61f2bca
     resource: repo://assets/project-shared-readme.md
   - id: openwiki-source-5f083da2f629bcd57e386ad4
     resource: repo://crates/db/src/models/workspace.rs
+  - id: openwiki-source-a3956271cbf62ae0786e7fc7
+    resource: repo://crates/executors/src/env.rs
+  - id: openwiki-source-209cf31759691c1167d30e1b
+    resource: repo://crates/git/tests/git_ops_safety.rs
   - id: openwiki-source-343f68138e6e2d3312d2774c
     resource: repo://crates/local-deployment/src/container.rs
   - id: openwiki-source-8ab39f439cdb152ec09eb06c
@@ -25,7 +29,7 @@ sources:
     resource: repo://crates/workspace-manager/src/shared_resources.rs
   - id: openwiki-source-72c47715f7c5cb04796dd198
     resource: repo://deploy/INSTANCE.md
-generated: { by: "codex", at: "2026-12-04T10:48:44.167Z" }
+generated: { by: "codex", at: "2026-12-25T03:33:29.159Z" }
 ---
 
 # Project shared storage
@@ -48,7 +52,7 @@ LVK 管理 Workspace は、各 Repository の外にある非 Git の共通 root 
 
 local は他の Workspace とは共有しない。Run・Session の完了や通常再起動では消さず、TTL や周期掃除もない。archive という論理状態と実体削除は別である。残す必要のある結果は実体削除前に適切な保持先へ移す。[Workspace の削除境界](workspace.md#共有領域と寿命)・[案内](../../crates/utils/src/path.rs)
 
-共有 tmp はない。[添付原本](issue-collaboration.md#添付と通知) はインスタンスの data にあり、Issue または Workspace が所有する。Repository Memory・Change Manifest・OpenWiki は Repository 所有である。システムの復旧journalや内部tmp/cacheを利用者向け共有領域と混同しない。[Repository Memory](repository-memory.md)・[README](../../README.md)
+共有 tmp はない。[添付原本](issue-collaboration.md#添付と通知) はインスタンスの data にあり、Issue または Workspace が所有する。確定 Change Manifest と Wiki 設定は Repository ごとに DB で管理する。システムの復旧journalや内部tmp/cacheを利用者向け共有領域と混同しない。[Change Manifest](change-manifest.md)・[README](../../README.md)
 
 ## Project文脈と実行権限
 
@@ -77,10 +81,10 @@ server は Project 内の活動中Run、未収束process、Wiki準備・保守�
 
 <a id="repository-shared-storage"></a>
 
-旧 Repository shared storage は各 Repository の `.lvk/shared/{persistent,cache,tmp}` を入口としていた。現行の準備では、旧管理領域を指す既知の生成リンクだけを解除する。背後の旧cache・persistent・tmp実体や利用者の設定ファイルは自動削除・コピー移行しない。新配置の同名パスと衝突した場合は対象と所有者を確認し、手動整理後に再試行する。[旧リンクの解除](../../crates/workspace-manager/src/shared_resources.rs)
+旧配置では子 Repository に共有リンクを置いていた。現行の準備は共通 root だけを管理する。子 Repository 内の `.lvk/shared/` や `.lvk/attachments/` は利用者のファイルとして扱い、旧リンクの解除や Git の除外規則の追記を行わない。既存の ignore 規則は引き続き有効である。[共有の準備](../../crates/workspace-manager/src/shared_resources.rs)・[Git の試験](../../crates/git/tests/git_ops_safety.rs)
 
 旧データの整理は、利用経路の切替と必要な保持物を確認した後の明示的な運用である。インスタンスの切替では Project の persistent を新しい runtime の対応位置に保全し、保持した旧 worktree のリンクを再確認する。[インスタンス切替](../../deploy/INSTANCE.md)採用Issueにある特定環境の削除判断を、全利用者のpersistent自動削除へ一般化しない。この実装やWikiの更新は、稼働環境の切替・旧共有実体の削除完了を意味しない。
 
 LVK本体の再利用するpreview設定は `scripts/ui4-preview.vite.config.mjs` に移し、可変出力は共通rootのlocalに置く。検証コマンド設定はLOCAL-503によるRepositoryのDB設定を維持する。他の利用者Repositoryの任意の `.lvk` 設定やGit履歴を一括削除しない。[開発手順](../operations/development.md)・[検証設定](formal-integration.md#検証の選択と証拠)
 
-共有領域の単体試験は Project 分離、local、旧リンク、固定 README の配置と同名ファイルの保持を扱う。隔離 HTTP 試験は cache 操作と Repository 検証設定を、ブラウザ fixture は表示・確認・失敗を扱う。検証範囲は隔離環境まで。[共有領域の単体試験](../../crates/workspace-manager/src/shared_resources.rs)・[隔離HTTP試験](../../crates/server/src/routes/shared_storage_http_tests.rs)・[ブラウザfixture](../../tests/shared-storage/browser.mjs)
+共有領域の単体試験は Project 分離、local、Project 変更時の共有リンク、固定 README の配置と同名ファイルの保持を扱う。隔離 HTTP 試験は cache 操作と Repository 検証設定を、ブラウザ fixture は表示・確認・失敗を扱う。検証範囲は隔離環境まで。[共有領域の単体試験](../../crates/workspace-manager/src/shared_resources.rs)・[隔離HTTP試験](../../crates/server/src/routes/shared_storage_http_tests.rs)・[ブラウザfixture](../../tests/shared-storage/browser.mjs)

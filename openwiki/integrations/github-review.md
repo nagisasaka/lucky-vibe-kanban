@@ -5,13 +5,13 @@ description: Repository 資格情報、push、PR と観測の境界。
 tags: [github, pull-request, credentials]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T09:33:27.549Z
+    at: 2026-12-25T03:33:29.159Z
 sources:
   - id: openwiki-source-27c2433bab843f01a51418b1
     resource: repo://crates/server/src/routes/workspaces/pr.rs
   - id: openwiki-source-ebdabc537372a21bb8ff3411
     resource: repo://packages/web-core/src/shared/dialogs/command-bar/CreatePRDialog.tsx
-generated: { by: "codex", at: "2026-12-17T09:33:27.549Z" }
+generated: { by: "codex", at: "2026-12-25T03:33:29.159Z" }
 ---
 
 # GitHub 認証・PR とレビュー
@@ -28,7 +28,7 @@ PR には実行環境に `gh` が必要である。対象 token が未登録な�
 
 PR 作成の結果が不明な場合は、同じ branch の GitHub 側の状態と LVK 側の記録を照合する。確認する対象は branch の push、PR の作成、LVK の保存の三つである。
 
-PR 作成は source と Wiki の必要条件を確認し、branch を push して remote PR を作り、local record を保存する。これらは一つの transaction ではない。応答や local 保存が失敗した場合、重複作成前に remote の既存 PR と branch を確認する。push URL と PR base の remote は異なり得る。[処理](../../crates/server/src/routes/workspaces/pr.rs)・[Memory](../concepts/repository-memory.md)
+PR 作成は source と Wiki の必要条件を確認し、branch を push して remote PR を作り、local record を保存する。これらは一つの transaction ではない。応答や local 保存が失敗した場合、重複作成前に remote の既存 PR と branch を確認する。push URL と PR base の remote は異なり得る。[処理](../../crates/server/src/routes/workspaces/pr.rs)・[Change Manifest](../concepts/change-manifest.md)
 
 PR 説明の生成は通常の Follow-up を使う。最新の Run が GOAL だった場合は CODE に切り替え、Goal の予算と並列設定を外す。PR ダイアログが Session の最初のメッセージからタイトルを補う際は、前後の空白を除いた題名を使う。[説明生成](../../crates/server/src/routes/workspaces/pr.rs)・[PR ダイアログ](../../packages/web-core/src/shared/dialogs/command-bar/CreatePRDialog.tsx)
 

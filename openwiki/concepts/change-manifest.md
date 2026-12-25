@@ -2,23 +2,25 @@
 type: concept
 title: Change Manifest
 description: Run の目的と判断を Git の実際の変更に結び付ける記録。
-tags: [manifest, repository-memory, agent-run]
+tags: [manifest, change-manifest, agent-run]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-24T17:11:28.787Z
+    at: 2026-12-25T03:33:29.159Z
 sources:
   - id: openwiki-source-b3365a628bda5eb07022f8b4
     resource: repo://crates/db/migrations/20261217080804_manifest_search.sql
   - id: openwiki-source-6cc234d05c844f80faa7f274
     resource: repo://crates/db/src/manifest_search.rs
-  - id: openwiki-source-5144fccee237bf35dd134ccb
-    resource: repo://crates/db/src/models/repository_state.rs
-  - id: openwiki-source-21149aa9001849998cda42a2
-    resource: repo://crates/db/src/models/repository_state/manifests.rs
+  - id: openwiki-source-b68dc467c7310169eab76b4b
+    resource: repo://crates/db/src/models/change_manifest.rs
   - id: openwiki-source-625a31e6d7c4d3232d9fe66d
     resource: repo://crates/execution-host/src/source.rs
+  - id: openwiki-source-1599478406343f243bd5a0fe
+    resource: repo://crates/execution-host/src/workspace.rs
   - id: openwiki-source-bd15422ef1716eca23408f1f
     resource: repo://crates/git/src/lib.rs
+  - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
+    resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-343f68138e6e2d3312d2774c
     resource: repo://crates/local-deployment/src/container.rs
   - id: openwiki-source-dbe8e23a7fcb7bf62d21a097
@@ -29,12 +31,12 @@ sources:
     resource: repo://crates/server/src/remote_mcp/runtime_read.rs
   - id: openwiki-source-d83950a9a869ea7c9c41259c
     resource: repo://crates/server/src/routes/local_remote/issue_delete.rs
-  - id: openwiki-source-6067be8d6f85caa8ac03638f
-    resource: repo://crates/services/src/services/repository_memory.rs
+  - id: openwiki-source-db4c22ce97a6cbe3960a88aa
+    resource: repo://crates/services/src/services/config/schema.rs
+  - id: openwiki-source-4c62afefe26ab11f0b23be0f
+    resource: repo://crates/utils/src/change_manifest.rs
   - id: openwiki-source-fd6453471e243a7f8780b56d
     resource: repo://crates/utils/src/git_record_paths.rs
-  - id: openwiki-source-a171e1a170f941fa2a4ba003
-    resource: repo://crates/utils/src/repository_memory.rs
   - id: openwiki-source-965b490de6f8364cb7695944
     resource: repo://crates/workspace-manager/src/workspace_manager.rs
   - id: openwiki-source-836e84e1482a0c9fd9b1bba1
@@ -43,7 +45,7 @@ sources:
     resource: repo://packages/web-core/src/features/change-history/history.ts
   - id: openwiki-source-1e74fe18c679cf9314faa5d5
     resource: repo://packages/web-core/src/features/change-history/ManifestDiff.tsx
-generated: { by: "codex", at: "2026-12-24T17:11:28.787Z" }
+generated: { by: "codex", at: "2026-12-25T03:33:29.159Z" }
 ---
 
 # Change Manifest
@@ -52,9 +54,13 @@ Change Manifest は [Agent Run](agent-run.md) の目的、変更、判断と未�
 
 ## Run から確定記録へ
 
-Host は semantic draft を Git から得た変更と source commit に結び付ける。変更がなければ空の Manifest を作らない。draft が欠落・不正な場合の Git-only checkpoint は、意図や検証が不明であることを明示する。[完了処理](../../crates/services/src/services/repository_memory.rs)
+通常の coding Run では実行の試行（Attempt）ごとに、実行先で各 Repository の開始 HEAD と統合先を記録する。Main は `agent_run_attempts.source_start` を使い、[Worker](../operations/execution-hosts.md) は割当世代の記録を使う。再開前にコミット済みの作業を重ねて数えず、残った未コミット変更は次の成功時に扱える。上流の取り込みや履歴の書き換えで開始 HEAD が比較に適さない場合は分岐点を使う。[起動](../../crates/local-deployment/src/agent_run_port.rs)・[完了](../../crates/local-deployment/src/container.rs)
 
-統合時は確定した commit と照合できる記録を読む。確定記録は instance DB に保存され、同じ identity の異なる内容は拒否される。保存先、統合時の選択、Wiki receipt と回復の境界は [Repository Memory](repository-memory.md) を参照する。[DB model](../../crates/db/src/models/repository_state/manifests.rs)
+草稿は Attempt 単位の一時ファイルで、失敗や取消を含む終了時に破棄する。`manifest_in_commit_body` は既定で無効である。有効にすると自動コミット本文に要約を加える。本文から DB の確定記録を復元する機能はない。[設定](../../crates/services/src/services/config/schema.rs)
+
+Host は semantic draft を Git から得た変更と source commit に結び付ける。変更がなければ空の Manifest を作らない。draft が欠落・不正な場合の Git-only checkpoint は、意図や検証が不明であることを明示する。[完了処理](../../crates/execution-host/src/source.rs)
+
+統合時は確定した commit と照合できる記録を読む。確定記録は instance DB に保存され、同じ identity の異なる内容は拒否される。Repository ID と Run ID の組がキーになる。同じ内容の再送は許可する。[自動マージ](formal-integration.md)で選んだ記録と [Wiki の公開結果](../operations/openwiki-maintenance.md)は別に確認する。[DB model](../../crates/db/src/models/change_manifest.rs)
 
 ### 通常 Run の終了時に確認すること
 
@@ -78,12 +84,12 @@ Project の「変更履歴」には、確定した Manifest が未統合分も�
 
 単独削除でも Issue との同時削除でも、実際に完全削除する Workspace の ID で全 Repository・全 Run の確定記録を削除する。統合済みの変更や Run 行がない記録も対象になる。Workspace 本体と検索索引を含む削除は同じトランザクションで確定する。[共通の削除処理](../../crates/workspace-manager/src/workspace_manager.rs)
 
-遅れて届く保存で履歴が復活しないよう、[確定処理](../../crates/db/src/models/repository_state/manifests.rs)は SQLite の書き込み権を取得してから Workspace の存在を確認する。削除が先に確定していれば保存を拒否する。
+遅れて届く保存で履歴が復活しないよう、[確定処理](../../crates/db/src/models/change_manifest.rs)は SQLite の書き込み権を取得してから Workspace の存在を確認する。削除が先に確定していれば保存を拒否する。
 
 ## Git に記録するパス
 
-semantic draft では Repository 内の参照に相対パスを使う。Host が作る Git コミットは、登録済み Repository と実行中の worktree、照合できた Workspace の既知ルートを変換する。現在の Repository 配下は相対パスになり、別 Repository や共通 Workspace は `[repo:<UUID>]` と `[workspace]` で識別する。曖昧な一致や URL は保持する。[ルートの解決](../../crates/db/src/models/repository_state.rs)・[パスの変換](../../crates/utils/src/git_record_paths.rs)
+semantic draft では Repository 内の参照に相対パスを使う。Host が作る Git コミットは、登録済み Repository と実行中の worktree、照合できた Workspace の既知ルートを変換する。現在の Repository 配下は相対パスになり、別 Repository や共通 Workspace は `[repo:<UUID>]` と `[workspace]` で識別する。曖昧な一致や URL は保持する。[ルートの解決](../../crates/local-deployment/src/container.rs)・[パスの変換](../../crates/utils/src/git_record_paths.rs)
 
-件名の変換は200文字への切り詰め前に行い、Manifest 詳細を有効にした場合はコミット本文にも適用する。DB の Manifest と semantic draft は原文を保持する。[件名と本文](../../crates/utils/src/repository_memory.rs)・[確定処理](../../crates/services/src/services/repository_memory.rs)
+件名の変換は200文字への切り詰め前に行い、Manifest 詳細を有効にした場合はコミット本文にも適用する。DB の Manifest と semantic draft は原文を保持する。[件名と本文](../../crates/utils/src/change_manifest.rs)・[確定処理](../../crates/execution-host/src/source.rs)
 
-[変換試験](../../crates/utils/src/repository_memory.rs) は既知ルートの変換を扱う。任意の絶対パスが変換される保証はない。
+[変換試験](../../crates/utils/src/change_manifest.rs) は既知ルートの変換を扱う。任意の絶対パスが変換される保証はない。

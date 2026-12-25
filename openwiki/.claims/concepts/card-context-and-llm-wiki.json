@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b7c44b555c4f83fd4b6a1bc29d69592d1f995ad681a988c326d34a40fa1e6f3d",
+  "pageVersion": "sha256:4771fb588bbe8f736ec20f898be6993006d11216da54bfcc05b4269c88545f28",
   "claims": [
     {
       "id": "claim_8591a6756bec409586fb81ccc3044a30",
@@ -31,8 +31,8 @@
           "version": "repo-file-v1:sha256:aabd8a117a1a4c92ac531c421aa5d67dea06cbd1556c0ac79f38e9dcee1ddac1"
         },
         {
-          "resource": "repo://crates/executors/src/env.rs#L166-L182",
-          "version": "repo-lines-v1:sha256:d27fe579900f9502cbe177dd48533b423619d228134b867b4ff337087d537689:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5ZjI5Yjk4NGY2NjQyMDgyYzU0MTA5MWUwZjNjYThmN2RmMzc4YzFjNzkyNmNhM2U4ZTQxZmVhMjljNGQ3YjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZmMGQ3NTk1MGRmMGZmOWEzZWU5NjYzOWRjYzhmZjVlYWVkYjQwZDY4MmJlYTkyNjIyYjUyMGRkODg3ZDkzZTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyM2QyODY1OTgzYmRiOGIwNTMzOTU2YWIwNDlmNmFjNmRmZmZlOWRlYmIwMzU1YzA1MmY5OWE4MTBiMzhhM2QifQ"
+          "resource": "repo://crates/executors/src/env.rs#L178-L194",
+          "version": "repo-lines-v1:sha256:c86b9be2c8fed4c60717a0047fedcdb36f52a12f7ed73578cac6fa0ad1f9f9d6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5ZjI5Yjk4NGY2NjQyMDgyYzU0MTA5MWUwZjNjYThmN2RmMzc4YzFjNzkyNmNhM2U4ZTQxZmVhMjljNGQ3YjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZmMGQ3NTk1MGRmMGZmOWEzZWU5NjYzOWRjYzhmZjVlYWVkYjQwZDY4MmJlYTkyNjIyYjUyMGRkODg3ZDkzZTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyM2QyODY1OTgzYmRiOGIwNTMzOTU2YWIwNDlmNmFjNmRmZmZlOWRlYmIwMzU1YzA1MmY5OWE4MTBiMzhhM2QifQ"
         }
       ]
     },
@@ -51,12 +51,12 @@
       "statement": "通常の起動文脈は、OpenWiki 固有の利用指示や保存済み品質警告を自動配信しない。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/env.rs#L166-L182",
-          "version": "repo-lines-v1:sha256:d27fe579900f9502cbe177dd48533b423619d228134b867b4ff337087d537689:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5ZjI5Yjk4NGY2NjQyMDgyYzU0MTA5MWUwZjNjYThmN2RmMzc4YzFjNzkyNmNhM2U4ZTQxZmVhMjljNGQ3YjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZmMGQ3NTk1MGRmMGZmOWEzZWU5NjYzOWRjYzhmZjVlYWVkYjQwZDY4MmJlYTkyNjIyYjUyMGRkODg3ZDkzZTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyM2QyODY1OTgzYmRiOGIwNTMzOTU2YWIwNDlmNmFjNmRmZmZlOWRlYmIwMzU1YzA1MmY5OWE4MTBiMzhhM2QifQ"
+          "resource": "repo://crates/executors/src/env.rs#L178-L194",
+          "version": "repo-lines-v1:sha256:c86b9be2c8fed4c60717a0047fedcdb36f52a12f7ed73578cac6fa0ad1f9f9d6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5ZjI5Yjk4NGY2NjQyMDgyYzU0MTA5MWUwZjNjYThmN2RmMzc4YzFjNzkyNmNhM2U4ZTQxZmVhMjljNGQ3YjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZmMGQ3NTk1MGRmMGZmOWEzZWU5NjYzOWRjYzhmZjVlYWVkYjQwZDY4MmJlYTkyNjIyYjUyMGRkODg3ZDkzZTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyM2QyODY1OTgzYmRiOGIwNTMzOTU2YWIwNDlmNmFjNmRmZmZlOWRlYmIwMzU1YzA1MmY5OWE4MTBiMzhhM2QifQ"
         },
         {
           "resource": "repo://crates/local-deployment/src/agent_run_port.rs",
-          "version": "repo-file-v1:sha256:35b552b239575f7a18c5609e4dc6b4d035f7afd0f0a1621fc4e181a3daa3d102"
+          "version": "repo-file-v1:sha256:c1856889920b16f9d619f5307f4c6329f4169ce6518c571d67ce9836646a14b4"
         }
       ]
     },
@@ -77,6 +77,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-17T09:42:07.793Z"
+    "at": "2026-12-25T03:33:29.159Z"
   }
 }

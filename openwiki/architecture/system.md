@@ -5,7 +5,7 @@ description: Web、ローカル実行基盤、永続化と起動回復の責任�
 tags: [architecture, startup, persistence, deployment]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T20:46:44.127Z
+    at: 2026-12-25T03:33:29.159Z
 sources:
   - id: openwiki-source-b50ba7975e31fb9a56845b2c
     resource: repo://crates/db/migrations/20261016000000_remove_project_chat.sql
@@ -27,8 +27,8 @@ sources:
     resource: repo://crates/git/src/cli.rs
   - id: openwiki-source-190ea4aff3773f72dcf4935b
     resource: repo://crates/local-deployment/src/lib.rs
-  - id: openwiki-source-01f541b4ef43a9a25097e1a3
-    resource: repo://crates/mcp/src/bin/lvk_mcp.rs
+  - id: openwiki-source-96133416734b3891df0e29b0
+    resource: repo://crates/mcp/src/stdio.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
     resource: repo://crates/server/src/main.rs
   - id: openwiki-source-a9b6d4be264787a78357c9d6
@@ -53,7 +53,7 @@ sources:
     resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-17T20:46:44.127Z" }
+generated: { by: "codex", at: "2026-12-25T03:33:29.159Z" }
 ---
 
 # システム境界と起動順序
@@ -77,7 +77,7 @@ flowchart LR
 
 [上位AI](../concepts/coordinating-ai.md) は公開 MCP の Issue、Workspace、Session、Run と Goal の操作を使って実行手順を組み立てる。OpenWiki の初期生成と全面再構成も通常の Codex Goal で動く。[外部アクセス](../integrations/remote-access.md)・[OpenWiki 保守](../operations/openwiki-maintenance.md)・[固定 Workflow の退役](workflow-runtime.md)
 
-SQLite は Board、実行の canonical 状態、確定 Change Manifest などを保持する。Git worktree、Native Audit、Repository Memory の作業用 journal やユーザーの共有成果物は別の寿命を持つ。DB のコピーだけでそれらを復元できると仮定しない。[記憶の境界](../concepts/repository-memory.md)・[サーバーのバックアップ](../operations/server-container.md)
+SQLite は Board、実行の canonical 状態、確定 Change Manifest などを保持する。Git worktree、Native Audit、Attempt ごとの一時草稿 やユーザーの共有成果物は別の寿命を持つ。DB のコピーだけでそれらを復元できると仮定しない。[変更の確定](../concepts/change-manifest.md)・[サーバーのバックアップ](../operations/server-container.md)
 
 DB 起動は SQLx migration と Agent Runtime schema guard を実行する。Project key の既知の履歴について互換 migration source を選ぶが、未知の不整合を一般に修復するものではない。主DBの通常接続、migration用pool、after-connect付きpoolはWALと `synchronous=FULL` を使い、busy timeoutは5秒を維持する。[DB 初期化](../../crates/db/src/lib.rs)・[互換選択](../../crates/db/src/migration_compat.rs)
 
@@ -89,7 +89,7 @@ Workspace・ExecutionProcess・ScratchのUI投影は、commit完了後の通知�
 
 Web と stdio MCP は同じローカル Board データを利用する。通常 stdio の `lvk-mcp` はサーバーの共通 MCP dispatcher へ中継する。自動マージ専用の `lvk-auto-merge-mcp` はホストに割り当てられた候補を扱う。歴史的な `local_remote` や `remote-types.ts` という名前は Cloud backend の存在を意味しない。[router](../../crates/server/src/routes/mod.rs)・[Web の同期](web-and-sync.md)
 
-LVK の利用統計と障害の自動送信は廃止された。server はローカルの tracing を出力し、独立 stdio MCP は診断ログを標準エラーへ出力する。利用者は必要に応じて診断内容を選び、GitHub Issues で報告できる。利用者が使う provider の通信と、インスタンス内で参照する監査記録や利用量は引き続き利用できる。[報告方針](../../README.md)・[server のログ](../../crates/server/src/main.rs)・[stdio MCP のログ](../../crates/mcp/src/bin/lvk_mcp.rs)・[監査と表示](agent-runtime.md#監査と表示の経路)・[Workspace のトークン集計](../concepts/workspace.md#workspace-累積トークン)
+LVK の利用統計と障害の自動送信は廃止された。server はローカルの tracing を出力し、独立 stdio MCP は診断ログを標準エラーへ出力する。利用者は必要に応じて診断内容を選び、GitHub Issues で報告できる。利用者が使う provider の通信と、インスタンス内で参照する監査記録や利用量は引き続き利用できる。[報告方針](../../README.md)・[server のログ](../../crates/server/src/main.rs)・[stdio MCP のログ](../../crates/mcp/src/stdio.rs)・[監査と表示](agent-runtime.md#監査と表示の経路)・[Workspace のトークン集計](../concepts/workspace.md#workspace-累積トークン)
 
 `DO_NOT_TRACK` が設定された通常起動では、停止対象の追跡がない旨をログに表示する。`GET /api/info` の環境欄は OS 種別に絞る。ディスク容量の観測は worktree 保存先の1件を対象とする。[起動ログ](../../crates/server/src/main.rs)・[情報 API](../../crates/server/src/routes/config.rs)・[資源観測](../../crates/execution-host/src/resource_observation/disk.rs)
 
