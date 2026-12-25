@@ -5,7 +5,7 @@ description: Repository Wiki の受付、所有、生成、検証と公開。
 tags: [openwiki, maintenance]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-25T03:33:29.159Z
+    at: 2026-12-25T12:48:54.116Z
 sources:
   - id: openwiki-source-011958f4bffc1a787c2aa476
     resource: repo://assets/instructions/auto-merge/general.md
@@ -35,6 +35,8 @@ sources:
     resource: repo://crates/services/src/services/openwiki/management.rs
   - id: openwiki-source-110c99f4b05152335c067c71
     resource: repo://crates/services/src/services/openwiki/sync_input.rs
+  - id: openwiki-source-3bef0d0bfd4066b26b945f6c
+    resource: repo://crates/services/src/services/wiki/openwiki.rs
   - id: openwiki-source-0cd94f38cc1a16e284fe2b1c
     resource: repo://packages/web-core/src/features/wiki/ui/WorkspaceWikiPanel.tsx
   - id: openwiki-source-e43fc86a21c713666db8bb2b
@@ -43,7 +45,7 @@ sources:
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/RepositoryWikiFilesSettings.tsx
   - id: openwiki-source-dc6f4c4cab2e3c0c257312d5
     resource: repo://tests/openwiki/generation_live.py
-generated: { by: "codex", at: "2026-12-25T03:33:29.159Z" }
+generated: { by: "codex", at: "2026-12-25T12:48:54.116Z" }
 ---
 
 # OpenWiki の生成・同期・回復
@@ -52,10 +54,13 @@ OpenWiki は統合済み source を対象とする 知識ベースである。[C
 
 | 目的 | 入口 |
 | --- | --- |
+| 公開済みの本文を読む | [Kanban board と Workspace の Wiki 閲覧](workspace-inspection.md#公開済みの-wiki-を読む) |
 | 既存 Wiki を最新の source に合わせる | 対象 branch を固定して Sync する |
 | 欠落 Wiki を初期生成する | Repository settings の Initialize Wiki から Codex Goal を開始する |
 | 既存 Wiki を全面再構成する | Repository settings の Rebuild から Codex Goal を開始する |
 | 統合する変更に Wiki を含める | Auto-merge の候補上でコード検証の後に更新する |
+
+閲覧時は元リポジトリの対象ブランチの先端を一度だけ解決し、同じコミットで Wiki の有無を判定して本文を読む。生成を抑止している場合の生成物一覧と本文の走査範囲は `openwiki/` に限る。これにより、Wiki 外のファイル名が Wiki の検査規則に合わなくても閲覧できる。[参照元の決定](../../crates/server/src/routes/openwiki.rs)・[生成物一覧](../../crates/services/src/services/openwiki/management.rs)・[本文](../../crates/services/src/services/wiki/openwiki.rs)
 
 ## 開始と所有
 

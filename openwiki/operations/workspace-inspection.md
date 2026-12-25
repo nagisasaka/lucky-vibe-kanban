@@ -5,7 +5,7 @@ description: Workspace の状態、ファイル、差分と実行を確認する
 tags: [workspace, files, inspection]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-25T03:33:29.159Z
+    at: 2026-12-25T12:48:54.116Z
 sources:
   - id: openwiki-source-a72a7581cf97c90cae7862d3
     resource: repo://crates/db/src/models/file.rs
@@ -37,6 +37,8 @@ sources:
     resource: repo://crates/server/src/routes/local_remote/issue_archive/tests/split.rs
   - id: openwiki-source-ff720f92402319bc9a7731c7
     resource: repo://crates/server/src/routes/local_remote/issue_attachments.rs
+  - id: openwiki-source-231241ac3c842dcd67525890
+    resource: repo://crates/server/src/routes/openwiki.rs
   - id: openwiki-source-f178fbdd0db19291b533ad6c
     resource: repo://crates/server/src/routes/project_utilities.rs
   - id: openwiki-source-15fe6957ffd50a6292794c19
@@ -45,6 +47,8 @@ sources:
     resource: repo://crates/server/src/routes/workspaces/attachments.rs
   - id: openwiki-source-37945a97e2b18bbb762fafc9
     resource: repo://crates/server/src/routes/workspaces/files.rs
+  - id: openwiki-source-5590f47e4cee001a35a42117
+    resource: repo://crates/server/src/routes/workspaces/wiki.rs
   - id: openwiki-source-4294e32943918c50b31813b6
     resource: repo://crates/services/src/services/file.rs
   - id: openwiki-source-7d788a7c8b1c5bf5122bab53
@@ -59,6 +63,8 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-files/ui/viewers/MarkdownFileViewer.tsx
   - id: openwiki-source-ece894e6e087af564c07e38d
     resource: repo://packages/web-core/src/features/workspace-files/ui/WorkspaceFilePreviewPanel.tsx
+  - id: openwiki-source-986a5914454c708e7540f1e6
+    resource: repo://packages/web-core/src/shared/components/ui-new/containers/NavbarContainer.tsx
   - id: openwiki-source-c5a9c96ec268b20e3e06e4b5
     resource: repo://scripts/poc-788/README.md
   - id: openwiki-source-f5f89af07a1ae1969b3d636c
@@ -67,7 +73,7 @@ sources:
     resource: repo://tests/execution-hosts/workspace-browser.mjs
   - id: openwiki-source-b1f4325353088fa9d003b939
     resource: repo://tests/server-access/workspace-wiki.mjs
-generated: { by: "codex", at: "2026-12-25T03:33:29.159Z" }
+generated: { by: "codex", at: "2026-12-25T12:48:54.116Z" }
 ---
 
 # Workspace の閲覧と操作
@@ -77,7 +83,8 @@ generated: { by: "codex", at: "2026-12-25T03:33:29.159Z" }
 | 確認したい情報 | 参照する場所 |
 | --- | --- |
 | 実行の所有者、完了、公開 | 実行専用 Workspace の inspection |
-| 現在の作業木と未公開 Wiki | 対象 Repo を選んだファイル・Wiki パネル |
+| 現在の作業木と未公開の編集 | ファイルと差分 |
+| 元リポジトリの正式版 | [Wiki の目次と本文](#公開済みの-wiki-を読む) |
 | 起動済みの Preview と readiness | DevServer の状態・ログ |
 
 ## 実行専用 Workspace の確認
@@ -118,7 +125,19 @@ Workspace の `files/directory`、`files/content`、`files/raw` は共通 root �
 
 [Auto-merge](../concepts/formal-integration.md#wiki-と公開) の公開が確定すると、採用した Workspace は次の Run を待たず、全 Repository の現在の差分を再計測する。Board や通常のサマリーを開き直して計測値を確認する。計測済みのゼロ、残っている変更、取得不能は区別する。計測は非同期であり、公開直後は前回値が残り得る。[再計測](../../crates/local-deployment/src/workspace_diff_stats.rs)・[公開 receipt](../../crates/server/src/routes/integrations/runtime.rs)
 
-Wiki panel は現在選択した Workspace の worktree を表示するため、未公開の変更を含み得る。Repo、branch、path と公開状態を確認する。reader は生成や修復を行わない。[panel](../../packages/web-core/src/features/wiki/ui/WorkspaceWikiPanel.tsx)・[保守](openwiki-maintenance.md)
+### 公開済みの Wiki を読む
+
+[Kanban board](../concepts/kanban-board.md) と Workspace は、同じリポジトリを選ぶと元リポジトリの[対象ブランチの確定版](openwiki-maintenance.md)を表示する。古い worktree や元リポジトリの未コミット編集は反映されない。右サイドバーの常設 Wiki 欄は廃止された。
+
+1. 画面上部の本アイコンで目次を開く。モバイルの Workspace では Wiki タブを選ぶ。
+2. 複数の候補があれば、現在の Project または Workspace に属する有効なリポジトリから選ぶ。
+3. 目次でページを選び、同じパネルで本文を読む。別のページを探すときは目次に戻る。閉じると目次と本文が消える。
+
+**注意点**
+
+- 対象がすべて無効なら入口は表示されない。直接フォルダを開いた Workspace は対象外となる。
+- 未生成のリポジトリに切り替えると目次は空になる。閲覧操作では生成されないため、対象ブランチを確認して[初期生成の手順](openwiki-maintenance.md#開始と所有)に進む。
+- 公開結果は[操作の段階](../quickstart.md#操作の段階)に沿って確認する。[Kanban board の取得処理](../../crates/server/src/routes/project_utilities.rs)・[Workspace の取得処理](../../crates/server/src/routes/workspaces/wiki.rs)・[閲覧パネル](../../packages/web-core/src/features/wiki/ui/WorkspaceWikiPanel.tsx)
 
 ### Workspace 片方向同期の Phase 0 実験
 
