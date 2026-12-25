@@ -1,69 +1,56 @@
-import type { WorkspaceFileEntry, WorkspaceFileRepoNode } from 'shared/types';
+import type {
+  WorkspaceFileEntry,
+  WorkspaceFileDirectoryResponse,
+} from 'shared/types';
+import type { ProjectFileRepo } from '@/shared/lib/projectUtilitiesApi';
 import type { WorkspaceFileRepoTree, WorkspaceFileTreeNode } from './types';
 import { normalizeWorkspaceFilePath } from './previewTarget';
 
-export function getWorkspaceFileNodeId(repoId: string, path: string): string {
-  return `${repoId}:${normalizeWorkspaceFilePath(path)}`;
-}
-
-export function getWorkspaceFileSelectedKey(
-  repoId: string,
+export function getWorkspaceFileNodeId(
+  repoId: string | undefined,
   path: string
 ): string {
-  return getWorkspaceFileNodeId(repoId, path);
+  const normalized = normalizeWorkspaceFilePath(path);
+  return repoId ? `${repoId}:${normalized}` : normalized;
 }
 
+type Directories = Map<string, WorkspaceFileDirectoryResponse>;
+
 export function mapWorkspaceFileRepos(
-  repos: WorkspaceFileRepoNode[],
-  directoryEntries: Map<string, WorkspaceFileEntry[]> = new Map(),
-  truncatedDirectories: Set<string> = new Set()
+  repos: ProjectFileRepo[],
+  directories: Directories = new Map()
 ): WorkspaceFileRepoTree[] {
   return repos.map((repo) => ({
     repoId: repo.repo_id,
     repoName: repo.repo_name,
     repoDisplayName: repo.repo_display_name || repo.repo_name,
-    workspaceId: repo.workspace_id,
-    children: mapWorkspaceFileEntries(
-      repo.entries,
-      directoryEntries,
-      truncatedDirectories
-    ),
+    children: mapWorkspaceFileEntries(repo.entries, directories, repo.repo_id),
     truncated: repo.truncated,
   }));
 }
 
 export function mapWorkspaceFileEntries(
   entries: WorkspaceFileEntry[],
-  directoryEntries: Map<string, WorkspaceFileEntry[]> = new Map(),
-  truncatedDirectories: Set<string> = new Set()
+  directories: Directories = new Map(),
+  repoId?: string
 ): WorkspaceFileTreeNode[] {
   return sortWorkspaceFileNodes(
     entries.map((entry) => {
-      const normalizedPath = normalizeWorkspaceFilePath(entry.path);
-      const directoryKey = getWorkspaceFileNodeId(
-        entry.repo_id,
-        normalizedPath
-      );
-      const loadedChildren = directoryEntries.get(directoryKey);
-      const isFolder = entry.kind === 'directory';
-
+      const path = normalizeWorkspaceFilePath(entry.path);
+      const id = getWorkspaceFileNodeId(repoId, path);
+      const loaded = directories.get(id);
       return {
-        id: directoryKey,
-        repoId: entry.repo_id,
-        repoName: entry.repo_name,
+        id,
+        repoId,
         name: entry.name,
-        path: normalizedPath,
-        type: isFolder ? 'folder' : 'file',
+        path,
+        type: entry.kind === 'directory' ? 'folder' : 'file',
         entry,
-        children: loadedChildren
-          ? mapWorkspaceFileEntries(
-              loadedChildren,
-              directoryEntries,
-              truncatedDirectories
-            )
+        children: loaded
+          ? mapWorkspaceFileEntries(loaded.entries, directories, repoId)
           : undefined,
-        hasLoadedChildren: loadedChildren !== undefined,
-        truncated: truncatedDirectories.has(directoryKey),
+        hasLoadedChildren: !!loaded,
+        truncated: loaded?.truncated,
       };
     })
   );
@@ -94,7 +81,7 @@ export function filterWorkspaceFileRepos(
 }
 
 export function getExpandedWorkspaceFileFolderKeysForSearch(
-  repos: WorkspaceFileRepoTree[],
+  nodes: WorkspaceFileTreeNode[],
   searchQuery: string
 ): Set<string> {
   const query = searchQuery.trim().toLowerCase();
@@ -114,27 +101,11 @@ export function getExpandedWorkspaceFileFolderKeysForSearch(
     );
   };
 
-  repos.forEach((repo) => repo.children.forEach((node) => visit(node, [])));
+  nodes.forEach((node) => visit(node, []));
   return keys;
 }
 
-export function getAllWorkspaceFileFolderKeys(
-  repos: WorkspaceFileRepoTree[]
-): string[] {
-  const keys: string[] = [];
-
-  const visit = (node: WorkspaceFileTreeNode) => {
-    if (node.type === 'folder') {
-      keys.push(node.id);
-      node.children?.forEach(visit);
-    }
-  };
-
-  repos.forEach((repo) => repo.children.forEach(visit));
-  return keys;
-}
-
-function filterWorkspaceFileNodes(
+export function filterWorkspaceFileNodes(
   nodes: WorkspaceFileTreeNode[],
   query: string
 ): WorkspaceFileTreeNode[] {

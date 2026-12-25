@@ -3,6 +3,7 @@ import { FileSearch, Loader2 } from 'lucide-react';
 import { Button } from '@vibe/ui/components/Button';
 import { cn } from '@/shared/lib/utils';
 import { useHostId } from '@/shared/providers/HostIdProvider';
+import { getWorkspaceFileTargetKey } from '../model/previewTarget';
 import { useWorkspaceFileContent } from '../model/useWorkspaceFileContent';
 import type { WorkspaceFilePreviewTarget } from '../model/types';
 import { classifyWorkspaceFile } from '../model/fileClassification';
@@ -106,11 +107,7 @@ export function WorkspaceFilePreviewPanel({
         ) : displayInfo?.viewKind === 'markdown' && !target.line ? (
           <MarkdownFileViewer
             content={data.content ?? ''}
-            contentKey={JSON.stringify([
-              target.workspaceId,
-              target.repoId,
-              target.path,
-            ])}
+            contentKey={getWorkspaceFileTargetKey(target)}
           />
         ) : displayInfo?.viewKind === 'image' ? (
           <ImageFileViewer src={scopedRawUrl} alt={data.name} />

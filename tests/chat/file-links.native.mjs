@@ -6,7 +6,6 @@ export async function verifyNativeFileLink(
   page,
   base,
   workspaceId,
-  repoId,
   sessionId
 ) {
   await page.goto(`${base}/workspaces/${workspaceId}?session_id=${sessionId}`, {
@@ -31,8 +30,8 @@ export async function verifyNativeFileLink(
     const url = new URL(response.url());
     return (
       url.pathname === `/api/workspaces/${workspaceId}/files/content` &&
-      url.searchParams.get('repo_id') === repoId &&
-      url.searchParams.get('path') === 'src/example.ts'
+      !url.searchParams.has('repo_id') &&
+      url.searchParams.get('path') === 'project/src/example.ts'
     );
   });
   const [response] = await Promise.all([contentResponse, link.click()]);

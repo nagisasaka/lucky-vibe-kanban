@@ -1,6 +1,6 @@
 // Built application + real backend; disposable repository content is the only fixture.
 // Run after building local-web, server and agent-process-host:
-// node tests/server-access/workspace-wiki.mjs /absolute/evidence/directory
+// node tests/server-access/workspace-wiki.mjs /absolute/evidence/directory [--files-only]
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -110,7 +110,7 @@ async function api(path, method = 'GET', data) {
   );
   return body.data;
 }
-try {
+async function run() {
   await expect
     .poll(
       async () => {
@@ -134,6 +134,24 @@ try {
       onboarding_acknowledged: true,
       disclaimer_acknowledged: true,
       language: 'EN',
+      editor: {
+        entries: [
+          {
+            name: 'VS Code',
+            uri_template:
+              'vscode://vscode-remote/ssh-remote+fixture<lvk_workspace_dir>',
+          },
+          {
+            name: 'Selected file',
+            uri_template:
+              'vscode://vscode-remote/ssh-remote+fixture<lvk_file_path>',
+          },
+          {
+            name: 'Query file',
+            uri_template: 'https://example.test/?path=<lvk_file_path>',
+          },
+        ],
+      },
     },
   });
   const repoPath = join(root, 'fixture-repo');
@@ -306,6 +324,188 @@ try {
       json: { success: true, data: { result: { status: 'unsupported' } } },
     })
   );
+  const row = (path) =>
+    page
+      .locator(`[data-workspace-file-path="${path}"]`)
+      .filter({ visible: true });
+  if (process.argv.includes('--files-only')) {
+    const workspaceRoot = (await api(`/workspaces/${workspace.id}`))
+      .container_ref;
+    const name = '日本語 100%.md';
+    await mkdir(join(workspaceRoot, '.lvk/local'), { recursive: true });
+    for (const dir of ['', repo.name, '.lvk/local']) {
+      await writeFile(
+        join(workspaceRoot, dir, name),
+        `# ${dir || 'common'} preview`
+      );
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto(`${base}/workspaces/${workspace.id}`);
+    await expect(row(repo.name)).toHaveAttribute('aria-expanded', 'false', {
+      timeout: 30000,
+    });
+    const search = page
+      .getByPlaceholder('Search files', { exact: true })
+      .filter({ visible: true });
+    await search.fill(name);
+    await expect(row(`${repo.name}/${name}`)).toBeVisible();
+    await expect(row(name)).toBeVisible();
+    await row(repo.name).click();
+    await expect(row(`${repo.name}/${name}`)).toHaveCount(0);
+    await row(repo.name).click();
+    await expect(row(`${repo.name}/${name}`)).toBeVisible();
+    await expect(row(`.lvk/local/${name}`)).toHaveCount(0);
+    await search.clear();
+    await row('.lvk').click();
+    await row('.lvk/local').click();
+    await expect(row(`.lvk/local/${name}`)).toBeVisible();
+    await search.fill(name);
+    for (const dir of ['', repo.name, '.lvk/local']) {
+      const path = dir ? `${dir}/${name}` : name;
+      await row(path).click();
+      await expect(row(path)).toHaveAttribute('aria-current', 'true');
+      await expect(
+        page.getByText(`${dir || 'common'} preview`, { exact: true }).first()
+      ).toBeVisible();
+      const raw = page.getByRole('link', { name: 'Open raw file' }).first();
+      const url = new URL(await raw.getAttribute('href'), base);
+      assert.equal(url.searchParams.get('path'), path);
+      assert.equal(
+        await (await page.request.get(url.href)).text(),
+        `# ${dir || 'common'} preview`
+      );
+      await page
+        .getByRole('button', { name: 'Open in editor', exact: true })
+        .first()
+        .click();
+      const link = (label) =>
+        page.getByRole('link', { name: label, exact: true });
+      await expect(link('Selected file')).toBeVisible();
+      const folder =
+        dir === repo.name ? join(workspaceRoot, dir) : workspaceRoot;
+      assert.equal(
+        decodeURIComponent(
+          new URL(await link('VS Code').getAttribute('href')).pathname
+        ),
+        '/ssh-remote+fixture' + folder
+      );
+      assert.equal(
+        decodeURIComponent(
+          new URL(await link('Selected file').getAttribute('href')).pathname
+        ),
+        '/ssh-remote+fixture' + join(workspaceRoot, path)
+      );
+      assert.equal(
+        new URL(await link('Query file').getAttribute('href')).searchParams.get(
+          'path'
+        ),
+        join(workspaceRoot, path)
+      );
+      await page.keyboard.press('Escape');
+    }
+    await page.screenshot({ path: join(evidence, 'workspace-files.png') });
+    check(
+      'Workspace search before expansion, common files, matching raw bytes and folder/file editor links'
+    );
+    await api(`/workspaces/${workspace.id}/repos`, 'POST', {
+      repo_id: disabledRepo.id,
+      target_branch: 'main',
+    });
+    await writeFile(
+      join(workspaceRoot, disabledRepo.name, name),
+      '# Second worktree'
+    );
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.reload();
+    await expect(row(disabledRepo.name)).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+    await page
+      .getByRole('button', { name: /Hide Right Sidebar/ })
+      .first()
+      .click();
+    await expect(search).toBeHidden();
+    await page
+      .getByRole('button', { name: /Show Right Sidebar/ })
+      .first()
+      .click();
+    await page
+      .getByRole('button', { name: 'View changes', exact: true })
+      .click();
+    const diff = (path) => page.locator(`[data-diff-path="${path}"]`);
+    await expect(diff(`${repo.name}/${name}`)).toBeVisible();
+    await expect(diff(`${disabledRepo.name}/${name}`)).toBeVisible();
+    await expect(diff(name)).toHaveCount(0);
+    await expect(diff(`.lvk/local/${name}`)).toHaveCount(0);
+    const changes = page
+      .getByRole('button', { name: 'View changes', exact: true })
+      .filter({ has: page.locator('svg') });
+    await search.fill(name);
+    for (const [dir, heading] of [
+      [repo.name, repo.name + ' preview'],
+      [disabledRepo.name, 'Second worktree'],
+    ]) {
+      await row(`${dir}/${name}`).click();
+      await expect(
+        page.getByText(heading, { exact: true }).first()
+      ).toBeVisible();
+      await changes.click({ timeout: 5000 });
+      await expect(diff(`${dir}/${name}`)).toBeVisible();
+    }
+    await row(name).click();
+    await expect(
+      page.getByText('common preview', { exact: true }).first()
+    ).toBeVisible();
+    await expect(changes).toHaveCount(0);
+    await page.screenshot({ path: join(evidence, 'multiple.png') });
+    check('Collapsed worktrees, sidebar toggle and repository-scoped diffs');
+
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.reload();
+      await page
+        .locator('nav')
+        .getByRole('button', { name: 'Files', exact: true })
+        .click();
+      await row('.lvk').click();
+      await row('.lvk/local').click();
+      await row(`.lvk/local/${name}`).click();
+      await expect(
+        page.getByText('.lvk/local preview', { exact: true }).first()
+      ).toBeVisible();
+      await page.screenshot({ path: join(evidence, `mobile-${width}.png`) });
+      await page
+        .getByRole('button', { name: 'Close preview', exact: true })
+        .filter({ visible: true })
+        .click();
+      await expect(search).toBeVisible();
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth
+        )
+      );
+    }
+    check('Mobile file navigation at 390px and 320px');
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.goto(`${base}/projects/${project.id}`);
+    await expect(page.locator('[data-file-tree-scroll] section')).toHaveCount(
+      2
+    );
+    await row('hello.md').click();
+    await expect(
+      page.getByText('Main file preview', { exact: true }).first()
+    ).toBeVisible();
+    await row('README.md').click();
+    await expect(
+      page.getByRole('link', { name: 'Open raw file' }).first()
+    ).toHaveAttribute('href', /path=README.md/);
+    await page.screenshot({ path: join(evidence, 'kanban-files.png') });
+    check('Kanban main repository groups and previews');
+    assert.deepEqual(errors, []);
+    await context.tracing.stop({ path: join(evidence, 'trace.zip') });
+    return;
+  }
   await page.goto(`${base}/projects/${project.id}`);
   const panel = page.getByTestId('environment-panel');
   await expect(panel).toBeVisible({ timeout: 60000 });
@@ -548,14 +748,10 @@ try {
           .click();
       } else {
         await page.getByRole('button', { name: 'Files', exact: true }).click();
-        await page
-          .locator('[data-workspace-file-path="openwiki"]')
-          .filter({ visible: true })
-          .click();
-        await page
-          .locator('[data-workspace-file-path="openwiki/index.md"]')
-          .filter({ visible: true })
-          .click();
+        if ((await row(repo.name).getAttribute('aria-expanded')) === 'false')
+          await row(repo.name).click();
+        await row(`${repo.name}/openwiki`).click();
+        await row(`${repo.name}/openwiki/index.md`).click();
         assert.deepEqual(await Promise.all(ids.map(isRunning)), [
           true,
           true,
@@ -889,6 +1085,9 @@ try {
   assert.deepEqual(errors, []);
   check('No browser page errors');
   await context.tracing.stop({ path: join(evidence, 'trace.zip') });
+}
+try {
+  await run();
 } catch (error) {
   results.error = String(error.stack || error);
   if (page) {

@@ -49,8 +49,6 @@ pub enum WorkspaceFileKind {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct WorkspaceFileEntry {
     pub workspace_id: Uuid,
-    pub repo_id: Uuid,
-    pub repo_name: String,
     pub path: String,
     pub name: String,
     pub kind: WorkspaceFileKind,
@@ -61,25 +59,8 @@ pub struct WorkspaceFileEntry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct WorkspaceFileRepoNode {
-    pub workspace_id: Uuid,
-    pub repo_id: Uuid,
-    pub repo_name: String,
-    pub repo_display_name: String,
-    pub entries: Vec<WorkspaceFileEntry>,
-    pub truncated: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct WorkspaceFileTreeResponse {
-    pub repos: Vec<WorkspaceFileRepoNode>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct WorkspaceFileDirectoryResponse {
     pub workspace_id: Uuid,
-    pub repo_id: Uuid,
-    pub repo_name: String,
     pub path: String,
     pub entries: Vec<WorkspaceFileEntry>,
     pub truncated: bool,
@@ -98,8 +79,6 @@ pub enum WorkspaceFileContentKind {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct WorkspaceFileContent {
     pub workspace_id: Uuid,
-    pub repo_id: Uuid,
-    pub repo_name: String,
     pub path: String,
     pub name: String,
     pub kind: WorkspaceFileContentKind,
@@ -112,8 +91,8 @@ pub struct WorkspaceFileContent {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WorkspaceFileQuery {
-    pub repo_id: Uuid,
     pub path: Option<String>,
 }
 
@@ -130,36 +109,9 @@ pub(super) struct ResolvedWorkspaceRepo {
 
 pub fn router() -> Router<DeploymentImpl> {
     Router::new()
-        .route("/tree", get(get_workspace_file_tree))
         .route("/directory", get(get_workspace_file_directory))
         .route("/content", get(get_workspace_file_content))
         .route("/raw", get(serve_workspace_file_raw))
-}
-
-pub async fn get_workspace_file_tree(
-    Extension(workspace): Extension<Workspace>,
-    State(deployment): State<DeploymentImpl>,
-) -> Result<ResponseJson<ApiResponse<WorkspaceFileTreeResponse>>, ApiError> {
-    let repos =
-        WorkspaceRepo::find_repos_for_workspace(&deployment.db().pool, workspace.id).await?;
-    let source = Source::for_workspace(&deployment, &workspace).await?;
-    let mut repo_nodes = Vec::with_capacity(repos.len());
-    let target = normalize_relative_path(None)?;
-    for repo in repos {
-        let (entries, truncated) = source.list(workspace.id, &repo, &target).await?;
-        repo_nodes.push(WorkspaceFileRepoNode {
-            workspace_id: workspace.id,
-            repo_id: repo.id,
-            repo_name: repo.worktree_name().to_owned(),
-            repo_display_name: repo.workspace_display_name(),
-            entries,
-            truncated,
-        });
-    }
-
-    Ok(ResponseJson(ApiResponse::success(
-        WorkspaceFileTreeResponse { repos: repo_nodes },
-    )))
 }
 
 pub async fn get_workspace_file_directory(
@@ -168,14 +120,11 @@ pub async fn get_workspace_file_directory(
     Query(query): Query<WorkspaceFileQuery>,
 ) -> Result<ResponseJson<ApiResponse<WorkspaceFileDirectoryResponse>>, ApiError> {
     let target = normalize_relative_path(query.path.as_deref())?;
-    let repo = resolve_repo(&deployment, &workspace, query.repo_id).await?;
     let source = Source::for_workspace(&deployment, &workspace).await?;
-    let (entries, truncated) = source.list(workspace.id, &repo, &target).await?;
+    let (entries, truncated) = source.list(workspace.id, &target).await?;
     Ok(ResponseJson(ApiResponse::success(
         WorkspaceFileDirectoryResponse {
             workspace_id: workspace.id,
-            repo_id: repo.id,
-            repo_name: repo.name,
             path: target.display_path,
             entries,
             truncated,
@@ -195,18 +144,9 @@ pub async fn get_workspace_file_content(
         ));
     }
 
-    let repo = resolve_repo(&deployment, &workspace, query.repo_id).await?;
     let source = Source::for_workspace(&deployment, &workspace).await?;
-    let (file, size) = source.open(&repo, &target).await?;
-    let content = preview(
-        workspace.id,
-        repo.id,
-        &repo.name,
-        &target.display_path,
-        file,
-        size,
-    )
-    .await?;
+    let (file, size) = source.open(&target).await?;
+    let content = preview(workspace.id, &target.display_path, file, size).await?;
     Ok(ResponseJson(ApiResponse::success(content)))
 }
 
@@ -222,9 +162,8 @@ pub async fn serve_workspace_file_raw(
         ));
     }
 
-    let repo = resolve_repo(&deployment, &workspace, query.repo_id).await?;
     let source = Source::for_workspace(&deployment, &workspace).await?;
-    let (file, size) = source.open(&repo, &target).await?;
+    let (file, size) = source.open(&target).await?;
     raw_response(file, &target.display_path, size)
 }
 
@@ -275,7 +214,7 @@ async fn resolve_repo(
 }
 
 enum Source {
-    Local(PathBuf),
+    Local(LocalFiles),
     Published(PathBuf),
 }
 
@@ -291,35 +230,44 @@ impl Source {
         if let Some(store) = snapshot_store(&deployment.db().pool, workspace.id).await? {
             return Ok(Self::Published(store));
         }
-        Ok(Self::Local(
-            deployment
-                .container()
-                .container_for_inspection(workspace)
-                .await?
-                .into(),
-        ))
+        let repos =
+            WorkspaceRepo::find_repos_for_workspace(&deployment.db().pool, workspace.id).await?;
+        let root = deployment
+            .container()
+            .container_for_inspection(workspace)
+            .await?;
+        let root = fs::canonicalize(root).await.map_err(missing)?;
+        Ok(Self::Local(LocalFiles::new(root, workspace, &repos)))
     }
 
     async fn list(
         &self,
         workspace: Uuid,
-        repo: &Repo,
         target: &NormalizedWorkspacePath,
     ) -> Result<(Vec<WorkspaceFileEntry>, bool), ApiError> {
+        if !visible_path(&target.display_path) {
+            return Err(missing(()));
+        }
         match self {
-            Self::Local(root) => {
-                let root = fs::canonicalize(repo.worktree_dir(root))
-                    .await
-                    .map_err(missing)?;
-                let path = canonical_target_under_root(&root, target).await?;
-                if !fs::metadata(&path).await.map_err(missing)?.is_dir() {
+            Self::Local(local) => {
+                if local.direct_folder && target.display_path.is_empty() {
+                    return Ok((vec![], false));
+                }
+                let (path, metadata) = local.resolve(target).await?;
+                if !metadata.is_dir() {
                     return Err(ApiError::BadRequest("Path is not a directory".into()));
                 }
-                list_directory_entries(workspace, repo, &root, &path, &target.display_path).await
+                list_directory_entries(
+                    workspace,
+                    Some(local),
+                    &local.root,
+                    &path,
+                    &target.display_path,
+                )
+                .await
             }
             Self::Published(store) => {
                 let store = store.clone();
-                let repo = repo.clone();
                 let target = target.clone();
                 tokio::task::spawn_blocking(move || {
                     let git = git2::Repository::open_bare(store).map_err(missing)?;
@@ -327,25 +275,25 @@ impl Source {
                         .find_reference("refs/lvk/published")
                         .and_then(|r| r.peel_to_tree())
                         .map_err(missing)?;
-                    let mut path = PathBuf::from(repo.worktree_name());
-                    if !target.display_path.is_empty() {
-                        path.push(&target.fs_path);
-                    }
-                    let subtree = match tree.get_path(&path) {
-                        Ok(entry) => git.find_tree(entry.id()).map_err(missing)?,
-                        // Git has no explicit entries for empty worktrees.
-                        Err(e)
-                            if e.code() == git2::ErrorCode::NotFound
-                                && target.display_path.is_empty() =>
-                        {
-                            return Ok((vec![], false));
-                        }
-                        Err(e) => return Err(missing(e)),
+                    let subtree = if target.display_path.is_empty() {
+                        tree
+                    } else {
+                        let entry = tree.get_path(&target.fs_path).map_err(missing)?;
+                        git.find_tree(entry.id()).map_err(missing)?
                     };
                     let odb = git.odb().map_err(missing)?;
                     let mut entries = Vec::new();
-                    for entry in subtree.iter().take(DIRECTORY_ENTRY_LIMIT) {
-                        let name = String::from_utf8_lossy(entry.name_bytes());
+                    let mut truncated = false;
+                    for entry in subtree.iter() {
+                        let Some(name) = entry.name() else { continue };
+                        let path = join_display_path(&target.display_path, name);
+                        if !visible_path(&path) {
+                            continue;
+                        }
+                        if entries.len() == DIRECTORY_ENTRY_LIMIT {
+                            truncated = true;
+                            break;
+                        }
                         let (kind, size) = match entry.kind() {
                             Some(git2::ObjectType::Tree) => (WorkspaceFileKind::Directory, None),
                             Some(git2::ObjectType::Blob) => (
@@ -354,13 +302,12 @@ impl Source {
                             ),
                             _ => continue,
                         };
-                        let path = join_display_path(&target.display_path, &name);
                         entries.push(workspace_file_entry(
-                            workspace, &repo, &path, &name, kind, size, None,
+                            workspace, &path, name, kind, size, None,
                         ));
                     }
                     sort_file_entries(&mut entries);
-                    Ok((entries, subtree.len() > DIRECTORY_ENTRY_LIMIT))
+                    Ok((entries, truncated))
                 })
                 .await
                 .map_err(std::io::Error::other)?
@@ -370,26 +317,37 @@ impl Source {
 
     async fn open(
         &self,
-        repo: &Repo,
         target: &NormalizedWorkspacePath,
     ) -> Result<(Box<dyn AsyncRead + Send + Unpin>, u64), ApiError> {
+        if !visible_path(&target.display_path) {
+            return Err(missing(()));
+        }
         match self {
-            Self::Local(root) => {
-                let root = fs::canonicalize(repo.worktree_dir(root))
-                    .await
-                    .map_err(missing)?;
-                let path = canonical_target_under_root(&root, target).await?;
-                let file = fs::File::open(path).await.map_err(missing)?;
-                let metadata = file.metadata().await.map_err(missing)?;
+            Self::Local(local) => {
+                let (path, metadata) = local.resolve(target).await?;
                 if !metadata.is_file() {
                     return Err(ApiError::BadRequest("Path is not a file".into()));
                 }
+                #[cfg(target_os = "linux")]
+                let file = {
+                    let root = local.root.clone();
+                    let relative = path.strip_prefix(&root).map_err(missing)?.to_owned();
+                    let file = tokio::task::spawn_blocking(move || {
+                        git::confined::open_file(&root, &relative)
+                    })
+                    .await
+                    .map_err(std::io::Error::other)?
+                    .map_err(missing)?;
+                    fs::File::from_std(file)
+                };
+                #[cfg(not(target_os = "linux"))]
+                let file = fs::File::open(path).await.map_err(missing)?;
+                let metadata = file.metadata().await.map_err(missing)?;
                 Ok((Box::new(file), metadata.len()))
             }
             Self::Published(store) => {
-                // Resolve a normalized path in this Repository only. Stream
-                // the immutable blob by OID. Links yield their literal text.
-                let path = Path::new(repo.worktree_name()).join(&target.fs_path);
+                // Read the published blob by OID. Links yield their literal text.
+                let path = target.fs_path.clone();
                 let root = store.clone();
                 let (id, size) = tokio::task::spawn_blocking(move || {
                     let git = git2::Repository::open_bare(root)?;
@@ -465,7 +423,7 @@ pub(crate) fn normalize_relative_path(
         }
         if part == ".." || has_windows_drive_prefix(part) {
             return Err(ApiError::BadRequest(
-                "Path must stay inside the repo".to_string(),
+                "Path must stay inside the root".to_string(),
             ));
         }
 
@@ -504,9 +462,88 @@ pub(crate) async fn canonical_target_under_root(
     Ok(canonical_target)
 }
 
+// Published trees are already restricted to registered worktrees and .lvk/local
+// at publication. Apply the same private-file exclusions to newly visible files.
+fn visible_path(path: &str) -> bool {
+    if path.contains('\\')
+        || path.split('/').any(|p| p.eq_ignore_ascii_case(".git"))
+        || utils::path::is_lvk_runtime_path(Path::new(path))
+    {
+        return false;
+    }
+    if let Some(rest) = path.strip_prefix(".lvk/") {
+        return rest == "local"
+            || rest
+                .strip_prefix("local/")
+                .is_some_and(git::reference::allowed_path);
+    }
+    true
+}
+
+pub(crate) struct LocalFiles {
+    root: PathBuf,
+    worktrees: Vec<String>,
+    managed: bool,
+    direct_folder: bool,
+}
+
+impl LocalFiles {
+    pub(super) fn new(root: PathBuf, workspace: &Workspace, repos: &[Repo]) -> Self {
+        Self {
+            root,
+            worktrees: repos
+                .iter()
+                .map(|repo| repo.worktree_name().to_owned())
+                .collect(),
+            managed: workspace.is_managed_container(),
+            direct_folder: workspace.is_direct_folder(),
+        }
+    }
+
+    // Check both the path supplied by the viewer and the actual destination.
+    // A link inside one checkout must never grant access to a sibling.
+    fn allows(&self, path: &str, canonical: &Path, metadata: &std::fs::Metadata) -> bool {
+        if self.direct_folder || !visible_path(path) {
+            return false;
+        }
+        if path.is_empty() {
+            return canonical == self.root;
+        }
+        let first = path.split('/').next().unwrap();
+        if self.worktrees.iter().any(|name| name == first) {
+            let Ok(relative) = canonical.strip_prefix(&self.root) else {
+                return false;
+            };
+            return relative.starts_with(first)
+                && visible_path(&relative.to_string_lossy().replace('\\', "/"))
+                && (path != first || (metadata.is_dir() && relative == Path::new(first)));
+        }
+        if !self.managed || canonical != self.root.join(path) {
+            return false;
+        }
+        match path {
+            ".lvk" | ".lvk/local" => metadata.is_dir(),
+            _ if first == ".lvk" => true,
+            _ => !path.contains('/') && metadata.is_file() && git::reference::allowed_path(path),
+        }
+    }
+
+    pub(super) async fn resolve(
+        &self,
+        target: &NormalizedWorkspacePath,
+    ) -> Result<(PathBuf, std::fs::Metadata), ApiError> {
+        let path = canonical_target_under_root(&self.root, target).await?;
+        let metadata = fs::metadata(&path).await.map_err(missing)?;
+        if !self.allows(&target.display_path, &path, &metadata) {
+            return Err(missing(()));
+        }
+        Ok((path, metadata))
+    }
+}
+
 pub(crate) async fn list_directory_entries(
     workspace_id: Uuid,
-    repo: &Repo,
+    local: Option<&LocalFiles>,
     canonical_repo_root: &Path,
     directory_path: &Path,
     parent_display_path: &str,
@@ -523,7 +560,11 @@ pub(crate) async fn list_directory_entries(
             break;
         }
 
-        let name = entry.file_name().to_string_lossy().to_string();
+        let name = match entry.file_name().into_string() {
+            Ok(name) => name,
+            Err(name) if local.is_none() => name.to_string_lossy().into_owned(),
+            Err(_) => continue,
+        };
         let display_path = join_display_path(parent_display_path, &name);
         let entry_path = entry.path();
         let Ok(canonical_entry_path) = fs::canonicalize(&entry_path).await else {
@@ -536,6 +577,10 @@ pub(crate) async fn list_directory_entries(
         let Ok(metadata) = fs::metadata(&canonical_entry_path).await else {
             continue;
         };
+        if local.is_some_and(|local| !local.allows(&display_path, &canonical_entry_path, &metadata))
+        {
+            continue;
+        }
         let kind = if metadata.is_dir() {
             WorkspaceFileKind::Directory
         } else if metadata.is_file() {
@@ -546,7 +591,6 @@ pub(crate) async fn list_directory_entries(
 
         entries.push(workspace_file_entry(
             workspace_id,
-            repo,
             &display_path,
             &name,
             kind,
@@ -561,7 +605,6 @@ pub(crate) async fn list_directory_entries(
 
 fn workspace_file_entry(
     workspace_id: Uuid,
-    repo: &Repo,
     display_path: &str,
     name: &str,
     kind: WorkspaceFileKind,
@@ -581,8 +624,6 @@ fn workspace_file_entry(
 
     WorkspaceFileEntry {
         workspace_id,
-        repo_id: repo.id,
-        repo_name: repo.name.clone(),
         path: display_path.to_string(),
         name: name.to_string(),
         kind,
@@ -595,8 +636,6 @@ fn workspace_file_entry(
 
 pub(crate) async fn workspace_file_content_from_path(
     workspace_id: Uuid,
-    repo_id: Uuid,
-    repo_name: &str,
     display_path: &str,
     file_path: &Path,
     metadata: &std::fs::Metadata,
@@ -604,122 +643,48 @@ pub(crate) async fn workspace_file_content_from_path(
     let file = tokio::fs::File::open(file_path)
         .await
         .map_err(|_| ApiError::File(FileError::NotFound))?;
-    preview(
-        workspace_id,
-        repo_id,
-        repo_name,
-        display_path,
-        file,
-        metadata.len(),
-    )
-    .await
+    preview(workspace_id, display_path, file, metadata.len()).await
 }
 
 async fn preview(
     workspace_id: Uuid,
-    repo_id: Uuid,
-    repo_name: &str,
     display_path: &str,
     file: impl AsyncRead,
     size: u64,
 ) -> Result<WorkspaceFileContent, ApiError> {
     let mime_type = mime_type_for_path(display_path);
-    let raw_url = Some(workspace_file_raw_url(workspace_id, repo_id, display_path));
-    let name = file_name_from_display_path(display_path, repo_name);
-    let size_bytes = size_to_i64(size);
-
-    if mime_type
-        .as_deref()
-        .is_some_and(is_safe_inline_workspace_image_mime_type)
-    {
-        return Ok(WorkspaceFileContent {
-            workspace_id,
-            repo_id,
-            repo_name: repo_name.to_string(),
-            path: display_path.to_string(),
-            name,
-            kind: WorkspaceFileContentKind::Image,
-            mime_type,
-            language: None,
-            content: None,
-            raw_url,
-            size_bytes,
-            truncated: false,
-        });
-    }
-
-    if mime_type
-        .as_deref()
-        .is_some_and(is_always_unsupported_preview_mime_type)
-    {
-        return Ok(WorkspaceFileContent {
-            workspace_id,
-            repo_id,
-            repo_name: repo_name.to_string(),
-            path: display_path.to_string(),
-            name,
-            kind: WorkspaceFileContentKind::Unsupported,
-            mime_type,
-            language: None,
-            content: None,
-            raw_url,
-            size_bytes,
-            truncated: false,
-        });
-    }
-
-    let (bytes, truncated) = read_preview_bytes(file).await?;
-    if bytes.contains(&0) {
-        return Ok(WorkspaceFileContent {
-            workspace_id,
-            repo_id,
-            repo_name: repo_name.to_string(),
-            path: display_path.to_string(),
-            name,
-            kind: WorkspaceFileContentKind::Binary,
-            mime_type,
-            language: None,
-            content: None,
-            raw_url,
-            size_bytes,
-            truncated: false,
-        });
-    }
-
-    let content = match utf8_preview_string(&bytes) {
-        Some(content) => content,
-        None => {
-            return Ok(WorkspaceFileContent {
-                workspace_id,
-                repo_id,
-                repo_name: repo_name.to_string(),
-                path: display_path.to_string(),
-                name,
-                kind: WorkspaceFileContentKind::Binary,
-                mime_type,
-                language: None,
-                content: None,
-                raw_url,
-                size_bytes,
-                truncated: false,
-            });
-        }
-    };
-
-    Ok(WorkspaceFileContent {
+    let mut result = WorkspaceFileContent {
         workspace_id,
-        repo_id,
-        repo_name: repo_name.to_string(),
-        path: display_path.to_string(),
-        name,
-        kind: WorkspaceFileContentKind::Text,
+        path: display_path.to_owned(),
+        name: file_name_from_display_path(display_path, "download"),
+        kind: WorkspaceFileContentKind::Binary,
         mime_type,
-        language: language_from_path(display_path),
-        content: Some(content),
-        raw_url,
-        size_bytes,
-        truncated,
-    })
+        language: None,
+        content: None,
+        raw_url: Some(workspace_file_raw_url(workspace_id, display_path)),
+        size_bytes: size_to_i64(size),
+        truncated: false,
+    };
+    match result.mime_type.as_deref() {
+        Some(mime) if is_safe_inline_workspace_image_mime_type(mime) => {
+            result.kind = WorkspaceFileContentKind::Image
+        }
+        Some(mime) if is_always_unsupported_preview_mime_type(mime) => {
+            result.kind = WorkspaceFileContentKind::Unsupported
+        }
+        _ => {
+            let (bytes, truncated) = read_preview_bytes(file).await?;
+            if !bytes.contains(&0)
+                && let Some(content) = utf8_preview_string(&bytes)
+            {
+                result.kind = WorkspaceFileContentKind::Text;
+                result.language = language_from_path(display_path);
+                result.content = Some(content);
+                result.truncated = truncated;
+            }
+        }
+    }
+    Ok(result)
 }
 
 async fn read_preview_bytes(file: impl AsyncRead) -> Result<(Vec<u8>, bool), ApiError> {
@@ -775,9 +740,8 @@ fn mime_type_for_path(path: &str) -> Option<String> {
     MimeGuess::from_path(path).first_raw().map(str::to_string)
 }
 
-fn workspace_file_raw_url(workspace_id: Uuid, repo_id: Uuid, path: &str) -> String {
+fn workspace_file_raw_url(workspace_id: Uuid, path: &str) -> String {
     let query = Serializer::new(String::new())
-        .append_pair("repo_id", &repo_id.to_string())
         .append_pair("path", path)
         .finish();
     format!("/api/workspaces/{workspace_id}/files/raw?{query}")
@@ -944,6 +908,10 @@ mod tests {
         fs::write(checkout.join(".gitignore"), "secret\n")?;
         fs::write(checkout.join("secret"), "hidden")?;
         std::os::unix::fs::symlink("/etc", checkout.join("link"))?;
+        fs::create_dir_all(worker.root.join(".lvk/local"))?;
+        fs::write(worker.root.join(".lvk/local/note.md"), "local")?;
+        fs::write(worker.root.join(".lvk/local/.env"), "private")?;
+        fs::write(worker.root.join("AGENTS.md"), "not synced")?;
         let main = Layout {
             root: PathBuf::new(),
             store: dir.path().join("main.git"),
@@ -955,27 +923,30 @@ mod tests {
         workspace_snapshot::publish(&main, &tip, Some(&file), false)?;
         fs::remove_dir_all(worker.root)?;
         fs::remove_dir_all(worker.store)?;
-        let repo = Repo {
-            id: Uuid::new_v4(),
-            path: dir.path().join("outside"),
-            name: "original".into(),
-            display_name: "Original".into(),
-            worktree_name: Some("placed".into()),
-            setup_script: None,
-            archive_script: None,
-            copy_files: None,
-            parallel_setup_script: false,
-            dev_server_script: None,
-            default_target_branch: None,
-            default_working_dir: None,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-        };
         let source = Source::Published(main.store);
         let ws = Uuid::new_v4();
-        let target = normalize_relative_path(Some("dir/note.md"))?;
+        let target = normalize_relative_path(Some("placed/dir/note.md"))?;
+        let (roots, _) = source.list(ws, &normalize_relative_path(None)?).await?;
+        assert_eq!(
+            roots
+                .iter()
+                .map(|item| item.path.as_str())
+                .collect::<Vec<_>>(),
+            [".lvk", "placed"]
+        );
+        let (notes, _) = source
+            .list(ws, &normalize_relative_path(Some(".lvk/local"))?)
+            .await?;
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].path, ".lvk/local/note.md");
+        let (mut file, _) = source
+            .open(&normalize_relative_path(Some(&notes[0].path))?)
+            .await?;
+        let mut data = String::new();
+        file.read_to_string(&mut data).await?;
+        assert_eq!(data, "local");
         let (items, cut) = source
-            .list(ws, &repo, &normalize_relative_path(None)?)
+            .list(ws, &normalize_relative_path(Some("placed"))?)
             .await?;
         assert!(!cut);
         assert_eq!(
@@ -986,26 +957,144 @@ mod tests {
             ["dir", ".gitignore", "link"]
         );
         let (items, _) = source
-            .list(ws, &repo, &normalize_relative_path(Some("dir"))?)
+            .list(ws, &normalize_relative_path(Some("placed/dir"))?)
             .await?;
         assert_eq!(items[0].size_bytes, Some(5));
-        let (reader, size) = source.open(&repo, &target).await?;
-        let content = preview(ws, repo.id, &repo.name, &target.display_path, reader, size).await?;
+        let (reader, size) = source.open(&target).await?;
+        let content = preview(ws, &target.display_path, reader, size).await?;
         assert_eq!(content.content.as_deref(), Some("raw\r\n"));
-        let (reader, size) = source.open(&repo, &target).await?;
+        let (reader, size) = source.open(&target).await?;
         let raw = raw_response(reader, &target.display_path, size)?;
         assert_eq!(
             &axum::body::to_bytes(raw.into_body(), 16).await?[..],
             b"raw\r\n"
         );
-        for path in ["secret", "link/passwd", ".git/config"] {
+        for path in [
+            "placed/secret",
+            "placed/link/passwd",
+            "placed/.git/config",
+            "AGENTS.md",
+            ".lvk/local/.env",
+            ".lvk/shared/key",
+        ] {
             assert!(
                 source
-                    .open(&repo, &normalize_relative_path(Some(path))?)
+                    .open(&normalize_relative_path(Some(path))?)
                     .await
                     .is_err()
             );
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn local_files_enforce_the_same_boundaries_for_listing_and_reading() -> anyhow::Result<()>
+    {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().canonicalize()?;
+        for dir in [
+            "a",
+            "a--second",
+            "foreign",
+            ".lvk/local",
+            ".lvk/shared",
+            ".lvk/attachments",
+        ] {
+            fs::create_dir_all(root.join(dir))?;
+            fs::write(root.join(dir).join("AGENTS.md"), dir)?;
+        }
+        fs::write(root.join("AGENTS.md"), "common")?;
+        fs::write(root.join("notes.md"), "notes")?;
+        fs::write(root.join(".env"), "private")?;
+        fs::write(root.join("private.pem"), "private")?;
+        fs::write(root.join(".lvk/local/credentials"), "private")?;
+        fs::write(root.join("a/.git"), "private")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink("../a--second", root.join("a/sibling"))?;
+            symlink("../shared", root.join(".lvk/local/alias"))?;
+            symlink("a/AGENTS.md", root.join("alias"))?;
+            symlink(".git", root.join("a/git-link"))?;
+        }
+        let ws = Uuid::new_v4();
+        let source = Source::Local(LocalFiles {
+            root,
+            worktrees: vec!["a".into(), "a--second".into()],
+            managed: true,
+            direct_folder: false,
+        });
+        for (dir, expected) in [
+            ("", vec![".lvk", "a", "a--second", "AGENTS.md", "notes.md"]),
+            (".lvk", vec!["local"]),
+            (".lvk/local", vec!["AGENTS.md"]),
+            ("a", vec!["AGENTS.md"]),
+        ] {
+            let (entries, cut) = source
+                .list(ws, &normalize_relative_path(Some(dir))?)
+                .await?;
+            assert!(!cut);
+            assert_eq!(
+                entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+                expected
+            );
+        }
+        for dir in ["", "a", "a--second", ".lvk/local"] {
+            let path = join_display_path(dir, "AGENTS.md");
+            let (file, size) = source.open(&normalize_relative_path(Some(&path))?).await?;
+            let content = preview(ws, &path, file, size).await?;
+            assert_eq!(
+                content.content.as_deref(),
+                Some(if dir.is_empty() { "common" } else { dir })
+            );
+            let url = content.raw_url.unwrap();
+            let query = url::form_urlencoded::parse(url.split_once('?').unwrap().1.as_bytes())
+                .collect::<Vec<_>>();
+            assert_eq!(query, [("path".into(), path.into())]);
+        }
+        for path in [
+            "foreign",
+            "foreign/AGENTS.md",
+            ".lvk/shared/AGENTS.md",
+            ".lvk/attachments/AGENTS.md",
+            ".lvk/local/credentials",
+            ".env",
+            "private.pem",
+            "a/.git",
+            "a/git-link",
+            "alias",
+            "a/sibling",
+            "a/sibling/AGENTS.md",
+            ".lvk/local/alias/AGENTS.md",
+        ] {
+            let target = normalize_relative_path(Some(path))?;
+            assert!(source.list(ws, &target).await.is_err(), "{path}");
+            assert!(source.open(&target).await.is_err(), "{path}");
+        }
+        let Source::Local(mut local) = source else {
+            unreachable!()
+        };
+        local.managed = false;
+        assert!(
+            local
+                .resolve(&normalize_relative_path(Some("AGENTS.md"))?)
+                .await
+                .is_err()
+        );
+        assert!(
+            local
+                .resolve(&normalize_relative_path(Some("a/AGENTS.md"))?)
+                .await
+                .is_ok()
+        );
+        local.direct_folder = true;
+        assert!(
+            Source::Local(local)
+                .list(ws, &normalize_relative_path(None)?)
+                .await?
+                .0
+                .is_empty()
+        );
         Ok(())
     }
 
@@ -1067,16 +1156,10 @@ mod tests {
         fs::write(&file_path, "a".repeat(TEXT_CONTENT_LIMIT_BYTES + 10)).unwrap();
         let metadata = fs::metadata(&file_path).unwrap();
 
-        let content = workspace_file_content_from_path(
-            Uuid::new_v4(),
-            Uuid::new_v4(),
-            "repo",
-            "large.txt",
-            &file_path,
-            &metadata,
-        )
-        .await
-        .unwrap();
+        let content =
+            workspace_file_content_from_path(Uuid::new_v4(), "large.txt", &file_path, &metadata)
+                .await
+                .unwrap();
 
         assert_eq!(content.kind, WorkspaceFileContentKind::Text);
         assert!(content.truncated);
@@ -1090,16 +1173,10 @@ mod tests {
         fs::write(&file_path, [0_u8, 159, 146, 150]).unwrap();
         let metadata = fs::metadata(&file_path).unwrap();
 
-        let content = workspace_file_content_from_path(
-            Uuid::new_v4(),
-            Uuid::new_v4(),
-            "repo",
-            "data.bin",
-            &file_path,
-            &metadata,
-        )
-        .await
-        .unwrap();
+        let content =
+            workspace_file_content_from_path(Uuid::new_v4(), "data.bin", &file_path, &metadata)
+                .await
+                .unwrap();
 
         assert_eq!(content.kind, WorkspaceFileContentKind::Binary);
         assert_eq!(content.content, None);
@@ -1113,16 +1190,10 @@ mod tests {
         fs::write(&file_path, b"not a real png but metadata only").unwrap();
         let metadata = fs::metadata(&file_path).unwrap();
 
-        let content = workspace_file_content_from_path(
-            Uuid::new_v4(),
-            Uuid::new_v4(),
-            "repo",
-            "image.png",
-            &file_path,
-            &metadata,
-        )
-        .await
-        .unwrap();
+        let content =
+            workspace_file_content_from_path(Uuid::new_v4(), "image.png", &file_path, &metadata)
+                .await
+                .unwrap();
 
         assert_eq!(content.kind, WorkspaceFileContentKind::Image);
         assert_eq!(content.mime_type.as_deref(), Some("image/png"));
@@ -1192,8 +1263,7 @@ mod tests {
         ] {
             let mut request = Request::builder()
                 .uri(format!(
-                    "/api/workspaces/{}/files/raw?repo_id={}&path=SKILL.md",
-                    Uuid::new_v4(),
+                    "/api/workspaces/{}/files/raw?path=SKILL.md",
                     Uuid::new_v4()
                 ))
                 .header("host", "203.0.113.7:8443");

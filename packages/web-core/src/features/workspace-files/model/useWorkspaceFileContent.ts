@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { workspacesApi } from '@/shared/lib/api';
 import { useFileApi } from './FileApiProvider';
 import { useHostId } from '@/shared/providers/HostIdProvider';
 import type { WorkspaceFilePreviewTarget } from './types';
@@ -8,7 +9,7 @@ export function useWorkspaceFileContent(
   target: WorkspaceFilePreviewTarget | null | undefined
 ) {
   const hostId = useHostId();
-  const filesApi = useFileApi();
+  const project = useFileApi();
   const queryClient = useQueryClient();
 
   const query = useQuery({
@@ -19,10 +20,9 @@ export function useWorkspaceFileContent(
       hostId
     ),
     queryFn: () =>
-      filesApi.content(target!.workspaceId, {
-        repoId: target!.repoId,
-        path: target!.path,
-      }),
+      project
+        ? project.content(target!.repoId!, target!.path)
+        : workspacesApi.files.content(target!.workspaceId, target!.path),
     enabled: !!target,
   });
 

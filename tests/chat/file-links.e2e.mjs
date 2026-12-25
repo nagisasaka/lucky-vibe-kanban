@@ -65,6 +65,11 @@ try {
     await writeFile(join(isolatedBin, name), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   }
   await mkdir(join(repo, 'src'), { recursive: true });
+  await mkdir(join(workspace, 'foreign'));
+  await writeFile(join(workspace, 'foreign/file.txt'), 'OUTSIDE_SECRET');
+  await mkdir(join(workspace, '.lvk/shared'), { recursive: true });
+  await writeFile(join(workspace, '.lvk/shared/key'), 'OUTSIDE_SECRET');
+  await symlink('../.lvk/shared', join(repo, 'shared'));
   await writeFile(
     join(repo, 'src/example.ts'),
     'first\nsecond\nconst selected = 3;\nconst fourth = 4;\n'
@@ -214,7 +219,6 @@ c.commit()
         page,
         base,
         workspaceId,
-        repoId,
         seed.session_id
       );
       if (mobileNavigation) await verifyMobileNavigation(page, base);
@@ -322,23 +326,25 @@ c.commit()
     assert.equal(await external.getAttribute('rel'), 'noopener noreferrer');
 
     // Real backend boundary regressions, deliberately bypassing frontend guards.
-    const contentUrl = (path, id = repoId, ws = workspaceId) =>
-      `${base}/api/workspaces/${ws}/files/content?${new URLSearchParams({ repo_id: id, path })}`;
-    const good = await fetch(contentUrl('src/example.ts'));
+    const contentUrl = (path, ws = workspaceId) =>
+      `${base}/api/workspaces/${ws}/files/content?${new URLSearchParams({ path })}`;
+    const good = await fetch(contentUrl('project/src/example.ts'));
     assert.equal(good.status, 200);
     assert.match(JSON.stringify(await good.json()), /const selected = 3/);
-    for (const [path, status, id, ws] of [
+    for (const [path, status, ws] of [
       ['../secret.txt', 400],
       ['/etc/passwd', 400],
       ['C:\\Windows\\win.ini', 400],
-      ['escape.txt', 404],
+      ['project/escape.txt', 404],
       ['missing.txt', 404],
-      ['src/example.ts', 404, foreignRepoId],
-      ['src/example.ts', 404, repoId, randomUUID()],
+      ['foreign/file.txt', 404],
+      ['.lvk/shared/key', 404],
+      ['project/shared/key', 404],
+      ['project/src/example.ts', 404, randomUUID()],
     ]) {
       for (const endpoint of ['content', 'raw']) {
         const response = await fetch(
-          contentUrl(path, id, ws).replace(
+          contentUrl(path, ws).replace(
             '/files/content?',
             `/files/${endpoint}?`
           )
@@ -346,7 +352,7 @@ c.commit()
         assert.equal(
           response.status,
           status,
-          `${endpoint} must reject ${path} ${id ?? ''}`
+          `${endpoint} must reject ${path}`
         );
         assert.ok(!(await response.text()).includes('OUTSIDE_SECRET'));
       }

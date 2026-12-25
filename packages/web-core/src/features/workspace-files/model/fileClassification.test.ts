@@ -7,8 +7,6 @@ function content(
 ): WorkspaceFileContent {
   return {
     workspace_id: 'workspace-1',
-    repo_id: 'repo-1',
-    repo_name: 'repo',
     path: 'src/file.ts',
     name: 'file.ts',
     kind: 'text',
@@ -81,7 +79,8 @@ describe('workspace file classification', () => {
           name: 'logo.png',
           kind: 'image',
           mime_type: 'image/png',
-          raw_url: '/api/workspaces/workspace-1/files/raw?repo_id=repo-1',
+          raw_url:
+            '/api/workspaces/workspace-1/files/raw?path=assets%2Flogo.png',
         })
       )
     ).toMatchObject({

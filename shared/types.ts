@@ -630,17 +630,13 @@ export type AttachmentMetadata = { exists: boolean, file_name: string | null, pa
 
 export type WorkspaceFileKind = "file" | "directory";
 
-export type WorkspaceFileEntry = { workspace_id: string, repo_id: string, repo_name: string, path: string, name: string, kind: WorkspaceFileKind, size_bytes: bigint | null, modified_at: string | null, mime_type: string | null, is_binary: boolean | null, };
+export type WorkspaceFileEntry = { workspace_id: string, path: string, name: string, kind: WorkspaceFileKind, size_bytes: bigint | null, modified_at: string | null, mime_type: string | null, is_binary: boolean | null, };
 
-export type WorkspaceFileRepoNode = { workspace_id: string, repo_id: string, repo_name: string, repo_display_name: string, entries: Array<WorkspaceFileEntry>, truncated: boolean, };
-
-export type WorkspaceFileTreeResponse = { repos: Array<WorkspaceFileRepoNode>, };
-
-export type WorkspaceFileDirectoryResponse = { workspace_id: string, repo_id: string, repo_name: string, path: string, entries: Array<WorkspaceFileEntry>, truncated: boolean, };
+export type WorkspaceFileDirectoryResponse = { workspace_id: string, path: string, entries: Array<WorkspaceFileEntry>, truncated: boolean, };
 
 export type WorkspaceFileContentKind = "text" | "image" | "binary" | "unsupported";
 
-export type WorkspaceFileContent = { workspace_id: string, repo_id: string, repo_name: string, path: string, name: string, kind: WorkspaceFileContentKind, mime_type: string | null, language: string | null, content: string | null, raw_url: string | null, size_bytes: bigint, truncated: boolean, };
+export type WorkspaceFileContent = { workspace_id: string, path: string, name: string, kind: WorkspaceFileContentKind, mime_type: string | null, language: string | null, content: string | null, raw_url: string | null, size_bytes: bigint, truncated: boolean, };
 
 export type WikiConfig = { version: number, output_language: string, };
 

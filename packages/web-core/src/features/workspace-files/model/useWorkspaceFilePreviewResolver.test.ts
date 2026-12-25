@@ -28,7 +28,7 @@ describe('workspace file preview path resolution', () => {
       })
     ).toMatchObject({
       status: 'resolved',
-      target: { repoId: 'two', path: 'a.ts' },
+      target: { path: 'same--two/a.ts' },
     });
     expect(
       resolveWorkspaceFilePreviewTarget({
@@ -85,8 +85,7 @@ describe('workspace file preview path resolution', () => {
       status: 'resolved',
       target: {
         workspaceId: 'workspace-1',
-        repoId: 'repo-2',
-        path: 'src/server.ts',
+        path: 'api/src/server.ts',
         source: 'chat',
         sessionId: 'session-1',
       },
@@ -105,8 +104,7 @@ describe('workspace file preview path resolution', () => {
       status: 'resolved',
       target: {
         workspaceId: 'workspace-1',
-        repoId: 'repo-1',
-        path: 'src/app.tsx',
+        path: 'app/src/app.tsx',
         source: 'chat',
       },
     });
@@ -124,8 +122,7 @@ describe('workspace file preview path resolution', () => {
       status: 'resolved',
       target: {
         workspaceId: 'workspace-1',
-        repoId: 'repo-2',
-        path: 'src/server.ts',
+        path: 'api/src/server.ts',
         source: 'diff',
       },
     });

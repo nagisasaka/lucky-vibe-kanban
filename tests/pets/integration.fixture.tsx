@@ -6,6 +6,7 @@ import {
   WorkspaceContext,
   type WorkspaceContextValue,
 } from "../../packages/web-core/src/shared/hooks/useWorkspaceContext";
+import { UserContext } from "../../packages/web-core/src/shared/hooks/useUserContext";
 import type { Workspace } from "../../shared/types";
 import { WorkspaceFilesSelectionProvider } from "../../packages/web-core/src/features/workspace-files";
 import { createRoot } from "react-dom/client";
@@ -17,6 +18,8 @@ import {
 } from "@tanstack/react-query";
 import i18n from "../../packages/web-core/src/i18n/config";
 import { PetSettings } from "../../packages/web-core/src/features/pets/SidebarPet";
+import { FileApiProvider } from "../../packages/web-core/src/features/workspace-files/model/FileApiProvider";
+import { projectUtilitiesApi } from "../../packages/web-core/src/shared/lib/projectUtilitiesApi";
 import { ProjectUtilities } from "../../packages/web-core/src/pages/kanban/ProjectUtilities";
 import { RightSidebar } from "../../packages/web-core/src/pages/workspaces/RightSidebar";
 import { useUiPreferencesStore } from "../../packages/web-core/src/shared/stores/useUiPreferencesStore";
@@ -75,7 +78,7 @@ function App() {
   } as unknown as ProjectContextValue;
   const open = useUiPreferencesStore((s) => s.isRightSidebarVisible);
   const toggle = useUiPreferencesStore((s) => s.toggleRightSidebar);
-  return (
+  const content = (
     <WorkspaceContext.Provider value={workspaceContext}>
       <ProjectContext.Provider value={projectContext}>
         <main className="bg-primary text-normal h-screen flex flex-col">
@@ -125,17 +128,19 @@ function App() {
                 className="w-[300px] max-w-[100vw] shrink-0 h-full overflow-hidden"
               >
                 {screen === "Kanban" ? (
-                  <ProjectUtilities
-                    projectId="fixture-project"
-                    repos={fixtureRepos.slice(0, repoCount)}
-                    error={false}
-                    selectedFile={null}
-                    onFile={(target) => {
-                      document.title = "Selected " + target.repoId;
-                    }}
-                    onWiki={() => {}}
-                    onClose={toggle}
-                  />
+                  <FileApiProvider api={projectUtilitiesApi("fixture-project")}>
+                    <ProjectUtilities
+                      projectId="fixture-project"
+                      repos={fixtureRepos.slice(0, repoCount)}
+                      error={false}
+                      selectedFile={null}
+                      onFile={(target) => {
+                        document.title = "Selected " + target.repoId;
+                      }}
+                      onWiki={() => {}}
+                      onClose={toggle}
+                    />
+                  </FileApiProvider>
                 ) : (
                   <RightSidebar
                     rightMainPanelMode={null}
@@ -149,6 +154,19 @@ function App() {
         </main>
       </ProjectContext.Provider>
     </WorkspaceContext.Provider>
+  );
+  return (
+    <UserContext.Provider
+      value={{
+        workspaces: projectContext.workspaces,
+        isLoading: false,
+        error: null,
+        retry: () => {},
+        getWorkspacesForIssue: () => [],
+      }}
+    >
+      {content}
+    </UserContext.Provider>
   );
 }
 createRoot(document.getElementById("root")!).render(

@@ -27,7 +27,7 @@ import { scopeWorkspaceFileRawUrl } from '../model/workspaceFileRawUrl';
 
 interface WorkspaceFilePreviewHeaderProps {
   target: WorkspaceFilePreviewTarget;
-  content?: WorkspaceFileContent | null;
+  content?: (WorkspaceFileContent & { repo_name?: string }) | null;
   displayInfo?: WorkspaceFileDisplayInfo | null;
   isRefreshing?: boolean;
   onRefresh: () => void;
@@ -50,7 +50,9 @@ export function WorkspaceFilePreviewHeader({
     'idle' | 'copied' | 'requested' | 'error'
   >('idle');
   const openInEditor = useOpenInEditor(target.workspaceId);
-  const { data: workspace } = useWorkspaceRecord(target.workspaceId);
+  const { data: workspace } = useWorkspaceRecord(
+    target.repoId ? undefined : target.workspaceId
+  );
   const fileName = content?.name || target.path.split('/').pop() || target.path;
   const repoName = content?.repo_name ?? target.repoId;
   const rawUrl = scopeWorkspaceFileRawUrl(content?.raw_url, hostId);
@@ -71,7 +73,7 @@ export function WorkspaceFilePreviewHeader({
   };
 
   const handleOpenEditor = () => {
-    void openInEditor({ filePath: target.path, repoId: target.repoId });
+    void openInEditor({ filePath: target.path });
   };
 
   return (
@@ -85,9 +87,11 @@ export function WorkspaceFilePreviewHeader({
             <div className="truncate text-base font-semibold text-high">
               {fileName}
             </div>
-            <span className="shrink-0 rounded border border-border bg-secondary px-1.5 py-0.5 text-xs text-low">
-              {repoName}
-            </span>
+            {repoName && (
+              <span className="shrink-0 rounded border border-border bg-secondary px-1.5 py-0.5 text-xs text-low">
+                {repoName}
+              </span>
+            )}
           </div>
           <div className="mt-0.5 flex min-w-0 items-center gap-half text-xs text-low">
             <span className="min-w-0 truncate font-ibm-plex-mono">

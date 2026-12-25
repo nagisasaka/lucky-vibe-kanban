@@ -729,7 +729,9 @@ try {
     assert.equal((await text(join(proc, "cmdline"))).split("\0")[1], "__aph");
     assert.equal((await text(file("alpha", "setup.txt"))).trim(), "ready");
     assert.ok(
-      !JSON.stringify(await api(url + "/files/tree")).includes("setup.txt"),
+      !JSON.stringify(await api(url + "/files/directory?path=alpha")).includes(
+        "setup.txt",
+      ),
     );
     if (!process.argv.includes("--no-mcp")) {
       await (
@@ -752,14 +754,25 @@ try {
     await writeFile(join(workspace, ".lvk/local/note"), "local content");
     await op("sync");
     const preview = async () =>
-      (
-        await api(
-          url + "/files/content?repo_id=" + repos[0].id + "&path=result.txt",
-        )
-      ).content;
+      (await api(url + "/files/content?path=alpha/result.txt")).content;
     assert.equal(await preview(), "from Worker");
+    const roots = (await api(url + "/files/directory")).entries.map(
+      (e) => e.path,
+    );
+    assert.deepEqual(roots, [".lvk", "alpha", "beta"]);
+    assert.equal(
+      (await api(url + "/files/content?path=.lvk/local/note")).content,
+      "local content",
+    );
+    await assert.rejects(api(url + "/files/content?path=alpha/secret"), /404/);
+    await assert.rejects(
+      api(url + "/files/content?path=.lvk/shared/secret"),
+      /404/,
+    );
     assert.ok(
-      !JSON.stringify(await api(url + "/files/tree")).includes("secret"),
+      !JSON.stringify(await api(url + "/files/directory?path=alpha")).includes(
+        "secret",
+      ),
     );
     console.log(
       "PASS multiple Git checkouts, copies, baseline before Setup, approval, published preview",
@@ -815,11 +828,7 @@ try {
     });
     assert.equal(failed.retry_attempt_id, pending.run_attempt_id);
     assert.equal(
-      (
-        await api(
-          url + "/files/content?repo_id=" + repos[0].id + "&path=final.txt",
-        )
-      ).content,
+      (await api(url + "/files/content?path=alpha/final.txt")).content,
       "later",
     );
     await assert.rejects(op("collect", { attempt_id: randomUUID() }));
@@ -968,7 +977,6 @@ try {
         workspace: ws,
         session: sid,
         worker: a.id,
-        repo: repos[0],
       });
     }
     const processes = await post(url + "/execution/dev-server/start");
@@ -1235,14 +1243,7 @@ try {
         sha,
       );
       assert.equal(
-        (
-          await api(
-            url +
-              "/files/content?repo_id=" +
-              repos[0].id +
-              "&path=failed-work.txt",
-          )
-        ).content,
+        (await api(url + "/files/content?path=alpha/failed-work.txt")).content,
         "uncommitted",
       );
       assert.equal(

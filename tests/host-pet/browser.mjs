@@ -82,7 +82,9 @@ try {
       res.setHeader('Content-Type', 'application/json');
       req.resume();
       const data =
-        req.url.includes('/files/tree') || req.url.includes('/utilities/tree')
+        req.url.includes('/files/directory')
+          ? { path: '', entries: [], truncated: false }
+          : req.url.includes('/utilities/tree')
           ? {
               repos: ['one', 'two'].map((id) => ({
                 workspace_id: 'fixture-project',

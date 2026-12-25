@@ -68,6 +68,11 @@ export async function verifyMobileNavigation(page, base) {
         .click();
     }
     // File browser includes the real repository and directory nodes.
+    const project = page
+      .locator('[data-workspace-file-path="project"]')
+      .filter({ visible: true });
+    if ((await project.getAttribute("aria-expanded")) === "false")
+      await project.click();
     const source = page
       .getByText("src", { exact: true })
       .filter({ visible: true });

@@ -31,7 +31,7 @@ describe('chat file references', () => {
       });
     expect(
       link('/worker/workspaces/ws-42-70/files/project/note.md:2')
-    ).toMatchObject({ repoId: 'repo', path: 'note.md', line: 2 });
+    ).toMatchObject({ path: 'project/note.md', line: 2 });
     expect(
       link('/worker/workspaces/ws-41-70/files/project/note.md')
     ).toBeUndefined();
@@ -49,15 +49,13 @@ describe('chat file references', () => {
       { ...repo, id: 'second', name: 'same', worktree_name: 'same--second' },
     ];
     expect(resolve('same--second/src/a.ts', repos)).toMatchObject({
-      repoId: 'second',
-      path: 'src/a.ts',
+      path: 'same--second/src/a.ts',
     });
     expect(resolve('/work/current/same--second/src/a.ts', repos)).toMatchObject(
-      { repoId: 'second', path: 'src/a.ts' }
+      { path: 'same--second/src/a.ts' }
     );
     expect(resolve('same/src/a.ts', repos)).toMatchObject({
-      repoId: 'first',
-      path: 'src/a.ts',
+      path: 'same/src/a.ts',
     });
   });
 
@@ -69,8 +67,7 @@ describe('chat file references', () => {
   ])('resolves %s through the existing preview contract', (href) => {
     expect(resolve(href)).toEqual({
       workspaceId: 'workspace',
-      repoId: 'repo',
-      path: 'src/a.ts',
+      path: 'project/src/a.ts',
       source: 'chat',
       sessionId: 'session',
     });
@@ -78,23 +75,28 @@ describe('chat file references', () => {
   it.each(['src/a.ts:12', 'src/a.ts:12:3', 'src/a.ts#L12', 'src/a.ts#L12-L20'])(
     'separates line location %s',
     (href) => {
-      expect(resolve(href)).toMatchObject({ path: 'src/a.ts', line: 12 });
+      expect(resolve(href)).toMatchObject({
+        path: 'project/src/a.ts',
+        line: 12,
+      });
     }
   );
   it('decodes filenames once and preserves encoded delimiters', () => {
     expect(resolve('src/a%20b%23c%3Ad.ts:4')).toMatchObject({
-      path: 'src/a b#c:d.ts',
+      path: 'project/src/a b#c:d.ts',
       line: 4,
     });
     expect(resolve('src/%252e%252e/a.ts')).toMatchObject({
-      path: 'src/%2e%2e/a.ts',
+      path: 'project/src/%2e%2e/a.ts',
     });
-    expect(resolve('src/日本語.ts')).toMatchObject({ path: 'src/日本語.ts' });
+    expect(resolve('src/日本語.ts')).toMatchObject({
+      path: 'project/src/日本語.ts',
+    });
   });
   it('maps Windows workspace roots without enabling arbitrary drives', () => {
     expect(
       resolve('C:\\work\\project\\src\\a.ts:2', [repo], 'C:\\work')
-    ).toMatchObject({ path: 'src/a.ts', line: 2 });
+    ).toMatchObject({ path: 'project/src/a.ts', line: 2 });
   });
   it.each([
     '',
@@ -121,12 +123,13 @@ describe('chat file references', () => {
     const other = { ...repo, id: 'other', name: 'other' };
     expect(resolve('a.ts', [repo, other])).toBeUndefined();
     expect(resolve('other/a.ts', [repo, other])).toMatchObject({
-      repoId: 'other',
-      path: 'a.ts',
+      path: 'other/a.ts',
     });
   });
   it('defers missing files to the existing API and refuses missing workspace context', () => {
-    expect(resolve('missing.txt')).toMatchObject({ path: 'missing.txt' });
+    expect(resolve('missing.txt')).toMatchObject({
+      path: 'project/missing.txt',
+    });
     expect(
       resolveChatFileLink({ href: 'a.ts', repos: [repo] })
     ).toBeUndefined();

@@ -25,16 +25,18 @@ export function WorkspaceFilesSurfaceContainer({
   const { t } = useTranslation('common');
   const { target, openTarget, clearTarget } =
     useWorkspaceFilesSelection(workspaceId);
-  const { findMatchingDiffPath, viewFileInChanges } = useChangesViewActions();
+  const { hasDiffPath, viewFileInChanges } = useChangesViewActions();
   // Dismiss only the current selection. A new open request (including the
   // same file from chat) must reveal the preview again.
   const [dismissedTarget, setDismissedTarget] =
     useState<WorkspaceFilePreviewTarget | null>(null);
 
-  const matchingDiffPath = useMemo(() => {
-    if (!target) return null;
-    return findMatchingDiffPath(target.path);
-  }, [findMatchingDiffPath, target]);
+  // The diff stream stops when switching to preview. Keep the exact match
+  // captured at selection so a common file cannot pick a worktree by suffix.
+  const matchingDiffPath = useMemo(
+    () => (target && hasDiffPath(target.path) ? target.path : null),
+    [hasDiffPath, target]
+  );
 
   const handleViewChanges = () => {
     if (!matchingDiffPath) return;
@@ -84,6 +86,7 @@ export function WorkspaceFilesSurfaceContainer({
           </>
         ) : (
           <WorkspaceFileBrowserPanel
+            key={workspaceId}
             workspaceId={workspaceId}
             selectedTarget={target}
             source="file-tree"

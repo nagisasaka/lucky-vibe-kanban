@@ -8,7 +8,6 @@ import type { WorkspaceFilePreviewTarget } from './types';
 
 const target: WorkspaceFilePreviewTarget = {
   workspaceId: 'workspace-1',
-  repoId: 'repo-1',
   path: 'src/app.ts',
   source: 'file-tree',
 };
@@ -37,6 +36,16 @@ describe('workspace file preview target identity', () => {
         path: '\\src\\app.ts',
       })
     ).toBe(true);
+  });
+
+  it('separates workspace-root, worktree, and local files', () => {
+    const keys = [
+      'note.md',
+      'one/note.md',
+      'two/note.md',
+      '.lvk/local/note.md',
+    ].map((path) => getWorkspaceFileTargetKey({ ...target, path }));
+    expect(new Set(keys).size).toBe(4);
   });
 
   it('treats a different repo path as a different active file', () => {

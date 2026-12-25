@@ -2,7 +2,7 @@ import type { RepoWithTargetBranch } from 'shared/types';
 import { resolveWorkspaceFilePreviewTarget } from './useWorkspaceFilePreviewResolver';
 import type { WorkspaceFilePreviewTarget } from './types';
 
-/** Translate a chat reference into the existing repo-scoped preview contract.
+/** Resolve a chat reference to a workspace-relative preview path.
  * This is navigation only; the files API owns authorization and confinement.
  */
 export function resolveChatFileLink({
